@@ -7,7 +7,7 @@
 | 項目 | 內容 |
 |------|------|
 | 類型 | `software`（純軟體） |
-| 技術棧 | Python 3.12+ / FastAPI / FastMCP / PostgreSQL 16 (SQLAlchemy 2 + Alembic) / APScheduler / Docker Swarm |
+| 技術棧 | Python 3.12+ / FastAPI / FastMCP / PostgreSQL 16 (SQLAlchemy 2 + Alembic) / APScheduler；Docker compose 為選用部署 |
 | 支援平台 | Windows、Linux（全部元件皆可原生執行，不依賴 Docker）；macOS 列入 roadmap |
 | 建立日期 | 2026-10-04 |
 | 版控 | git，託管於 GitHub |
@@ -24,7 +24,7 @@ FileAtlas/
 ├── tests/       # 測試
 ├── config/      # 設定檔範例（不放機密）
 ├── migrations/  # Alembic migration
-├── deploy/      # Dockerfile、compose、Swarm stack（選用）
+├── deploy/      # Dockerfile、docker compose（選用）
 ├── docs/        # 設計文件、API 說明
 │   └── images/  # 文件用圖
 ├── scripts/     # 開發輔助腳本（build / release / 資料處理）
@@ -121,7 +121,7 @@ uv run fileatlas serve --only api,mcp             # 拆分部署：只跑 HTTP�
 
 worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選用）排程全量掃描（重讀所有檔案內容，抓出 mtime 沒變的內容變更；手動執行用 `fileatlas scan <target> --full`），並處理 `trigger_scan` 排入的掃描與已核准的 Plan。agent 可用 `trigger_scan(full=true)` 請求全量，但只是排程：worker 依各 target 的 `full_policy`（`min_interval_hours`、`window`）決定立即執行、延後到允許時段，或改做增量。同一時間只能有一個 worker。
 
-**Docker / Swarm（選用）**：見 `deploy/`（`Dockerfile`、`docker-compose.yml`、`stack.yml`、`fileatlas.docker.yaml`）。被管理目錄預設唯讀掛載，只有使用 organize / full 時才把 worker 的掛載改為可寫。已在 Linux（Docker 29）實測：映像建置、compose 啟動、migrate、worker 從佇列接手 `trigger_scan`、REST / masked / metrics。Swarm（`stack.yml`）尚未實測。在容器中匯出腳本時，用 `--root` 換成主機上的實際路徑，例如 `fileatlas plan export 1 --format sh --root /srv/nas/photos`（Windows 主機用 `--format ps1 --root D:\photos`）；不加 `--root` 的話，腳本使用容器內路徑（如 `/targets/photos`）。
+**Docker（選用）**：見 `deploy/`（`Dockerfile`、`docker-compose.yml`、`fileatlas.docker.yaml`）。被管理目錄預設唯讀掛載，只有使用 organize / full 時才把 worker 的掛載改為可寫。已在 Linux（Docker 29）實測：映像建置、compose 啟動、migrate、worker 從佇列接手 `trigger_scan`、REST / masked / metrics。在容器中匯出腳本時，用 `--root` 換成主機上的實際路徑，例如 `fileatlas plan export 1 --format sh --root /srv/nas/photos`（Windows 主機用 `--format ps1 --root D:\photos`）；不加 `--root` 的話，腳本使用容器內路徑（如 `/targets/photos`）。
 
 ## 開發約定
 
@@ -132,7 +132,7 @@ worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選�
 
 ## 現況與下一步
 
-**目前階段**：M5 完成，等待檢查（Windows、Linux、Docker compose 已實測；Swarm 未實測）
+**目前階段**：M5 完成，等待檢查（Windows、Linux、Docker compose 已實測）
 
 - [x] 架構設計定案（見 `docs/architecture.md`；DB 採 SQLite 預設 + PostgreSQL 進階）
 - [ ] macOS 支援（roadmap）
@@ -140,7 +140,7 @@ worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選�
 - [x] M2：Extractor plugin 架構與 MVP 特徵、變更歷史、移動偵測
 - [x] M3：REST API 與 MCP server、Masking（masked 顯示）、分頁與結果摘要化、audit log
 - [x] M4：Plan（observe）：propose_plan、核准流程、腳本匯出
-- [x] M5：Executor（organize / full）、undo、隔離區；serve、metrics、部署檔（Windows、Linux 原生 + PostgreSQL 16、Docker compose 已實測；Swarm 待實測）
+- [x] M5：Executor（organize / full）、undo、隔離區；serve、metrics、部署檔（Windows、Linux 原生 + PostgreSQL 16、Docker compose 已實測）
 - [ ] M6：Elasticsearch adapter、LLM 摘要與 embedding
 
 ## 相關文件

@@ -1,5 +1,5 @@
-# 容器內使用的設定範例：root 是「容器內」的路徑，對應 compose / stack 的 volume 掛載點。
-# 資料庫連線與 mask secret 由環境變數 / secrets 提供，不寫在這裡。
+# 容器內使用的設定範例：root 是「容器內」的路徑，對應 docker-compose.yml 的 volume 掛載點。
+# 資料庫連線與 mask secret 由環境變數提供，不寫在這裡。
 targets:
   - name: photos
     root: /targets/photos
