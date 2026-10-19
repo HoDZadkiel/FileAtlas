@@ -12,6 +12,27 @@ from fileatlas.extractors.reader import BoundedReader
 CHUNK = 1 * MIB
 
 
+def content_hash(reader: BoundedReader, size: int, opts: ExtractOptions, partial: bool | None = None,
+                 sha256: bool = False) -> tuple[str, str | None, bool]:
+    """回傳 (xxh3-128, sha256 或 None, 是否為部分 hash)。partial 為 None 時依大小與門檻決定。
+    Executor 與 purge 重新驗證時也用這個函式，確保與掃描時的算法一致。"""
+    xx = xxhash.xxh3_128()
+    if partial if partial is not None else size > opts.partial_hash_threshold:
+        # 頭 / 中 / 尾各一段，再混入檔案大小，避免同樣開頭結尾但長度不同的檔案相撞
+        n = opts.partial_hash_chunk
+        for offset in (0, max(0, size // 2 - n // 2), max(0, size - n)):
+            reader.seek(offset)
+            xx.update(reader.read(n))
+        xx.update(size.to_bytes(8, "little"))
+        return xx.hexdigest(), None, True
+    sha = hashlib.sha256() if sha256 else None
+    while chunk := reader.read(CHUNK):
+        xx.update(chunk)
+        if sha is not None:
+            sha.update(chunk)
+    return xx.hexdigest(), sha.hexdigest() if sha is not None else None, False
+
+
 class HashExtractor:
     name = "hash"
     version = 1
@@ -21,28 +42,8 @@ class HashExtractor:
         return True
 
     def extract(self, reader: BoundedReader, meta: FileMeta, opts: ExtractOptions) -> ExtractResult:
-        xx = xxhash.xxh3_128()
-        if meta.size > opts.partial_hash_threshold:
-            # 頭 / 中 / 尾各一段，再混入檔案大小，避免同樣開頭結尾但長度不同的檔案相撞
-            n = opts.partial_hash_chunk
-            for offset in (0, max(0, meta.size // 2 - n // 2), max(0, meta.size - n)):
-                reader.seek(offset)
-                xx.update(reader.read(n))
-            xx.update(meta.size.to_bytes(8, "little"))
-            return ExtractResult(
-                data={"algo": "xxh3_128", "partial": True},
-                fields={"hash_xx": xx.hexdigest(), "hash_sha256": None, "hash_partial": True},
-            )
-        sha = hashlib.sha256() if opts.hash_sha256 else None
-        while chunk := reader.read(CHUNK):
-            xx.update(chunk)
-            if sha is not None:
-                sha.update(chunk)
+        xx, sha, partial = content_hash(reader, meta.size, opts, sha256=opts.hash_sha256)
         return ExtractResult(
-            data={"algo": "xxh3_128", "partial": False},
-            fields={
-                "hash_xx": xx.hexdigest(),
-                "hash_sha256": sha.hexdigest() if sha is not None else None,
-                "hash_partial": False,
-            },
+            data={"algo": "xxh3_128", "partial": partial},
+            fields={"hash_xx": xx, "hash_sha256": sha, "hash_partial": partial},
         )

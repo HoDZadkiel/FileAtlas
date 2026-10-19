@@ -20,6 +20,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -262,6 +263,7 @@ class Plan(Base):
     decided_by: Mapped[str | None] = mapped_column(String(100))
     exported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # Executor 執行中定期更新（中斷判定）
     notes: Mapped[str | None] = mapped_column(Text)
 
     __table_args__ = (Index("ix_plans_target_status", "target_id", "status"),)
@@ -282,8 +284,16 @@ class PlanOp(Base):
     expect_size: Mapped[int | None] = mapped_column(BigInteger)
     expect_mtime_ns: Mapped[int | None] = mapped_column(BigInteger)
     expect_hash: Mapped[str | None] = mapped_column(String(64))
-    status: Mapped[str] = mapped_column(String(10), default="pending")  # pending / done / failed / skipped / undone
+    # 目的地取代（D25）：被取代的既有檔案與其前置條件；執行時先移入隔離區
+    replace_entry_id: Mapped[int | None] = mapped_column(BigInteger)
+    replace_size: Mapped[int | None] = mapped_column(BigInteger)
+    replace_mtime_ns: Mapped[int | None] = mapped_column(BigInteger)
+    replace_hash: Mapped[str | None] = mapped_column(String(64))
+    # pending / running（正在動檔案，中斷復原依此判斷）/ done / failed / skipped / undone
+    status: Mapped[str] = mapped_column(String(10), default="pending")
     error: Mapped[str | None] = mapped_column(Text)
+    executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    undone_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class QuarantineItem(Base):
@@ -304,6 +314,9 @@ class QuarantineItem(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     restored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    hash: Mapped[str | None] = mapped_column(String(64))  # 移入時的內容 hash；purge 前重算比對（資料夾為 NULL）
+    hash_partial: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    reason: Mapped[str] = mapped_column(String(8), default="remove", server_default="remove")  # remove / replace
 
 
 class ScanPendingDeletion(Base):

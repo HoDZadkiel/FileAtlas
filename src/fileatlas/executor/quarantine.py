@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import stat
 from datetime import UTC
 
 from sqlalchemy import select
@@ -46,9 +48,27 @@ def restore(sf: sessionmaker[Session], settings: Settings, item_id: int) -> str:
     return target
 
 
+def verify(s: Session, settings: Settings, item: QuarantineItem) -> None:
+    """確認隔離區中的項目仍是當初移入的那一個：存在、類型相同；檔案的大小與 hash 也相同（D28）。"""
+    ctx = _ctx(s, settings, item)
+    path = ctx.path(item.quarantine_rel_path)
+    if not os.path.lexists(path):
+        raise OpFailed(f"隔離區中找不到 #{item.id}：{item.quarantine_rel_path}")
+    if item.kind == "dir":
+        if not os.path.isdir(path) or os.path.islink(path):
+            raise OpFailed(f"#{item.id} 已不是資料夾，拒絕刪除")
+        return
+    st = os.stat(path, follow_symlinks=False)
+    if not stat.S_ISREG(st.st_mode) or (item.size is not None and st.st_size != item.size):
+        raise OpFailed(f"#{item.id} 的大小與移入時不同，拒絕刪除：{item.quarantine_rel_path}")
+    if item.hash and ctx.file_hash(path, st.st_size, item.hash_partial) != item.hash:
+        raise OpFailed(f"#{item.id} 的內容與移入時不同（hash 不符），拒絕刪除：{item.quarantine_rel_path}")
+
+
 def purge(s: Session, settings: Settings, item: QuarantineItem) -> None:
     if item.restored_at or item.purged_at:
         raise OpFailed(f"隔離項目 {item.id} 已還原或已清除")
+    verify(s, settings, item)
     ctx = _ctx(s, settings, item)
     path = ctx.path(item.quarantine_rel_path)
     fsops.purge_path(path, ctx.path(QUARANTINE_DIR))
