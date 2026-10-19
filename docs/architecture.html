@@ -102,6 +102,10 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>操作模式</td><td>observe / organize / full（見下一節）；target 在 YAML 設定 <code>max_mode</code>，預設 observe</td></tr>
 <tr><td>顯示模式</td><td>clear / masked；target 在 YAML 設定 <code>min_display</code>，預設 clear</td></tr>
 <tr><td>核准</td><td><code>remove</code> 一律需要人工核准；mkdir、move、rename 依 target 的 <code>auto_approve_organize</code>（預設需要核准）</td></tr>
+<tr><td>搜尋後端（M6）</td><td>不使用 Elasticsearch；SQLite 用 FTS5 trigram，PG 用 pg_trgm，中日韓文字不需斷詞</td></tr>
+<tr><td>內文擷取（M6）</td><td>依 target 開啟（預設關閉），存在 <code>entry_text</code>，只供索引與 LLM 使用，不回傳給 API／MCP；敏感檔與雲端檔不擷取</td></tr>
+<tr><td>LLM（M6）</td><td>可插拔：本機或內網的 OpenAI 相容端點，或 Claude API；依 target 開啟，雲端 provider 需另外設定 <code>allow_cloud</code>；掃描後由 worker 排程，有每輪上限</td></tr>
+<tr><td>Embedding（M6）</td><td>OpenAI 相容的 embeddings 端點；向量存在 sqlite-vec／pgvector；新增 <code>semantic_search</code></td></tr>
 <tr><td>移除語意</td><td>搬到 <code>&lt;root&gt;/.fileatlas-quarantine/</code>，保留 30 天可還原；真正刪除只能由人執行 <code>quarantine purge</code></td></tr>
 <tr><td>掃描模式</td><td>增量＋全量混合：增量（<code>cron</code>）只重讀有變的檔案；全量（<code>full_cron</code> 或 <code>scan --full</code>）重讀所有內容，抓出 mtime 沒變的內容變更或位元損壞。agent 也能請求全量，但只是排程：worker 依 <code>full_policy</code> 決定執行、延後到允許時段（deferred），或因距上次全量太近改做增量；人工 <code>scan --full</code> 不受限</td></tr>
 <tr><td>Windows owner</td><td>不擷取（NULL）</td></tr>
@@ -174,9 +178,9 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <div class="wrap"><table>
 <tr><th>部件</th><th>職責</th></tr>
 <tr><td>Repository 介面</td><td>各資料表的存取介面，加上 SearchBackend（search / aggregate）</td></tr>
-<tr><td>SQLite adapter</td><td>預設後端。WAL、FTS5、檔案鎖；資料庫放在使用者資料目錄</td></tr>
+<tr><td>SQLite adapter</td><td>預設後端。WAL、檔案鎖；資料庫放在使用者資料目錄。M6a 加入 FTS5（trigram）全文索引，M6c 加入 sqlite-vec 向量索引</td></tr>
 <tr><td>PostgreSQL adapter</td><td>進階後端。GIN、依月分割、LISTEN/NOTIFY 等優化只放在這一層</td></tr>
-<tr><td>Search adapter</td><td>M6 選配，Elasticsearch / OpenSearch</td></tr>
+<tr><td>搜尋索引（M6）</td><td>不使用 Elasticsearch：全文用 FTS5／pg_trgm，向量用 sqlite-vec／pgvector，都放在同一個 DB 內</td></tr>
 </table></div></div>
 
 <h2 id="data">六、資料表</h2>
@@ -187,7 +191,9 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>scan_pending_deletions</td><td>被安全閥擋下、等待 <code>runs approve</code> 的刪除候選</td></tr>
 <tr><td>scan_errors</td><td>單檔或單目錄的錯誤（權限、編碼、消失、I/O、路徑過長、extractor）</td></tr>
 <tr><td>entries</td><td>目前狀態的檔案與資料夾，含 parent 關係、hash、旗標，以及目錄的 subtree 彙總</td></tr>
-<tr><td>entry_tags</td><td>標籤（規則產生；M6 再加 LLM 產生）——尚未建立，延後實作</td></tr>
+<tr><td>entry_tags</td><td>標籤（M6a 規則產生；M6b 加上 LLM 產生）</td></tr>
+<tr><td>entry_text</td><td>M6a：內文純文字，只供全文索引、LLM、embedding 使用，任何 API／MCP 都不回傳</td></tr>
+<tr><td>entry_vectors</td><td>M6c：embedding 向量（sqlite-vec／pgvector）</td></tr>
 <tr><td>entry_history</td><td>新增、修改、刪除、移動、只改 metadata、移入隔離區、還原的歷史，附 plan_id，保留 365 天</td></tr>
 <tr><td>features</td><td>各 extractor 的輸出（JSON），附 extractor 版本</td></tr>
 <tr><td>plans</td><td>變更計畫：提交時的模式、標題、理由、狀態（suggested / pending_approval / approved / rejected / executing / succeeded / failed / partially_done / undone）</td></tr>
@@ -272,9 +278,13 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>M3</td><td>Service 層、REST、MCP（stdio＋HTTP）、Auth、Masking、Audit、ResponseShaper</td></tr>
 <tr><td>M4</td><td>Plan（observe）：propose_plan、驗證、樣板解析、CLI 核准流程、腳本匯出</td></tr>
 <tr><td>M5</td><td>Executor（organize / full）：Validator、Journal、直接更新索引、undo、隔離區；Worker 與 serve（REST、/mcp、/healthz、/metrics 共用一個埠）、Prometheus metrics、Docker compose（選用）、三平台整合測試</td></tr>
-<tr><td>M6</td><td>Elasticsearch adapter、LLM 摘要與標籤、embedding</td></tr>
+<tr><td>M6a</td><td>標籤（規則產生）、內文擷取、全文搜尋（FTS5／pg_trgm）</td></tr>
+<tr><td>M6b</td><td>LLM 摘要與標籤（本機或 Claude API）</td></tr>
+<tr><td>M6c</td><td>Embedding 語意搜尋（sqlite-vec／pgvector）</td></tr>
 <tr><td>Roadmap</td><td>macOS、單一執行檔、內嵌 PG 啟動器、事件驅動掃描</td></tr>
 </table></div>
+
+<p>M6 共通規則：masked 模式不能依內文、標籤文字或語意搜尋，也不回傳摘要與 LLM 標籤；敏感檔與雲端檔不擷取內文、不送 LLM、不建 embedding；搜尋只回傳命中的項目，不回傳內文片段。細節見 <code>architecture.md</code> §9。</p>
 
 <div class="callout warn"><strong>維護規則：</strong>修改架構時，<code>architecture.md</code>、<code>architecture.html</code>、<code>architecture.drawio</code> 三者必須同步；兩者不一致時，以 md 為準。</div>
 

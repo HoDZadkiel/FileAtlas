@@ -40,6 +40,10 @@
 | D18 | 核准 | `remove` 一律需要人工核准（`fileatlas plan approve`）。`mkdir`、`move`、`rename` 依 target 的 `auto_approve_organize` 設定（預設 false，也就是需要核准） |
 | D19 | 移除語意 | 移到 target 內的隔離區 `<root>/.fileatlas-quarantine/<plan_id>/`（同磁碟搬移，瞬間完成），保留 30 天（可設定）可還原；清除只能由人執行 `fileatlas quarantine purge`。隔離區永遠排除在掃描之外 |
 | D20 | 掃描模式 | 增量與全量混合。兩者都會走完整棵目錄樹比對 metadata；**增量**（`cron`，預設每天）只重讀新增、大小或 mtime 有變、或擷取設定改過的檔案；**全量**（`full_cron`，預設不排程；或 `fileatlas scan --full`）重讀所有檔案內容，hash 改變但大小與 mtime 沒變的檔案記為 modified，並記一筆 `content_changed` 錯誤（被保留 mtime 的工具改寫，或位元損壞）。擷取設定改變時 hash 不可比較，不做此判定。全量涵蓋增量：要求全量時，排隊中的增量直接升級。**觸發只負責排程，執行與否由 worker 依 target 的 `full_policy` 決定**（agent 的 `trigger_scan(full=true)` 與 `full_cron` 都適用）：距上次成功的全量未滿 `min_interval_hours`（預設 24）時改做增量；不在 `window`（如 `01:00-06:00`，worker 當地時間，可跨午夜）內時狀態改為 `deferred`，時段開始後才執行，期間增量照常進行。人工 `fileatlas scan --full` 不受策略限制。Pillow 讀不了的 SVG、HEIC／HEIF 不送進 `image` 擷取器 |
+| D21 | 搜尋後端（M6） | 不使用 Elasticsearch／OpenSearch。全文與檔名搜尋用 DB 內建：SQLite 用 FTS5 trigram tokenizer，PG 用 `pg_trgm`（GIN）；兩者都以 trigram 做子字串比對，中日韓文字不需斷詞。查詢少於 3 個字時退回 `LIKE`。向量搜尋見 D24 |
+| D22 | 內文擷取（M6） | 新增 `content` 擷取器，把 txt／md／PDF／Office 的內文轉成純文字，存在獨立的 `entry_text` 表（每檔上限 64 KiB），**只供全文索引、LLM、embedding 使用，任何 API／MCP 都不回傳**；全文搜尋只回傳命中的項目，不回傳片段。依 target 的 `content_index`（預設 false）開啟；敏感檔、雲端佔位檔一律不擷取。MVP 用既有的 pypdf 與 zipfile，不新增重量級相依 |
+| D23 | LLM 摘要與標籤（M6） | 可插拔的 provider：OpenAI 相容端點（Ollama、LM Studio、vLLM 等本機或內網服務）與 Claude API；API key 只走環境變數。依 target 的 `llm.provider` 開啟（預設關閉）；**使用雲端 provider 的 target 必須另外設定 `llm.allow_cloud: true`**，避免內文在未經同意下離開本機。由 worker 在掃描後排程，只處理內容 hash 或 prompt 版本改變的檔案，並有每輪上限。輸出：摘要（≤ 200 字）與最多 5 個標籤（寫入 `entry_tags`，source=llm）。LLM 不能呼叫任何工具，輸出只當資料存放；檔案內文可能含有指令，回傳給 agent 時標示為「由檔案內容產生」 |
+| D24 | Embedding（M6） | provider 只支援 OpenAI 相容的 `/v1/embeddings`（Claude API 沒有 embedding 端點）。向量存在 SQLite 的 `sqlite-vec`（vec0 虛擬表）或 PG 的 `pgvector`；每個 target 固定一個模型與維度，換模型就重建。內文切塊（每檔最多 N 塊）後各自嵌入，查詢時取每檔最高分。新增 MCP tool `semantic_search` |
 
 ## 3. 分層與部件職責
 
@@ -48,7 +52,7 @@
 服務層    Auth → Masking → QueryService / PlanService / AdminService → ResponseShaper → AuditService
 核心層    Scheduler → Surveyor(Runner→Walker→Rules→Reconciler→SafetyValve) → Extractor Pipeline   ← 唯讀
           Executor(Validator→Runner→Journal→Quarantine)                                       ← 唯一可寫
-儲存層    Repository 介面 → SQLite adapter │ PostgreSQL adapter │ (M6) Search adapter
+儲存層    Repository 介面 → SQLite adapter │ PostgreSQL adapter（M6：全文索引 FTS5／pg_trgm、向量索引 sqlite-vec／pgvector，皆在同一個 DB 內）
 橫切      Config │ Observability │ Platform 適配
 ```
 
@@ -92,7 +96,7 @@
 | Executor → 索引 | 執行時**直接改寫索引**，不重新掃描：Executor 確切知道每個項目從哪裡到哪裡，所以 move / rename 沿用原 entry id、整棵子樹改寫路徑與深度，歷史記為 moved（`move_method=executor`、`plan_id`）；mkdir 新增 entry；remove 自索引移除並記為 quarantined。之後的定期掃描會發現任何不一致 |
 | Executor：互斥 | 以條件更新把 Plan 由 approved 改為 executing 取得鎖；target 有掃描執行中時不開始。掃描開始前若發現有 Plan 在 executing，就記為 skipped |
 
-Extractor plugin（MVP；基本 metadata 由 Walker 直接寫入 entries，不另設 plugin）：`mime`（puremagic，容器格式或低信心時改用副檔名）、`hash`（xxhash／hashlib）、`text`（charset-normalizer：編碼、行數、選用摘要）、`image`（Pillow：解析度、EXIF 拍攝時間）、`pdf`（pypdf：頁數、標題、作者）、`office`（zipfile 讀 docProps，舊格式用 olefile）。M6 預留：`llm_summary`、`embedding`。
+Extractor plugin（MVP；基本 metadata 由 Walker 直接寫入 entries，不另設 plugin）：`mime`（puremagic，容器格式或低信心時改用副檔名）、`hash`（xxhash／hashlib）、`text`（charset-normalizer：編碼、行數、選用摘要）、`image`（Pillow：解析度、EXIF 拍攝時間）、`pdf`（pypdf：頁數、標題、作者）、`office`（zipfile 讀 docProps，舊格式用 olefile）。M6 新增（見 §9）：`content`（內文擷取，M6a）、LLM 摘要與標籤（M6b）、embedding（M6c）；後兩者不在掃描的執行緒池內執行，而是掃描後由 worker 另外排程。
 
 Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=magic`）時，`text`／`image`／`pdf`／`office` 只看 mime，不看副檔名（例如內容是 mp4 的 `.jpg` 不會跑 `image`）；內容判斷不出或信心不足時才退回副檔名。
 
@@ -101,7 +105,7 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 - Repository 介面：`TargetRepo`、`RunRepo`、`ErrorRepo`、`EntryRepo`、`TagRepo`、`HistoryRepo`、`FeatureRepo`、`PlanRepo`、`QuarantineRepo`、`ApiKeyRepo`、`AuditRepo`，以及 `SearchBackend`（search / aggregate）。
 - 核心 schema 禁止使用 PG 專屬型別：不用陣列（tags 用獨立的 `entry_tags` 表）、用 JSON 不用 JSONB 語法、不用分割資料表、不依賴 advisory lock。
 - PG 專屬的優化只放在 PG adapter 與 PG 專用的 migration：GIN、`text_pattern_ops`、依月分割、LISTEN/NOTIFY。
-- SQLite：WAL 模式、FTS5 做檔名搜尋。預設路徑為 `platformdirs.user_data_dir("fileatlas")/fileatlas.db`。
+- SQLite：WAL 模式。檔名搜尋目前以 `LIKE` 實作；FTS5（trigram）全文索引在 M6a 實作（D21）。預設路徑為 `platformdirs.user_data_dir("fileatlas")/fileatlas.db`。
 - 互斥（M1 實作）：以 `scan_runs.status='running'` 判斷同一 target 是否有 run 在執行；超過 24 小時仍為 running 視為行程中斷，改標 failed 以釋放。前提是同一時間只有一個 worker（D1 的部署方式）；多 worker 時需再加 PG advisory lock 或檔案鎖。
 - M1 起兩個後端共用同一份 SQLAlchemy 實作（`store/models.py` 只用共通型別）；需要 PG 專屬優化時才拆出 adapter，不預先建立空殼抽象層。
 - Alembic：SQLite 使用 batch mode；兩個後端共用同一條 migration 線，方言差異在 migration 內分支處理。
@@ -123,7 +127,9 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 | `scan_pending_deletions` | 被安全閥擋下、等待 `runs approve` 的刪除候選（只存最上層項目） | run_id, entry_id, rel_path |
 | `scan_errors` | 單檔或單目錄錯誤 | run_id, rel_path, error_type(permission/encoding/vanished/io/too_long/extractor), message |
 | `entries` | 目前狀態 | target_id, parent_id, kind, rel_path(`/` 分隔、NFC), name, name_raw, ext, depth, size, mtime_ns, ctime_ns, birthtime, inode, device, owner(NULL on Win), mode, win_attrs, mime, hash_xx, hash_sha256, hash_partial, is_sensitive, is_placeholder, needs_recheck, extract_sig, subtree_size/files/dirs |
-| `entry_tags` | 標籤（規則產生；M6 再加 LLM 產生）——**尚未建立，延後實作** | entry_id, tag, source |
+| `entry_tags` | 標籤（M6a 規則產生；M6b 加上 LLM 產生）——**M6a 建立** | entry_id, tag, source(rule/llm) |
+| `entry_text` | 內文純文字（D22），只供索引與 LLM 使用——**M6a 建立** | entry_id, text, chars, truncated, content_hash, extracted_at |
+| `entry_vectors` | embedding（D24）——**M6c 建立**；SQLite 為 vec0 虛擬表，PG 為 `vector` 欄位 | entry_id, chunk, model, embedding |
 | `entry_history` | 變動歷史 | entry_id, run_id, plan_id, change_type(added/modified/deleted/moved/meta_changed/quarantined/restored), old/new path、size、mtime、hash, move_method(inode/hash/parent/executor), via_parent_move |
 | `features` | extractor 產出 | entry_id, extractor, extractor_version, data(JSON), error |
 | `plans` | 變更計畫 | target_id, api_key_id, caller, mode_at_submit, display_at_submit, title, rationale, status(suggested/pending_approval/approved/rejected/executing/succeeded/failed/partially_done/undone), decided_at, decided_by, exported_at, executed_at, notes |
@@ -135,7 +141,7 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 - 路徑一律存相對於 target 根目錄的相對路徑；時間一律存 UTC。
 - 刪除檔案時，把該列從 `entries` 移除，刪除前的快照寫入 `entry_history`。移動時沿用原本的 `entries.id`。
 - 假名不入庫，每次由 HMAC 即時計算。
-- embedding 表在 M6 才建（PG 用 pgvector，SQLite 再評估）。
+- embedding 表在 M6c 才建（PG 用 pgvector，SQLite 用 sqlite-vec，D24）。
 
 ## 5. MCP tools
 
@@ -155,7 +161,7 @@ M3 實作細節：
 - 無權限的 target 與不存在的 target 一律回 NotFound，避免被用來探測有哪些 target。
 - masked 額外規則：依名稱或路徑排序自動改成依 id，避免洩漏真實名稱的相對順序；`get_scan_status` 不回傳 notes 與錯誤訊息（可能含路徑）；特徵採白名單，未列出的第三方 extractor 整個不回傳；已刪除項目只回傳自己的假名。
 - 假名密鑰：環境變數 `FILEATLAS_MASK_SECRET`，未設定時自動產生並存於使用者資料目錄的 `mask_secret`。換密鑰會讓所有假名改變。
-- 標籤（entry_tags 與依標籤搜尋）延後實作，`search_files` 目前不支援 tags。
+- 標籤（entry_tags 與依標籤搜尋）在 M6a 實作，見 §9。
 - `trigger_scan` 只把 run 放進佇列（`queued`），由 M5 的 Scheduler 接手；在那之前請用 `fileatlas scan` 立即掃描。
 - REST 端點：`GET /healthz`、`GET /targets`、`GET /targets/{t}/tree|files|file|duplicates|changes|stats|scan-status`、`POST /targets/{t}/scan`。
 
@@ -313,7 +319,7 @@ FileAtlas/
 │  ├─ surveyor/          # runner, walker, rules, reconcile, safety, scheduler
 │  ├─ extractors/        # base, registry, reader, plugins..., future/
 │  ├─ executor/          # validator, runner, journal, quarantine, export(ps1/sh)
-│  ├─ store/             # interfaces, sqlite/, postgres/, search/(M6)
+│  ├─ store/             # interfaces, sqlite/, postgres/, search/（M6：FTS 與向量索引）
 │  ├─ services/          # auth, masking, query, plan, admin, shaping, audit
 │  ├─ api/               # FastAPI
 │  └─ mcp/               # FastMCP
@@ -332,7 +338,51 @@ FileAtlas/
 | M3 | Service 層、REST、MCP（stdio + HTTP）、Auth、Masking（masked 顯示）、Audit、ResponseShaper |
 | M4 | Plan（observe）：`propose_plan`、驗證、樣板解析、CLI 核准流程、腳本匯出（ps1 / sh） |
 | M5 | Executor（organize / full）：Validator、Journal、直接更新索引、undo、隔離區；Worker 與 `serve`、metrics、Docker compose（選用）、三平台整合測試 |
-| M6 | Elasticsearch adapter、LLM 摘要與標籤、embedding |
+| M6a | 標籤（規則產生）、內文擷取、全文搜尋（FTS5／pg_trgm） |
+| M6b | LLM 摘要與標籤（本機或 Claude API） |
+| M6c | Embedding 語意搜尋（sqlite-vec／pgvector） |
 | Roadmap | macOS 支援、PyInstaller 單一執行檔、內嵌 PG 啟動器（pixeltable-pgserver）、事件驅動掃描（watchdog） |
 
-每完成一個里程碑都要停下來讓使用者檢查。
+每完成一個里程碑都要停下來讓使用者檢查（M6 的三個子階段各自算一個里程碑）。
+
+## 9. M6 規劃
+
+設計決策見 D21～D24。三個子階段依序進行，每段都能單獨使用。
+
+### 9.1 共通規則
+
+- **masked 模式**：不得依內文、標籤文字或語意搜尋（搜尋結果本身就會洩漏內容）；不回傳摘要與 LLM 標籤；只依副檔名或 mime 產生的規則標籤可以回傳（副檔名本來就保留），依路徑產生的規則標籤不回傳（D17）。
+- **敏感檔、雲端佔位檔**：不擷取內文、不送 LLM、不建 embedding，也不能被內文搜尋命中。
+- **不回傳內容**：`entry_text` 只供內部使用；全文與語意搜尋只回傳命中的項目與分數，不回傳片段。
+- **費用與負載**：LLM 與 embedding 都在掃描後由 worker 排程，有每輪處理上限，只處理內容 hash 或設定改變的檔案；全量掃描（D20）不會讓它們重跑。
+- **可觀測性**：metrics 加上 LLM／embedding 的呼叫數、失敗數、token 數；每次呼叫寫入 log，不寫內文。
+
+### 9.2 M6a：標籤、內文擷取、全文搜尋
+
+- `entry_tags`：YAML 的 `tag_rules`（依 glob、副檔名、mime 產生標籤）；掃描時套用，規則改變時重算。
+- `content` 擷取器 → `entry_text`：txt／md 等文字檔（沿用 charset-normalizer）、PDF（`pypdf.extract_text`）、OOXML（解析 document／sheet／slide 的 XML）；舊版 OLE 格式不支援。
+- 全文索引：SQLite 為 FTS5 trigram 虛擬表（同時索引檔名），PG 為 `pg_trgm` GIN 索引；方言差異在 migration 內分支處理。
+- `search_files` 新增參數：`tag`、`text`（內文，只限 clear 模式）；`name_contains` 改走索引。
+- `get_file_info` 回傳標籤；CLI 新增 `fileatlas index rebuild <target>`。
+- 一併修正：架構文件原本寫 SQLite 用 FTS5 搜尋檔名，實際是 `LIKE`。
+
+### 9.3 M6b：LLM 摘要與標籤
+
+- 設定：全域 `llm.providers`（名稱 → 類型 `openai_compatible`／`anthropic`、`base_url`、`model`；key 走環境變數），target 的 `llm.provider`、`llm.allow_cloud`、`llm.max_files_per_run`。
+- 新增 `fileatlas/llm/`：provider 介面、OpenAI 相容實作（httpx）、Claude 實作（`anthropic` SDK），都放在選用的 extra（`fileatlas[llm]`）。
+- worker 在掃描成功後排入「LLM 工作」：輸入是 `entry_text` 的前段與檔名、mime，輸出是結構化 JSON（摘要、標籤），驗證長度與格式後才寫入。
+- 結果：摘要存在 `features`（extractor=`llm`，記錄 provider、model、prompt 版本），標籤寫入 `entry_tags`（source=llm）。
+- `get_file_info` 在 clear 模式回傳摘要，並標示「由檔案內容自動產生」；CLI 新增 `fileatlas llm run <target> [--limit N]`。
+
+### 9.4 M6c：Embedding 語意搜尋
+
+- 設定：target 的 `embedding.provider`、`model`、`dimensions`、`max_chunks`。
+- `entry_vectors`：SQLite 用 `sqlite-vec`（`fileatlas[vec]`），PG 用 `pgvector`（需安裝 PG 擴充）。
+- 新增 MCP tool／REST 端點 `semantic_search(target, query, limit)`：伺服器計算查詢向量，回傳項目與分數；masked 模式拒絕。
+- 換模型或維度：清空該 target 的向量並重建；CLI `fileatlas embed rebuild <target>`。
+
+### 9.5 待定事項
+
+- Claude API 的預設模型（品質與費用的取捨）在 M6b 實作時決定。
+- 掃描後的 LLM／embedding 工作要不要也開放 agent 觸發（比照 D20，只排程、由策略決定）。
+- 本機 embedding 模型的建議值（例如多語模型），在 M6c 用實際檔案比較後決定。

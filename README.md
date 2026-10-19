@@ -33,7 +33,7 @@ FileAtlas/
 
 ## 快速開始
 
-目前（M5）功能完整：掃描與增量索引、特徵擷取、搬移偵測、REST / MCP 查詢、變更計畫（observe 匯出腳本；organize / full 經核准由 Executor 執行，可 undo）、隔離區、常駐 worker 排程、Prometheus metrics。M6（Elasticsearch、LLM 摘要、embedding）為擴充階段。
+目前（M5）功能完整：掃描與增量索引、特徵擷取、搬移偵測、REST / MCP 查詢、變更計畫（observe 匯出腳本；organize / full 經核准由 Executor 執行，可 undo）、隔離區、常駐 worker 排程、Prometheus metrics。M6 為擴充階段：全文搜尋、LLM 摘要與標籤、embedding 語意搜尋（不使用 Elasticsearch，規劃見 `docs/architecture.md` §9）。
 
 **開發環境**：用 `uv` 管理相依。若專案放在 Nextcloud / OneDrive 等同步目錄內，**虛擬環境必須放在外面**：
 
@@ -141,7 +141,9 @@ worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選�
 - [x] M3：REST API 與 MCP server、Masking（masked 顯示）、分頁與結果摘要化、audit log
 - [x] M4：Plan（observe）：propose_plan、核准流程、腳本匯出
 - [x] M5：Executor（organize / full）、undo、隔離區；serve、metrics、部署檔（Windows、Linux 原生 + PostgreSQL 16、Docker compose 已實測）
-- [ ] M6：Elasticsearch adapter、LLM 摘要與 embedding
+- [ ] M6a：標籤（規則產生）、內文擷取、全文搜尋（FTS5／pg_trgm）
+- [ ] M6b：LLM 摘要與標籤（本機或 Claude API）
+- [ ] M6c：Embedding 語意搜尋（sqlite-vec／pgvector）
 
 ## 相關文件
 
