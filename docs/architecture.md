@@ -44,6 +44,12 @@
 | D22 | 內文擷取（M6） | 新增 `content` 擷取器，把 txt／md／PDF／Office 的內文轉成純文字，存在獨立的 `entry_text` 表（每檔上限 64 KiB），**只供全文索引、LLM、embedding 使用，任何 API／MCP 都不回傳**；全文搜尋只回傳命中的項目，不回傳片段。依 target 的 `content_index`（預設 false）開啟；敏感檔、雲端佔位檔一律不擷取。MVP 用既有的 pypdf 與 zipfile，不新增重量級相依 |
 | D23 | LLM 摘要與標籤（M6） | 可插拔的 provider：OpenAI 相容端點（Ollama、LM Studio、vLLM 等本機或內網服務）與 Claude API；API key 只走環境變數。依 target 的 `llm.provider` 開啟（預設關閉）；**使用雲端 provider 的 target 必須另外設定 `llm.allow_cloud: true`**，避免內文在未經同意下離開本機。由 worker 在掃描後排程，只處理內容 hash 或 prompt 版本改變的檔案，並有每輪上限。輸出：摘要（≤ 200 字）與最多 5 個標籤（寫入 `entry_tags`，source=llm）。LLM 不能呼叫任何工具，輸出只當資料存放；檔案內文可能含有指令，回傳給 agent 時標示為「由檔案內容產生」 |
 | D24 | Embedding（M6） | provider 只支援 OpenAI 相容的 `/v1/embeddings`（Claude API 沒有 embedding 端點）。向量存在 SQLite 的 `sqlite-vec`（vec0 虛擬表）或 PG 的 `pgvector`；每個 target 固定一個模型與維度，換模型就重建。內文切塊（每檔最多 N 塊）後各自嵌入，查詢時取每檔最高分。新增 MCP tool `semantic_search` |
+| D25 | 目的地衝突與取代（M7） | 預設仍不覆寫。move／rename 的目的地已有檔案時，只有操作明確帶 `replace: true`、且既有檔案符合 target 的 `replaceable` 規則（ext／mime／glob，語法同 `tag_rules`；或 `replace_identical: true` 且兩者 hash 相同）才允許，否則提出 Plan 時整份拒絕。取代＝先把既有檔案移入隔離區，再放入新檔；因為等同移除，需要 `full` 模式且一律人工核准。undo 逆序還原：新檔移回原處，舊檔從隔離區還原。資料夾與敏感檔永遠不可被取代 |
+| D26 | 中斷復原（M7） | Executor 在每一步動檔案之前，先把該步標為 `running` 並 commit。行程中斷後，worker 啟動時與 `fileatlas plan recover <id>` 會檢查 `executing` 的 Plan：`running` 那一步依檔案系統判斷——來源不在、目的地在且大小與 hash 相符就視為已完成並補記索引；來源在、目的地不在就視為未執行；其他情況標為失敗、需要人工處理。之後 Plan 轉為 `partially_done` 或 `failed` 並解除鎖定，可以照常 undo |
+| D27 | 移除門檻（M7） | 移除與取代合計的項目數（資料夾以底下的檔案數計）不得超過 target 的 `max_remove_per_plan`（預設 200），超過時提出 Plan 就拒絕。核准畫面一律列出移除數量、總大小與最大的幾個項目；超過 `remove_confirm_files`（預設 20）或 `remove_confirm_bytes`（預設 1 GiB）時，必須輸入確認字串（例如 `REMOVE 37`）才能核准 |
+| D28 | hash 驗證與 purge 加強（M7） | Executor 對檔案做 move／rename／remove／取代之前，依 target 的 hash 設定重算 hash（大檔用部分 hash），與提出時記錄的 hash 不同就讓該步失敗；資料夾只檢查存在。移入隔離區時記錄 hash，purge 前重算比對，不同就拒絕刪除。purge 不再有 `--yes`，必須輸入要刪除的項目數 |
+| D29 | 操作紀錄與人工稽核（M7） | 人工 CLI 操作（核准、拒絕、執行、undo、recover、隔離區還原與 purge、runs approve／reject、apikey create／revoke）寫入 `audit_log`（interface=`cli`，caller=作業系統使用者）。新增 `fileatlas oplog`，依時間列出所有已執行的檔案操作；`fileatlas plan undo <id> --op <seq>` 可只還原單一步（與整份 undo 相同的前置檢查，不符合就拒絕） |
+| D30 | 唯讀網頁介面（M8） | `serve` 在 `/ui` 提供靜態網頁（不需建置工具、不載入外部 CDN，Windows／Linux 原生可用）。登入時輸入 API key，所有資料都透過既有 REST API 讀取，所以一樣經過驗證、masking 與 audit。只讀：不提供提出 Plan、核准、還原、purge，也不提供檔案內容、下載或預覽 |
 
 ## 3. 分層與部件職責
 
@@ -340,11 +346,13 @@ FileAtlas/
 | M4 | Plan（observe）：`propose_plan`、驗證、樣板解析、CLI 核准流程、腳本匯出（ps1 / sh） |
 | M5 | Executor（organize / full）：Validator、Journal、直接更新索引、undo、隔離區；Worker 與 `serve`、metrics、Docker compose（選用）、三平台整合測試 |
 | M6a | 標籤（規則產生）、內文擷取、全文搜尋（FTS5／pg_trgm） |
-| M6b | LLM 摘要與標籤（本機或 Claude API） |
-| M6c | Embedding 語意搜尋（sqlite-vec／pgvector） |
+| M6b | LLM 摘要與標籤（本機或 Claude API）——**暫緩**，最後再視情況進行 |
+| M6c | Embedding 語意搜尋（sqlite-vec／pgvector）——**暫緩** |
+| M7 | 安全強化：目的地取代、中斷復原、移除門檻、hash 驗證、purge 加強、操作紀錄與人工稽核、單步 undo（D25～D29） |
+| M8 | 唯讀網頁瀏覽介面（D30） |
 | Roadmap | macOS 支援、PyInstaller 單一執行檔、內嵌 PG 啟動器（pixeltable-pgserver）、事件驅動掃描（watchdog） |
 
-每完成一個里程碑都要停下來讓使用者檢查（M6 的三個子階段各自算一個里程碑）。
+每完成一個里程碑都要停下來讓使用者檢查（M6 的三個子階段各自算一個里程碑）。目前的優先順序：M7 → M8；M6b、M6c 暫緩。
 
 ## 9. M6 規劃
 
@@ -389,3 +397,29 @@ FileAtlas/
 - Claude API 的預設模型（品質與費用的取捨）在 M6b 實作時決定。
 - 掃描後的 LLM／embedding 工作要不要也開放 agent 觸發（比照 D20，只排程、由策略決定）。
 - 本機 embedding 模型的建議值（例如多語模型），在 M6c 用實際檔案比較後決定。
+
+## 10. M7／M8 規劃
+
+設計決策見 D25～D30。目標是先把「不會誤刪、每一步都可逆」做紮實（M7），再提供給人看的唯讀瀏覽介面（M8）。
+
+### 10.1 M7：安全強化
+
+- **目的地取代（D25）**：
+  - Plan 操作格式新增 `replace`（預設 false）；target 設定新增 `replaceable`（規則清單）與 `replace_identical`。
+  - PlanService 在驗證時判斷：目的地已存在且沒有 `replace` → 拒絕（維持現狀）；有 `replace` 但既有檔案不可取代 → 拒絕；可取代 → 記錄被取代項目的 entry id 與前置條件（size、mtime、hash）。
+  - Executor：先把被取代的檔案移入隔離區（`quarantine_items` 記錄 `plan_op_id`，原因為取代），再搬入新檔；任一步失敗就停止，已移入隔離區的舊檔留著讓 undo 還原。
+  - 腳本匯出（observe）：取代步驟一樣先把舊檔搬進隔離區資料夾再搬入新檔。
+- **中斷復原（D26）**：`plan_ops.status` 新增 `running`；worker 啟動時自動復原；CLI `fileatlas plan recover <id>`。
+- **移除門檻（D27）**：target 設定 `max_remove_per_plan`、`remove_confirm_files`、`remove_confirm_bytes`；`plan show` 與 `plan approve` 顯示移除摘要。
+- **hash 驗證與 purge（D28）**：`quarantine_items` 新增 `hash` 欄位；Executor 與 purge 前重算 hash；purge 移除 `--yes`，改為輸入項目數。
+- **操作紀錄與稽核（D29）**：CLI 動作寫入 `audit_log`；新增 `fileatlas oplog [--target] [--plan] [--since]`；`plan undo --op <seq>`。
+- 測試重點：每種中斷點（每一步動檔案前後）都能正確復原；取代後 undo 能完整還原兩個檔案；hash 不符時不動任何檔案；purge 遇到被換掉的隔離檔案拒絕刪除。
+
+### 10.2 M8：唯讀網頁瀏覽介面
+
+- 位置：`src/fileatlas/web/`（靜態 HTML／CSS／JS），由 `serve` 掛在 `/ui`；只有 `--only` 包含 api 時提供。
+- 頁面：target 列表、目錄樹瀏覽（分頁載入）、搜尋（檔名、副檔名、標籤、內文、大小、日期）、檔案詳情（特徵、標籤、近期變更）、重複檔、變更歷史、統計、掃描狀態、這把 key 提出的 Plan。
+- API key 只存在瀏覽器的 sessionStorage（關閉分頁即清除），每個請求以 `Authorization: Bearer` 送出；masked 的 key 看到的就是假名。
+- 不提供任何寫入操作；隔離區與操作紀錄屬於管理功能，維持只在 CLI。
+- 測試：以 TestClient 驗證靜態檔案可取得、未帶 key 的 API 請求被拒絕；masked key 的頁面資料不含真實名稱。
+
