@@ -102,13 +102,17 @@ def targets_list(ctx: typer.Context) -> None:
 
 
 @app.command("scan")
-def scan(ctx: typer.Context, target: Annotated[str, typer.Argument(help="target 名稱")]) -> None:
+def scan(
+    ctx: typer.Context,
+    target: Annotated[str, typer.Argument(help="target 名稱")],
+    full: Annotated[bool, typer.Option("--full", help="全量：重讀所有檔案內容（預設為增量，只重讀有變的檔案）")] = False,
+) -> None:
     """立即掃描一個 target（同步執行；會先同步 YAML 中的目標設定）。"""
     sf = _sessions(ctx.obj)
     with sf() as s:
         sync_targets(s, ctx.obj.settings)
     try:
-        run_id = ScanRunner(sf, ctx.obj.settings).run(target, trigger="manual")
+        run_id = ScanRunner(sf, ctx.obj.settings).run(target, trigger="manual", full=full)
     except (KeyError, ValueError) as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
@@ -121,7 +125,7 @@ def scan(ctx: typer.Context, target: Annotated[str, typer.Argument(help="target 
 
 def _print_run(r: ScanRun) -> None:
     typer.echo(
-        f"run {r.id} [{r.status}] 掃描 {r.scanned}｜新增 {r.added}｜修改 {r.modified}｜metadata {r.meta_changed}"
+        f"run {r.id} [{r.status}]{'（全量）' if r.mode == 'full' else ''} 掃描 {r.scanned}｜新增 {r.added}｜修改 {r.modified}｜metadata {r.meta_changed}"
         f"｜刪除 {r.deleted}｜待核准刪除 {r.pending_deletions}｜錯誤 {r.errors}｜途中消失 {r.vanished}"
     )
     if r.notes:
@@ -316,13 +320,16 @@ def plan_export(
     plan_id: int,
     fmt: Annotated[str | None, typer.Option("--format", help="ps1 / sh；預設依作業系統")] = None,
     out: Annotated[Path | None, typer.Option(help="輸出檔案；預設 plan-<id>.<副檔名>")] = None,
+    root: Annotated[str | None, typer.Option(
+        help="以這個路徑取代 target 根目錄（例如在容器內匯出、到主機上執行）；ps1 需為 Windows 路徑，sh 需為 POSIX 路徑",
+    )] = None,
 ) -> None:
     """把 observe 模式的 Plan 匯出成腳本，由你檢查後自行執行。"""
     fmt = fmt or ("ps1" if sys.platform == "win32" else "sh")
     out = out or Path(f"plan-{plan_id}.{fmt}")
     with _sessions(ctx.obj)() as s:
         try:
-            data = export_script(s, plan_id, fmt)
+            data = export_script(s, plan_id, fmt, root)
         except plan_admin.PlanStateError as exc:
             typer.echo(str(exc), err=True)
             raise typer.Exit(1) from exc

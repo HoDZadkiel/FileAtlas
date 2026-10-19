@@ -8,7 +8,7 @@ import shutil
 
 from sqlalchemy import select
 
-from fileatlas.store.models import EntryHistory, Feature
+from fileatlas.store.models import EntryHistory, Feature, ScanError
 from fileatlas.surveyor import runner as runner_mod
 from tests.conftest import write_file
 
@@ -82,6 +82,42 @@ def test_changing_extract_options_reextracts_existing_files(tree, make_atlas, mo
     atlas.scan()
     assert "docs/a.txt" in jobs
     assert features(atlas, "docs/a.txt")["text"].data["snippet"] == "hello"
+
+
+def test_full_scan_rereads_every_readable_file(tree, make_atlas, monkeypatch):
+    atlas = make_atlas(tree)
+    atlas.scan()
+    jobs = count_jobs(monkeypatch)
+    run = atlas.scan(full=True)
+    assert run.mode == "full" and run.modified == 0
+    # 敏感檔與排除的檔案仍不讀
+    assert sorted(jobs) == ["docs/a.txt", "docs/b.md", "docs/deep/c.txt", "photos/p1.jpg", "photos/p2.jpg",
+                            "readme.txt"]
+
+
+def test_full_scan_catches_content_change_that_kept_size_and_mtime(tree, make_atlas):
+    atlas = make_atlas(tree)
+    atlas.scan()
+    old = atlas.entry("docs/a.txt")
+    write_file(tree / "docs" / "a.txt", "HELLO")  # 同大小、還原 mtime：metadata 看不出來
+    assert atlas.scan().modified == 0  # 增量看不到
+    run = atlas.scan(full=True)
+    assert run.modified == 1
+    new = atlas.entry("docs/a.txt")
+    assert new.id == old.id and new.hash_xx != old.hash_xx and new.last_changed_run_id == run.id
+    h = [h for h in history(atlas, run.id) if h.change_type == "modified"]
+    assert len(h) == 1 and (h[0].old_hash, h[0].new_hash) == (old.hash_xx, new.hash_xx)
+    with atlas.sf() as s:
+        err = s.scalar(select(ScanError).where(ScanError.run_id == run.id))
+    assert err.rel_path == "docs/a.txt" and err.error_type == "content_changed"
+
+
+def test_full_scan_after_option_change_does_not_report_false_changes(tree, make_atlas):
+    # 擷取設定改變（例如部分 hash 門檻）時 hash 不可比較，不能當成內容變更
+    atlas = make_atlas(tree)
+    atlas.scan()
+    atlas.reconfigure(partial_hash_threshold_mib=1, partial_hash_chunk_mib=1, hash_sha256=True)
+    assert atlas.scan(full=True).modified == 0
 
 
 def test_cloud_placeholder_is_never_read(tree, make_atlas, monkeypatch):

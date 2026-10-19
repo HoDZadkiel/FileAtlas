@@ -15,9 +15,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from pydantic import ValidationError
-from sqlalchemy import Integer, and_, cast, desc, func, or_, select
+from sqlalchemy import BigInteger, Integer, and_, cast, desc, func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from fileatlas.config import FullScanPolicy
 from fileatlas.metrics import TOOL_CALLS
 from fileatlas.services import plans
 from fileatlas.services.auth import AuthContext, TargetAccess, authenticate, effective_access
@@ -42,10 +43,15 @@ from fileatlas.store.models import (
     ScanError,
     ScanRun,
     ScanTarget,
-    utcnow,
 )
+from fileatlas.surveyor.queue import describe, enqueue
 
 AUDIT_PARAM_MAX = 2000  # audit 中單一參數值的最大長度
+
+
+def _sum(expr):
+    # PG 的 SUM(bigint) 回傳 numeric（Python 端是 Decimal，無法 JSON 序列化）；轉回 bigint 讓兩個後端一致
+    return cast(func.sum(expr), BigInteger)
 
 
 @dataclass(slots=True)
@@ -388,7 +394,7 @@ class AtlasService:
         )
         sub = groups_q.subquery()
         total_groups, total_wasted = c.s.execute(
-            select(func.count(), func.coalesce(func.sum(sub.c.size * (sub.c.n - 1)), 0))
+            select(func.count(), func.coalesce(_sum(sub.c.size * (sub.c.n - 1)), 0))
         ).one()
         groups = c.s.execute(
             groups_q.order_by(desc(Entry.size * (func.count() - 1)), Entry.hash_xx).offset(offset).limit(limit)
@@ -469,14 +475,14 @@ class AtlasService:
         by_type = [
             {"ext": ext or "(無)", "files": n, "size": size or 0}
             for ext, n, size in c.s.execute(
-                select(Entry.ext, func.count(), func.sum(Entry.size)).where(files)
+                select(Entry.ext, func.count(), _sum(Entry.size)).where(files)
                 .group_by(Entry.ext).order_by(desc(func.sum(Entry.size))).limit(15)
             )
         ]
         largest = list(c.s.scalars(select(Entry).where(files).order_by(Entry.size.desc(), Entry.id).limit(top)))
         cutoff = int((datetime.now(UTC) - timedelta(days=stale_days)).timestamp() * 1e9)
         stale = and_(files, Entry.mtime_ns < cutoff)
-        stale_n, stale_size = c.s.execute(select(func.count(), func.coalesce(func.sum(Entry.size), 0)).where(stale)).one()
+        stale_n, stale_size = c.s.execute(select(func.count(), func.coalesce(_sum(Entry.size), 0)).where(stale)).one()
         stale_top = list(c.s.scalars(select(Entry).where(stale).order_by(Entry.size.desc(), Entry.id).limit(top)))
         return {
             "access": self._access_info(acc),
@@ -496,7 +502,7 @@ class AtlasService:
         out_runs = []
         for r in recent:
             item = {
-                "id": r.id, "status": r.status, "trigger": r.trigger,
+                "id": r.id, "status": r.status, "trigger": r.trigger, "mode": r.mode,
                 "started": dt_to_iso(r.started_at), "finished": dt_to_iso(r.finished_at),
                 "scanned": r.scanned, "added": r.added, "modified": r.modified, "moved": r.moved,
                 "deleted": r.deleted, "pending_deletions": r.pending_deletions, "errors": r.errors,
@@ -551,15 +557,15 @@ class AtlasService:
                  for p in rows]
         return {"access": self._access_info(acc), "items": items, "count": len(items)}
 
-    def _trigger_scan(self, c: _Call, target: str) -> dict:
+    def _trigger_scan(self, c: _Call, target: str, full: bool = False) -> dict:
         acc = self._target(c, target)
         if not c.ctx.can_trigger_scan:
             raise Forbidden("這把 API key 沒有觸發掃描的權限")
-        existing = c.s.scalar(select(ScanRun).where(
-            ScanRun.target_id == acc.target_id, ScanRun.status.in_(["queued", "running"])))
-        if existing is not None:
-            return {"run_id": existing.id, "status": existing.status, "already_pending": True, "count": 1}
-        run = ScanRun(target_id=acc.target_id, trigger="manual", status="queued", queued_at=utcnow())
-        c.s.add(run)
-        c.s.commit()
-        return {"run_id": run.id, "status": "queued", "already_pending": False, "count": 1}
+        # 只排入佇列；全量是否、何時執行由 worker 依 target 的 full_policy 決定
+        res = enqueue(c.s, acc.target_id, "manual", full)
+        out = {"run_id": res.run.id, "status": res.run.status, "mode": res.run.mode,
+               "already_pending": res.already_pending, "count": 1}
+        if full:
+            policy = FullScanPolicy.model_validate(c.s.get(ScanTarget, acc.target_id).config.get("full_policy") or {})
+            out["policy"] = describe(policy)
+        return out

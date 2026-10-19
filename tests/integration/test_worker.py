@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 from fastapi.testclient import TestClient
 
@@ -31,6 +31,116 @@ def test_enqueue_does_not_duplicate_pending_scans(env):
     first = w.enqueue_scan("t")
     assert w.enqueue_scan("t") == first
     assert w.enqueue_scan("no-such-target") is None
+
+
+def test_full_scan_request_upgrades_queued_incremental(env):
+    atlas, svc, key = env
+    w = Worker(atlas.sf, atlas.settings)
+    first = w.enqueue_scan("t")
+    assert w.enqueue_scan("t", full=True) == first  # 同一筆，升級成全量
+    assert w.enqueue_scan("t") == first  # 全量涵蓋增量
+    w.tick()
+    with atlas.sf() as s:
+        run = s.get(ScanRun, first)
+        assert (run.status, run.mode) == ("succeeded", "full")
+
+
+def test_full_scan_is_queued_behind_running_incremental(env):
+    atlas, svc, key = env
+    w = Worker(atlas.sf, atlas.settings)
+    running = w.enqueue_scan("t")
+    with atlas.sf() as s:
+        s.get(ScanRun, running).status = "running"
+        s.commit()
+    full = w.enqueue_scan("t", full=True)
+    assert full != running and w.enqueue_scan("t", full=True) == full
+
+
+def test_scheduler_adds_full_scan_job_only_when_configured(env):
+    atlas, svc, key = env
+    sched = Worker(atlas.sf, atlas.settings).start(poll_seconds=3600)
+    try:
+        assert sched.get_job("cron-full:t") is None
+    finally:
+        sched.shutdown(wait=False)
+    atlas.reconfigure(full_cron="0 4 * * 0")
+    sched = Worker(atlas.sf, atlas.settings).start(poll_seconds=3600)
+    try:
+        assert sched.get_job("cron:t") is not None and sched.get_job("cron-full:t").kwargs == {"full": True}
+    finally:
+        sched.shutdown(wait=False)
+
+
+# ---- 全量掃描策略 ---------------------------------------------------------
+
+NIGHT = datetime(2026, 1, 5, 2, tzinfo=UTC)
+NOON = datetime(2026, 1, 5, 12, tzinfo=UTC)
+
+
+def _worker(atlas, **policy):
+    atlas.reconfigure(full_policy=policy)
+    w = Worker(atlas.sf, atlas.settings)
+    w.tz = UTC
+    return w
+
+
+def _run(atlas, run_id):
+    with atlas.sf() as s:
+        return s.get(ScanRun, run_id)
+
+
+def test_agent_full_scan_request_reports_policy(env):
+    atlas, svc, key = env
+    atlas.reconfigure(full_policy={"window": "01:00-06:00"})
+    r = svc.invoke("trigger_scan", key("s", scan=True), "test", target="t", full=True)
+    assert (r["status"], r["mode"]) == ("queued", "full") and "01:00-06:00" in r["policy"]
+    assert "policy" not in svc.invoke("trigger_scan", key("s2", scan=True), "test", target="t")
+
+
+def test_full_scan_outside_window_waits_while_incremental_scans_continue(env):
+    atlas, svc, key = env
+    w = _worker(atlas, window="01:00-06:00")
+    k = key("s", scan=True)
+    full = svc.invoke("trigger_scan", k, "test", target="t", full=True)["run_id"]
+    assert w.tick(now=NOON)["scans"] == 0
+    assert _run(atlas, full).status == "deferred" and "01:00-06:00" in _run(atlas, full).notes
+    # 延後的全量不擋增量；重複的全量請求回傳同一筆
+    inc = svc.invoke("trigger_scan", k, "test", target="t")
+    assert inc["run_id"] != full and inc["already_pending"] is False
+    assert svc.invoke("trigger_scan", k, "test", target="t", full=True)["run_id"] == full
+    assert w.tick(now=NOON)["scans"] == 1 and _run(atlas, inc["run_id"]).mode == "incremental"
+    # 進入時段後執行全量
+    assert w.tick(now=NIGHT)["scans"] == 1
+    run = _run(atlas, full)
+    assert (run.status, run.mode) == ("succeeded", "full")
+
+
+def test_full_scan_too_soon_after_last_one_runs_as_incremental(env):
+    atlas, svc, key = env
+    atlas.scan(full=True)  # 人工全量剛跑完
+    w = _worker(atlas, min_interval_hours=24)
+    r = svc.invoke("trigger_scan", key("s", scan=True), "test", target="t", full=True)
+    w.tick()
+    run = _run(atlas, r["run_id"])
+    assert (run.status, run.mode) == ("succeeded", "incremental") and "未達策略 24 小時" in run.notes
+
+
+def test_deferred_full_scan_is_dropped_when_incremental_already_queued_and_interval_not_met(env):
+    atlas, svc, key = env
+    w = _worker(atlas, window="01:00-06:00", min_interval_hours=24)
+    k = key("s", scan=True)
+    full = svc.invoke("trigger_scan", k, "test", target="t", full=True)["run_id"]
+    w.apply_full_policy(NOON)
+    atlas.scan(full=True)  # 這段期間有人手動做了全量
+    inc = svc.invoke("trigger_scan", k, "test", target="t")["run_id"]
+    w.apply_full_policy(NIGHT)
+    assert _run(atlas, full).status == "skipped" and _run(atlas, inc).status == "queued"
+
+
+def test_manual_cli_full_scan_ignores_policy(tree, make_atlas):
+    atlas = make_atlas(tree, full_policy={"min_interval_hours": 24, "window": "01:00-02:00"})
+    atlas.scan(full=True)
+    assert atlas.scan(full=True).mode == "full"
 
 
 def test_worker_executes_approved_plans(ws):

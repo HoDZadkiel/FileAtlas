@@ -107,6 +107,18 @@ def test_mcp_propose_and_get_plan(env, monkeypatch):
         _mcp_call(svc, "propose_plan", {"target": "t", "title": "x", "ops": [{"op": "delete", "source": "a"}]})
 
 
+def test_full_scan_request_via_rest_and_mcp_is_only_queued(env, monkeypatch):
+    atlas, svc, key = env
+    k = key("scanner", scan=True)
+    r = TestClient(create_app(svc)).post("/targets/t/scan", params={"full": "true"},
+                                         headers={"Authorization": f"Bearer {k}"})
+    assert r.status_code == 202 and r.json()["mode"] == "full" and r.json()["status"] == "queued"
+    monkeypatch.setenv("FILEATLAS_API_KEY", k)
+    again = _mcp_call(svc, "trigger_scan", {"target": "t", "full": True})
+    assert again.data["run_id"] == r.json()["run_id"] and again.data["already_pending"] is True
+    assert "全量掃描依策略執行" in again.data["policy"]
+
+
 def test_rest_propose_plan(env):
     atlas, svc, key = env
     client = TestClient(create_app(svc))

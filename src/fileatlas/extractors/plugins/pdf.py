@@ -21,7 +21,7 @@ class PdfExtractor:
     max_read = 64 * MIB
 
     def applies(self, meta: FileMeta) -> bool:
-        return meta.mime == "application/pdf" or meta.ext == "pdf"
+        return meta.matches(meta.mime == "application/pdf", meta.ext == "pdf")
 
     def extract(self, reader: BoundedReader, meta: FileMeta, opts: ExtractOptions) -> ExtractResult:
         pdf = PdfReader(reader, strict=False)

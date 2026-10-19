@@ -43,6 +43,8 @@ uv sync --python 3.12          # 要用 PostgreSQL 再加 --extra pg
 uv run pytest                  # PG 測試需設定 FILEATLAS_TEST_PG_URL，否則略過
 ```
 
+**測試用假資料**：`uv run python scripts/make_sample_tree.py` 會在 `examples/sample-tree/`（已列入 `.gitignore`）產生假的照片、影音、PDF / Office、重複檔、敏感檔與特殊檔名，可直接當 target 的 root 掃描。同一個 `--seed` 產生的內容完全相同；`--force` 重新產生（只會刪除本腳本產生過的目錄）。
+
 **使用**：
 
 ```powershell
@@ -93,7 +95,7 @@ MCP tools：`list_targets`、`get_tree`、`search_files`、`get_file_info`、`fi
 ```powershell
 uv run fileatlas plan list --status suggested      # observe 模式的建議
 uv run fileatlas plan show <id>                    # 以真實路徑檢視，並與目前索引比對
-uv run fileatlas plan export <id> --format ps1     # 匯出腳本，檢查後自行執行（Linux / macOS 用 --format sh）
+uv run fileatlas plan export <id> --format ps1     # 匯出腳本，檢查後自行執行（Linux / macOS 用 --format sh；--root 可替換根目錄）
 uv run fileatlas plan approve <id>                 # organize / full 模式：核准後由 worker 的 Executor 執行
 uv run fileatlas plan execute <id>                 # 不等 worker，立即執行已核准的 Plan
 uv run fileatlas plan undo <id>                    # 逆序還原（mkdir 建立的資料夾會保留）
@@ -117,9 +119,9 @@ uv run fileatlas serve --only worker              # 拆分部署：只跑排程 
 uv run fileatlas serve --only api,mcp             # 拆分部署：只跑 HTTP（可多個）
 ```
 
-worker 依 YAML 中各 target 的 `cron` 排程掃描，並處理 `trigger_scan` 排入的掃描與已核准的 Plan。同一時間只能有一個 worker。
+worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選用）排程全量掃描（重讀所有檔案內容，抓出 mtime 沒變的內容變更；手動執行用 `fileatlas scan <target> --full`），並處理 `trigger_scan` 排入的掃描與已核准的 Plan。agent 可用 `trigger_scan(full=true)` 請求全量，但只是排程：worker 依各 target 的 `full_policy`（`min_interval_hours`、`window`）決定立即執行、延後到允許時段，或改做增量。同一時間只能有一個 worker。
 
-**Docker / Swarm（選用）**：見 `deploy/`（`Dockerfile`、`docker-compose.yml`、`stack.yml`、`fileatlas.docker.yaml`）。被管理目錄預設唯讀掛載，只有使用 organize / full 時才把 worker 的掛載改為可寫。**這些檔案尚未實際以 Docker 建置與執行過。**
+**Docker / Swarm（選用）**：見 `deploy/`（`Dockerfile`、`docker-compose.yml`、`stack.yml`、`fileatlas.docker.yaml`）。被管理目錄預設唯讀掛載，只有使用 organize / full 時才把 worker 的掛載改為可寫。已在 Linux（Docker 29）實測：映像建置、compose 啟動、migrate、worker 從佇列接手 `trigger_scan`、REST / masked / metrics。Swarm（`stack.yml`）尚未實測。在容器中匯出腳本時，用 `--root` 換成主機上的實際路徑，例如 `fileatlas plan export 1 --format sh --root /srv/nas/photos`（Windows 主機用 `--format ps1 --root D:\photos`）；不加 `--root` 的話，腳本使用容器內路徑（如 `/targets/photos`）。
 
 ## 開發約定
 
@@ -130,7 +132,7 @@ worker 依 YAML 中各 target 的 `cron` 排程掃描，並處理 `trigger_scan`
 
 ## 現況與下一步
 
-**目前階段**：M5 完成，等待檢查（Linux 實測待環境準備；Docker 未實測）
+**目前階段**：M5 完成，等待檢查（Windows、Linux、Docker compose 已實測；Swarm 未實測）
 
 - [x] 架構設計定案（見 `docs/architecture.md`；DB 採 SQLite 預設 + PostgreSQL 進階）
 - [ ] macOS 支援（roadmap）
@@ -138,7 +140,7 @@ worker 依 YAML 中各 target 的 `cron` 排程掃描，並處理 `trigger_scan`
 - [x] M2：Extractor plugin 架構與 MVP 特徵、變更歷史、移動偵測
 - [x] M3：REST API 與 MCP server、Masking（masked 顯示）、分頁與結果摘要化、audit log
 - [x] M4：Plan（observe）：propose_plan、核准流程、腳本匯出
-- [x] M5：Executor（organize / full）、undo、隔離區；serve、metrics、部署檔（Windows 已實測；Linux、Docker 待實測）
+- [x] M5：Executor（organize / full）、undo、隔離區；serve、metrics、部署檔（Windows、Linux 原生 + PostgreSQL 16、Docker compose 已實測；Swarm 待實測）
 - [ ] M6：Elasticsearch adapter、LLM 摘要與 embedding
 
 ## 相關文件

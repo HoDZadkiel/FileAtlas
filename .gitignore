@@ -45,3 +45,6 @@ Thumbs.db
 desktop.ini
 .vscode/
 .idea/
+
+# 測試用假資料（scripts/make_sample_tree.py 產生）
+examples/sample-tree/

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import sys
+from datetime import time
 from pathlib import Path
 from typing import Literal
 
@@ -43,12 +44,30 @@ def default_case_sensitive() -> bool:
     return not (sys.platform == "win32" or sys.platform == "darwin")
 
 
+class FullScanPolicy(BaseModel):
+    """排程或 agent 觸發的全量掃描何時執行（人工 scan --full 不受限）。"""
+
+    min_interval_hours: float = Field(default=24, ge=0)  # 距上次全量未滿：改做增量；0 = 不限制
+    window: str | None = Field(default=None, pattern=r"^\d{2}:\d{2}-\d{2}:\d{2}$")  # worker 當地時間，可跨午夜
+
+    @field_validator("window")
+    @classmethod
+    def _valid_window(cls, v: str | None) -> str | None:
+        if v is not None:
+            start, end = (time.fromisoformat(x) for x in v.split("-"))
+            if start == end:
+                raise ValueError("window 的開始與結束不能相同")
+        return v
+
+
 class TargetConfig(BaseModel):
     """單一掃描目標。"""
 
     name: str = Field(pattern=r"^[A-Za-z0-9_.-]+$")
     root: Path
-    cron: str = "0 3 * * *"
+    cron: str = "0 3 * * *"  # 增量掃描
+    full_cron: str | None = None  # 全量掃描（重讀所有檔案內容）；None = 不排程
+    full_policy: FullScanPolicy = Field(default_factory=FullScanPolicy)
     include: list[str] = Field(default_factory=lambda: ["**"])
     exclude: list[str] = Field(default_factory=list)
     # 給定時取代預設清單；要沿用預設再加項目，請把預設值一併列出

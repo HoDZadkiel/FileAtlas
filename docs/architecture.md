@@ -39,6 +39,7 @@
 | D17 | 顯示模式 | `clear`：完整顯示。`masked`：檔名與資料夾名換成穩定假名，**保留副檔名**；標題、作者、文字摘要、路徑規則產生的標籤一併隱藏。target 在 YAML 設定 `min_display`（預設 clear），key 只能指定同等或更嚴格的模式 |
 | D18 | 核准 | `remove` 一律需要人工核准（`fileatlas plan approve`）。`mkdir`、`move`、`rename` 依 target 的 `auto_approve_organize` 設定（預設 false，也就是需要核准） |
 | D19 | 移除語意 | 移到 target 內的隔離區 `<root>/.fileatlas-quarantine/<plan_id>/`（同磁碟搬移，瞬間完成），保留 30 天（可設定）可還原；清除只能由人執行 `fileatlas quarantine purge`。隔離區永遠排除在掃描之外 |
+| D20 | 掃描模式 | 增量與全量混合。兩者都會走完整棵目錄樹比對 metadata；**增量**（`cron`，預設每天）只重讀新增、大小或 mtime 有變、或擷取設定改過的檔案；**全量**（`full_cron`，預設不排程；或 `fileatlas scan --full`）重讀所有檔案內容，hash 改變但大小與 mtime 沒變的檔案記為 modified，並記一筆 `content_changed` 錯誤（被保留 mtime 的工具改寫，或位元損壞）。擷取設定改變時 hash 不可比較，不做此判定。全量涵蓋增量：要求全量時，排隊中的增量直接升級。**觸發只負責排程，執行與否由 worker 依 target 的 `full_policy` 決定**（agent 的 `trigger_scan(full=true)` 與 `full_cron` 都適用）：距上次成功的全量未滿 `min_interval_hours`（預設 24）時改做增量；不在 `window`（如 `01:00-06:00`，worker 當地時間，可跨午夜）內時狀態改為 `deferred`，時段開始後才執行，期間增量照常進行。人工 `fileatlas scan --full` 不受策略限制。Pillow 讀不了的 SVG、HEIC／HEIF 不送進 `image` 擷取器 |
 
 ## 3. 分層與部件職責
 
@@ -93,6 +94,8 @@
 
 Extractor plugin（MVP；基本 metadata 由 Walker 直接寫入 entries，不另設 plugin）：`mime`（puremagic，容器格式或低信心時改用副檔名）、`hash`（xxhash／hashlib）、`text`（charset-normalizer：編碼、行數、選用摘要）、`image`（Pillow：解析度、EXIF 拍攝時間）、`pdf`（pypdf：頁數、標題、作者）、`office`（zipfile 讀 docProps，舊格式用 olefile）。M6 預留：`llm_summary`、`embedding`。
 
+Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=magic`）時，`text`／`image`／`pdf`／`office` 只看 mime，不看副檔名（例如內容是 mp4 的 `.jpg` 不會跑 `image`）；內容判斷不出或信心不足時才退回副檔名。
+
 ### 3.4 儲存層
 
 - Repository 介面：`TargetRepo`、`RunRepo`、`ErrorRepo`、`EntryRepo`、`TagRepo`、`HistoryRepo`、`FeatureRepo`、`PlanRepo`、`QuarantineRepo`、`ApiKeyRepo`、`AuditRepo`，以及 `SearchBackend`（search / aggregate）。
@@ -143,7 +146,7 @@ Extractor plugin（MVP；基本 metadata 由 Walker 直接寫入 entries，不�
 | `propose_plan` | 任何 | 提交 Plan（操作清單、標題、理由）。observe 模式下存成建議（suggested）；超出模式的操作整份拒絕 |
 | `get_plan` | 任何 | 查詢 Plan 狀態與各操作的結果（只能看自己這把 key 提交的） |
 | `list_plans` | 任何 | 列出自己提交過的 Plan |
-| `trigger_scan` | `can_trigger_scan` | 把手動掃描放入佇列 |
+| `trigger_scan` | `can_trigger_scan` | 把掃描放入佇列；`full=true` 請求全量，依 `full_policy` 執行、延後或改做增量（D20） |
 
 M3 實作細節：
 - 入口統一為 `AtlasService.invoke(tool, api_key, interface, **params)`：驗證 → 參數綁定檢查 → 執行 → 估 token → 寫 audit（拒絕的請求也寫）。REST、MCP 只做轉接。
@@ -164,7 +167,7 @@ Plan 的操作格式與規則（M4 實作）：
 - 新名稱必須三平台都合法：不得含 `<>:"/\|?*` 與控制字元、不能是 `.`、`..`、Windows 保留名（CON、NUL、COM1 等），不能以 `.` 或空白結尾，UTF-8 長度不超過 255 bytes。
 - rename：clear 模式可以直接給新名稱；masked 模式只能用樣板。樣板變數有 `{name}`（原檔名，不含副檔名）、`{ext}`（含點）、`{seq}`（同一份 Plan 內第幾個用樣板的改名，可寫 `{seq:03d}`）、`{mtime:%Y-%m-%d}`、`{exif_date:...}`、`{parent}`，由伺服器代入真實值。缺少資料（例如沒有 EXIF）時拒絕。masked 模式的回應中不會出現樣板代入後的結果。
 - 任何一個操作不合法，整份 Plan 都不會建立，錯誤訊息會指出是第幾個操作。
-- 腳本匯出（`fileatlas plan export`，只限 suggested）：PowerShell 使用 .NET 的 File / Directory API；sh 使用 POSIX 指令（支援 GNU 與 BSD stat）。每一步都會先確認來源與目的地：檔案比對大小與 mtime（shell 無法計算 xxh3），資料夾只檢查存在；目的地已存在就停止。只改大小寫的改名以暫存名稱分兩步完成。路徑一律以單引號字串輸出並跳脫；agent 提供的標題與理由只出現在已移除換行的單行註解中。ps1 以 UTF-8 BOM 輸出，讓 Windows PowerShell 5.1 能正確讀取。
+- 腳本匯出（`fileatlas plan export`，只限 suggested）：PowerShell 使用 .NET 的 File / Directory API；sh 使用 POSIX 指令（支援 GNU 與 BSD stat）。每一步都會先確認來源與目的地：檔案比對大小與 mtime（shell 無法計算 xxh3），資料夾只檢查存在；目的地已存在就停止。只改大小寫的改名以暫存名稱分兩步完成。路徑一律以單引號字串輸出並跳脫；agent 提供的標題與理由只出現在已移除換行的單行註解中。ps1 以 UTF-8 BOM 輸出，讓 Windows PowerShell 5.1 能正確讀取。`--root <路徑>` 以指定路徑取代 target 根目錄（例如在容器內匯出、到主機上執行）：必須是該腳本格式的絕對路徑（ps1 為含磁碟機或 UNC 的 Windows 路徑，sh 為 POSIX 路徑），腳本開頭會註明已取代。
 - 核准（`fileatlas plan approve`，只限 pending_approval）：先與目前索引比對前置條件，不一致就拒絕核准。
 
 Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式下只能用樣板（細節見上）。
@@ -173,7 +176,7 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
 
 ### 6.1 掃描流程（scan run）
 
-1. Scheduler 依 cron 觸發，或輪詢到 `queued` run。
+1. Scheduler 依 `cron`（增量）或 `full_cron`（全量）觸發，或輪詢到 `queued` run（模式記在 `scan_runs.mode`，見 D20）。
 2. 取得 target 鎖。如果已有 run 或 Plan 在執行，記錄為 `skipped` 後結束。
 3. 檢查根目錄是否存在且非空。失敗時 run 記為 `failed`，**不做任何刪除**。（因此空的資料夾無法作為 target 掃描，這是刻意的取捨。）
 4. 建立 `scan_run`，狀態設為 `running`。
@@ -189,7 +192,7 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
    - DB 有但磁碟上沒有：**刪除候選**（先暫存）。
    - kind 改變：視為刪除加新增。
    - lstat 時檔案已消失：計入 vanished，不算錯誤。
-8. 新增與修改的檔案送進 Extractor Pipeline（MIME → hash → 依類型的 plugin）。敏感檔與雲端檔只記 metadata。
+8. 新增與修改的檔案送進 Extractor Pipeline（MIME → hash → 依類型的 plugin）；全量掃描時所有檔案都送進去，hash 改變但大小與 mtime 沒變的記為 modified。敏感檔與雲端檔只記 metadata。
 9. 每 N 個目錄批次寫入並 commit 一次（刪除留到最後）。
 10. mtime 落在「掃描開始時間減時間精度」之後的檔案，標記 `needs_recheck`，下一輪強制重新擷取。
 11. 全部目錄走完、待擷取的檔案都處理完後，進行移動配對（`surveyor/moves.py`，純邏輯）。配對在安全閥之前執行，所以「大規模整理資料夾」不會被誤判成大量刪除：
@@ -242,9 +245,10 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
 ### 6.4 手動觸發掃描
 
 1. 透過 CLI `fileatlas scan <target>`、REST `POST /targets/{name}/scan`，或 MCP `trigger_scan`（需要 `can_trigger_scan`）。
-2. AdminService 在 `scan_runs` 插入一筆 `queued`（trigger=manual）並寫 audit。
-3. Scheduler 輪詢到這筆 run 後接手，進入 6.1 的第 2 步。
-4. 拆分部署時，API 與 worker 只透過 DB 佇列溝通，彼此不直接呼叫。
+2. AdminService 在 `scan_runs` 插入一筆 `queued`（trigger=manual）並寫 audit；已有可涵蓋的排程就回傳那筆。`full=true` 時回應附上 `policy` 說明。
+3. Scheduler 每次輪詢先處理全量請求的策略（D20）：符合就維持 `queued`；不在時段內改為 `deferred`；距上次全量太近則改做增量（若已有增量排隊，這筆標為 `skipped`）。
+4. 接手 `queued` 的 run，進入 6.1 的第 2 步。CLI `fileatlas scan` 則是立即同步執行，不經佇列也不受策略限制。
+5. 拆分部署時，API 與 worker 只透過 DB 佇列溝通，彼此不直接呼叫。
 
 ### 6.5 放行 suspicious run
 

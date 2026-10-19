@@ -85,8 +85,8 @@ class Atlas:
         with self.sf() as s:
             sync_targets(s, self.settings)
 
-    def scan(self) -> ScanRun:
-        run_id = ScanRunner(self.sf, self.settings).run("t")
+    def scan(self, full: bool = False) -> ScanRun:
+        run_id = ScanRunner(self.sf, self.settings).run("t", full=full)
         with self.sf() as s:
             return s.get(ScanRun, run_id)
 
