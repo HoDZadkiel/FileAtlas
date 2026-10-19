@@ -297,8 +297,11 @@ def test_sh_script_with_replaced_root_runs_elsewhere(messy, tmp_path):
     atlas, root, plan_id = messy
     elsewhere = tmp_path / "host view"
     shutil.copytree(root, elsewhere, copy_function=shutil.copy2)
+    target = elsewhere.as_posix()
+    if sys.platform == "win32":  # Git for Windows 的 sh 以 /c/... 表示 C:/...；--root 對 sh 必須是 POSIX 絕對路徑
+        target = "/" + target[0].lower() + target[2:]
     with atlas.sf() as s:
-        text = export_script(s, plan_id, "sh", str(elsewhere) + "/")
+        text = export_script(s, plan_id, "sh", target + "/")
     assert str(root) + "/" not in text.decode("utf-8")
     script = tmp_path / "plan.sh"
     script.write_bytes(text)
