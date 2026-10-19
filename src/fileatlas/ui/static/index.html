@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>FileAtlas</title>
+<link rel="stylesheet" href="static/app.css">
+<script src="static/app.js" defer></script>
+</head>
+<body>
+<div id="login" class="login" hidden>
+  <form id="login-form" class="card login-card">
+    <div class="brand">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15"/><path d="M15 6v15"/></svg>
+      <span class="brand-name">FileAtlas</span>
+      <span class="chip chip-mute">唯讀</span>
+    </div>
+    <div class="field">
+      <label for="username">帳號</label>
+      <input id="username" name="username" type="text" autocomplete="username" required>
+    </div>
+    <div class="field">
+      <label for="password">密碼</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+    </div>
+    <p id="login-error" class="error" role="alert" hidden></p>
+    <button class="btn" type="submit">登入</button>
+    <p class="hint">帳號由管理員在主機上建立（<code>fileatlas user add</code>）。閒置一段時間會自動登出。</p>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <header class="topbar">
+    <a class="brand" href="#/browse">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15"/><path d="M15 6v15"/></svg>
+      <span class="brand-name">FileAtlas</span>
+    </a>
+    <div class="field field-inline">
+      <label for="target">Target</label>
+      <select id="target"></select>
+    </div>
+    <div class="spacer"></div>
+    <span id="masked-chip" class="chip chip-warn" hidden>masked 模式：名稱皆為假名</span>
+    <span class="chip chip-mute">唯讀</span>
+    <span class="who">使用者：<span id="who" class="mono"></span></span>
+    <button id="logout" class="btn btn-ghost" type="button">登出</button>
+  </header>
+  <div class="layout">
+    <nav class="sidenav" aria-label="主選單">
+      <a href="#/browse" data-view="browse">瀏覽</a>
+      <a href="#/search" data-view="search">搜尋</a>
+      <a href="#/dups" data-view="dups">重複檔</a>
+      <a href="#/changes" data-view="changes">變更歷史</a>
+      <a href="#/stats" data-view="stats">統計與掃描</a>
+      <a href="#/plans" data-view="plans">Plan</a>
+      <p class="sidenote">提出 Plan、核准、還原、purge 都不在網頁上：核准只能在主機的 CLI 執行。</p>
+    </nav>
+    <main id="main" class="main" tabindex="-1"></main>
+  </div>
+</div>
+</body>
+</html>

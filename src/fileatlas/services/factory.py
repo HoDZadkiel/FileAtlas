@@ -24,4 +24,4 @@ def build_sessions(settings: Settings) -> sessionmaker[Session]:
 
 def build_service(settings: Settings, sf: sessionmaker[Session] | None = None) -> AtlasService:
     secret = settings.mask_secret.get_secret_value() if settings.mask_secret else None
-    return AtlasService(sf or build_sessions(settings), Masker(load_mask_secret(secret)))
+    return AtlasService(sf or build_sessions(settings), Masker(load_mask_secret(secret)), settings.web)

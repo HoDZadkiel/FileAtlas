@@ -29,13 +29,14 @@ def _hash(plaintext: str) -> str:
 
 @dataclass(frozen=True, slots=True)
 class AuthContext:
-    key_id: int
+    key_id: int | None  # 網頁帳號登入時為 None
     caller: str
     interface: str
     allowed_targets: frozenset[str] | None  # None = 全部
     op_mode: str
     display_mode: str
     can_trigger_scan: bool
+    web_user_id: int | None = None  # 網頁帳號（M8）登入時才有
 
     def can_access(self, target_name: str) -> bool:
         return self.allowed_targets is None or target_name in self.allowed_targets
