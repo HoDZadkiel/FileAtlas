@@ -51,11 +51,12 @@ def create_app(svc: AtlasService) -> FastAPI:
                      mime_prefix: str | None = None, min_size: int | None = None, max_size: int | None = None,
                      modified_after: str | None = None, modified_before: str | None = None,
                      path: str | None = None, kind: str = "file", sort: str = "path", order: str = "asc",
-                     limit: int = 50, cursor: str | None = None) -> dict:
+                     limit: int = 50, cursor: str | None = None, tag: str | None = None,
+                     text: str | None = None) -> dict:
         return run("search_files", creds, target=target, name_contains=name_contains, ext=ext,
                    mime_prefix=mime_prefix, min_size=min_size, max_size=max_size,
                    modified_after=modified_after, modified_before=modified_before, path=path, kind=kind,
-                   sort=sort, order=order, limit=limit, cursor=cursor)
+                   sort=sort, order=order, limit=limit, cursor=cursor, tag=tag, text=text)
 
     @app.get("/targets/{target}/file", tags=["query"])
     def get_file_info(creds: Creds, target: str, path: str | None = None, id: int | None = None) -> dict:  # noqa: A002

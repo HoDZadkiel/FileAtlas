@@ -105,7 +105,8 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 - Repository 介面：`TargetRepo`、`RunRepo`、`ErrorRepo`、`EntryRepo`、`TagRepo`、`HistoryRepo`、`FeatureRepo`、`PlanRepo`、`QuarantineRepo`、`ApiKeyRepo`、`AuditRepo`，以及 `SearchBackend`（search / aggregate）。
 - 核心 schema 禁止使用 PG 專屬型別：不用陣列（tags 用獨立的 `entry_tags` 表）、用 JSON 不用 JSONB 語法、不用分割資料表、不依賴 advisory lock。
 - PG 專屬的優化只放在 PG adapter 與 PG 專用的 migration：GIN、`text_pattern_ops`、依月分割、LISTEN/NOTIFY。
-- SQLite：WAL 模式。檔名搜尋目前以 `LIKE` 實作；FTS5（trigram）全文索引在 M6a 實作（D21）。預設路徑為 `platformdirs.user_data_dir("fileatlas")/fileatlas.db`。
+- SQLite：WAL 模式。檔名與內文搜尋用 FTS5（trigram）全文索引（D21）。
+- 全文索引（SQLite 的 `entry_fts` 虛擬表與觸發器、PG 的 `pg_trgm` GIN 索引）不寫在 migration 裡，而是由 `store/search.py` 的 `ensure_search_index()` 在每次 `db migrate` 結束時建立或補齊（冪等）：SQLite 的 batch migration 會重建資料表並丟掉觸發器。建不起來時（SQLite 沒有 FTS5 trigram、PG 沒有建立擴充的權限）搜尋退回 `LIKE`，結果相同只是比較慢。預設路徑為 `platformdirs.user_data_dir("fileatlas")/fileatlas.db`。
 - 互斥（M1 實作）：以 `scan_runs.status='running'` 判斷同一 target 是否有 run 在執行；超過 24 小時仍為 running 視為行程中斷，改標 failed 以釋放。前提是同一時間只有一個 worker（D1 的部署方式）；多 worker 時需再加 PG advisory lock 或檔案鎖。
 - M1 起兩個後端共用同一份 SQLAlchemy 實作（`store/models.py` 只用共通型別）；需要 PG 專屬優化時才拆出 adapter，不預先建立空殼抽象層。
 - Alembic：SQLite 使用 batch mode；兩個後端共用同一條 migration 線，方言差異在 migration 內分支處理。
@@ -127,8 +128,8 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 | `scan_pending_deletions` | 被安全閥擋下、等待 `runs approve` 的刪除候選（只存最上層項目） | run_id, entry_id, rel_path |
 | `scan_errors` | 單檔或單目錄錯誤 | run_id, rel_path, error_type(permission/encoding/vanished/io/too_long/extractor), message |
 | `entries` | 目前狀態 | target_id, parent_id, kind, rel_path(`/` 分隔、NFC), name, name_raw, ext, depth, size, mtime_ns, ctime_ns, birthtime, inode, device, owner(NULL on Win), mode, win_attrs, mime, hash_xx, hash_sha256, hash_partial, is_sensitive, is_placeholder, needs_recheck, extract_sig, subtree_size/files/dirs |
-| `entry_tags` | 標籤（M6a 規則產生；M6b 加上 LLM 產生）——**M6a 建立** | entry_id, tag, source(rule/llm) |
-| `entry_text` | 內文純文字（D22），只供索引與 LLM 使用——**M6a 建立** | entry_id, text, chars, truncated, content_hash, extracted_at |
+| `entry_tags` | 標籤：規則產生（M6a）、LLM 產生（M6b） | entry_id, tag, source（`type`：依副檔名或 mime，masked 可回傳；`path`：依路徑，masked 不回傳；`llm`） |
+| `entry_text` | 內文純文字（D22），只供索引與 LLM 使用，任何 API／MCP 都不回傳 | entry_id, text, chars, truncated, extracted_at |
 | `entry_vectors` | embedding（D24）——**M6c 建立**；SQLite 為 vec0 虛擬表，PG 為 `vector` 欄位 | entry_id, chunk, model, embedding |
 | `entry_history` | 變動歷史 | entry_id, run_id, plan_id, change_type(added/modified/deleted/moved/meta_changed/quarantined/restored), old/new path、size、mtime、hash, move_method(inode/hash/parent/executor), via_parent_move |
 | `features` | extractor 產出 | entry_id, extractor, extractor_version, data(JSON), error |
@@ -161,7 +162,7 @@ M3 實作細節：
 - 無權限的 target 與不存在的 target 一律回 NotFound，避免被用來探測有哪些 target。
 - masked 額外規則：依名稱或路徑排序自動改成依 id，避免洩漏真實名稱的相對順序；`get_scan_status` 不回傳 notes 與錯誤訊息（可能含路徑）；特徵採白名單，未列出的第三方 extractor 整個不回傳；已刪除項目只回傳自己的假名。
 - 假名密鑰：環境變數 `FILEATLAS_MASK_SECRET`，未設定時自動產生並存於使用者資料目錄的 `mask_secret`。換密鑰會讓所有假名改變。
-- 標籤（entry_tags 與依標籤搜尋）在 M6a 實作，見 §9。
+- `search_files` 的 `tag` 依標籤篩選（masked 只能用 `type` 標籤）、`text` 依內文篩選（masked 不可用，結果不含內文片段）；`get_file_info` 回傳 `tags`（masked 只有 `type` 標籤）。
 - `trigger_scan` 只把 run 放進佇列（`queued`），由 M5 的 Scheduler 接手；在那之前請用 `fileatlas scan` 立即掃描。
 - REST 端點：`GET /healthz`、`GET /targets`、`GET /targets/{t}/tree|files|file|duplicates|changes|stats|scan-status`、`POST /targets/{t}/scan`。
 
@@ -351,20 +352,22 @@ FileAtlas/
 
 ### 9.1 共通規則
 
-- **masked 模式**：不得依內文、標籤文字或語意搜尋（搜尋結果本身就會洩漏內容）；不回傳摘要與 LLM 標籤；只依副檔名或 mime 產生的規則標籤可以回傳（副檔名本來就保留），依路徑產生的規則標籤不回傳（D17）。
-- **敏感檔、雲端佔位檔**：不擷取內文、不送 LLM、不建 embedding，也不能被內文搜尋命中。
+- **masked 模式**：不得依內文或語意搜尋（搜尋結果本身就會洩漏內容）；不回傳摘要；標籤只回傳、也只能搜尋 `type` 來源（依副檔名或 mime 產生，副檔名本來就保留），`path` 與 `llm` 來源不回傳（D17）。
+- **敏感檔**：不擷取內文、不送 LLM、不建 embedding，也不能被內文搜尋命中；變成敏感檔時一併清除既有內文。
+- **雲端佔位檔**：不讀取內容；檔案仍在本機時擷取的內文與其他特徵一樣保留（D7）。
 - **不回傳內容**：`entry_text` 只供內部使用；全文與語意搜尋只回傳命中的項目與分數，不回傳片段。
 - **費用與負載**：LLM 與 embedding 都在掃描後由 worker 排程，有每輪處理上限，只處理內容 hash 或設定改變的檔案；全量掃描（D20）不會讓它們重跑。
 - **可觀測性**：metrics 加上 LLM／embedding 的呼叫數、失敗數、token 數；每次呼叫寫入 log，不寫內文。
 
-### 9.2 M6a：標籤、內文擷取、全文搜尋
+### 9.2 M6a：標籤、內文擷取、全文搜尋（已實作）
 
-- `entry_tags`：YAML 的 `tag_rules`（依 glob、副檔名、mime 產生標籤）；掃描時套用，規則改變時重算。
+- `entry_tags`：target 的 `tag_rules`，每條規則有 `tag` 與 `ext`／`mime`（可用 `*`）／`glob` 其中至少一項；欄位之間為「且」，同一欄位的多個值為「或」。含 `glob` 的規則產生 `path` 標籤，其餘產生 `type` 標籤。每次掃描、Executor 執行或 undo、`index rebuild` 之後重算（不動 `llm` 標籤），所以規則改變會在下一次掃描生效。
 - `content` 擷取器 → `entry_text`：txt／md 等文字檔（沿用 charset-normalizer）、PDF（`pypdf.extract_text`）、OOXML（解析 document／sheet／slide 的 XML）；舊版 OLE 格式不支援。
 - 全文索引：SQLite 為 FTS5 trigram 虛擬表（同時索引檔名），PG 為 `pg_trgm` GIN 索引；方言差異在 migration 內分支處理。
 - `search_files` 新增參數：`tag`、`text`（內文，只限 clear 模式）；`name_contains` 改走索引。
-- `get_file_info` 回傳標籤；CLI 新增 `fileatlas index rebuild <target>`。
-- 一併修正：架構文件原本寫 SQLite 用 FTS5 搜尋檔名，實際是 `LIKE`。
+- `get_file_info` 回傳標籤；CLI 新增 `fileatlas index rebuild [target]`：重算標籤並重建全文索引，不重讀檔案（要重新擷取內文用 `scan --full`）。
+- 開關 `content_index` 會改變擷取簽章，下次掃描時全部檔案重新擷取（開啟時補上內文，關閉時清除）。
+- 已知限制：charset-normalizer 可能把很短的 Big5 文字判成其他編碼，這時內文會是亂碼。
 
 ### 9.3 M6b：LLM 摘要與標籤
 

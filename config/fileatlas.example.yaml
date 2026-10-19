@@ -28,6 +28,12 @@ targets:
     hash_sha256: false             # 預設只算 xxh3-128
     partial_hash_threshold_mib: 256  # 超過此大小只 hash 頭 / 中 / 尾，重複檔結果會標 partial
     text_snippet: false            # 文字檔摘要預設關閉
+    content_index: true            # 擷取 txt / md / PDF / docx / xlsx / pptx 內文供全文搜尋；內文不會回傳給 agent
+    tag_rules:                     # 欄位之間為「且」、同欄位多值為「或」；含 glob 的標籤在 masked 模式不顯示
+      - {tag: 照片, mime: ["image/*"]}
+      - {tag: 影片, mime: ["video/*"]}
+      - {tag: 文件, ext: [pdf, docx, xlsx, pptx]}
+      - {tag: 精選, glob: ["**/精選/**"]}
     max_mode: organize             # 這個 target 最高允許的操作模式
     min_display: clear
     auto_approve_organize: false

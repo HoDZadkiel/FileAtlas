@@ -181,6 +181,30 @@ class Feature(Base):
     extracted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class EntryTag(Base):
+    """標籤。source：type（依副檔名 / mime，masked 也可回傳）、path（依路徑，masked 不回傳）、llm（M6b）。"""
+
+    __tablename__ = "entry_tags"
+
+    entry_id: Mapped[int] = mapped_column(ForeignKey("entries.id", ondelete="CASCADE"), primary_key=True)
+    tag: Mapped[str] = mapped_column(String(64), primary_key=True)
+    source: Mapped[str] = mapped_column(String(8), primary_key=True)
+
+    __table_args__ = (Index("ix_entry_tags_tag", "tag"),)
+
+
+class EntryText(Base):
+    """content extractor 擷取的內文純文字。只供全文索引 / LLM / embedding 使用，任何 API / MCP 都不回傳。"""
+
+    __tablename__ = "entry_text"
+
+    entry_id: Mapped[int] = mapped_column(ForeignKey("entries.id", ondelete="CASCADE"), primary_key=True)
+    text: Mapped[str] = mapped_column(Text)
+    chars: Mapped[int] = mapped_column(Integer)
+    truncated: Mapped[bool] = mapped_column(Boolean, default=False)
+    extracted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class ApiKey(Base):
     """API key：只存 prefix 與 SHA-256（key 本身為 256-bit 隨機值，不需要慢雜湊）。"""
 

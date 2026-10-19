@@ -8,9 +8,11 @@ from alembic import command
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from sqlalchemy import Engine, create_engine, event
+from sqlalchemy import Engine, create_engine, event, inspect
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
+
+from fileatlas.store.search import ensure_search_index
 
 
 def create_db_engine(url: str) -> Engine:
@@ -54,6 +56,13 @@ def alembic_config(url: str) -> Config:
 def upgrade(url: str, revision: str = "head") -> None:
     create_db_engine(url).dispose()  # 確保 SQLite 目錄存在
     command.upgrade(alembic_config(url), revision)
+    engine = create_db_engine(url)
+    try:
+        with engine.begin() as conn:
+            if inspect(conn).has_table("entry_text"):  # 0007 之後才有全文索引
+                ensure_search_index(conn)
+    finally:
+        engine.dispose()
 
 
 def migration_status(engine: Engine, url: str) -> tuple[str | None, str | None]:

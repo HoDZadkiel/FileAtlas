@@ -25,6 +25,7 @@ from fileatlas.services.plans import ALLOWED_OPS
 from fileatlas.store.models import Entry, EntryHistory, Plan, PlanOp, QuarantineItem, ScanRun, ScanTarget, utcnow
 from fileatlas.surveyor.rules import Rules
 from fileatlas.surveyor.runner import delete_subtrees, recompute_aggregates
+from fileatlas.surveyor.tags import recompute_rule_tags
 
 EXECUTABLE_MODES = {"organize", "full"}
 
@@ -109,6 +110,7 @@ class Executor:
             plan.status = "succeeded" if not failed else ("partially_done" if done else "failed")
             plan.executed_at = utcnow()
             recompute_aggregates(s, target.id)
+            recompute_rule_tags(s, target.id, ctx.cfg)  # 搬移或改名可能改變依路徑的標籤
             s.commit()
             return plan.status
 
@@ -153,6 +155,7 @@ class Executor:
             plan.status = "partially_done" if failed else "undone"
             plan.notes = (plan.notes or "") + ("｜undo 中途失敗" if failed else "｜已 undo")
             recompute_aggregates(s, target.id)
+            recompute_rule_tags(s, target.id, ctx.cfg)  # 搬移或改名可能改變依路徑的標籤
             s.commit()
             status = plan.status
         if restored_any:

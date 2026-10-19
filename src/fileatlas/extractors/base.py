@@ -5,6 +5,8 @@
 - 只能透過傳入的 BoundedReader 讀檔，不得自行開檔或寫入任何檔案
 - extract() 拋出的例外會被記錄成該 extractor 的錯誤，不影響其他 extractor 與整體掃描
 - 只有 ENTRY_FIELDS 內的欄位會寫回 entries，其餘一律放 data（存進 features）
+- 內文純文字放 text（存進 entry_text，只供索引使用，任何 API / MCP 都不回傳）
+- 有 option 屬性的 extractor 只在 ExtractOptions 該欄位為真時啟用（例如 content 需要 content_index）
 """
 
 from __future__ import annotations
@@ -42,6 +44,7 @@ class ExtractOptions:
     partial_hash_chunk: int = 4 * MIB
     text_snippet: bool = False
     text_snippet_chars: int = 200
+    content_index: bool = False
 
     @classmethod
     def from_target(cls, t: TargetConfig) -> ExtractOptions:
@@ -51,6 +54,7 @@ class ExtractOptions:
             partial_hash_chunk=t.partial_hash_chunk_mib * MIB,
             text_snippet=t.text_snippet,
             text_snippet_chars=t.text_snippet_chars,
+            content_index=t.content_index,
         )
 
 
@@ -58,6 +62,7 @@ class ExtractOptions:
 class ExtractResult:
     data: dict | None = None
     fields: dict = field(default_factory=dict)
+    text: str | None = None
 
 
 @runtime_checkable

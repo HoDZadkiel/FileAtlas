@@ -102,13 +102,18 @@ def create_mcp(svc: AtlasService) -> FastMCP:
         order: Literal["asc", "desc"] = "asc",
         limit: Annotated[int, Field(ge=1, le=200)] = 50,
         cursor: Cursor = None,
+        tag: Annotated[str | None, Field(description="標籤（get_file_info 的 tags）；masked 模式只能用依副檔名或類型產生的標籤")] = None,
+        text: Annotated[str | None, Field(description=(
+            "內文包含（不分大小寫），只搜尋 target 開啟內文索引的檔案；結果不含內文片段；masked 模式不可用"
+        ))] = None,
     ) -> dict:
         """依條件搜尋檔案或資料夾，結果分頁並附 total（符合條件的總數）。
-        常見用法：找大檔（sort=size, order=desc）、找某類型（ext / mime_prefix）、找某段時間修改過的檔案。"""
+        常見用法：找大檔（sort=size, order=desc）、找某類型（ext / mime_prefix / tag）、找某段時間修改過的檔案、
+        依內文關鍵字找文件（text）。"""
         return await run("search_files", target=target, name_contains=name_contains, ext=ext,
                          mime_prefix=mime_prefix, min_size=min_size, max_size=max_size,
                          modified_after=modified_after, modified_before=modified_before, path=path,
-                         kind=kind, sort=sort, order=order, limit=limit, cursor=cursor)
+                         kind=kind, sort=sort, order=order, limit=limit, cursor=cursor, tag=tag, text=text)
 
     @mcp.tool(annotations=read_only)
     async def get_file_info(

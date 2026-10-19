@@ -20,6 +20,7 @@ from fileatlas.extractors.reader import BoundedReader, ReadLimitExceeded
 from fileatlas.extractors.registry import builtin_extractors, signature
 from fileatlas.platform.fs import open_readonly, to_os_path
 from fileatlas.platform.names import split_ext
+from tests import doc_samples
 
 OPTS = ExtractOptions()
 
@@ -306,3 +307,70 @@ def test_signature_changes_with_version_or_options():
     bumped.version = 2
     assert signature([e if e.name != "text" else bumped for e in exts], OPTS) != base
     assert signature(builtin_extractors(), OPTS) == base
+
+
+# ---- 內文（content）-------------------------------------------------------
+
+CONTENT = ExtractOptions(content_index=True)
+
+
+def _content(path: Path):
+    res, feats = extract(path, CONTENT)
+    return res, feats["content"]
+
+
+def test_content_extracts_plain_text_in_detected_encoding(tmp_path):
+    p = tmp_path / "notes.txt"
+    p.write_bytes("第一行  有\t空白\r\n\r\n\r\n第二行：季度營收報告".encode("big5"))
+    res, f = _content(p)
+    assert res.text == "第一行 有 空白\n\n第二行：季度營收報告"
+    assert f.data == {"format": "text", "chars": len(res.text), "truncated": False}
+
+
+@pytest.mark.parametrize(("maker", "name", "kind"), [
+    (lambda p: doc_samples.docx(p, "專案計畫", "預算 Budget"), "a.docx", "docx"),
+    (lambda p: doc_samples.xlsx(p, "專案計畫", "預算 Budget"), "a.xlsx", "xlsx"),
+    (lambda p: doc_samples.pptx(p, "專案計畫", "預算 Budget"), "a.pptx", "pptx"),
+])
+def test_content_extracts_ooxml_text(tmp_path, maker, name, kind):
+    p = maker(tmp_path / name)
+    res, f = _content(p)
+    assert res.text == "專案計畫\n預算 Budget" and f.data["format"] == kind
+
+
+def test_content_orders_slides_numerically(tmp_path):
+    p = doc_samples.pptx(tmp_path / "deck.pptx", "one", "two", "three")  # slide1, slide2, slide10
+    assert _content(p)[0].text == "one\ntwo\nthree"
+
+
+def test_content_extracts_pdf_text(tmp_path):
+    p = doc_samples.pdf_with_text(tmp_path / "r.pdf", "Quarterly revenue report")
+    res, f = _content(p)
+    assert "Quarterly revenue report" in res.text and f.data["format"] == "pdf"
+
+
+def test_content_is_capped_and_marked_truncated(tmp_path):
+    p = tmp_path / "big.txt"
+    p.write_text("x" * 100_000, encoding="ascii")
+    res, f = _content(p)
+    assert len(res.text) == 64 * 1024 and f.data["truncated"] is True and f.data["chars"] == 64 * 1024
+
+
+def test_content_skips_formats_it_cannot_read(tmp_path):
+    img = tmp_path / "a.png"
+    Image.new("RGB", (2, 2)).save(img)
+    _, feats = extract(img, CONTENT)
+    assert "content" not in feats
+    ole = tmp_path / "old.doc"
+    ole.write_bytes(bytes.fromhex("D0CF11E0A1B11AE1") + b"\x00" * 600)
+    _, feats = extract(ole, CONTENT)
+    assert "content" not in feats  # 舊版 OLE 格式不支援
+
+
+def test_content_extractor_runs_only_when_enabled():
+    from fileatlas.extractors.registry import active_extractors
+
+    def names(opts):
+        return {e.name for e in active_extractors(builtin_extractors(), opts)}
+
+    assert "content" not in names(OPTS) and "content" in names(CONTENT)

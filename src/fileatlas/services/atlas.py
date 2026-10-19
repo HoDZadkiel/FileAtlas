@@ -38,12 +38,14 @@ from fileatlas.store.models import (
     AuditLog,
     Entry,
     EntryHistory,
+    EntryTag,
     Feature,
     Plan,
     ScanError,
     ScanRun,
     ScanTarget,
 )
+from fileatlas.store import search
 from fileatlas.surveyor.queue import describe, enqueue
 
 AUDIT_PARAM_MAX = 2000  # audit 中單一參數值的最大長度
@@ -288,10 +290,13 @@ class AtlasService:
                       mime_prefix: str | None = None, min_size: int | None = None, max_size: int | None = None,
                       modified_after: str | None = None, modified_before: str | None = None,
                       path: str | None = None, kind: str = "file", sort: str = "path", order: str = "asc",
-                      limit: int = 50, cursor: str | None = None) -> dict:
+                      limit: int = 50, cursor: str | None = None, tag: str | None = None,
+                      text: str | None = None) -> dict:
         acc = self._target(c, target)
         if acc.masked and name_contains:
             raise BadRequest("masked 模式不支援依檔名搜尋")
+        if acc.masked and text:
+            raise BadRequest("masked 模式不支援依內文搜尋")
         if acc.masked and sort in ("name", "path"):
             sort = "id"  # 依真實名稱排序會洩漏名稱的相對順序
         if kind not in ("file", "dir", "any"):
@@ -310,7 +315,12 @@ class AtlasService:
         if kind != "any":
             conds.append(Entry.kind == kind)
         if name_contains:
-            conds.append(func.lower(Entry.name).contains(name_contains.lower(), autoescape=True))
+            conds.append(search.name_contains(c.s, name_contains))
+        if text:
+            conds.append(search.text_contains(c.s, text))
+        if tag:
+            conds.append(Entry.id.in_(select(EntryTag.entry_id).where(
+                EntryTag.tag == tag, EntryTag.source.in_(self._tag_sources(acc)))))
         if ext:
             conds.append(Entry.ext == ext.lower().lstrip("."))
         if mime_prefix:
@@ -350,6 +360,11 @@ class AtlasService:
             "count": len(rows), "total": total, "next_cursor": next_cursor,
         }
 
+    @staticmethod
+    def _tag_sources(acc: TargetAccess) -> tuple[str, ...]:
+        # masked 只回傳依副檔名 / mime 產生的標籤；依路徑與 LLM 產生的標籤會洩漏名稱或內容
+        return ("type",) if acc.masked else ("type", "path", "llm")
+
     def _get_file_info(self, c: _Call, target: str, path: str | None = None, id: int | None = None) -> dict:  # noqa: A002
         acc = self._target(c, target)
         if path is None and id is None:
@@ -363,6 +378,8 @@ class AtlasService:
             needs_recheck=e.needs_recheck,
         )
         if e.kind == "file":
+            info["tags"] = sorted(set(c.s.scalars(select(EntryTag.tag).where(
+                EntryTag.entry_id == e.id, EntryTag.source.in_(self._tag_sources(acc))))))
             info["hash"] = {"xxh3_128": e.hash_xx, "sha256": e.hash_sha256, "partial": e.hash_partial}
             feats = {f.extractor: f.data for f in c.s.scalars(select(Feature).where(Feature.entry_id == e.id))}
             info["features"] = filter_features(feats) if acc.masked else feats

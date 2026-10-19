@@ -42,3 +42,19 @@ def test_duplicate_target_names_are_rejected():
 def test_invalid_mode_is_rejected():
     with pytest.raises(ValidationError):
         Settings(targets=[{"name": "a", "root": "/x", "max_mode": "delete-everything"}])
+
+
+def test_tag_rules_normalise_and_classify_source():
+    from fileatlas.config import TagRule
+
+    t = TagRule(tag="照片", ext=[".JPG", "png"], mime=["Image/*"])
+    assert (t.ext, t.mime, t.source) == (["jpg", "png"], ["image/*"], "type")
+    assert TagRule(tag="專案", glob=["projects/**"]).source == "path"
+
+
+@pytest.mark.parametrize("rule", [{"tag": "empty"}, {"tag": "has space", "ext": ["a"]}, {"tag": "a/b", "ext": ["a"]}])
+def test_invalid_tag_rules_are_rejected(rule):
+    from fileatlas.config import TagRule
+
+    with pytest.raises(ValidationError):
+        TagRule(**rule)
