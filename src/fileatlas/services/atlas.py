@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from pydantic import ValidationError
-from sqlalchemy import Integer, and_, cast, desc, func, or_, select
+from sqlalchemy import BigInteger, Integer, and_, cast, desc, func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from fileatlas.metrics import TOOL_CALLS
@@ -46,6 +46,11 @@ from fileatlas.store.models import (
 )
 
 AUDIT_PARAM_MAX = 2000  # audit 中單一參數值的最大長度
+
+
+def _sum(expr):
+    # PG 的 SUM(bigint) 回傳 numeric（Python 端是 Decimal，無法 JSON 序列化）；轉回 bigint 讓兩個後端一致
+    return cast(func.sum(expr), BigInteger)
 
 
 @dataclass(slots=True)
@@ -388,7 +393,7 @@ class AtlasService:
         )
         sub = groups_q.subquery()
         total_groups, total_wasted = c.s.execute(
-            select(func.count(), func.coalesce(func.sum(sub.c.size * (sub.c.n - 1)), 0))
+            select(func.count(), func.coalesce(_sum(sub.c.size * (sub.c.n - 1)), 0))
         ).one()
         groups = c.s.execute(
             groups_q.order_by(desc(Entry.size * (func.count() - 1)), Entry.hash_xx).offset(offset).limit(limit)
@@ -469,14 +474,14 @@ class AtlasService:
         by_type = [
             {"ext": ext or "(無)", "files": n, "size": size or 0}
             for ext, n, size in c.s.execute(
-                select(Entry.ext, func.count(), func.sum(Entry.size)).where(files)
+                select(Entry.ext, func.count(), _sum(Entry.size)).where(files)
                 .group_by(Entry.ext).order_by(desc(func.sum(Entry.size))).limit(15)
             )
         ]
         largest = list(c.s.scalars(select(Entry).where(files).order_by(Entry.size.desc(), Entry.id).limit(top)))
         cutoff = int((datetime.now(UTC) - timedelta(days=stale_days)).timestamp() * 1e9)
         stale = and_(files, Entry.mtime_ns < cutoff)
-        stale_n, stale_size = c.s.execute(select(func.count(), func.coalesce(func.sum(Entry.size), 0)).where(stale)).one()
+        stale_n, stale_size = c.s.execute(select(func.count(), func.coalesce(_sum(Entry.size), 0)).where(stale)).one()
         stale_top = list(c.s.scalars(select(Entry).where(stale).order_by(Entry.size.desc(), Entry.id).limit(top)))
         return {
             "access": self._access_info(acc),
