@@ -172,12 +172,15 @@ ol.src li{font-size:.88rem;word-break:break-all}
 <td>模擬不出真實的 inode、Windows 屬性與權限錯誤。掃描器整合測試改用 <code>tmp_path</code> 建立真實的假檔案樹</td></tr>
 </table></div>
 
-<h3>7. 擴充階段（M5 以後，僅預留介面）</h3>
+<h3>7. 擴充階段（M6 與 roadmap）</h3>
 <div class="wrap"><table>
 <tr><th>用途</th><th>套件</th><th>授權</th><th>說明</th></tr>
 <tr><td>事件驅動掃描</td><td><code>watchdog</code></td><td>Apache-2.0</td><td>跨平台檔案監聽（inotify、ReadDirectoryChangesW、FSEvents）。注意 SMB/NFS 掛載通常收不到事件</td></tr>
-<tr><td>LLM 摘要與標籤</td><td><code>openai</code> SDK</td><td>Apache-2.0</td><td>以 <code>base_url</code> 指向自架的 LiteLLM proxy</td></tr>
-<tr><td>文件內容抽取（給 LLM）</td><td><code>kreuzberg</code> / <code>markitdown</code></td><td>MIT / MIT</td><td>kreuzberg 以 Rust 實作，支援 90+ 格式；markitdown 由 Microsoft 維護，把文件轉成 Markdown。到時用實際檔案做 benchmark 再選</td></tr>
+<tr><td>全文搜尋（M6a）</td><td>SQLite FTS5（trigram）／PG <code>pg_trgm</code></td><td>—</td><td>DB 內建，不需另外的服務；trigram 做子字串比對，中日韓文字不需斷詞。原本考慮的 Elasticsearch／OpenSearch 不採用（需要額外維運 Java 服務）</td></tr>
+<tr><td>內文擷取（M6a）</td><td>既有的 <code>pypdf</code>、標準函式庫 <code>zipfile</code></td><td>BSD-3 / —</td><td>MVP 不新增相依；<code>kreuzberg</code>／<code>markitdown</code>（皆 MIT）等支援格式更多的套件，等有實際需求再用檔案做 benchmark 評估</td></tr>
+<tr><td>LLM：本機／內網（M6b）</td><td><code>httpx</code></td><td>BSD-3</td><td>直接呼叫 OpenAI 相容端點（Ollama、LM Studio、vLLM、LiteLLM proxy），不綁特定 SDK</td></tr>
+<tr><td>LLM：Claude（M6b）</td><td><code>anthropic</code> SDK</td><td>MIT</td><td>官方 SDK；與 httpx 同放在選用的 <code>fileatlas[llm]</code></td></tr>
+<tr><td>向量索引（M6c）</td><td><code>sqlite-vec</code>／<code>pgvector</code></td><td>MIT・Apache-2.0／PostgreSQL License</td><td>sqlite-vec 有 Windows／Linux／macOS 預編譯 wheel，放在 <code>fileatlas[vec]</code>；PG 端需安裝 pgvector 擴充</td></tr>
 </table></div>
 
 <h2>三、跨平台相容性重點</h2>
@@ -236,7 +239,7 @@ ol.src li{font-size:.88rem;word-break:break-all}
 <li>設計時讓 Repository 介面為兩個後端「共用核心 schema，各自做最佳化」。PG 專屬的優化（例如 <code>text_pattern_ops</code>、GIN、分割資料表、LISTEN/NOTIFY）只放在 PG adapter 裡，service layer 不依賴這些功能。</li>
 <li>設定只需切換 <code>database.url</code>：<code>sqlite:///…/fileatlas.db</code> 或 <code>postgresql+psycopg://…</code>。</li>
 <li>方案 A 可以當成 PG adapter 的「免安裝啟動器」，日後再評估。它不會多出第三條程式碼路徑，因為它只是提供一個 PG 連線 URL。</li>
-<li>Elasticsearch（M5）維持選配，只在使用者已經有叢集時才啟用。</li>
+<li>不使用 Elasticsearch：M6 的全文與向量搜尋都放在 SQLite／PG 內（見架構文件 D21、D24）。</li>
 </ul>
 </div>
 
