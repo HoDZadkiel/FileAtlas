@@ -116,16 +116,16 @@
           <mxGeometry x="1660" y="330" width="190" height="110" as="geometry" />
         </mxCell>
 
-        <mxCell id="L4" value="儲存層（Repository 介面，後端可替換）" style="swimlane;startSize=30;html=1;whiteSpace=wrap;fontStyle=1;fillColor=#d5e8d4;strokeColor=#82b366;swimlaneFillColor=#ffffff;" vertex="1" parent="1">
+        <mxCell id="L4" value="儲存層（SQLAlchemy 共用 models，後端可替換）" style="swimlane;startSize=30;html=1;whiteSpace=wrap;fontStyle=1;fillColor=#d5e8d4;strokeColor=#82b366;swimlaneFillColor=#ffffff;" vertex="1" parent="1">
           <mxGeometry x="40" y="690" width="1540" height="230" as="geometry" />
         </mxCell>
-        <mxCell id="stRepo" value="Repository 介面：Targets · Runs · Errors · Entries · Tags · History · Features · Plans · Quarantine · ApiKeys · Audit（共用核心 schema）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1;" vertex="1" parent="L4">
+        <mxCell id="stRepo" value="store/models.py：Targets · Runs · Errors · Entries · Tags · Text · History · Features · Plans · Quarantine · ApiKeys · WebUsers · Audit（共用核心 schema）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1;" vertex="1" parent="L4">
           <mxGeometry x="20" y="40" width="1500" height="50" as="geometry" />
         </mxCell>
-        <mxCell id="stSqlite" value="SQLite adapter（預設）&#10;WAL · FTS5 · 檔案鎖" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" vertex="1" parent="L4">
+        <mxCell id="stSqlite" value="SQLite（預設）&#10;WAL · FTS5 trigram" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" vertex="1" parent="L4">
           <mxGeometry x="200" y="130" width="280" height="70" as="geometry" />
         </mxCell>
-        <mxCell id="stPg" value="PostgreSQL adapter（進階）&#10;GIN · 分割表 · LISTEN/NOTIFY" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" vertex="1" parent="L4">
+        <mxCell id="stPg" value="PostgreSQL（進階）&#10;pg_trgm GIN" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" vertex="1" parent="L4">
           <mxGeometry x="620" y="130" width="280" height="70" as="geometry" />
         </mxCell>
         <mxCell id="stSearch" value="全文／向量索引（M6）&#10;FTS5 · pg_trgm · sqlite-vec · pgvector" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;dashed=1;fontSize=11;" vertex="1" parent="L4">
@@ -148,7 +148,7 @@
         <mxCell id="xcConfig" value="Config：YAML（目標、規則、模式上限）+ 環境變數（機密、mask_secret）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=11;" vertex="1" parent="L5">
           <mxGeometry x="20" y="42" width="460" height="45" as="geometry" />
         </mxCell>
-        <mxCell id="xcObs" value="Observability：/healthz · /metrics（Prometheus）· JSON log" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=11;" vertex="1" parent="L5">
+        <mxCell id="xcObs" value="Observability：/healthz · /metrics（Prometheus）· log" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=11;" vertex="1" parent="L5">
           <mxGeometry x="540" y="42" width="460" height="45" as="geometry" />
         </mxCell>
         <mxCell id="xcPlat" value="Platform 適配：Win / Posix walker · 雲端佔位檔 · 長路徑 · Unicode 正規化 · 安全 rename" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=11;" vertex="1" parent="L5">
@@ -745,7 +745,7 @@
             <mxGeometry height="54" width="273" x="423" y="1509" as="geometry" />
           </mxCell>
         </UserObject>
-        <UserObject label="Service 經 Repository 唯讀查詢" mermaidId="n:Q" mermaidBaseStyle="html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="Service 經 Repository 唯讀查詢" id="12">
+        <UserObject label="Service 以 SQLAlchemy 唯讀查詢" mermaidId="n:Q" mermaidBaseStyle="html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="Service 以 SQLAlchemy 唯讀查詢" id="12">
           <mxCell parent="1" style="html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" vertex="1">
             <mxGeometry height="54" width="281" x="507" y="1613" as="geometry" />
           </mxCell>

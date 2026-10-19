@@ -70,7 +70,7 @@ ol.src li{font-size:.88rem;word-break:break-all}
 <tr><th>方案</th><th>是什麼</th><th>評估</th><th>結論</th></tr>
 <tr><td>diskover community</td><td>開源檔案索引器，Python 爬蟲寫入 Elasticsearch，支援本機、NFS、SMB 爬取，可跑在 Linux、macOS、Windows</td>
 <td>需要 ES 7.x＋PHP＋Nginx，沒有 PostgreSQL source of truth、沒有 MCP、沒有逐查詢 audit。社群版功能受限</td>
-<td><span class="tag alt">僅參考</span><br><span class="small">M5 規劃 ES index template 時參考它的欄位設計</span></td></tr>
+<td><span class="tag alt">僅參考</span><br><span class="small">原本預計規劃 ES index template 時參考；現已決定不用 ES（D21）</span></td></tr>
 <tr><td>MCP Filesystem servers</td><td>官方及社群的 filesystem MCP（directory_tree、search_files、get_file_info…）</td>
 <td>tool 命名可以參考，但它們是直接存取檔案系統，與核心原則 1 衝突</td>
 <td><span class="tag no">不採用</span><br><span class="small">tool 命名與描述可參考</span></td></tr>
@@ -131,8 +131,8 @@ ol.src li{font-size:.88rem;word-break:break-all}
 <tr><td>Migration</td><td><code>Alembic</code></td><td>MIT</td><td><span class="tag ok">採用</span></td><td>需求指定</td></tr>
 <tr><td>PG driver</td><td><code>psycopg</code> 3（<code>[binary]</code>）</td><td>LGPL-3.0</td><td><span class="tag ok">採用</span></td>
 <td>三平台都有 binary wheel，同時支援 sync 與 async，並支援 <code>COPY</code>，可用於大量寫入 entries。LGPL 以函式庫方式引用沒有問題</td></tr>
-<tr><td>向量欄位</td><td><code>pgvector</code>（Python）</td><td>MIT</td><td><span class="tag alt">M5</span></td><td>DB 映像先用 <code>pgvector/pgvector:pg16</code></td></tr>
-<tr><td>全文與聚合後端</td><td><code>elasticsearch</code> / <code>opensearch-py</code></td><td>Apache-2.0</td><td><span class="tag alt">M5</span></td><td>擇一，視實際部署的叢集而定</td></tr>
+<tr><td>向量欄位</td><td><code>pgvector</code>（Python）</td><td>MIT</td><td><span class="tag alt">M6c（暫緩）</span></td><td>DB 映像先用 <code>pgvector/pgvector:pg16</code></td></tr>
+<tr><td>全文與聚合後端</td><td><code>elasticsearch</code> / <code>opensearch-py</code></td><td>Apache-2.0</td><td><span class="tag alt">不採用</span></td><td>改用 DB 內建全文索引（FTS5／pg_trgm，D21）</td></tr>
 </table></div>
 
 <h3>4. Query API 與 MCP</h3>
@@ -204,7 +204,7 @@ ol.src li{font-size:.88rem;word-break:break-all}
 <code>fastapi</code> <code>uvicorn</code> <code>fastmcp&gt;=3,&lt;4</code> <code>sqlalchemy&gt;=2</code> <code>alembic</code> <code>psycopg[binary]</code>
 <code>pydantic-settings</code> <code>pyyaml</code> <code>apscheduler&gt;=3.11,&lt;4</code> <code>typer</code> <code>prometheus-client</code>
 <code>wcmatch</code> <code>xxhash</code> <code>puremagic</code> <code>charset-normalizer</code> <code>pillow</code> <code>pypdf</code> <code>olefile</code><br>
-<strong>dev：</strong><code>pytest</code> <code>testcontainers[postgres]</code> <code>hypothesis</code><br>
+<strong>dev：</strong><code>pytest</code> <code>hypothesis</code>（PG 測試改用 <code>FILEATLAS_TEST_PG_URL</code> 指定的現成資料庫，未採用 testcontainers）<br>
 <span class="small">版本下限要等 M1 實際建立 <code>pyproject.toml</code> 時，再以當時的 PyPI 最新穩定版確認。</span>
 </div>
 
@@ -220,7 +220,7 @@ ol.src li{font-size:.88rem;word-break:break-all}
 <tr><td>B. SQLite＋PostgreSQL 雙後端</td>
 <td>Store 層準備兩個 adapter：SQLite 給單機或個人使用（預設），PostgreSQL 給伺服器或講究效能的情境</td>
 <td>SQLite 是 Python 標準庫，零安裝、沒有背景行程、三平台行為一致。WAL 模式下 Surveyor 寫入時 API 照樣能讀，個人電腦的檔案量（百萬級）沒有問題。FTS5 可以做檔名全文搜尋</td>
-<td>核心 schema 只能用兩邊都支援的功能：不用陣列（tags 改成獨立的表）、JSONB 改用 JSON、不能分割資料表、沒有 LISTEN/NOTIFY（改用輪詢）、沒有 advisory lock（改用 run 狀態欄位加檔案鎖）。Alembic 對 SQLite 要用 batch mode。測試要在兩個後端各跑一次。sqlite-vec 在 Windows 上有載入失敗的回報，M5 的 embedding 可能要另外處理</td>
+<td>核心 schema 只能用兩邊都支援的功能：不用陣列（tags 改成獨立的表）、JSONB 改用 JSON、不能分割資料表、沒有 LISTEN/NOTIFY（改用輪詢）、沒有 advisory lock（改用 run 狀態欄位加檔案鎖）。Alembic 對 SQLite 要用 batch mode。測試要在兩個後端各跑一次。sqlite-vec 在 Windows 上有載入失敗的回報，M6c 的 embedding 可能要另外處理</td>
 <td><span class="tag ok">建議</span></td></tr>
 <tr><td>C. 可攜式 PG（zip 執行檔）</td>
 <td>下載官方或 EDB 的 zip，自己執行 <code>initdb</code> 與 <code>pg_ctl</code></td>
@@ -237,7 +237,7 @@ ol.src li{font-size:.88rem;word-break:break-all}
 <strong>建議：採用 B，SQLite 為預設，PostgreSQL 為進階選項。</strong>
 <ul>
 <li>設計時讓 Repository 介面為兩個後端「共用核心 schema，各自做最佳化」。PG 專屬的優化（例如 <code>text_pattern_ops</code>、GIN、分割資料表、LISTEN/NOTIFY）只放在 PG adapter 裡，service layer 不依賴這些功能。</li>
-<li>設定只需切換 <code>database.url</code>：<code>sqlite:///…/fileatlas.db</code> 或 <code>postgresql+psycopg://…</code>。</li>
+<li>設定只需切換 <code>database_url</code>（環境變數 <code>FILEATLAS_DATABASE_URL</code>）：<code>sqlite:///…/fileatlas.db</code> 或 <code>postgresql+psycopg://…</code>。</li>
 <li>方案 A 可以當成 PG adapter 的「免安裝啟動器」，日後再評估。它不會多出第三條程式碼路徑，因為它只是提供一個 PG 連線 URL。</li>
 <li>不使用 Elasticsearch：M6 的全文與向量搜尋都放在 SQLite／PG 內（見架構文件 D21、D24）。</li>
 </ul>

@@ -96,7 +96,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>雲端佔位檔</td><td>只記 metadata，不讀內容、不算 hash，因此不會觸發下載</td></tr>
 <tr><td>Hash</td><td>xxh3-128；超過 256 MiB 的檔案改算部分 hash（頭、中、尾各 4 MiB），重複檔結果標 partial；SHA-256 選用</td></tr>
 <tr><td>擷取並行</td><td>執行緒池，預設 4</td></tr>
-<tr><td>歷史保留</td><td>365 天，可設定，0 代表永久</td></tr>
+<tr><td>歷史保留</td><td>規劃為 365 天、可設定、0 代表永久；<strong>尚未實作</strong>，目前永久保留</td></tr>
 <tr><td>文字摘要</td><td>預設關閉，依 target 開啟，上限 200 字元</td></tr>
 <tr><td>權限模型</td><td>API key 綁定 target 清單、操作模式、顯示模式、是否可觸發掃描；生效模式 = min(key, target 上限)</td></tr>
 <tr><td>操作模式</td><td>observe / organize / full（見下一節）；target 在 YAML 設定 <code>max_mode</code>，預設 observe</td></tr>
@@ -149,7 +149,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>唯讀網頁（M8）</td><td><code>/ui</code>：靜態頁面＋<code>/ui/api</code>，帳密登入後以 session cookie 呼叫 Service（interface=web），只允許唯讀查詢；不接受 API key</td></tr>
 <tr><td>MCP（stdio）</td><td>給本機 Claude Desktop / Code 使用，key 從 <code>FILEATLAS_API_KEY</code> 讀取</td></tr>
 <tr><td>MCP（HTTP）</td><td>給遠端 agent 使用，以 <code>Authorization: Bearer</code> 傳 key</td></tr>
-<tr><td>CLI</td><td><code>serve</code> <code>scan</code> <code>runs</code> <code>plan</code>（list / show / approve / reject / export / undo）<code>quarantine</code>（list / restore / purge）<code>apikey</code> <code>user</code>（網頁帳號）<code>db migrate</code> <code>targets</code>。<strong>核准只能在這裡執行</strong></td></tr>
+<tr><td>CLI</td><td><code>serve</code> <code>api</code> <code>mcp</code> <code>scan</code> <code>runs</code>（list / show / approve / reject）<code>plan</code>（list / show / approve / reject / export / execute / undo / recover）<code>oplog</code> <code>quarantine</code>（list / restore / purge）<code>apikey</code> <code>user</code>（網頁帳號）<code>index rebuild</code> <code>db migrate</code> <code>targets</code>。<strong>核准只能在這裡執行</strong></td></tr>
 </table></div></div>
 
 <div class="layer sv"><h3>服務層：所有查詢與操作的唯一入口</h3>
@@ -168,7 +168,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <div class="wrap"><table>
 <tr><th>部件</th><th>職責</th></tr>
 <tr><td>Scheduler</td><td>APScheduler 3.x 依 cron 排程，並輪詢 queued run 與 approved Plan；同一 target 同時只有一個 run 或 Plan 在執行</td></tr>
-<tr><td>Executor：Validator</td><td>執行前重新檢查前置條件：來源與預期相符、目的地不存在（不覆寫）、不越出 target、不是敏感檔、模式仍然允許</td></tr>
+<tr><td>Executor：Validator</td><td>執行前重新檢查前置條件：來源與預期相符（含 hash）、目的地不存在（不覆寫；帶 <code>replace</code> 的取代例外）、不越出 target、不是敏感檔、模式仍然允許</td></tr>
 <tr><td>Executor：Runner</td><td>依序執行，遇到第一個失敗就停止</td></tr>
 <tr><td>Executor：Journal</td><td>每個操作完成後立即記錄，作為 <code>plan undo</code>（逆序反向執行）的依據</td></tr>
 <tr><td>Executor：Quarantine</td><td><code>remove</code> 時把檔案搬進隔離區；負責還原；清除只由 CLI 觸發，且只能刪除隔離區底下的路徑</td></tr>
@@ -181,12 +181,12 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>Extractor Pipeline</td><td>依序執行 plugin（mime、hash、text、image、pdf、office；第三方以 entry point <code>fileatlas.extractors</code> 註冊）；BoundedReader 統一以唯讀方式開檔並限制讀取量，plugin 不自行開檔、只能寫回白名單欄位；Windows 開檔不妨礙使用者改名或刪除。mime 由內容（magic bytes）判定時，其他 plugin 以內容為準、不看副檔名。以 <code>extract_sig</code>（版本＋選項簽章）判斷是否需要重新擷取，沒變的檔案不重讀</td></tr>
 </table></div></div>
 
-<div class="layer st"><h3>儲存層：Repository 介面，後端可替換</h3>
+<div class="layer st"><h3>儲存層：SQLAlchemy 共用 models，後端可替換</h3>
 <div class="wrap"><table>
 <tr><th>部件</th><th>職責</th></tr>
-<tr><td>Repository 介面</td><td>各資料表的存取介面，加上 SearchBackend（search / aggregate）</td></tr>
-<tr><td>SQLite adapter</td><td>預設後端。WAL、檔案鎖、FTS5（trigram）全文索引；資料庫放在使用者資料目錄。M6c 加入 sqlite-vec 向量索引。全文索引在每次 <code>db migrate</code> 後建立或補齊，建不起來時搜尋退回 LIKE</td></tr>
-<tr><td>PostgreSQL adapter</td><td>進階後端。GIN、依月分割、LISTEN/NOTIFY 等優化只放在這一層</td></tr>
+<tr><td>共用 models</td><td><code>store/models.py</code> 只用兩個後端共通的型別；沒有獨立的 Repository 類別，服務層直接以 SQLAlchemy session 查詢</td></tr>
+<tr><td>SQLite</td><td>預設後端。WAL、檔案鎖、FTS5（trigram）全文索引；資料庫放在使用者資料目錄。M6c 加入 sqlite-vec 向量索引。全文索引在每次 <code>db migrate</code> 後建立或補齊，建不起來時搜尋退回 LIKE</td></tr>
+<tr><td>PostgreSQL</td><td>進階後端。目前與 SQLite 共用同一份實作，另以 pg_trgm GIN 索引做全文搜尋；依月分割、LISTEN/NOTIFY 等 PG 專屬優化尚未實作</td></tr>
 <tr><td>搜尋索引（M6）</td><td>不使用 Elasticsearch：全文用 FTS5／pg_trgm，向量用 sqlite-vec／pgvector，都放在同一個 DB 內</td></tr>
 </table></div></div>
 
@@ -194,18 +194,18 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <div class="wrap"><table>
 <tr><th>表</th><th>用途</th></tr>
 <tr><td>scan_targets</td><td>掃描目標，由 YAML 同步而來</td></tr>
-<tr><td>scan_runs</td><td>每次掃描：狀態（queued / running / succeeded / failed / suspicious / skipped）與各類計數</td></tr>
+<tr><td>scan_runs</td><td>每次掃描：模式（incremental / full）、狀態（queued / deferred / running / succeeded / failed / suspicious / skipped）與各類計數</td></tr>
 <tr><td>scan_pending_deletions</td><td>被安全閥擋下、等待 <code>runs approve</code> 的刪除候選</td></tr>
 <tr><td>scan_errors</td><td>單檔或單目錄的錯誤（權限、編碼、消失、I/O、路徑過長、extractor）</td></tr>
 <tr><td>entries</td><td>目前狀態的檔案與資料夾，含 parent 關係、hash、旗標，以及目錄的 subtree 彙總</td></tr>
 <tr><td>entry_tags</td><td>標籤：<code>type</code>（依副檔名或 mime，masked 可回傳）、<code>path</code>（依路徑，masked 不回傳）、<code>llm</code>（M6b）</td></tr>
 <tr><td>entry_text</td><td>M6a：內文純文字，只供全文索引、LLM、embedding 使用，任何 API／MCP 都不回傳</td></tr>
 <tr><td>entry_vectors</td><td>M6c：embedding 向量（sqlite-vec／pgvector）</td></tr>
-<tr><td>entry_history</td><td>新增、修改、刪除、移動、只改 metadata、移入隔離區、還原的歷史，附 plan_id，保留 365 天</td></tr>
+<tr><td>entry_history</td><td>新增、修改、刪除、移動、只改 metadata、移入隔離區、還原的歷史，附 plan_id（保留期限尚未實作，目前永久保留）</td></tr>
 <tr><td>features</td><td>各 extractor 的輸出（JSON），附 extractor 版本</td></tr>
 <tr><td>plans</td><td>變更計畫：提交時的模式、標題、理由、狀態（suggested / pending_approval / approved / rejected / executing / succeeded / failed / partially_done / undone）</td></tr>
-<tr><td>plan_ops</td><td>計畫中的每個操作：op、來源、目的地或改名樣板、前置條件、執行狀態</td></tr>
-<tr><td>quarantine_items</td><td>隔離中的檔案：原路徑、隔離路徑、到期日、還原或清除時間</td></tr>
+<tr><td>plan_ops</td><td>計畫中的每個操作：op、來源、目的地或改名樣板、前置條件、被取代檔案的前置條件（M7）、執行狀態（含中斷復原用的 running）</td></tr>
+<tr><td>quarantine_items</td><td>隔離中的檔案：原路徑、隔離路徑、到期日、還原或清除時間、移入時的 hash、原因（remove / replace）</td></tr>
 <tr><td>api_keys</td><td>key 的 hash、可存取的 target、操作模式、顯示模式、是否可觸發掃描、撤銷時間</td></tr>
 <tr><td>web_users／web_sessions</td><td>網頁帳號（scrypt 密碼、可看的 target、clear／masked、登入失敗計數與暫停）與登入 session（只存 token 的 SHA-256）</td></tr>
 <tr><td>audit_log</td><td>呼叫者、tool、參數、回傳筆數、token、耗時、狀態</td></tr>
@@ -242,7 +242,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
   <li>驗證 API key：無效時回 401</li>
   <li>檢查 target 是否在允許清單內：不在時回 403；以 key 與 target 上限計算生效模式</li>
   <li>masked 模式下：用檔名字串搜尋回 400；否則把假名解析回 entry id</li>
-  <li>透過 Repository 唯讀查詢</li>
+  <li>Service 以 SQLAlchemy session 唯讀查詢</li>
   <li>masked 模式下：名稱換成假名，移除標題、作者、摘要、路徑標籤</li>
   <li>ResponseShaper 分頁、摘要化、截斷，並估算 token</li>
   <li>寫入 audit_log（被拒絕的請求也寫），回傳結果並附上生效模式</li>

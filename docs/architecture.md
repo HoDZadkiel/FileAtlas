@@ -3,7 +3,7 @@
 > 本檔是 FileAtlas 架構的**正式依據**，供 agent 實作時讀取。人看的版本是 `docs/architecture.html`（內容相同，另附圖）。
 > 圖檔：`docs/architecture.drawio`（四頁：系統架構 / 掃描流程 / 查詢流程 / 變更計畫流程），匯出於 `docs/images/*.svg`。
 > 套件選型與理由：`docs/package-research.html`。
-> 最後更新：2026-10-04。修改架構時，md、html、drawio 三者必須同步。
+> 最後更新：2026-10-20。修改架構時，md、html、drawio 三者必須同步。
 
 ## 1. 核心原則（不可違反）
 
@@ -29,7 +29,7 @@
 | D7 | 雲端佔位檔 | Windows 的 `RECALL_ON_DATA_ACCESS`、`RECALL_ON_OPEN`、`OFFLINE` 與 macOS 的 `SF_DATALESS` 只記 metadata，標 `is_placeholder`，不讀內容、不算 hash |
 | D8 | Hash | 預設 xxh3-128。超過 256 MiB（可設定）的檔案改算部分 hash：頭、中、尾各 4 MiB 再加上檔案大小，標 `hash_partial`。SHA-256 依 target 選擇開啟 |
 | D9 | 擷取並行 | 執行緒池，預設 4（可設定；NAS 建議調低） |
-| D10 | 歷史保留 | `entry_history` 預設保留 365 天，可設定，0 代表永久 |
+| D10 | 歷史保留 | 規劃：`entry_history` 預設保留 365 天，可設定，0 代表永久。**尚未實作**：目前沒有對應設定，歷史永久保留 |
 | D11 | 文字摘要 | 預設關閉，依 target 開啟；上限 200 字元；敏感檔與雲端檔一律不擷取；masked 模式下一律不回傳 |
 | D12 | 權限模型 | API key 綁定：可存取的 target 清單、操作模式、顯示模式、`can_trigger_scan`。key 的模式不能超過 target 的上限（見 D16、D17） |
 | D13 | Windows owner | 不擷取，owner 欄位為 NULL |
@@ -48,7 +48,7 @@
 | D26 | 中斷復原（M7） | Executor 在每一步動檔案之前，先把該步標為 `running` 並 commit。行程中斷後，worker 啟動時與 `fileatlas plan recover <id>` 會檢查 `executing` 的 Plan：`running` 那一步依檔案系統判斷——來源不在、目的地在且大小與 hash 相符就視為已完成並補記索引；來源在、目的地不在就視為未執行；其他情況標為失敗、需要人工處理。之後 Plan 轉為 `partially_done` 或 `failed` 並解除鎖定，可以照常 undo |
 | D27 | 移除門檻（M7） | 移除與取代合計的項目數（資料夾以底下的檔案數計）不得超過 target 的 `max_remove_per_plan`（預設 200），超過時提出 Plan 就拒絕。核准畫面一律列出移除數量、總大小與最大的幾個項目；超過 `remove_confirm_files`（預設 20）或 `remove_confirm_bytes`（預設 1 GiB）時，必須輸入確認字串（例如 `REMOVE 37`）才能核准 |
 | D28 | hash 驗證與 purge 加強（M7） | Executor 對檔案做 move／rename／remove／取代之前，依 target 的 hash 設定重算 hash（大檔用部分 hash），與提出時記錄的 hash 不同就讓該步失敗；資料夾只檢查存在。移入隔離區時記錄 hash，purge 前重算比對，不同就拒絕刪除。purge 不再有 `--yes`，必須輸入要刪除的項目數 |
-| D29 | 操作紀錄與人工稽核（M7） | 人工 CLI 操作（核准、拒絕、執行、undo、recover、隔離區還原與 purge、runs approve／reject、apikey create／revoke）寫入 `audit_log`（interface=`cli`，caller=作業系統使用者）。新增 `fileatlas oplog`，依時間列出所有已執行的檔案操作；`fileatlas plan undo <id> --op <seq>` 可只還原單一步（與整份 undo 相同的前置檢查，不符合就拒絕） |
+| D29 | 操作紀錄與人工稽核（M7） | 人工 CLI 操作（核准、拒絕、匯出、執行、undo、recover、隔離區還原與 purge、runs approve／reject、apikey create／revoke、user 帳號管理）寫入 `audit_log`（interface=`cli`，caller=作業系統使用者）。新增 `fileatlas oplog`，依時間列出所有已執行的檔案操作；`fileatlas plan undo <id> --op <seq>` 可只還原單一步（與整份 undo 相同的前置檢查，不符合就拒絕） |
 | D30 | 唯讀網頁介面（M8） | `serve` 在 `/ui` 提供靜態網頁（不需建置工具、不載入外部 CDN，Windows／Linux 原生可用）。以**帳號密碼**登入：帳號只能用 CLI `fileatlas user` 建立，設定可看的 target 與 clear／masked，不分角色；密碼以 scrypt 雜湊，連續失敗會暫停登入；登入後發 HttpOnly、SameSite=Strict 的 session cookie（資料庫只存 token 的 SHA-256），閒置或超過最長時間就失效。網頁帳號只能登入網頁、不能呼叫 REST／MCP，API key 也不能登入網頁。所有資料都經 AtlasService（interface=`web`），一樣經過 masking 與 audit；service 只允許唯讀 tool。只讀：不提供提出 Plan、核准、還原、purge，也不提供檔案內容、下載或預覽 |
 
 ## 3. 分層與部件職責
@@ -58,7 +58,7 @@
 服務層    Auth → Masking → QueryService / PlanService / AdminService → ResponseShaper → AuditService
 核心層    Scheduler → Surveyor(Runner→Walker→Rules→Reconciler→SafetyValve) → Extractor Pipeline   ← 唯讀
           Executor(Validator→Runner→Journal→Quarantine)                                       ← 唯一可寫
-儲存層    Repository 介面 → SQLite adapter │ PostgreSQL adapter（M6：全文索引 FTS5／pg_trgm、向量索引 sqlite-vec／pgvector，皆在同一個 DB 內）
+儲存層    SQLAlchemy 共用 models（SQLite │ PostgreSQL）＋ store/search.py 全文索引 FTS5／pg_trgm（M6c 向量索引 sqlite-vec／pgvector 規劃中，皆在同一個 DB 內）
 橫切      Config │ Observability │ Platform 適配
 ```
 
@@ -70,7 +70,7 @@
 | MCP stdio | 給本機 Claude Desktop / Code 使用；key 讀環境變數 `FILEATLAS_API_KEY` | 繞過 Auth |
 | MCP HTTP | 給遠端 agent 使用；key 以 `Authorization: Bearer` 傳入 | 同上 |
 | 唯讀網頁（M8） | `/ui`：靜態頁面＋`/ui/api/*`（帳密登入、session cookie），轉給 AtlasService（interface=`web`） | 寫入任何東西、提出／核准 Plan、回傳檔案內容、接受 API key |
-| CLI (typer) | 使用者與管理指令：`serve`、`scan`、`runs`、`plan`（list / show / approve / reject / export / undo）、`quarantine`（list / restore / purge）、`apikey`、`user`（網頁帳號）、`db migrate`、`targets` | 查詢指令同樣要走 Service 層 |
+| CLI (typer) | 使用者與管理指令：`serve`、`api`、`mcp`、`scan`、`runs`（list / show / approve / reject）、`plan`（list / show / approve / reject / export / execute / undo / recover）、`oplog`、`quarantine`（list / restore / purge）、`apikey`、`user`（網頁帳號）、`index rebuild`、`db migrate`、`targets`（sync / list） | 查詢指令同樣要走 Service 層 |
 
 ### 3.2 服務層
 
@@ -78,7 +78,7 @@
 |------|------|
 | Auth | 驗證 API key（比對 hash、檢查是否撤銷），建立 `AuthContext{key_id, allowed_targets, op_mode, display_mode, can_trigger_scan}`。每次請求都以 `min(key 的模式, target 上限)` 計算實際生效的模式 |
 | Masking | display=masked 時，在**出口**把真實名稱換成假名，在**入口**把假名解析回 entry id。假名 = `d_`/`f_` + base32(HMAC-SHA256(mask_secret, target_id:entry_id))[:8] + 原副檔名。同一個檔案的假名穩定，搬移後也不變。masked 模式下拒絕依檔名或路徑字串搜尋 |
-| QueryService | 8 個查詢：`list_targets`、`get_tree`、`search_files`、`get_file_info`、`find_duplicates`、`get_changes`、`get_stats`、`get_scan_status`。只透過 Repository 唯讀存取 |
+| QueryService | 8 個查詢：`list_targets`、`get_tree`、`search_files`、`get_file_info`、`find_duplicates`、`get_changes`、`get_stats`、`get_scan_status`。只做唯讀查詢 |
 | PlanService | 接收 agent 提交的 Plan：檢查格式、檢查模式是否允許該操作、檢查目標存在與衝突、把假名與樣板解析成真實路徑、記錄前置條件（預期的 size、mtime、hash）、決定狀態是 `pending_approval` 還是 `approved`。提供查詢 Plan 狀態的功能 |
 | AdminService | 手動觸發掃描（寫入 `queued` run）、核准或拒絕 Plan 與 suspicious run（**僅限 CLI 呼叫**）、管理 API key 與隔離區 |
 | ResponseShaper | keyset cursor 分頁（預設每頁 50 筆）；`get_tree` 預設深度 2、每個目錄最多 30 個子項，超出部分折疊成 `+N more (size)`；回傳 `estimated_tokens = len(json)/4` 與 `truncated` |
@@ -96,7 +96,7 @@
 | Surveyor：SafetyValve | 剔除 unknown 子樹下的刪除候選；超過門檻就把 run 標成 suspicious，不套用刪除 |
 | Extractor Pipeline | Registry 依序執行 plugin（mime 最先、hash 其次，後續 plugin 以 mime / 副檔名判斷是否適用）；第三方 plugin 以 entry point 群組 `fileatlas.extractors` 註冊。BoundedReader 由 pipeline 唯讀開檔並限制每個 plugin 的讀取量，**plugin 不得自行開檔**；plugin 只能寫回白名單欄位（mime、hash_xx、hash_sha256、hash_partial），其餘存 features。Windows 以 `CreateFileW` + `FILE_SHARE_DELETE` 開檔，掃描期間不妨礙使用者改名、刪除；Linux 盡量 `O_NOATIME`。檔案 I/O 在執行緒池，DB 寫入只在主執行緒 |
 | Extractor：重新擷取判斷 | `entries.extract_sig` 存「所有 extractor 名稱:版本 + 擷取選項」的簽章。檔案新增 / 修改，或簽章與目前不同（新增 plugin、升版、改選項）時才重新擷取；沒變的檔案不重讀。不變式：`extract_sig` 為 NULL 時沒有 features |
-| Executor：Validator | 以**檔案系統實況**逐一重新檢查：索引中的來源仍在原路徑、磁碟上的來源存在且 kind / size / mtime 與 Plan 建立時相同、目的地不存在（**不覆寫**）、來源與目的地的上層資料夾解析 symlink / junction 後仍在 target 根目錄內、不是敏感檔、模式仍然允許。模式以「提交時的模式」與「目前 target 上限」中較嚴格者為準，所以核准後調低上限會讓 Plan 無法執行 |
+| Executor：Validator | 以**檔案系統實況**逐一重新檢查：索引中的來源仍在原路徑、磁碟上的來源存在且 kind / size / mtime（及 hash，D28）與 Plan 建立時相同、目的地不存在（**不覆寫**；帶 `replace` 的取代例外，見 D25）、來源與目的地的上層資料夾解析 symlink / junction 後仍在 target 根目錄內、不是敏感檔、模式仍然允許。模式以「提交時的模式」與「目前 target 上限」中較嚴格者為準，所以核准後調低上限會讓 Plan 無法執行 |
 | Executor：Runner | 依序執行操作，遇到第一個失敗就停止；已完成的部分照常記錄。檔案系統寫入集中在 `executor/fsops.py`，這是整個專案中唯一會改動被管理目錄的模組 |
 | Executor：Journal | 每個操作完成後立即 commit `plan_ops` 的狀態，行程中斷也知道做到哪裡；undo 依此逆序反向執行 |
 | Executor：Quarantine | `remove` 時把檔案搬到 `<root>/.fileatlas-quarantine/<plan_id>/<原路徑>` 並寫入 `quarantine_items`；restore 搬回原路徑後重新掃描。purge 只由 CLI 觸發，且只允許刪除隔離區底下的路徑 |
@@ -109,7 +109,7 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 
 ### 3.4 儲存層
 
-- Repository 介面：`TargetRepo`、`RunRepo`、`ErrorRepo`、`EntryRepo`、`TagRepo`、`HistoryRepo`、`FeatureRepo`、`PlanRepo`、`QuarantineRepo`、`ApiKeyRepo`、`AuditRepo`，以及 `SearchBackend`（search / aggregate）。
+- 實作上沒有獨立的 Repository 類別：`store/models.py`（SQLAlchemy models）、`store/db.py`（連線與 migration）、`store/search.py`（全文索引）、`store/targets.py`（YAML 目標同步），查詢直接在服務層以 SQLAlchemy session 進行（見下方「不預先建立空殼抽象層」）。
 - 核心 schema 禁止使用 PG 專屬型別：不用陣列（tags 用獨立的 `entry_tags` 表）、用 JSON 不用 JSONB 語法、不用分割資料表、不依賴 advisory lock。
 - PG 專屬的優化只放在 PG adapter 與 PG 專用的 migration：GIN、`text_pattern_ops`、依月分割、LISTEN/NOTIFY。
 - SQLite：WAL 模式。檔名與內文搜尋用 FTS5（trigram）全文索引（D21）。
@@ -123,7 +123,7 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 | 部件 | 職責 |
 |------|------|
 | Config | pydantic-settings：預設值 < YAML < 環境變數（`FILEATLAS_*`）。DB 密碼、`FILEATLAS_MASK_SECRET` 等機密只能放環境變數（mask_secret 未設定時自動產生並存到使用者資料目錄） |
-| Observability | 每個服務都提供 `/healthz` 與 `/metrics`（prometheus-client：掃描耗時、檔案數、錯誤數、各 run 與 Plan 狀態數），日誌為 JSON |
+| Observability | 每個服務都提供 `/healthz` 與 `/metrics`（prometheus-client：掃描耗時、檔案數、錯誤數、各 run 與 Plan 狀態數）；日誌為純文字（`logging` 標準格式），JSON 日誌尚未實作 |
 | Platform 適配 | Walker 實作、雲端佔位檔偵測、長路徑、大小寫是否敏感（依 target，預設自動偵測）、檔名 Unicode 一律正規化成 NFC 存放（原始位元組另存）、跨平台的安全 rename / move（同磁碟用 rename，跨磁碟一律拒絕） |
 
 ## 4. 資料表（核心 schema）
@@ -131,18 +131,18 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 | 表 | 用途 | 重點欄位 |
 |----|------|----------|
 | `scan_targets` | YAML 同步進 DB 的掃描目標 | name, root_path, cron, config(JSON), case_sensitive, inode_stable, max_mode, min_display, auto_approve_organize, enabled |
-| `scan_runs` | 每次掃描 | target_id, trigger(cron/manual/executor), scope, status(queued/running/succeeded/failed/suspicious/skipped), 時間、各類計數 |
+| `scan_runs` | 每次掃描 | target_id, trigger(cron/manual/executor), mode(incremental/full), scope, status(queued/deferred/running/succeeded/failed/suspicious/skipped), 時間、各類計數 |
 | `scan_pending_deletions` | 被安全閥擋下、等待 `runs approve` 的刪除候選（只存最上層項目） | run_id, entry_id, rel_path |
-| `scan_errors` | 單檔或單目錄錯誤 | run_id, rel_path, error_type(permission/encoding/vanished/io/too_long/extractor), message |
+| `scan_errors` | 單檔或單目錄錯誤 | run_id, rel_path, error_type(permission/encoding/vanished/io/too_long/extractor/content_changed), message |
 | `entries` | 目前狀態 | target_id, parent_id, kind, rel_path(`/` 分隔、NFC), name, name_raw, ext, depth, size, mtime_ns, ctime_ns, birthtime, inode, device, owner(NULL on Win), mode, win_attrs, mime, hash_xx, hash_sha256, hash_partial, is_sensitive, is_placeholder, needs_recheck, extract_sig, subtree_size/files/dirs |
 | `entry_tags` | 標籤：規則產生（M6a）、LLM 產生（M6b） | entry_id, tag, source（`type`：依副檔名或 mime，masked 可回傳；`path`：依路徑，masked 不回傳；`llm`） |
 | `entry_text` | 內文純文字（D22），只供索引與 LLM 使用，任何 API／MCP 都不回傳 | entry_id, text, chars, truncated, extracted_at |
 | `entry_vectors` | embedding（D24）——**M6c 建立**；SQLite 為 vec0 虛擬表，PG 為 `vector` 欄位 | entry_id, chunk, model, embedding |
 | `entry_history` | 變動歷史 | entry_id, run_id, plan_id, change_type(added/modified/deleted/moved/meta_changed/quarantined/restored), old/new path、size、mtime、hash, move_method(inode/hash/parent/executor), via_parent_move |
 | `features` | extractor 產出 | entry_id, extractor, extractor_version, data(JSON), error |
-| `plans` | 變更計畫 | target_id, api_key_id, caller, mode_at_submit, display_at_submit, title, rationale, status(suggested/pending_approval/approved/rejected/executing/succeeded/failed/partially_done/undone), decided_at, decided_by, exported_at, executed_at, notes |
-| `plan_ops` | 計畫中的操作 | plan_id, seq, op(mkdir/move/rename/remove), entry_id, kind, src_rel_path, dst_rel_path, rename_template, expect_size, expect_mtime_ns, expect_hash, status(pending/done/failed/skipped/undone), error |
-| `quarantine_items` | 隔離區 | target_id, plan_id, plan_op_id, entry_id, kind, original_rel_path, quarantine_rel_path, size, removed_at, expires_at（依 target 的 `quarantine_days`，預設 30 天）, restored_at, purged_at |
+| `plans` | 變更計畫 | target_id, api_key_id, caller, mode_at_submit, display_at_submit, title, rationale, status(suggested/pending_approval/approved/rejected/executing/succeeded/failed/partially_done/undone), decided_at, decided_by, exported_at, executed_at, heartbeat_at, notes |
+| `plan_ops` | 計畫中的操作 | plan_id, seq, op(mkdir/move/rename/remove), entry_id, kind, src_rel_path, dst_rel_path, rename_template, expect_size, expect_mtime_ns, expect_hash, replace_entry_id, replace_size, replace_mtime_ns, replace_hash, status(pending/running/done/failed/skipped/undone), error, executed_at, undone_at |
+| `quarantine_items` | 隔離區 | target_id, plan_id, plan_op_id, entry_id, kind, original_rel_path, quarantine_rel_path, size, removed_at, expires_at（依 target 的 `quarantine_days`，預設 30 天）, restored_at, purged_at, hash, hash_partial, reason(remove/replace) |
 | `api_keys` | API key | name, key_prefix, key_hash, allowed_targets(JSON；NULL 代表全部), op_mode, display_mode, can_trigger_scan, revoked_at |
 | `web_users` | 網頁帳號（M8） | name, password_hash(scrypt), allowed_targets(JSON；NULL 代表全部), display_mode, failed_logins, locked_until, last_login_at, disabled_at |
 | `web_sessions` | 網頁登入 session | token_hash(SHA-256), user_id, created_at, last_seen_at, revoked_at |
@@ -166,14 +166,14 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 
 M3 實作細節：
 - 入口統一為 `AtlasService.invoke(tool, api_key, interface, **params)`：驗證 → 參數綁定檢查 → 執行 → 估 token → 寫 audit（拒絕的請求也寫）。REST、MCP 只做轉接。
-- interface 值：`rest` / `mcp-stdio` / `mcp-http`。MCP 在有 HTTP request 時讀 `Authorization: Bearer`，否則（stdio）讀 `FILEATLAS_API_KEY`。
+- interface 值：`rest` / `mcp-stdio` / `mcp-http`，另有 CLI 人工操作的 `cli` 與唯讀網頁的 `web`（M7、M8 新增）。MCP 在有 HTTP request 時讀 `Authorization: Bearer`，否則（stdio）讀 `FILEATLAS_API_KEY`。
 - API key 格式為 `fa_` 加 43 字元隨機值，DB 存前 11 字元（查找用）與 SHA-256。key 是高熵隨機值，所以不需要慢雜湊。
 - 無權限的 target 與不存在的 target 一律回 NotFound，避免被用來探測有哪些 target。
 - masked 額外規則：依名稱或路徑排序自動改成依 id，避免洩漏真實名稱的相對順序；`get_scan_status` 不回傳 notes 與錯誤訊息（可能含路徑）；特徵採白名單，未列出的第三方 extractor 整個不回傳；已刪除項目只回傳自己的假名。
 - 假名密鑰：環境變數 `FILEATLAS_MASK_SECRET`，未設定時自動產生並存於使用者資料目錄的 `mask_secret`。換密鑰會讓所有假名改變。
 - `search_files` 的 `tag` 依標籤篩選（masked 只能用 `type` 標籤）、`text` 依內文篩選（masked 不可用，結果不含內文片段）；`get_file_info` 回傳 `tags`（masked 只有 `type` 標籤）。
-- `trigger_scan` 只把 run 放進佇列（`queued`），由 M5 的 Scheduler 接手；在那之前請用 `fileatlas scan` 立即掃描。
-- REST 端點：`GET /healthz`、`GET /targets`、`GET /targets/{t}/tree|files|file|duplicates|changes|stats|scan-status`、`POST /targets/{t}/scan`。
+- `trigger_scan` 只把 run 放進佇列（`queued`），由 worker 的 Scheduler 接手；要立即掃描請用 CLI `fileatlas scan`。
+- REST 端點：`GET /healthz`、`GET /targets`、`GET /targets/{t}/tree|files|file|duplicates|changes|stats|scan-status`、`POST /targets/{t}/scan`、`POST /targets/{t}/plans`、`GET /targets/{t}/plans`、`GET /targets/{t}/plans/{plan_id}`。
 
 Plan 的操作格式與規則（M4 實作）：
 - 操作：`{"op":"mkdir","dest_dir","name"}`、`{"op":"move","source"|"source_id","dest_dir"}`、`{"op":"rename","source"|"source_id","name"|"template"}`、`{"op":"remove","source"|"source_id"}`。move／rename 可加 `"replace": true` 取代目的地的既有檔案（D25）。
@@ -229,7 +229,7 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
 2. Auth 驗證 key：無效或已撤銷時回 401。
 3. 建立 AuthContext。target 不在允許清單內時回 403。以 key 和 target 上限計算生效的操作模式與顯示模式。
 4. masked 模式下，Masking 把輸入中的假名解析回 entry id；若使用檔名或路徑字串條件，回 400。
-5. Service 透過 Repository 唯讀查詢。
+5. Service 以 SQLAlchemy session 唯讀查詢。
 6. masked 模式下，Masking 把輸出的名稱換成假名，並移除標題、作者、摘要、路徑規則產生的標籤。
 7. ResponseShaper 處理分頁、摘要化、截斷，並估算 token。
 8. AuditService 寫入 `audit_log`（第 2～4 步的拒絕也要寫）。
@@ -326,27 +326,28 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
 - 機密：放在 `deploy/.env`（不提交），由 compose 帶入環境變數。
 - 已在 Linux（Docker 29）實測映像建置與 compose 啟動。
 
-## 7. 專案目錄（預定）
+## 7. 專案目錄
 
 ```
 FileAtlas/
 ├─ src/fileatlas/
-│  ├─ config.py  cli.py
-│  ├─ domain/            # 純資料結構，無 I/O（含 Plan / Op 模型）
-│  ├─ platform/          # Win / Posix walker、佔位檔偵測、路徑正規化、安全 rename
-│  ├─ surveyor/          # runner, walker, rules, reconcile, safety, scheduler
-│  ├─ extractors/        # base, registry, reader, plugins..., future/
-│  ├─ executor/          # validator, runner, journal, quarantine, export(ps1/sh)
-│  ├─ store/             # interfaces, sqlite/, postgres/, search/（M6：FTS 與向量索引）
-│  ├─ services/          # auth, masking, query, plan, admin, shaping, audit
+│  ├─ config.py  cli.py  worker.py（Scheduler 與佇列輪詢）  web.py（serve 的 HTTP 入口）  metrics.py
+│  ├─ platform/          # fs（唯讀列目錄、metadata、唯讀開檔）、names（檔名正規化）
+│  ├─ surveyor/          # runner, reconcile, rules, moves, safety, queue, runs, tags
+│  ├─ extractors/        # base, registry, reader, pipeline, plugins/（mime, hashing, text, image, pdf, office, content）
+│  ├─ executor/          # runner, fsops（唯一可寫）, paths, quarantine, export(ps1/sh)
+│  ├─ store/             # db, models, search（FTS5／pg_trgm）, targets
+│  ├─ services/          # atlas（AtlasService 單一入口）, auth, masking, plans, plan_admin, shaping, webauth, factory, errors
 │  ├─ api/               # FastAPI
 │  ├─ ui/                # 唯讀網頁（M8）：app.py + static/（HTML／CSS／JS）
 │  └─ mcp/               # FastMCP
-├─ migrations/           # Alembic（需使用者同意建立此頂層目錄）
-├─ config/               # fileatlas.example.yaml（需使用者同意）
-├─ deploy/               # Dockerfile, compose
+├─ migrations/           # Alembic
+├─ config/               # fileatlas.example.yaml
+├─ deploy/               # Dockerfile, docker-compose
 ├─ tests/  docs/  scripts/  examples/
 ```
+
+§3 的部件是概念劃分，與模組的對應：QueryService／AdminService 的查詢與觸發掃描在 `services/atlas.py`，PlanService 在 `services/plans.py`，人工核准在 `services/plan_admin.py`，ResponseShaper 在 `services/shaping.py`，AuditService 在 `AtlasService.invoke` 內；Executor 的 Validator／Runner／Journal 都在 `executor/runner.py`。
 
 ## 8. 里程碑
 
@@ -424,7 +425,7 @@ FileAtlas/
 - **中斷復原（D26）**：`plan_ops.status` 新增 `running`；worker 啟動時自動復原；CLI `fileatlas plan recover <id>`。
 - **移除門檻（D27）**：target 設定 `max_remove_per_plan`、`remove_confirm_files`、`remove_confirm_bytes`；`plan show` 與 `plan approve` 顯示移除摘要。
 - **hash 驗證與 purge（D28）**：`quarantine_items` 新增 `hash` 欄位；Executor 與 purge 前重算 hash；purge 移除 `--yes`，改為輸入項目數。
-- **操作紀錄與稽核（D29）**：CLI 動作寫入 `audit_log`；新增 `fileatlas oplog [--target] [--plan] [--since]`；`plan undo --op <seq>`。
+- **操作紀錄與稽核（D29）**：CLI 動作寫入 `audit_log`；新增 `fileatlas oplog [--target] [--plan] [--limit]`；`plan undo --op <seq>`。
 - 測試重點：每種中斷點（每一步動檔案前後）都能正確復原；取代後 undo 能完整還原兩個檔案；hash 不符時不動任何檔案；purge 遇到被換掉的隔離檔案拒絕刪除。
 - 實作細節：
   - migration 0008：`plan_ops` 新增 `replace_*`、`executed_at`、`undone_at`；`plans.heartbeat_at`；`quarantine_items` 新增 `hash`、`hash_partial`、`reason`。

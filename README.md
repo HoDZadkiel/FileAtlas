@@ -7,7 +7,7 @@
 | 項目 | 內容 |
 |------|------|
 | 類型 | `software`（純軟體） |
-| 技術棧 | Python 3.12+ / FastAPI / FastMCP / PostgreSQL 16 (SQLAlchemy 2 + Alembic) / APScheduler；Docker compose 為選用部署 |
+| 技術棧 | Python 3.12+ / FastAPI / FastMCP / SQLite（預設）+ PostgreSQL 16（進階）(SQLAlchemy 2 + Alembic) / APScheduler；Docker compose 為選用部署 |
 | 支援平台 | Windows、Linux（全部元件皆可原生執行，不依賴 Docker）；macOS 列入 roadmap |
 | 建立日期 | 2026-10-04 |
 | 版控 | git，託管於 GitHub |
@@ -33,7 +33,7 @@ FileAtlas/
 
 ## 快速開始
 
-目前（M5）功能完整：掃描與增量索引、特徵擷取、搬移偵測、REST / MCP 查詢、變更計畫（observe 匯出腳本；organize / full 經核准由 Executor 執行，可 undo）、隔離區、常駐 worker 排程、Prometheus metrics。M6 為擴充階段：全文搜尋、LLM 摘要與標籤、embedding 語意搜尋（不使用 Elasticsearch，規劃見 `docs/architecture.md` §9）。
+目前（M8）功能：掃描與增量／全量索引、特徵擷取、搬移偵測、REST / MCP 查詢、規則標籤與全文搜尋（M6a）、變更計畫（observe 匯出腳本；organize / full 經核准由 Executor 執行，可 undo）、Executor 安全強化（M7）、隔離區、常駐 worker 排程、Prometheus metrics、唯讀網頁介面（M8）。LLM 摘要與標籤（M6b）、embedding 語意搜尋（M6c）暫緩（不使用 Elasticsearch，規劃見 `docs/architecture.md` §9）。
 
 **開發環境**：用 `uv` 管理相依。若專案放在 Nextcloud / OneDrive 等同步目錄內，**虛擬環境必須放在外面**：
 
@@ -55,6 +55,7 @@ uv run fileatlas scan <target>       # 立即掃描
 uv run fileatlas runs list           # 掃描紀錄
 uv run fileatlas runs show <id>      # 錯誤與待核准刪除
 uv run fileatlas runs approve <id>   # 核准被安全閥擋下的刪除（只影響索引，不動檔案）
+uv run fileatlas runs reject <id>    # 丟棄被安全閥擋下的刪除，索引維持原狀
 ```
 
 PostgreSQL：設定 `FILEATLAS_DATABASE_URL=postgresql+psycopg://user:pass@host/db`（機密只放環境變數）。
@@ -149,7 +150,7 @@ worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選�
 
 ## 現況與下一步
 
-**目前階段**：M8 完成，等待檢查；M6b、M6c 暫緩（規劃見 `docs/architecture.md` §9、§10）
+**目前階段**：M8 完成，等待檢查；M6b、M6c 暫緩（M6 規劃見 `docs/architecture.md` §9，M7／M8 見 §10）
 
 - [x] 架構設計定案（見 `docs/architecture.md`；DB 採 SQLite 預設 + PostgreSQL 進階）
 - [ ] macOS 支援（roadmap）
