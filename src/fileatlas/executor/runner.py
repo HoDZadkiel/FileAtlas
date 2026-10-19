@@ -1,7 +1,8 @@
 """Executor：執行已核准的 Plan，並直接更新索引。
 
-每個操作：Validator 以檔案系統實況重新檢查 → 執行 → 立即更新索引並 commit（Journal）。
-遇到第一個失敗就停止；已完成的部分保留紀錄，可用 undo 逆序還原。
+每個操作：標為 running 並 commit → Validator 以檔案系統實況重新檢查（含 hash）→ 執行 →
+立即更新索引並標為 done（Journal）。遇到第一個失敗就停止；已完成的部分保留紀錄，可用 undo 逆序還原。
+行程在 running 期間中斷時，recover() 依檔案系統判斷那一步是否完成（D26）。
 
 索引是直接改寫，而不是事後重新掃描：Executor 確切知道每個項目從哪裡到哪裡，
 所以搬移沿用原 entry id、整棵子樹改路徑，歷史記為 moved（move_method=executor、plan_id）。
@@ -11,7 +12,7 @@ from __future__ import annotations
 
 import os
 import stat as st_mod
-from datetime import timedelta
+from datetime import UTC, timedelta
 
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
@@ -19,6 +20,10 @@ from sqlalchemy.orm import Session, sessionmaker
 from fileatlas.config import QUARANTINE_DIR, Settings
 from fileatlas.executor import fsops
 from fileatlas.executor.paths import is_within, real_path
+from fileatlas.extractors.base import ExtractOptions
+from fileatlas.extractors.plugins.hashing import content_hash
+from fileatlas.extractors.reader import BoundedReader
+from fileatlas.platform.fs import open_readonly
 from fileatlas.platform.names import split_ext
 from fileatlas.services.auth import OP_ORDER
 from fileatlas.services.plans import ALLOWED_OPS
@@ -28,6 +33,8 @@ from fileatlas.surveyor.runner import delete_subtrees, recompute_aggregates
 from fileatlas.surveyor.tags import recompute_rule_tags
 
 EXECUTABLE_MODES = {"organize", "full"}
+# 執行中的 Plan 超過這段時間沒有心跳，才視為行程已中斷（每一步只是同磁碟 rename 加上 hash 驗證）
+STALE_EXECUTION = timedelta(minutes=10)
 
 
 class ExecutorError(Exception):
@@ -40,6 +47,10 @@ class OpFailed(Exception):
 
 def _parent(rel: str) -> str:
     return rel.rpartition("/")[0]
+
+
+def _aware(dt):  # noqa: ANN001, ANN202 — SQLite 讀回的時間沒有時區
+    return dt if dt is None or dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
 def _subtree(s: Session, target_id: int, rel: str) -> list[Entry]:
@@ -69,7 +80,9 @@ class Executor:
         if other is not None:
             raise ExecutorError(f"plan {other} 正在執行")
         # 以條件更新取得鎖：同時有兩個 worker 時只有一個會成功
-        res = s.execute(update(Plan).where(Plan.id == plan_id, Plan.status == plan.status).values(status="executing"))
+        # 心跳一併寫入：recover() 只處理心跳過期的 executing（execute 與 undo 都適用）
+        res = s.execute(update(Plan).where(Plan.id == plan_id, Plan.status == plan.status)
+                        .values(status="executing", heartbeat_at=utcnow()))
         if res.rowcount != 1:
             raise ExecutorError(f"plan {plan_id} 已被其他 worker 取走")
         s.commit()
@@ -95,9 +108,11 @@ class Executor:
             for op in ops:
                 if op.status != "pending":
                     continue
+                op.status, plan.heartbeat_at = "running", utcnow()
+                s.commit()  # 先記下「正在做這一步」，中斷後 recover() 才知道要檢查哪一步
                 try:
                     ctx.apply(op)
-                    op.status, op.error = "done", None
+                    op.status, op.error, op.executed_at = "done", None, utcnow()
                     done += 1
                     s.commit()  # Journal：每完成一步立即寫入，行程中斷也知道做到哪裡
                 except (OpFailed, fsops.FsOpError, OSError) as exc:
@@ -120,13 +135,16 @@ class Executor:
         if mode not in EXECUTABLE_MODES:
             raise ExecutorError(f"目前的操作模式為 {mode}，Executor 不能執行（observe 只能匯出腳本）")
         disallowed = {o.op for o in ops} - ALLOWED_OPS[mode]
+        if any(o.replace_entry_id for o in ops) and "remove" not in ALLOWED_OPS[mode]:
+            disallowed.add("replace")
         if disallowed:
             raise ExecutorError(f"目前的操作模式 {mode} 不允許：{', '.join(sorted(disallowed))}")
 
     # ---- undo ---------------------------------------------------------
 
-    def undo(self, plan_id: int) -> str:
-        """逆序還原已完成的操作。mkdir 建立的資料夾不會被刪除（真正刪除只能透過 quarantine purge）。"""
+    def undo(self, plan_id: int, op_seq: int | None = None) -> str:
+        """逆序還原已完成的操作；指定 op_seq 時只還原那一步（D29）。
+        mkdir 建立的資料夾不會被刪除（真正刪除只能透過 quarantine purge）。"""
         from fileatlas.surveyor.runner import ScanRunner
 
         restored_any = False
@@ -134,16 +152,24 @@ class Executor:
             plan = self._acquire(s, plan_id, ("succeeded", "partially_done", "failed"))
             target = s.get(ScanTarget, plan.target_id)
             ctx = _Context(s, self._settings, target, plan)
-            ops = list(s.scalars(select(PlanOp).where(PlanOp.plan_id == plan.id, PlanOp.status == "done")
-                                 .order_by(PlanOp.seq.desc())))
+            q = select(PlanOp).where(PlanOp.plan_id == plan.id, PlanOp.status == "done")
+            if op_seq is not None:
+                q = q.where(PlanOp.seq == op_seq)
+            ops = list(s.scalars(q.order_by(PlanOp.seq.desc())))
+            if op_seq is not None and (not ops or ops[0].op == "mkdir"):
+                plan.status = "partially_done"  # 釋放鎖；狀態下面依實際剩下的操作重算
+                s.commit()
+                self._settle(s, plan)
+                raise ExecutorError(f"plan {plan_id} 沒有已完成、可還原的第 {op_seq} 步")
             failed = False
             for op in ops:
+                plan.heartbeat_at = utcnow()
                 try:
                     if op.op == "mkdir":
                         op.status, op.error = "skipped", "undo 不刪除資料夾；若不需要請自行移除"
                     else:
                         restored_any |= ctx.revert(op)
-                        op.status, op.error = "undone", None
+                        op.status, op.error, op.undone_at = "undone", None, utcnow()
                     s.commit()
                 except (OpFailed, fsops.FsOpError, OSError) as exc:
                     s.rollback()
@@ -152,8 +178,12 @@ class Executor:
                     failed = True
                     break
             plan = s.get(Plan, plan_id)
-            plan.status = "partially_done" if failed else "undone"
-            plan.notes = (plan.notes or "") + ("｜undo 中途失敗" if failed else "｜已 undo")
+            if op_seq is not None:
+                self._settle(s, plan)
+                plan.notes = (plan.notes or "") + (f"｜第 {op_seq} 步 undo 失敗" if failed else f"｜已 undo 第 {op_seq} 步")
+            else:
+                plan.status = "partially_done" if failed else "undone"
+                plan.notes = (plan.notes or "") + ("｜undo 中途失敗" if failed else "｜已 undo")
             recompute_aggregates(s, target.id)
             recompute_rule_tags(s, target.id, ctx.cfg)  # 搬移或改名可能改變依路徑的標籤
             s.commit()
@@ -164,6 +194,57 @@ class Executor:
         return status
 
 
+    @staticmethod
+    def _settle(s: Session, plan: Plan) -> None:
+        """依各操作的狀態重算 Plan 狀態（單步 undo 與中斷復原之後）。"""
+        statuses = {o.status for o in s.scalars(select(PlanOp).where(PlanOp.plan_id == plan.id))}
+        if "done" in statuses:
+            plan.status = "partially_done" if statuses - {"done"} else "succeeded"
+        elif "undone" in statuses:
+            plan.status = "undone"
+        else:
+            plan.status = "failed"
+        s.commit()
+
+    # ---- 中斷復原（D26）-----------------------------------------------
+
+    def recover(self, plan_id: int | None = None, force: bool = False) -> list[tuple[str, str | None]]:
+        """處理卡在 executing 的 Plan。只處理心跳已過期的（force=True 時不論）。
+        回傳 (說明, 已處理的 target 名稱或 None)；呼叫端應重新掃描已處理的 target，讓索引與檔案系統一致。"""
+        reports: list[tuple[str, str | None]] = []
+        with self._sf() as s:
+            q = select(Plan).where(Plan.status == "executing")
+            if plan_id is not None:
+                q = q.where(Plan.id == plan_id)
+            for plan in list(s.scalars(q)):
+                beat = _aware(plan.heartbeat_at)
+                if not force and beat is not None and utcnow() - beat < STALE_EXECUTION:
+                    reports.append((f"plan {plan.id}：仍在執行中（最後心跳 {beat:%H:%M:%S}），未處理", None))
+                    continue
+                target = s.get(ScanTarget, plan.target_id)
+                ctx = _Context(s, self._settings, target, plan)
+                lines = []
+                for op in s.scalars(select(PlanOp).where(PlanOp.plan_id == plan.id).order_by(PlanOp.seq)):
+                    if op.status == "running":
+                        outcome, note = ctx.recover_op(op)
+                        if outcome == "done":
+                            op.status, op.error, op.executed_at = "done", None, utcnow()
+                        else:
+                            op.status, op.error = "failed", note
+                        lines.append(f"#{op.seq} {op.op}：{note}")
+                    elif op.status == "pending":
+                        op.status, op.error = "skipped", "執行中斷，未執行"
+                s.flush()
+                self._settle(s, plan)
+                plan.notes = (plan.notes or "") + "｜執行中斷後已復原"
+                recompute_aggregates(s, target.id)
+                recompute_rule_tags(s, target.id, ctx.cfg)
+                s.commit()
+                reports.append((f"plan {plan.id}（{target.name}）→ {plan.status}" + "".join(f"\n  {x}" for x in lines),
+                                target.name))
+        return reports
+
+
 class _Context:
     """單一 Plan 執行期間的共用狀態與每種操作的實作。"""
 
@@ -172,6 +253,7 @@ class _Context:
         self.cfg = settings.target(target.name)
         self.root = target.root_path
         self.rules = Rules(self.cfg)
+        self.opts = ExtractOptions.from_target(self.cfg)
 
     def path(self, rel: str) -> str:
         return real_path(self.s, self.target.id, self.root, rel)
@@ -202,7 +284,36 @@ class _Context:
             raise OpFailed(f"來源類型已改變：{e.rel_path}")
         if kind == "file" and (st.st_size, st.st_mtime_ns) != (op.expect_size, op.expect_mtime_ns):
             raise OpFailed(f"來源內容已變更（大小或修改時間不同）：{e.rel_path}")
+        if kind == "file" and op.expect_hash:
+            self._check_hash(src, st.st_size, op.expect_hash, e.hash_partial, e.rel_path)
         return e, src
+
+    def file_hash(self, path: str, size: int, partial: bool | None) -> str:
+        with open_readonly(path) as f:
+            return content_hash(BoundedReader(f, size, size), size, self.opts, partial=partial)[0]
+
+    def _check_hash(self, path: str, size: int, expect: str, partial: bool, rel: str) -> None:
+        # 大小與修改時間相同、但內容被保留 mtime 的工具改寫時，只有 hash 看得出來（D28）
+        if self.file_hash(path, size, partial) != expect:
+            raise OpFailed(f"內容與提出 Plan 時不同（hash 不符）：{rel}")
+
+    def _check_replaced(self, op: PlanOp) -> tuple[Entry, str]:
+        """被取代的既有檔案：仍在目的地、未被改動。"""
+        old = self.s.get(Entry, op.replace_entry_id)
+        if old is None or old.rel_path != op.dst_rel_path or old.kind != "file":
+            raise OpFailed(f"要被取代的檔案已不在 {op.dst_rel_path}")
+        if old.is_sensitive or self.rules.evaluate(old.rel_path, "file").sensitive:
+            raise OpFailed("敏感檔不能被取代")
+        path = self.path(old.rel_path)
+        try:
+            st = os.stat(path, follow_symlinks=False)
+        except FileNotFoundError as exc:
+            raise OpFailed(f"要被取代的檔案不存在：{old.rel_path}") from exc
+        if not st_mod.S_ISREG(st.st_mode) or (st.st_size, st.st_mtime_ns) != (op.replace_size, op.replace_mtime_ns):
+            raise OpFailed(f"要被取代的檔案已變更：{old.rel_path}")
+        if op.replace_hash:
+            self._check_hash(path, st.st_size, op.replace_hash, old.hash_partial, old.rel_path)
+        return old, path
 
     def _check_dest(self, dst: str, src: str | None = None) -> None:
         same = src is not None and os.path.normcase(src) == os.path.normcase(dst)
@@ -223,6 +334,9 @@ class _Context:
         self._check_inside(dst)
         self._check_dest(dst)
         fsops.make_dir(dst)
+        self._add_dir_entry(op, parent, dst)
+
+    def _add_dir_entry(self, op: PlanOp, parent: Entry, dst: str) -> None:
         st = os.stat(dst)
         name = op.dst_rel_path.rpartition("/")[2]
         e = Entry(
@@ -254,8 +368,22 @@ class _Context:
         else:
             dst = os.path.join(self.path(parent_rel), new_name)
         self._check_inside(src, dst)
-        self._check_dest(dst, src)
-        fsops.move(src, dst)
+        if op.replace_entry_id is None:
+            self._check_dest(dst, src)
+            fsops.move(src, dst)
+        else:
+            old, old_path = self._check_replaced(op)
+            q_path = self.path(self.quarantine_rel(old.rel_path))
+            self._check_inside(q_path)
+            self._check_dest(q_path)
+            fsops.make_parents(q_path)
+            fsops.move(old_path, q_path)  # 先把舊檔移入隔離區
+            try:
+                fsops.move(src, dst)
+            except Exception:
+                fsops.move(q_path, old_path)  # 搬入失敗：舊檔放回原位，回到執行前的狀態
+                raise
+            self._record_quarantine(op, old, "replace")
         self._reindex_move(e, op.dst_rel_path, parent, renamed=op.op == "rename")
         self._history(e.id, "moved", e.kind, op.src_rel_path, op.dst_rel_path, size=e.size, hash_=e.hash_xx)
 
@@ -273,20 +401,27 @@ class _Context:
         e.last_changed_run_id = None
         self.s.flush()
 
+    def quarantine_rel(self, rel: str) -> str:
+        return f"{QUARANTINE_DIR}/{self.plan.id}/{rel}"
+
     def _op_remove(self, op: PlanOp) -> None:
         e, src = self._check_source(op)
-        q_rel = f"{QUARANTINE_DIR}/{self.plan.id}/{e.rel_path}"
-        dst = self.path(q_rel)
+        dst = self.path(self.quarantine_rel(e.rel_path))
         self._check_inside(src)
         self._check_dest(dst)
         fsops.make_parents(dst)
         fsops.move(src, dst)
-        size = e.subtree_size if e.kind == "dir" else e.size
+        self._record_quarantine(op, e, "remove")
+
+    def _record_quarantine(self, op: PlanOp, e: Entry, reason: str) -> None:
+        """記錄已移入隔離區的項目（含 hash，purge 前比對），並自索引移除。"""
         now = utcnow()
         self.s.add(QuarantineItem(
             target_id=self.target.id, plan_id=self.plan.id, plan_op_id=op.id, entry_id=e.id, kind=e.kind,
-            original_rel_path=e.rel_path, quarantine_rel_path=q_rel, size=size, removed_at=now,
+            original_rel_path=e.rel_path, quarantine_rel_path=self.quarantine_rel(e.rel_path),
+            size=e.subtree_size if e.kind == "dir" else e.size, removed_at=now,
             expires_at=now + timedelta(days=self.cfg.quarantine_days),
+            hash=e.hash_xx if e.kind == "file" else None, hash_partial=bool(e.hash_partial), reason=reason,
         ))
         delete_subtrees(self.s, self.target.id, None, [e.rel_path], change_type="quarantined", plan_id=self.plan.id)
 
@@ -318,12 +453,74 @@ class _Context:
             fsops.move(src, dst)
             self._reindex_move(e, op.src_rel_path, parent, renamed=op.op == "rename")
             self._history(e.id, "moved", e.kind, op.dst_rel_path, op.src_rel_path, size=e.size, hash_=e.hash_xx)
-            return False
+            if op.replace_entry_id is None:
+                return False
+            restore_item(self, self._quarantined(op, "replace"))  # 被取代的舊檔放回原位
+            return True
         if op.op == "remove":
-            item = self.s.scalar(select(QuarantineItem).where(QuarantineItem.plan_op_id == op.id))
-            restore_item(self, item)
+            restore_item(self, self._quarantined(op, "remove"))
             return True
         raise OpFailed(f"不支援還原 {op.op}")
+
+    def _quarantined(self, op: PlanOp, reason: str) -> QuarantineItem | None:
+        return self.s.scalar(select(QuarantineItem).where(QuarantineItem.plan_op_id == op.id,
+                                                          QuarantineItem.reason == reason))
+
+    # ---- 中斷復原（D26）-----------------------------------------------
+
+    def recover_op(self, op: PlanOp) -> tuple[str, str]:
+        """判斷中斷時正在做的那一步：("done", 說明) 表示已完成並補記索引；("failed", 說明) 表示未完成。
+        判斷依據是索引（尚未改寫，仍是執行前的位置）與檔案系統的實況。"""
+        exists = os.path.lexists
+        if op.op == "mkdir":
+            dst = self.path(op.dst_rel_path)
+            if not os.path.isdir(dst):
+                return "failed", "中斷時尚未執行"
+            parent = self._entry(_parent(op.dst_rel_path))
+            if self._entry(op.dst_rel_path) is None and parent is not None:
+                self._add_dir_entry(op, parent, dst)
+            return "done", "已完成（中斷前已建立資料夾，已補記索引）"
+        e = self.s.get(Entry, op.entry_id)
+        if e is None or e.rel_path != op.src_rel_path:
+            return "failed", "索引中的來源已改變，需要人工確認"
+        src = self.path(e.rel_path)
+        if op.op == "remove":
+            q = self.path(self.quarantine_rel(e.rel_path))
+            if not exists(src) and exists(q):
+                self._record_quarantine(op, e, "remove")
+                return "done", "已完成（中斷前已移入隔離區，已補記索引）"
+            if exists(src) and not exists(q):
+                return "failed", "中斷時尚未執行"
+            return "failed", f"需要人工確認：來源與隔離區（{self.quarantine_rel(e.rel_path)}）的狀態不一致"
+        parent_rel = _parent(op.dst_rel_path)
+        parent = self._entry(parent_rel)
+        dst = os.path.join(self.path(parent_rel), os.path.basename(src) if op.op == "move"
+                           else op.dst_rel_path.rpartition("/")[2])
+        moved = not exists(src) and exists(dst)
+        if moved and e.kind == "file" and os.stat(dst).st_size != op.expect_size:
+            return "failed", f"需要人工確認：目的地的檔案大小與預期不同（{op.dst_rel_path}）"
+        if op.replace_entry_id is None:
+            if moved and parent is not None:
+                self._reindex_move(e, op.dst_rel_path, parent, renamed=op.op == "rename")
+                self._history(e.id, "moved", e.kind, op.src_rel_path, op.dst_rel_path, size=e.size, hash_=e.hash_xx)
+                return "done", "已完成（中斷前已搬移，已補記索引）"
+            if exists(src) and not exists(dst):
+                return "failed", "中斷時尚未執行"
+            return "failed", f"需要人工確認：來源與目的地同時存在或同時不存在（{op.src_rel_path} → {op.dst_rel_path}）"
+        old = self.s.get(Entry, op.replace_entry_id)
+        old_path = self.path(op.dst_rel_path)
+        q = self.path(self.quarantine_rel(op.dst_rel_path))
+        if exists(src) and not exists(q):
+            return "failed", "中斷時尚未執行"
+        if exists(src) and exists(q) and not exists(old_path):
+            fsops.move(q, old_path)  # 舊檔已移入隔離區、新檔還沒搬入：放回原位，回到執行前的狀態
+            return "failed", "中斷時只完成一半，已把被取代的舊檔放回原位"
+        if moved and exists(q) and old is not None and parent is not None:
+            self._record_quarantine(op, old, "replace")
+            self._reindex_move(e, op.dst_rel_path, parent, renamed=op.op == "rename")
+            self._history(e.id, "moved", e.kind, op.src_rel_path, op.dst_rel_path, size=e.size, hash_=e.hash_xx)
+            return "done", "已完成（中斷前已取代，已補記索引）"
+        return "failed", f"需要人工確認：取代 {op.dst_rel_path} 時中斷，檔案狀態不一致"
 
 
 def restore_item(ctx: _Context, item: QuarantineItem) -> None:

@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import functools
+import getpass
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 
+import click
 import typer
 from sqlalchemy import func, select
 
@@ -17,9 +21,9 @@ from fileatlas.services import plan_admin
 from fileatlas.services.auth import DISPLAY_ORDER, OP_ORDER, create_key, revoke_key
 from fileatlas.services.errors import ServiceError
 from fileatlas.services.factory import DatabaseNotReady, build_service
-from fileatlas.store.models import ApiKey, Plan, PlanOp, ScanError, ScanRun, ScanTarget, utcnow
+from fileatlas.store.models import ApiKey, AuditLog, Plan, PlanOp, ScanError, ScanRun, ScanTarget, utcnow
 from fileatlas.store.search import rebuild_search_index
-from fileatlas.store.targets import sync_targets
+from fileatlas.store.targets import sync_targets, target_config
 from fileatlas.surveyor.runner import ScanRunner
 from fileatlas.surveyor.runs import RunStateError, approve_run, pending_paths, reject_run
 from fileatlas.surveyor.tags import recompute_rule_tags
@@ -59,6 +63,48 @@ def _main(
     config: Annotated[Path | None, typer.Option("--config", "-c", help="YAML 設定檔路徑")] = None,
 ) -> None:
     ctx.obj = _State(config)
+
+
+def _audit(action: str):  # noqa: ANN202
+    """人工 CLI 操作寫入 audit_log（interface=cli，caller=作業系統使用者），成功、失敗、取消都記（D29）。"""
+
+    def deco(fn):  # noqa: ANN001, ANN202
+        @functools.wraps(fn)
+        def wrapper(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+            state = kwargs["ctx"].obj
+            params = {k: (v if isinstance(v, (int, float, bool, type(None))) else str(v))
+                      for k, v in kwargs.items() if k != "ctx"}
+            t0, status, error = time.perf_counter(), "ok", None
+            try:
+                return fn(*args, **kwargs)
+            except (click.exceptions.Exit, typer.Exit) as exc:
+                if exc.exit_code:
+                    status, error = "error", f"exit {exc.exit_code}"
+                raise
+            except (click.exceptions.Abort, typer.Abort):
+                status = "cancelled"
+                raise
+            except Exception as exc:
+                status, error = "error", f"{type(exc).__name__}: {exc}"
+                raise
+            finally:
+                _write_audit(state, action, params, status, error, t0)
+
+        return wrapper
+
+    return deco
+
+
+def _write_audit(state: _State, action: str, params: dict, status: str, error: str | None, t0: float) -> None:
+    try:
+        engine = create_db_engine(state.settings.database_url)
+        with session_factory(engine)() as s:
+            s.add(AuditLog(api_key_id=None, caller=getpass.getuser(), interface="cli", tool=action, params=params,
+                           duration_ms=int((time.perf_counter() - t0) * 1000), status=status, error=error))
+            s.commit()
+        engine.dispose()
+    except Exception as exc:  # noqa: BLE001 — 稽核失敗不能吞掉原本的結果，但要讓使用者知道
+        typer.echo(f"警告：無法寫入 audit_log：{exc}", err=True)
 
 
 def _sessions(state: _State):
@@ -199,6 +245,7 @@ def runs_show(ctx: typer.Context, run_id: int, limit: int = 20) -> None:
 
 
 @runs_app.command("approve")
+@_audit("runs.approve")
 def runs_approve(
     ctx: typer.Context, run_id: int, yes: Annotated[bool, typer.Option("--yes", "-y", help="略過確認")] = False
 ) -> None:
@@ -215,6 +262,7 @@ def runs_approve(
 
 
 @apikey_app.command("create")
+@_audit("apikey.create")
 def apikey_create(
     ctx: typer.Context,
     name: Annotated[str, typer.Option(help="識別名稱，會出現在 audit_log")],
@@ -253,6 +301,7 @@ def apikey_list(ctx: typer.Context) -> None:
 
 
 @apikey_app.command("revoke")
+@_audit("apikey.revoke")
 def apikey_revoke(ctx: typer.Context, name: str) -> None:
     """撤銷 API key（立即生效）。"""
     with _sessions(ctx.obj)() as s:
@@ -298,14 +347,9 @@ def plan_show(ctx: typer.Context, plan_id: int) -> None:
         if plan.rationale:
             typer.echo(f"理由：{plan.rationale}")
         for o in ops:
-            if o.op == "mkdir":
-                desc = f"建立資料夾 {o.dst_rel_path}"
-            elif o.op == "remove":
-                desc = f"移到隔離區 {o.src_rel_path}"
-            else:
-                desc = f"{o.src_rel_path} → {o.dst_rel_path}"
             tpl = f"（樣板 {o.rename_template}）" if o.rename_template else ""
-            typer.echo(f"  #{o.seq} {o.op:<6} [{o.status}] {desc}{tpl}")
+            typer.echo(f"  #{o.seq} {o.op:<6} [{o.status}] {_describe_op(o)}{tpl}")
+        _echo_removal(plan_admin.removal_summary(s, ops))
         problems = plan_admin.check_preconditions(s, target, ops)
         if problems:
             typer.echo("與目前索引的差異：")
@@ -315,14 +359,48 @@ def plan_show(ctx: typer.Context, plan_id: int) -> None:
             typer.echo("與目前索引一致")
 
 
+def _echo_removal(summary: plan_admin.RemovalSummary) -> None:
+    if not summary.files:
+        return
+    typer.echo(f"會移入隔離區：{summary.files} 個檔案，共 {_size(summary.bytes)}；最大的幾項：")
+    for rel, size in summary.largest:
+        typer.echo(f"    {_size(size):>10}  {rel}")
+
+
+def _size(n: int) -> str:
+    for unit in ("B", "KiB", "MiB", "GiB"):
+        if n < 1024 or unit == "GiB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+    return str(n)
+
+
 @plan_app.command("approve")
+@_audit("plan.approve")
 def plan_approve(
-    ctx: typer.Context, plan_id: int, yes: Annotated[bool, typer.Option("--yes", "-y", help="略過確認")] = False
+    ctx: typer.Context, plan_id: int,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="略過確認（超過移除門檻時仍必須輸入確認字串）")] = False,
 ) -> None:
     """核准 Plan（organize / full 模式），之後由 Executor 執行。請先用 plan show 檢查。"""
-    if not yes:
-        typer.confirm(f"確認核准 plan {plan_id}？核准後 Executor 會實際改動檔案", abort=True)
     with _sessions(ctx.obj)() as s:
+        try:
+            _, target, ops = plan_admin.get_plan(s, plan_id)
+        except plan_admin.PlanStateError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from exc
+        summary = plan_admin.removal_summary(s, ops)
+        _echo_removal(summary)
+        try:
+            cfg = ctx.obj.settings.target(target.name)  # 門檻以 YAML 為準（D4），不用 DB 中可能過時的副本
+        except KeyError:
+            cfg = target_config(target)
+        if plan_admin.needs_typed_confirmation(summary, cfg):
+            phrase = f"REMOVE {summary.files}"
+            if typer.prompt(f"移除量超過門檻，請輸入「{phrase}」確認核准", default="").strip() != phrase:
+                typer.echo("輸入不符，未核准", err=True)
+                raise typer.Exit(1)
+        elif not yes:
+            typer.confirm(f"確認核准 plan {plan_id}？核准後 Executor 會實際改動檔案", abort=True)
         try:
             plan_admin.approve(s, plan_id)
         except plan_admin.PlanStateError as exc:
@@ -332,6 +410,7 @@ def plan_approve(
 
 
 @plan_app.command("reject")
+@_audit("plan.reject")
 def plan_reject(ctx: typer.Context, plan_id: int, reason: Annotated[str | None, typer.Option()] = None) -> None:
     """拒絕 Plan。"""
     with _sessions(ctx.obj)() as s:
@@ -344,6 +423,7 @@ def plan_reject(ctx: typer.Context, plan_id: int, reason: Annotated[str | None, 
 
 
 @plan_app.command("export")
+@_audit("plan.export")
 def plan_export(
     ctx: typer.Context,
     plan_id: int,
@@ -372,7 +452,34 @@ def plan_export(
     typer.echo(f"已匯出 {out}。請先檢查內容，確認後執行：{run_hint}")
 
 
+@plan_app.command("recover")
+@_audit("plan.recover")
+def plan_recover(
+    ctx: typer.Context,
+    plan_id: Annotated[int | None, typer.Argument(help="省略 = 所有卡在 executing 的 Plan")] = None,
+    force: Annotated[bool, typer.Option("--force", help="不論最後心跳時間（確定沒有其他行程在執行時才用）")] = False,
+) -> None:
+    """處理執行中斷而卡在 executing 的 Plan：判斷中斷那一步是否完成、補記索引並解除鎖定，然後重新掃描。"""
+    from fileatlas.executor.runner import Executor
+
+    sf = _sessions(ctx.obj)
+    reports = Executor(sf, ctx.obj.settings).recover(plan_id, force=force)
+    if not reports:
+        typer.echo("沒有卡在 executing 的 Plan")
+        return
+    for report, target in reports:
+        typer.echo(report)
+        if target is not None:
+            _print_run_by_id(sf, ScanRunner(sf, ctx.obj.settings).run(target, trigger="executor"))
+
+
+def _print_run_by_id(sf, run_id: int) -> None:  # noqa: ANN001
+    with sf() as s:
+        _print_run(s.get(ScanRun, run_id))
+
+
 @plan_app.command("execute")
+@_audit("plan.execute")
 def plan_execute(ctx: typer.Context, plan_id: int) -> None:
     """立即執行已核准的 Plan（不必等 worker）。"""
     from fileatlas.executor.runner import Executor, ExecutorError
@@ -387,17 +494,22 @@ def plan_execute(ctx: typer.Context, plan_id: int) -> None:
 
 
 @plan_app.command("undo")
+@_audit("plan.undo")
 def plan_undo(
-    ctx: typer.Context, plan_id: int, yes: Annotated[bool, typer.Option("--yes", "-y", help="略過確認")] = False
+    ctx: typer.Context,
+    plan_id: int,
+    op: Annotated[int | None, typer.Option("--op", help="只還原這一步（oplog 中的 #序號）")] = None,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="略過確認")] = False,
 ) -> None:
-    """逆序還原已執行的操作（mkdir 建立的資料夾會保留）。"""
+    """逆序還原已執行的操作（mkdir 建立的資料夾會保留）；--op 只還原單一步。"""
     from fileatlas.executor.runner import Executor, ExecutorError
 
     if not yes:
-        typer.confirm(f"確認還原 plan {plan_id} 已完成的操作？", abort=True)
+        what = f"第 {op} 步" if op is not None else "已完成的操作"
+        typer.confirm(f"確認還原 plan {plan_id} {what}？", abort=True)
     sf = _sessions(ctx.obj)
     try:
-        status = Executor(sf, ctx.obj.settings).undo(plan_id)
+        status = Executor(sf, ctx.obj.settings).undo(plan_id, op_seq=op)
     except ExecutorError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
@@ -433,6 +545,7 @@ def quarantine_list(
 
 
 @quarantine_app.command("restore")
+@_audit("quarantine.restore")
 def quarantine_restore(ctx: typer.Context, item_id: int) -> None:
     """把隔離項目搬回原路徑（原路徑已有東西時中止），並重新掃描。"""
     from fileatlas.executor import quarantine
@@ -447,13 +560,14 @@ def quarantine_restore(ctx: typer.Context, item_id: int) -> None:
 
 
 @quarantine_app.command("purge")
+@_audit("quarantine.purge")
 def quarantine_purge(
     ctx: typer.Context,
     item_id: Annotated[int | None, typer.Argument(help="要清除的項目；與 --expired 擇一")] = None,
     expired: Annotated[bool, typer.Option("--expired", help="清除所有已到期的項目")] = False,
-    yes: Annotated[bool, typer.Option("--yes", "-y", help="略過確認")] = False,
 ) -> None:
-    """真正刪除隔離區中的項目。這是 FileAtlas 唯一會真正刪除檔案的動作，無法復原。"""
+    """真正刪除隔離區中的項目。這是 FileAtlas 唯一會真正刪除檔案的動作，無法復原。
+    沒有略過確認的選項：必須輸入要刪除的項目數；刪除前會重算 hash，與移入時不同就拒絕。"""
     from fileatlas.executor import quarantine
     from fileatlas.executor.runner import OpFailed
     from fileatlas.store.models import QuarantineItem
@@ -472,14 +586,56 @@ def quarantine_purge(
             return
         for i in items:
             typer.echo(f"  #{i.id} {i.original_rel_path}（{i.size or 0} bytes）")
-        if not yes:
-            typer.confirm(f"確認永久刪除以上 {len(items)} 個項目？無法復原", abort=True)
+        answer = typer.prompt(f"永久刪除以上 {len(items)} 個項目，無法復原。請輸入項目數 {len(items)} 確認", default="")
+        if answer.strip() != str(len(items)):
+            typer.echo("輸入不符，已取消", err=True)
+            raise typer.Exit(1)
         for i in items:
             try:
                 quarantine.purge(s, ctx.obj.settings, i)
                 typer.echo(f"已刪除 #{i.id}")
             except (OpFailed, OSError) as exc:
                 typer.echo(f"#{i.id} 刪除失敗：{exc}", err=True)
+
+
+# ---- 操作紀錄 ----------------------------------------------------------
+
+
+@app.command("oplog")
+def oplog(
+    ctx: typer.Context,
+    target: Annotated[str | None, typer.Option(help="只列出這個 target")] = None,
+    plan: Annotated[int | None, typer.Option(help="只列出這份 Plan")] = None,
+    limit: Annotated[int, typer.Option(help="最多幾筆")] = 50,
+) -> None:
+    """依時間（新到舊）列出 Executor 動過檔案的每一步，含失敗與已還原的。
+    要還原單一步：fileatlas plan undo <plan> --op <序號>。"""
+    when = func.coalesce(PlanOp.undone_at, PlanOp.executed_at, Plan.executed_at)
+    q = (select(PlanOp, Plan, ScanTarget.name, when).join(Plan, Plan.id == PlanOp.plan_id)
+         .join(ScanTarget, ScanTarget.id == Plan.target_id)
+         .where(PlanOp.status.in_(["done", "undone", "failed"])))
+    if target:
+        q = q.where(ScanTarget.name == target)
+    if plan is not None:
+        q = q.where(Plan.id == plan)
+    with _sessions(ctx.obj)() as s:
+        rows = s.execute(q.order_by(when.desc().nullslast(), PlanOp.id.desc()).limit(limit)).all()
+    if not rows:
+        typer.echo("沒有紀錄")
+        return
+    for o, p, name, at in rows:
+        stamp = f"{at:%Y-%m-%d %H:%M:%S}" if at else "-" * 19
+        typer.echo(f"{stamp}  {name}  plan {p.id} #{o.seq} {o.op:<6} [{o.status}] {_describe_op(o)}"
+                   f"｜核准 {p.decided_by or '自動'}" + (f"｜{o.error}" if o.error else ""))
+
+
+def _describe_op(o: PlanOp) -> str:
+    if o.op == "mkdir":
+        return f"建立資料夾 {o.dst_rel_path}"
+    if o.op == "remove":
+        return f"移到隔離區 {o.src_rel_path}"
+    replaced = "（取代既有檔案，舊檔移到隔離區）" if o.replace_entry_id else ""
+    return f"{o.src_rel_path} → {o.dst_rel_path}{replaced}"
 
 
 # ---- 服務 --------------------------------------------------------------
@@ -587,6 +743,7 @@ def serve(
 
 
 @runs_app.command("reject")
+@_audit("runs.reject")
 def runs_reject(ctx: typer.Context, run_id: int) -> None:
     """丟棄被安全閥擋下的刪除，索引維持原狀。"""
     with _sessions(ctx.obj)() as s:

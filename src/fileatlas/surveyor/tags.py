@@ -13,14 +13,15 @@ from fnmatch import fnmatchcase
 from sqlalchemy import bindparam, delete, insert, select
 from sqlalchemy.orm import Session
 
-from fileatlas.config import TagRule, TargetConfig
+from fileatlas.config import FileMatch, TargetConfig
 from fileatlas.store.models import Entry, EntryTag
 from fileatlas.surveyor.rules import Rules
 
 RULE_SOURCES = ("type", "path")
 
 
-def _matches(rule: TagRule, rules: Rules, rel_path: str, ext: str, mime: str | None) -> bool:
+def match_rule(rule: FileMatch, rules: Rules, rel_path: str, ext: str, mime: str | None) -> bool:
+    """檔案是否符合規則（tag_rules、replaceable 共用）。"""
     if rule.ext and ext.lower() not in rule.ext:
         return False
     if rule.mime and not (mime and any(fnmatchcase(mime.lower(), p) for p in rule.mime)):
@@ -37,7 +38,7 @@ def recompute_rule_tags(s: Session, target_id: int, cfg: TargetConfig) -> int:
                           .where(Entry.target_id == target_id, Entry.kind == "file"))
         for entry_id, rel_path, ext, mime in files:
             for rule in cfg.tag_rules:
-                if _matches(rule, rules, rel_path, ext or "", mime):
+                if match_rule(rule, rules, rel_path, ext or "", mime):
                     want.add((entry_id, rule.tag, rule.source))
     have = {tuple(r) for r in s.execute(
         select(EntryTag.entry_id, EntryTag.tag, EntryTag.source).join(Entry, Entry.id == EntryTag.entry_id)

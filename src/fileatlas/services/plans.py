@@ -3,7 +3,9 @@
 語意（agent 與人看到的規則相同）：
 - Plan 中的路徑一律指「Plan 執行前」的狀態；只有 dest_dir 可以指向同一份 Plan 裡 mkdir 新建的資料夾
 - 同一個項目只能出現在一個操作中；項目的上層資料夾也在同一份 Plan 被搬移 / 改名 / 移除時拒絕
-- 目的地已存在（或會被同一份 Plan 的其他操作佔用）就拒絕，不覆寫
+- 目的地已存在（或會被同一份 Plan 的其他操作佔用）就拒絕，不覆寫；例外是明確帶 replace、且既有檔案
+  符合 target 的 replaceable 規則（或內容相同且 replace_identical）時，舊檔先移入隔離區再放入新檔（D25）
+- 移除與取代合計的項目數不得超過 target 的 max_remove_per_plan（D27）
 - 敏感檔、根目錄不能成為操作對象
 - 有任何一個操作不合法，整份 Plan 拒絕
 """
@@ -21,10 +23,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from fileatlas.config import TargetConfig
 from fileatlas.services.auth import AuthContext, TargetAccess
 from fileatlas.services.errors import BadRequest, Forbidden, NotFound
 from fileatlas.services.masking import Masker
 from fileatlas.store.models import Entry, Feature, Plan, PlanOp, ScanTarget
+from fileatlas.store.targets import target_config
+from fileatlas.surveyor.rules import Rules
+from fileatlas.surveyor.tags import match_rule
 
 MAX_OPS = 1000
 ALLOWED_OPS = {
@@ -48,6 +54,11 @@ class PlanOpIn(BaseModel):
     template: str | None = Field(
         default=None,
         description="rename 樣板，例如 {exif_date:%Y-%m-%d}_{seq:03d}{ext}；可用 name / ext / seq / mtime / exif_date / parent",
+    )
+    replace: bool = Field(
+        default=False,
+        description=("move / rename 的目的地已有檔案時取代它（舊檔移入隔離區，可還原）。需要可移除的模式（full），"
+                     "且舊檔必須符合 target 的可取代規則，否則整份 Plan 被拒絕"),
     )
 
 
@@ -99,9 +110,11 @@ class _Built:
 
 class PlanBuilder:
     def __init__(self, s: Session, acc: TargetAccess, masker: Masker, case_sensitive: bool,
-                 resolve: Callable[[str | None, int | None], Entry]) -> None:
+                 resolve: Callable[[str | None, int | None], Entry], cfg: TargetConfig) -> None:
         self.s, self.acc, self.masker = s, acc, masker
         self.case_sensitive = case_sensitive
+        self.cfg, self.rules = cfg, Rules(cfg)
+        self.removal = 0  # 會移入隔離區的檔案數（移除 + 取代；資料夾以底下的檔案數計）
         self.resolve = resolve  # (path, entry_id) → 既有 Entry（masked 時 path 為假名）
         self.created: set[str] = set()  # 這份 Plan 會佔用的路徑（正規化後）
         self.vacated: set[str] = set()  # 這份 Plan 會騰出的路徑
@@ -181,12 +194,38 @@ class PlanBuilder:
         if e.kind == "file":
             op.expect_size, op.expect_mtime_ns, op.expect_hash = e.size, e.mtime_ns, e.hash_xx
 
-    def _claim(self, dst: str, src: str | None = None) -> None:
+    def _claim(self, dst: str, src: str | None = None, replace: tuple[PlanOp, Entry] | None = None) -> None:
         if self.occupied(dst, ignore=src):
-            raise BadRequest(f"目的地已存在或與其他操作衝突：{self._show(dst)}")
+            if replace is None:
+                raise BadRequest(f"目的地已存在或與其他操作衝突：{self._show(dst)}"
+                                 "（要取代既有檔案請設 replace: true，需要 full 模式與可取代規則）")
+            self._replace(dst, *replace)
         if src is not None:
             self.vacated.add(self.key(src))
         self.created.add(self.key(dst))
+
+    def _replace(self, dst: str, op: PlanOp, src: Entry) -> None:
+        """目的地上的既有檔案可以被取代嗎（D25）？可以就記下它與前置條件。"""
+        if self.key(dst) in self.created:
+            raise BadRequest(f"目的地與同一份 Plan 的其他操作衝突：{self._show(dst)}")
+        if "remove" not in ALLOWED_OPS[self.acc.op_mode]:
+            raise Forbidden("取代既有檔案等同移除，需要 full 模式")
+        col = Entry.rel_path if self.case_sensitive else func.lower(Entry.rel_path)
+        old = self.s.scalar(select(Entry).where(Entry.target_id == self.acc.target_id, col == self.key(dst)))
+        if old is None or old.kind != "file" or src.kind != "file":
+            raise BadRequest(f"只能以檔案取代檔案：{self._show(dst)}")
+        if old.is_sensitive:
+            raise Forbidden("敏感檔不能被取代")
+        if old.id in self.touched:
+            raise BadRequest("要被取代的檔案也在同一份 Plan 的其他操作中")
+        identical = self.cfg.replace_identical and old.hash_xx and old.hash_xx == src.hash_xx
+        if not identical and not any(match_rule(r, self.rules, old.rel_path, old.ext or "", old.mime)
+                                     for r in self.cfg.replaceable):
+            raise BadRequest(f"目的地的既有檔案不在可取代規則內，不能取代：{self._show(dst)}")
+        self.touched.add(old.id)
+        self.removal += 1
+        op.replace_entry_id, op.replace_size, op.replace_mtime_ns, op.replace_hash = (
+            old.id, old.size, old.mtime_ns, old.hash_xx)
 
     def _show(self, rel: str) -> str:
         return "(masked)" if self.acc.masked else rel
@@ -224,6 +263,7 @@ class PlanBuilder:
         e = self._source(seq, o)
         self._expect(op, e)
         if o.op == "remove":
+            self.removal += (e.subtree_files or 0) if e.kind == "dir" else 1
             return _Built(op, {})
         if o.op == "move":
             dest = self.resolve_dir(o.dest_dir)
@@ -249,8 +289,10 @@ class PlanBuilder:
             dst = _join(_parent(e.rel_path), new)
             if not self.acc.masked:
                 display["dest"] = dst
-        self._claim(dst, src=e.rel_path)
+        self._claim(dst, src=e.rel_path, replace=(op, e) if o.replace else None)
         op.dst_rel_path = dst
+        if op.replace_entry_id is not None:
+            display["replace"] = True
         return _Built(op, display)
 
     def check_ancestors(self) -> None:
@@ -281,7 +323,8 @@ def propose(s: Session, ctx: AuthContext, acc: TargetAccess, masker: Masker, tit
         raise Forbidden(f"目前的操作模式 {acc.op_mode} 不允許：{', '.join(sorted(disallowed))}")
 
     target = s.get(ScanTarget, acc.target_id)
-    builder = PlanBuilder(s, acc, masker, target.case_sensitive, resolve)
+    cfg = target_config(target)
+    builder = PlanBuilder(s, acc, masker, target.case_sensitive, resolve, cfg)
     built = []
     for i, o in enumerate(ops, start=1):
         try:
@@ -289,10 +332,13 @@ def propose(s: Session, ctx: AuthContext, acc: TargetAccess, masker: Masker, tit
         except (BadRequest, NotFound, Forbidden) as exc:
             raise type(exc)(f"第 {i} 個操作（{o.op}）：{exc}") from exc
     builder.check_ancestors()
+    if builder.removal > cfg.max_remove_per_plan:
+        raise BadRequest(f"這份 Plan 會移入隔離區 {builder.removal} 個檔案（移除 + 取代），"
+                         f"超過上限 {cfg.max_remove_per_plan}；請分成多份 Plan")
 
     if acc.op_mode == "observe":
         status = "suggested"
-    elif any(b.op.op == "remove" for b in built) or not target.auto_approve_organize:
+    elif any(b.op.op == "remove" or b.op.replace_entry_id for b in built) or not target.auto_approve_organize:
         status = "pending_approval"
     else:
         status = "approved"

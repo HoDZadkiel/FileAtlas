@@ -60,10 +60,9 @@ class FullScanPolicy(BaseModel):
         return v
 
 
-class TagRule(BaseModel):
-    """依副檔名 / mime / 路徑產生標籤。欄位之間為「且」，同一欄位的多個值為「或」。"""
+class FileMatch(BaseModel):
+    """依副檔名 / mime / 路徑比對檔案。欄位之間為「且」，同一欄位的多個值為「或」。"""
 
-    tag: str = Field(pattern=r"^[\w.+-]{1,64}$")  # 可用中文；不可含空白與 / 等符號
     ext: list[str] = Field(default_factory=list)  # 不含點，不分大小寫，例如 ["jpg", "png"]
     mime: list[str] = Field(default_factory=list)  # 可用 * 萬用字元，例如 ["image/*"]
     glob: list[str] = Field(default_factory=list)  # rel_path 樣式，語法同 include / exclude
@@ -74,10 +73,16 @@ class TagRule(BaseModel):
         return [x.lower().lstrip(".") for x in v]
 
     @model_validator(mode="after")
-    def _has_criterion(self) -> TagRule:
+    def _has_criterion(self) -> FileMatch:
         if not (self.ext or self.mime or self.glob):
-            raise ValueError(f"標籤規則 {self.tag} 至少要有 ext、mime 或 glob 其中一項")
+            raise ValueError("規則至少要有 ext、mime 或 glob 其中一項")
         return self
+
+
+class TagRule(FileMatch):
+    """依規則產生標籤。"""
+
+    tag: str = Field(pattern=r"^[\w.+-]{1,64}$")  # 可用中文；不可含空白與 / 等符號
 
     @property
     def source(self) -> str:
@@ -110,10 +115,17 @@ class TargetConfig(BaseModel):
     text_snippet_chars: int = Field(default=200, ge=1, le=2000)
     content_index: bool = False  # 擷取內文供全文搜尋（內文只存在索引中，不會回傳給 agent）
     tag_rules: list[TagRule] = Field(default_factory=list)
+    # 目的地取代（D25）：只有符合規則的既有檔案可以被取代（舊檔移入隔離區）；預設沒有任何檔案可被取代
+    replaceable: list[FileMatch] = Field(default_factory=list)
+    replace_identical: bool = False  # 內容 hash 相同的檔案一律可被取代
     max_mode: OpMode = "observe"
     min_display: DisplayMode = "clear"
     auto_approve_organize: bool = False
     quarantine_days: int = Field(default=30, ge=1)  # 隔離區保留天數；到期只提醒，不自動刪除
+    # 移除門檻（D27）：移除與取代合計的項目數（資料夾以底下的檔案數計）
+    max_remove_per_plan: int = Field(default=200, ge=1)  # 超過就拒絕提出
+    remove_confirm_files: int = Field(default=20, ge=0)  # 超過就要在核准時輸入確認字串
+    remove_confirm_bytes: int = Field(default=1024**3, ge=0)
     enabled: bool = True
 
     @property

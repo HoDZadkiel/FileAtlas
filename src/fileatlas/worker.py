@@ -73,6 +73,10 @@ class Worker:
     def tick(self, now: datetime | None = None) -> dict:
         """處理所有排隊中的掃描，再處理所有已核准的 Plan。回傳處理數量。"""
         done = {"scans": 0, "plans": 0}
+        for report, target in self._executor.recover():  # 上次行程中斷而卡在 executing 的 Plan（D26）
+            log.warning("中斷復原：%s", report)
+            if target is not None:
+                self.enqueue_scan(target, trigger="executor")
         self.apply_full_policy(now)
         with self._sf() as s:
             queued = s.execute(

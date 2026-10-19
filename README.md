@@ -98,18 +98,22 @@ MCP tools：`list_targets`、`get_tree`、`search_files`、`get_file_info`、`fi
 uv run fileatlas plan list --status suggested      # observe 模式的建議
 uv run fileatlas plan show <id>                    # 以真實路徑檢視，並與目前索引比對
 uv run fileatlas plan export <id> --format ps1     # 匯出腳本，檢查後自行執行（Linux / macOS 用 --format sh；--root 可替換根目錄）
-uv run fileatlas plan approve <id>                 # organize / full 模式：核准後由 worker 的 Executor 執行
+uv run fileatlas plan approve <id>                 # organize / full 模式：核准後由 worker 的 Executor 執行（移除量大時要輸入 REMOVE <數量>）
 uv run fileatlas plan execute <id>                 # 不等 worker，立即執行已核准的 Plan
-uv run fileatlas plan undo <id>                    # 逆序還原（mkdir 建立的資料夾會保留）
+uv run fileatlas plan undo <id> [--op <序號>]      # 逆序還原（mkdir 建立的資料夾會保留）；--op 只還原單一步
+uv run fileatlas plan recover [<id>]               # 執行中斷而卡住的 Plan：判斷中斷那一步是否完成、解除鎖定並重新掃描
 uv run fileatlas plan reject <id> --reason "..."
+uv run fileatlas oplog [--target t] [--plan id]    # 依時間列出 Executor 執行過的每一步（含失敗與已還原）
 ```
+
+安全機制：Executor 動檔案前會重算 hash，與提出 Plan 時不同就不執行；目的地已有檔案時預設不覆寫，只有操作帶 `replace` 且舊檔符合 target 的 `replaceable` 規則（或內容相同且 `replace_identical: true`）才會取代，舊檔一樣先移入隔離區、可 undo；每份 Plan 的移除量有上限（`max_remove_per_plan`）；核准、還原、purge 等人工操作都寫入 `audit_log`。
 
 **隔離區**（`remove` 只會搬進 `<root>/.fileatlas-quarantine/<plan_id>/`，到期也不會自動刪除）：
 
 ```powershell
 uv run fileatlas quarantine list
 uv run fileatlas quarantine restore <id>          # 搬回原路徑並重新掃描
-uv run fileatlas quarantine purge --expired       # 真正刪除：FileAtlas 唯一會刪檔的動作，無法復原
+uv run fileatlas quarantine purge --expired       # 真正刪除：FileAtlas 唯一會刪檔的動作，無法復原；須輸入項目數，刪除前比對 hash
 ```
 
 **常駐服務**：
@@ -134,7 +138,7 @@ worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選�
 
 ## 現況與下一步
 
-**目前階段**：M6a 已完成；下一步 M7 安全強化，再來 M8 唯讀網頁（規劃見 `docs/architecture.md` §10）
+**目前階段**：M7 完成，等待檢查；下一步 M8 唯讀網頁（規劃見 `docs/architecture.md` §10）
 
 - [x] 架構設計定案（見 `docs/architecture.md`；DB 採 SQLite 預設 + PostgreSQL 進階）
 - [ ] macOS 支援（roadmap）
@@ -144,7 +148,7 @@ worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選�
 - [x] M4：Plan（observe）：propose_plan、核准流程、腳本匯出
 - [x] M5：Executor（organize / full）、undo、隔離區；serve、metrics、部署檔（Windows、Linux 原生 + PostgreSQL 16、Docker compose 已實測）
 - [x] M6a：標籤（規則產生）、內文擷取、全文搜尋（FTS5／pg_trgm）
-- [ ] M7：安全強化（目的地取代、中斷復原、移除門檻、hash 驗證、purge 加強、操作紀錄與人工稽核、單步 undo）
+- [x] M7：安全強化（目的地取代、中斷復原、移除門檻、hash 驗證、purge 加強、操作紀錄與人工稽核、單步 undo）
 - [ ] M8：唯讀網頁瀏覽介面
 - [ ] M6b：LLM 摘要與標籤——暫緩
 - [ ] M6c：Embedding 語意搜尋——暫緩

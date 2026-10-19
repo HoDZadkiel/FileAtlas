@@ -38,6 +38,12 @@ targets:
     min_display: clear
     auto_approve_organize: false
     quarantine_days: 30            # remove 的項目在隔離區保留天數；到期只提醒，不會自動刪除
+    max_remove_per_plan: 200       # 每份 Plan 移除與取代合計的上限（資料夾以底下的檔案數計）
+    remove_confirm_files: 20       # 超過這個數量或 remove_confirm_bytes，核准時要輸入「REMOVE <數量>」
+    remove_confirm_bytes: 1073741824
+    replaceable:                   # 目的地已有檔案時，只有符合這些規則的舊檔可以被取代（舊檔移入隔離區）；預設為空
+      - {glob: ["**/匯出/**"]}
+    replace_identical: true        # 內容 hash 相同的檔案一律可被取代
 
   # 範例二：個人專案資料夾。只允許觀察，並強制假名顯示
   - name: projects

@@ -32,6 +32,11 @@ def _values(t: TargetConfig) -> dict:
     }
 
 
+def target_config(row: ScanTarget) -> TargetConfig:
+    """DB 中 target 的設定（同步自 YAML 的完整內容）。"""
+    return TargetConfig.model_validate(row.config)
+
+
 def sync_targets(session: Session, settings: Settings) -> SyncResult:
     existing = {t.name: t for t in session.scalars(select(ScanTarget))}
     created, updated, disabled = [], [], []

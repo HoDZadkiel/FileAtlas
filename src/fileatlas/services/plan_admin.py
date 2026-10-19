@@ -3,15 +3,43 @@
 from __future__ import annotations
 
 import getpass
+from dataclasses import dataclass
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from fileatlas.config import TargetConfig
 from fileatlas.store.models import Entry, Plan, PlanOp, ScanTarget, utcnow
 
 
 class PlanStateError(Exception):
     pass
+
+
+@dataclass(frozen=True, slots=True)
+class RemovalSummary:
+    """這份 Plan 會移入隔離區的東西（移除 + 取代）。資料夾以底下的檔案數與總大小計。"""
+
+    files: int
+    bytes: int
+    largest: list[tuple[str, int]]
+
+
+def removal_summary(s: Session, ops: list[PlanOp]) -> RemovalSummary:
+    files, total, items = 0, 0, []
+    for op in ops:
+        if op.status not in ("pending", "running"):
+            continue
+        ids = ([op.entry_id] if op.op == "remove" else []) + ([op.replace_entry_id] if op.replace_entry_id else [])
+        for e in filter(None, (s.get(Entry, i) for i in ids)):
+            n, size = (e.subtree_files or 0, e.subtree_size or 0) if e.kind == "dir" else (1, e.size or 0)
+            files, total = files + n, total + size
+            items.append((e.rel_path, size))
+    return RemovalSummary(files, total, sorted(items, key=lambda x: -x[1])[:5])
+
+
+def needs_typed_confirmation(summary: RemovalSummary, cfg: TargetConfig) -> bool:
+    return summary.files > cfg.remove_confirm_files or summary.bytes > cfg.remove_confirm_bytes
 
 
 def get_plan(s: Session, plan_id: int) -> tuple[Plan, ScanTarget, list[PlanOp]]:
@@ -45,8 +73,16 @@ def check_preconditions(s: Session, target: ScanTarget, ops: list[PlanOp]) -> li
         if op.op != "remove" and op.dst_rel_path:
             key = op.dst_rel_path if target.case_sensitive else op.dst_rel_path.lower()
             other = s.scalar(select(Entry.id).where(Entry.target_id == target.id, col == key).limit(1))
-            if other is not None and other != op.entry_id:
+            if other is not None and other not in (op.entry_id, op.replace_entry_id):
                 problems.append(f"#{op.seq} 目的地已存在：{op.dst_rel_path}")
+        if op.replace_entry_id is not None:
+            old = s.get(Entry, op.replace_entry_id)
+            if old is None or old.rel_path != op.dst_rel_path:
+                problems.append(f"#{op.seq} 要被取代的檔案已不在：{op.dst_rel_path}")
+            elif (old.size, old.mtime_ns) != (op.replace_size, op.replace_mtime_ns) or (
+                op.replace_hash and old.hash_xx and old.hash_xx != op.replace_hash
+            ):
+                problems.append(f"#{op.seq} 要被取代的檔案已變更：{op.dst_rel_path}")
     return problems
 
 

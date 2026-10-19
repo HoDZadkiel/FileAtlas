@@ -173,7 +173,7 @@ M3 實作細節：
 - REST 端點：`GET /healthz`、`GET /targets`、`GET /targets/{t}/tree|files|file|duplicates|changes|stats|scan-status`、`POST /targets/{t}/scan`。
 
 Plan 的操作格式與規則（M4 實作）：
-- 操作：`{"op":"mkdir","dest_dir","name"}`、`{"op":"move","source"|"source_id","dest_dir"}`、`{"op":"rename","source"|"source_id","name"|"template"}`、`{"op":"remove","source"|"source_id"}`。
+- 操作：`{"op":"mkdir","dest_dir","name"}`、`{"op":"move","source"|"source_id","dest_dir"}`、`{"op":"rename","source"|"source_id","name"|"template"}`、`{"op":"remove","source"|"source_id"}`。move／rename 可加 `"replace": true` 取代目的地的既有檔案（D25）。
 - 路徑一律指「Plan 執行前」的狀態；只有 `dest_dir` 可以指向同一份 Plan 前面 `mkdir` 的資料夾。
 - 同一個項目只能出現在一個操作中；同一份 Plan 不能同時操作某資料夾與它底下的項目（包括把它當目的地）。這樣腳本與 Executor 依序執行時，每一步的路徑都是確定的。
 - 依序模擬命名空間：目的地已存在、或已被前面的操作佔用，就拒絕；被前面操作騰出的名稱可以重用。target 不分大小寫時，比對也不分大小寫；只改大小寫的改名是允許的。
@@ -238,18 +238,19 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
 2. PlanService 驗證：
    - 每個操作都必須在生效模式允許的範圍內，否則整份拒絕。
    - 對象存在，且不是敏感檔、不是隔離區。
-   - 目的地在 target 內，且不與既有檔案或同一份 Plan 內的其他操作衝突。
-   - 操作數不超過上限（預設 1000）。
+   - 目的地在 target 內，且不與既有檔案或同一份 Plan 內的其他操作衝突；目的地已有檔案時，只有帶 `replace` 且舊檔可被取代才允許（D25）。
+   - 操作數不超過上限（預設 1000）；移除與取代合計不超過 `max_remove_per_plan`（D27）。
 3. 把假名與樣板解析成真實路徑；以目前索引中的 size、mtime、hash 記錄為前置條件。
 4. 依生效模式決定後續：
    - **observe**：狀態設為 `suggested`（建議）。使用者執行 `fileatlas plan export <id> --format ps1|sh` 產生腳本。腳本使用真實路徑，每一步都先檢查前置條件，不符合就停止。使用者自行檢查並執行，FileAtlas 不會代為執行。
-   - **organize / full**：含 `remove` 時一律 `pending_approval`；只有 mkdir、move、rename 時，若 target 設定 `auto_approve_organize=true` 就直接 `approved`，否則 `pending_approval`。
-5. 人工核准：`fileatlas plan show <id>`（以真實路徑顯示，並與目前索引比對差異）→ `plan approve <id>` 或 `plan reject <id>`。
+   - **organize / full**：含 `remove` 或取代時一律 `pending_approval`；只有 mkdir、move、rename 時，若 target 設定 `auto_approve_organize=true` 就直接 `approved`，否則 `pending_approval`。
+5. 人工核准：`fileatlas plan show <id>`（以真實路徑顯示、列出移入隔離區的數量與總大小，並與目前索引比對差異）→ `plan approve <id>` 或 `plan reject <id>`。移除量超過 `remove_confirm_files`／`remove_confirm_bytes` 時，必須輸入 `REMOVE <數量>` 才能核准，`--yes` 也不能略過（D27）。核准、拒絕等人工操作都寫入 `audit_log`（D29）。
 6. Scheduler 輪詢到 `approved` 的 Plan 後，取得 target 鎖，交給 Executor。
-7. Executor 逐一執行操作：Validator 重新檢查前置條件 → 執行 → Journal 記錄。`remove` 是把檔案搬進隔離區並寫入 `quarantine_items`。遇到第一個失敗就停止，Plan 狀態設為 `partially_done` 或 `failed`。
+7. Executor 逐一執行操作：把這一步標為 `running`（並更新 Plan 心跳）後 commit → Validator 重新檢查前置條件（大小、修改時間，以及依 target hash 設定重算的 hash，D28）→ 執行 → Journal 記錄為 `done`。`remove` 是把檔案搬進隔離區並寫入 `quarantine_items`（含 hash）；取代是先把舊檔搬進隔離區（`reason=replace`）再搬入新檔，搬入失敗就把舊檔放回原位。遇到第一個失敗就停止，Plan 狀態設為 `partially_done` 或 `failed`。
 8. 每一步完成時直接改寫索引：搬移沿用原 entry id 並記為 `move_method=executor`，移除記為 `quarantined`，最後重算目錄彙總。
 9. Plan 狀態更新為 `succeeded`；agent 可以用 `get_plan` 查看結果。不想等 worker 時，可用 `fileatlas plan execute <id>` 立即執行。
-10. 復原：`fileatlas plan undo <id>` 以逆序反向執行已完成的操作（move 與 rename 移回原處，remove 從隔離區還原並重新掃描），一樣會先檢查前置條件。**mkdir 建立的資料夾不會被刪除**（真正刪除只能透過 quarantine purge），標記為 skipped，由使用者自行處理。
+10. 復原：`fileatlas plan undo <id>` 以逆序反向執行已完成的操作（move 與 rename 移回原處，remove 與被取代的舊檔從隔離區還原並重新掃描），一樣會先檢查前置條件；`--op <序號>` 只還原單一步。`fileatlas oplog` 依時間列出所有執行過的檔案操作（D29）。
+    中斷復原：行程在某一步 `running` 時中斷，worker 啟動後每次輪詢、或 `fileatlas plan recover`，會處理心跳超過 10 分鐘的 `executing` Plan——依檔案系統判斷那一步是否完成並補記索引（取代只做到一半時把舊檔放回原位），其餘未執行的步驟標為 `skipped`，再重新掃描該 target（D26）。**mkdir 建立的資料夾不會被刪除**（真正刪除只能透過 quarantine purge），標記為 skipped，由使用者自行處理。
 11. 已知限制：
     - POSIX 的 `os.rename` 會直接覆寫既有檔案，標準庫沒有「不覆寫的 rename」。Executor 在 rename 前一刻檢查目的地，但兩者之間仍有極短的競態窗口。Windows 的 rename 本身不會覆寫。
     - 不支援跨磁碟 / 掛載點搬移（不會退回成「複製 + 刪除」）。
@@ -274,7 +275,7 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
 
 1. `fileatlas quarantine list [--target t]`：列出隔離中的項目與到期日。
 2. `fileatlas quarantine restore <id>`：還原到原路徑（原路徑已有檔案時中止），然後重新掃描該 target，讓它回到索引（會是新的 entry id）。
-3. `fileatlas quarantine purge [--expired | <id>]`：真正刪除。這是 FileAtlas 中**唯一**會真正刪除檔案的動作。
+3. `fileatlas quarantine purge [--expired | <id>]`：真正刪除。這是 FileAtlas 中**唯一**會真正刪除檔案的動作。沒有略過確認的選項，必須輸入要刪除的項目數；刪除前重算 hash，與移入時不同（隔離區中的檔案被換過）就拒絕（D28）。
 4. 到期項目只會出現在日誌與 metrics 的提醒中，不會自動刪除。
 
 ### 6.7 API key 發行
@@ -402,10 +403,10 @@ FileAtlas/
 
 設計決策見 D25～D30。目標是先把「不會誤刪、每一步都可逆」做紮實（M7），再提供給人看的唯讀瀏覽介面（M8）。
 
-### 10.1 M7：安全強化
+### 10.1 M7：安全強化（已實作）
 
 - **目的地取代（D25）**：
-  - Plan 操作格式新增 `replace`（預設 false）；target 設定新增 `replaceable`（規則清單）與 `replace_identical`。
+  - Plan 操作格式新增 `replace`（預設 false）；target 設定新增 `replaceable`（規則清單，語法同 `tag_rules` 但不含 tag）與 `replace_identical`。只能以檔案取代檔案。
   - PlanService 在驗證時判斷：目的地已存在且沒有 `replace` → 拒絕（維持現狀）；有 `replace` 但既有檔案不可取代 → 拒絕；可取代 → 記錄被取代項目的 entry id 與前置條件（size、mtime、hash）。
   - Executor：先把被取代的檔案移入隔離區（`quarantine_items` 記錄 `plan_op_id`，原因為取代），再搬入新檔；任一步失敗就停止，已移入隔離區的舊檔留著讓 undo 還原。
   - 腳本匯出（observe）：取代步驟一樣先把舊檔搬進隔離區資料夾再搬入新檔。
@@ -414,6 +415,11 @@ FileAtlas/
 - **hash 驗證與 purge（D28）**：`quarantine_items` 新增 `hash` 欄位；Executor 與 purge 前重算 hash；purge 移除 `--yes`，改為輸入項目數。
 - **操作紀錄與稽核（D29）**：CLI 動作寫入 `audit_log`；新增 `fileatlas oplog [--target] [--plan] [--since]`；`plan undo --op <seq>`。
 - 測試重點：每種中斷點（每一步動檔案前後）都能正確復原；取代後 undo 能完整還原兩個檔案；hash 不符時不動任何檔案；purge 遇到被換掉的隔離檔案拒絕刪除。
+- 實作細節：
+  - migration 0008：`plan_ops` 新增 `replace_*`、`executed_at`、`undone_at`；`plans.heartbeat_at`；`quarantine_items` 新增 `hash`、`hash_partial`、`reason`。
+  - 執行與 undo 取得鎖時都寫入心跳，worker 不會把進行中的 undo 誤判為中斷。
+  - 核准門檻以 YAML（CLI 載入的設定）為準，不用 DB 中的設定副本。
+  - hash 演算法抽成 `content_hash()`，掃描、Executor、purge 共用，確保結果一致。
 
 ### 10.2 M8：唯讀網頁瀏覽介面
 
