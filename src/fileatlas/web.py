@@ -1,10 +1,10 @@
-"""`fileatlas serve` 的 HTTP 入口：同一個埠提供 REST（/）、MCP（/mcp）、/healthz、/metrics。"""
+"""`fileatlas serve` 的 HTTP 入口：同一個埠提供 REST（/）、唯讀網頁（/ui）、MCP（/mcp）、/healthz、/metrics。"""
 
 from __future__ import annotations
 
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
+from starlette.responses import JSONResponse, RedirectResponse, Response
 
 from fileatlas import __version__
 from fileatlas.metrics import render
@@ -13,6 +13,10 @@ from fileatlas.services.atlas import AtlasService
 
 async def _healthz(_: Request) -> JSONResponse:
     return JSONResponse({"status": "ok", "version": __version__})
+
+
+async def _ui_redirect(_: Request) -> RedirectResponse:
+    return RedirectResponse("/ui/")
 
 
 async def _metrics(_: Request) -> Response:
@@ -31,6 +35,9 @@ def build_web_app(svc: AtlasService, rest: bool = True, mcp: bool = True) -> Sta
     app.add_route("/metrics", _metrics)
     if rest:
         from fileatlas.api.app import create_app
+        from fileatlas.ui.app import create_ui
 
+        app.add_route("/ui", _ui_redirect)
+        app.mount("/ui", create_ui(svc))  # 要排在 "/" 前面，否則會被 REST 吃掉
         app.mount("/", create_app(svc))
     return app

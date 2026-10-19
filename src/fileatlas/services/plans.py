@@ -394,7 +394,8 @@ def plan_view(s: Session, plan: Plan, acc: TargetAccess, masker: Masker,
 
 def own_plan(s: Session, ctx: AuthContext, acc: TargetAccess, plan_id: int) -> Plan:
     plan = s.get(Plan, plan_id)
-    # 只能看自己（同一把 key）提交的 Plan：別的 key 可能是 clear 模式，標題 / 理由含真實名稱
-    if plan is None or plan.target_id != acc.target_id or plan.api_key_id != ctx.key_id:
+    # API key 只能看自己提交的 Plan：別的 key 可能是 clear 模式，標題 / 理由含真實名稱。
+    # 網頁帳號（唯讀，D30）可以看這個 target 的全部；masked 時由呼叫端遮掉標題與理由
+    if plan is None or plan.target_id != acc.target_id or (ctx.web_user_id is None and plan.api_key_id != ctx.key_id):
         raise NotFound(f"找不到 plan {plan_id}")
     return plan

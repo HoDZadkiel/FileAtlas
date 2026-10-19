@@ -69,7 +69,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 </nav>
 
 <div class="callout">
-<strong>一句話：</strong>掃描器負責碰檔案，agent 只碰索引。Surveyor 定時以唯讀方式掃描指定資料夾，把目錄結構與檔案特徵寫入資料庫（SQLite 或 PostgreSQL）。Agent 透過 MCP 或 REST 查詢索引；要整理檔案時只能提交「變更計畫（Plan）」，依操作模式由使用者自行執行，或在核准後由 Executor 代為執行。每個請求都要經過 API key 驗證並留下 audit。
+<strong>一句話：</strong>掃描器負責碰檔案，agent 只碰索引。Surveyor 定時以唯讀方式掃描指定資料夾，把目錄結構與檔案特徵寫入資料庫（SQLite 或 PostgreSQL）。Agent 透過 MCP 或 REST 查詢索引；要整理檔案時只能提交「變更計畫（Plan）」，依操作模式由使用者自行執行，或在核准後由 Executor 代為執行。每個請求都要經過驗證（agent 用 API key，人看的唯讀網頁用 CLI 建立的帳號）並留下 audit。
 </div>
 
 <h2 id="principles">一、核心原則</h2>
@@ -111,7 +111,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>移除門檻（M7）</td><td>每份 Plan 移除數上限（預設 200）；超過 20 個或 1 GiB 時，核准要輸入確認字串</td></tr>
 <tr><td>hash 驗證（M7）</td><td>Executor 動檔案前、purge 刪除前都重算 hash 比對；purge 不再能用 <code>--yes</code> 跳過確認</td></tr>
 <tr><td>操作紀錄（M7）</td><td>人工 CLI 操作寫入 audit_log；<code>fileatlas oplog</code> 列出所有檔案操作；可以只 undo 單一步</td></tr>
-<tr><td>唯讀網頁（M8）</td><td><code>serve</code> 在 <code>/ui</code> 提供網頁，以 API key 透過 REST 讀取（同樣經過 masking 與 audit）；不提供任何寫入、內容或下載</td></tr>
+<tr><td>唯讀網頁（M8）</td><td><code>serve</code> 在 <code>/ui</code> 提供網頁，以 CLI 建立的帳號密碼登入（不分角色；連續失敗會暫停；HttpOnly／SameSite=Strict cookie，閒置或逾時失效）；資料一律經 Service（同樣經過 masking 與 audit），只允許唯讀查詢；不提供任何寫入、內容或下載。網頁帳號不能呼叫 REST／MCP，API key 也不能登入網頁</td></tr>
 <tr><td>移除語意</td><td>搬到 <code>&lt;root&gt;/.fileatlas-quarantine/</code>，保留 30 天可還原；真正刪除只能由人執行 <code>quarantine purge</code></td></tr>
 <tr><td>掃描模式</td><td>增量＋全量混合：增量（<code>cron</code>）只重讀有變的檔案；全量（<code>full_cron</code> 或 <code>scan --full</code>）重讀所有內容，抓出 mtime 沒變的內容變更或位元損壞。agent 也能請求全量，但只是排程：worker 依 <code>full_policy</code> 決定執行、延後到允許時段（deferred），或因距上次全量太近改做增量；人工 <code>scan --full</code> 不受限</td></tr>
 <tr><td>Windows owner</td><td>不擷取（NULL）</td></tr>
@@ -146,9 +146,10 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <div class="wrap"><table>
 <tr><th>部件</th><th>職責</th></tr>
 <tr><td>REST API</td><td>FastAPI，把 HTTP 請求轉成 Service 呼叫；提供 <code>/healthz</code>、<code>/metrics</code></td></tr>
+<tr><td>唯讀網頁（M8）</td><td><code>/ui</code>：靜態頁面＋<code>/ui/api</code>，帳密登入後以 session cookie 呼叫 Service（interface=web），只允許唯讀查詢；不接受 API key</td></tr>
 <tr><td>MCP（stdio）</td><td>給本機 Claude Desktop / Code 使用，key 從 <code>FILEATLAS_API_KEY</code> 讀取</td></tr>
 <tr><td>MCP（HTTP）</td><td>給遠端 agent 使用，以 <code>Authorization: Bearer</code> 傳 key</td></tr>
-<tr><td>CLI</td><td><code>serve</code> <code>scan</code> <code>runs</code> <code>plan</code>（list / show / approve / reject / export / undo）<code>quarantine</code>（list / restore / purge）<code>apikey</code> <code>db migrate</code> <code>targets</code>。<strong>核准只能在這裡執行</strong></td></tr>
+<tr><td>CLI</td><td><code>serve</code> <code>scan</code> <code>runs</code> <code>plan</code>（list / show / approve / reject / export / undo）<code>quarantine</code>（list / restore / purge）<code>apikey</code> <code>user</code>（網頁帳號）<code>db migrate</code> <code>targets</code>。<strong>核准只能在這裡執行</strong></td></tr>
 </table></div></div>
 
 <div class="layer sv"><h3>服務層：所有查詢與操作的唯一入口</h3>
@@ -206,6 +207,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>plan_ops</td><td>計畫中的每個操作：op、來源、目的地或改名樣板、前置條件、執行狀態</td></tr>
 <tr><td>quarantine_items</td><td>隔離中的檔案：原路徑、隔離路徑、到期日、還原或清除時間</td></tr>
 <tr><td>api_keys</td><td>key 的 hash、可存取的 target、操作模式、顯示模式、是否可觸發掃描、撤銷時間</td></tr>
+<tr><td>web_users／web_sessions</td><td>網頁帳號（scrypt 密碼、可看的 target、clear／masked、登入失敗計數與暫停）與登入 session（只存 token 的 SHA-256）</td></tr>
 <tr><td>audit_log</td><td>呼叫者、tool、參數、回傳筆數、token、耗時、狀態</td></tr>
 </table></div>
 <p class="small">路徑一律存相對於 target 根目錄的相對路徑（以 <code>/</code> 分隔、NFC 正規化）；時間一律存 UTC。檔案移動時沿用原本的 entry id，所以特徵與歷史都能延續。</p>
@@ -271,6 +273,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
   <div class="card"><b>放行 suspicious run</b><span class="k">CLI</span><br><code>runs show &lt;id&gt;</code> 先看摘要，確認後用 <code>runs approve &lt;id&gt;</code> 套用刪除，或用 <code>runs reject &lt;id&gt;</code> 丟棄</div>
   <div class="card"><b>隔離區</b><span class="k">CLI</span><br><code>quarantine list</code> 查看、<code>restore &lt;id&gt;</code> 還原（原路徑已有檔案時中止）、<code>purge [--expired]</code> 真正刪除。這是唯一會真正刪除檔案的動作；到期的項目不會自動刪除</div>
   <div class="card"><b>發行 API key</b><span class="k">CLI</span><br><code>apikey create --name n --targets a,b --mode observe --display masked [--can-trigger-scan]</code>，明文只顯示一次；超過 target 上限時會警告，實際會被降級</div>
+  <div class="card"><b>建立網頁帳號</b><span class="k">CLI</span><br><code>user add alice [--targets a,b] [--display masked]</code>，互動輸入密碼；<code>user passwd</code>／<code>disable</code> 會立即登出該帳號；<code>user unlock</code> 解除登入暫停</div>
   <div class="card"><b>啟動</b><span class="k">serve</span><br>載入設定 → 檢查 migration 版本（不自動升級）→ 同步 YAML 中的掃描目標（已移除的只停用）→ 確認 mask_secret → 依 <code>--only</code> 啟動元件</div>
 </div>
 
@@ -288,7 +291,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>M6b</td><td>LLM 摘要與標籤（本機或 Claude API）——暫緩</td></tr>
 <tr><td>M6c</td><td>Embedding 語意搜尋（sqlite-vec／pgvector）——暫緩</td></tr>
 <tr><td>M7</td><td>安全強化：目的地取代、中斷復原、移除門檻、hash 驗證、purge 加強、操作紀錄與人工稽核、單步 undo——已實作</td></tr>
-<tr><td>M8</td><td>唯讀網頁瀏覽介面</td></tr>
+<tr><td>M8</td><td>唯讀網頁瀏覽介面：帳密登入、瀏覽、搜尋、檔案詳情、重複檔、變更歷史、統計與掃描、Plan（唯讀）——已實作</td></tr>
 <tr><td>Roadmap</td><td>macOS、單一執行檔、內嵌 PG 啟動器、事件驅動掃描</td></tr>
 </table></div>
 

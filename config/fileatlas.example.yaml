@@ -8,6 +8,14 @@ batch_dirs: 50            # 每處理幾個目錄 commit 一次
 mtime_granularity_s: 2.0  # 檔案時間精度；掃描當下才剛改過的檔案，下一輪強制重新檢查
 extract_workers: 4        # 特徵擷取執行緒數；NAS 建議調低以免壓垮來源
 
+# 唯讀網頁（serve 的 /ui）登入設定；帳號用 `fileatlas user add` 建立，密碼不寫在這裡
+web:
+  idle_minutes: 30          # 閒置多久自動登出
+  max_session_hours: 12     # 登入多久後一定要重新登入
+  max_failed_logins: 5      # 連續失敗幾次就暫停登入
+  lockout_minutes: 15
+  secure_cookie: auto       # auto = 依連線是否 HTTPS；放在 HTTPS 反向代理後面請設 true
+
 targets:
   # 範例一：NAS 上的照片共享目錄。允許 agent 整理（搬移 / 改名），但每次仍需人工核准
   - name: nas-photos

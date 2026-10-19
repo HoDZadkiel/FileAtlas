@@ -43,6 +43,7 @@ FileAtlas/
 
 - Surveyor / Extractor 只能唯讀開檔；**對被管理目錄的寫入只能由 Executor 執行**，且只能執行已通過模式檢查與核准的 Plan（見 `docs/architecture.md` D16~D19）
 - 不得新增任何讓 agent 繞過 Plan 直接改動檔案的路徑；不得新增讓 API key 核准 Plan 的端點（核准只能在 CLI）
+- 網頁介面（`/ui`）只能唯讀：不得新增提出／核准／還原 Plan、觸發掃描、purge 或任何寫入功能；網頁帳號只能用 CLI 建立，網頁上不得有註冊或改權限的功能
 - `remove` 只能移入隔離區；真正刪除只有人工 `quarantine purge` 一條路徑，不得新增其他刪除方式
 - masked 顯示模式下，任何回傳都不得出現真實檔名、路徑、標題、作者、摘要
 - 不得讓 API / MCP 回傳檔案內容或提供下載、預覽

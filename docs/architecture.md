@@ -10,7 +10,7 @@
 1. Agent 永遠不直接存取被管理的檔案系統，只能透過 Service 層（REST / MCP）查詢索引與提交變更計畫。
 2. **讀寫分離**：Surveyor（含 Extractor）只能唯讀，包括唯讀開檔與有界讀取。**唯一能寫入的是 Executor**，而且只能執行已通過模式檢查與核准的 Plan。
 3. Agent 的每個變更都必須先寫成結構化的 **Plan**，不能直接下指令。可用的操作由「操作模式」決定（observe / organize / full）。
-4. 所有查詢與操作都要經過 API key 驗證並寫入 `audit_log`，包含本機 stdio MCP。
+4. 所有查詢與操作都要經過驗證（agent 用 API key；人看的唯讀網頁用 CLI 建立的帳號，D30）並寫入 `audit_log`，包含本機 stdio MCP。
 5. 「核准」只能由人在 CLI 執行，任何 API key 都不能核准 Plan。
 6. 不提供檔案內容下載或預覽。
 7. 「移除」不是真正刪除，而是移到隔離區；真正清除只能由人執行。
@@ -49,7 +49,7 @@
 | D27 | 移除門檻（M7） | 移除與取代合計的項目數（資料夾以底下的檔案數計）不得超過 target 的 `max_remove_per_plan`（預設 200），超過時提出 Plan 就拒絕。核准畫面一律列出移除數量、總大小與最大的幾個項目；超過 `remove_confirm_files`（預設 20）或 `remove_confirm_bytes`（預設 1 GiB）時，必須輸入確認字串（例如 `REMOVE 37`）才能核准 |
 | D28 | hash 驗證與 purge 加強（M7） | Executor 對檔案做 move／rename／remove／取代之前，依 target 的 hash 設定重算 hash（大檔用部分 hash），與提出時記錄的 hash 不同就讓該步失敗；資料夾只檢查存在。移入隔離區時記錄 hash，purge 前重算比對，不同就拒絕刪除。purge 不再有 `--yes`，必須輸入要刪除的項目數 |
 | D29 | 操作紀錄與人工稽核（M7） | 人工 CLI 操作（核准、拒絕、執行、undo、recover、隔離區還原與 purge、runs approve／reject、apikey create／revoke）寫入 `audit_log`（interface=`cli`，caller=作業系統使用者）。新增 `fileatlas oplog`，依時間列出所有已執行的檔案操作；`fileatlas plan undo <id> --op <seq>` 可只還原單一步（與整份 undo 相同的前置檢查，不符合就拒絕） |
-| D30 | 唯讀網頁介面（M8） | `serve` 在 `/ui` 提供靜態網頁（不需建置工具、不載入外部 CDN，Windows／Linux 原生可用）。登入時輸入 API key，所有資料都透過既有 REST API 讀取，所以一樣經過驗證、masking 與 audit。只讀：不提供提出 Plan、核准、還原、purge，也不提供檔案內容、下載或預覽 |
+| D30 | 唯讀網頁介面（M8） | `serve` 在 `/ui` 提供靜態網頁（不需建置工具、不載入外部 CDN，Windows／Linux 原生可用）。以**帳號密碼**登入：帳號只能用 CLI `fileatlas user` 建立，設定可看的 target 與 clear／masked，不分角色；密碼以 scrypt 雜湊，連續失敗會暫停登入；登入後發 HttpOnly、SameSite=Strict 的 session cookie（資料庫只存 token 的 SHA-256），閒置或超過最長時間就失效。網頁帳號只能登入網頁、不能呼叫 REST／MCP，API key 也不能登入網頁。所有資料都經 AtlasService（interface=`web`），一樣經過 masking 與 audit；service 只允許唯讀 tool。只讀：不提供提出 Plan、核准、還原、purge，也不提供檔案內容、下載或預覽 |
 
 ## 3. 分層與部件職責
 
@@ -69,7 +69,8 @@
 | REST API (FastAPI) | 把 HTTP 請求轉成 Service 呼叫；提供 `/healthz`、`/metrics` | 直接查 DB、含業務邏輯、提供核准端點 |
 | MCP stdio | 給本機 Claude Desktop / Code 使用；key 讀環境變數 `FILEATLAS_API_KEY` | 繞過 Auth |
 | MCP HTTP | 給遠端 agent 使用；key 以 `Authorization: Bearer` 傳入 | 同上 |
-| CLI (typer) | 使用者與管理指令：`serve`、`scan`、`runs`、`plan`（list / show / approve / reject / export / undo）、`quarantine`（list / restore / purge）、`apikey`、`db migrate`、`targets` | 查詢指令同樣要走 Service 層 |
+| 唯讀網頁（M8） | `/ui`：靜態頁面＋`/ui/api/*`（帳密登入、session cookie），轉給 AtlasService（interface=`web`） | 寫入任何東西、提出／核准 Plan、回傳檔案內容、接受 API key |
+| CLI (typer) | 使用者與管理指令：`serve`、`scan`、`runs`、`plan`（list / show / approve / reject / export / undo）、`quarantine`（list / restore / purge）、`apikey`、`user`（網頁帳號）、`db migrate`、`targets` | 查詢指令同樣要走 Service 層 |
 
 ### 3.2 服務層
 
@@ -143,7 +144,9 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 | `plan_ops` | 計畫中的操作 | plan_id, seq, op(mkdir/move/rename/remove), entry_id, kind, src_rel_path, dst_rel_path, rename_template, expect_size, expect_mtime_ns, expect_hash, status(pending/done/failed/skipped/undone), error |
 | `quarantine_items` | 隔離區 | target_id, plan_id, plan_op_id, entry_id, kind, original_rel_path, quarantine_rel_path, size, removed_at, expires_at（依 target 的 `quarantine_days`，預設 30 天）, restored_at, purged_at |
 | `api_keys` | API key | name, key_prefix, key_hash, allowed_targets(JSON；NULL 代表全部), op_mode, display_mode, can_trigger_scan, revoked_at |
-| `audit_log` | 稽核 | ts, api_key_id, interface, tool, params(JSON), result_count, est_tokens, duration_ms, status |
+| `web_users` | 網頁帳號（M8） | name, password_hash(scrypt), allowed_targets(JSON；NULL 代表全部), display_mode, failed_logins, locked_until, last_login_at, disabled_at |
+| `web_sessions` | 網頁登入 session | token_hash(SHA-256), user_id, created_at, last_seen_at, revoked_at |
+| `audit_log` | 稽核 | ts, api_key_id, caller, interface(rest/mcp-*/cli/web), tool, params(JSON), result_count, est_tokens, duration_ms, status |
 
 - 路徑一律存相對於 target 根目錄的相對路徑；時間一律存 UTC。
 - 刪除檔案時，把該列從 `entries` 移除，刪除前的快照寫入 `entry_history`。移動時沿用原本的 `entries.id`。
@@ -285,13 +288,20 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
 3. 產生隨機 key，明文只顯示這一次；DB 只存 prefix 與 hash。
 4. `fileatlas apikey list` 查看，`fileatlas apikey revoke <name>` 撤銷。
 
+### 6.7.1 網頁帳號（M8）
+
+1. `fileatlas user add <name> [--targets a,b] [--display clear|masked]`，互動輸入兩次密碼（腳本可用 `--password-stdin`）；密碼至少 8 字元。
+2. `user list` 查看狀態；`user passwd` 重設密碼、`user disable` 停用，兩者都會立即登出該帳號所有 session；`user enable`、`user unlock`（解除登入失敗造成的暫停）。
+3. 帳號一律唯讀（observe）、不能觸發掃描；不分角色。這些 CLI 動作都寫入 `audit_log`（interface=`cli`），密碼不會出現在 audit。
+4. 網頁登入、登出也寫 audit（`web.login`／`web.logout`，失敗也記）；登入失敗一律回同一個訊息，不透露帳號是否存在或是否被暫停。
+
 ### 6.8 啟動流程（`fileatlas serve`）
 
 1. 載入設定（預設值 < YAML < 環境變數）並驗證。
 2. 連接 DB，檢查 migration 版本。版本落後時提示執行 `fileatlas db migrate`，不自動升級。
 3. 把 YAML 中的掃描目標同步進 `scan_targets`（新增或更新；YAML 已移除的目標設為 `enabled=false`，不刪除資料）。
 4. 檢查 mask_secret；若不存在就產生一組並存檔。
-5. 依 `--only`（預設 `worker,api,mcp`）啟動對應元件。api / mcp 共用同一個埠：REST 在 `/`、MCP 在 `/mcp`，另有 `/healthz` 與 `/metrics`。只啟動 worker 時，`/metrics` 改在 `--metrics-port`（預設 9108）。
+5. 依 `--only`（預設 `worker,api,mcp`）啟動對應元件。api / mcp 共用同一個埠：REST 在 `/`、唯讀網頁在 `/ui`（隨 api 提供）、MCP 在 `/mcp`，另有 `/healthz` 與 `/metrics`。只啟動 worker 時，`/metrics` 改在 `--metrics-port`（預設 9108）。
 6. worker 依各 target 的 cron 把掃描放進佇列（只寫 DB），並每 `--poll-seconds`（預設 10 秒）執行一次 tick：依序處理排隊中的掃描，再處理已核准的 Plan。所有實際工作都在同一個 tick 內依序執行。單一 target 出錯只記錄，不會讓 worker 停擺。target 正在掃描時，Plan 留到下次 tick。
 
 ### 6.9 Metrics（Prometheus）
@@ -330,6 +340,7 @@ FileAtlas/
 │  ├─ store/             # interfaces, sqlite/, postgres/, search/（M6：FTS 與向量索引）
 │  ├─ services/          # auth, masking, query, plan, admin, shaping, audit
 │  ├─ api/               # FastAPI
+│  ├─ ui/                # 唯讀網頁（M8）：app.py + static/（HTML／CSS／JS）
 │  └─ mcp/               # FastMCP
 ├─ migrations/           # Alembic（需使用者同意建立此頂層目錄）
 ├─ config/               # fileatlas.example.yaml（需使用者同意）
@@ -350,10 +361,10 @@ FileAtlas/
 | M6b | LLM 摘要與標籤（本機或 Claude API）——**暫緩**，最後再視情況進行 |
 | M6c | Embedding 語意搜尋（sqlite-vec／pgvector）——**暫緩** |
 | M7 | 安全強化：目的地取代、中斷復原、移除門檻、hash 驗證、purge 加強、操作紀錄與人工稽核、單步 undo（D25～D29） |
-| M8 | 唯讀網頁瀏覽介面（D30） |
+| M8 | 唯讀網頁瀏覽介面（D30）：帳密登入、瀏覽、搜尋、檔案詳情、重複檔、變更歷史、統計與掃描、Plan（唯讀） |
 | Roadmap | macOS 支援、PyInstaller 單一執行檔、內嵌 PG 啟動器（pixeltable-pgserver）、事件驅動掃描（watchdog） |
 
-每完成一個里程碑都要停下來讓使用者檢查（M6 的三個子階段各自算一個里程碑）。目前的優先順序：M7 → M8；M6b、M6c 暫緩。
+每完成一個里程碑都要停下來讓使用者檢查（M6 的三個子階段各自算一個里程碑）。M7、M8 已實作；M6b、M6c 暫緩。
 
 ## 9. M6 規劃
 
@@ -421,11 +432,20 @@ FileAtlas/
   - 核准門檻以 YAML（CLI 載入的設定）為準，不用 DB 中的設定副本。
   - hash 演算法抽成 `content_hash()`，掃描、Executor、purge 共用，確保結果一致。
 
-### 10.2 M8：唯讀網頁瀏覽介面
+### 10.2 M8：唯讀網頁瀏覽介面（已實作）
 
-- 位置：`src/fileatlas/web/`（靜態 HTML／CSS／JS），由 `serve` 掛在 `/ui`；只有 `--only` 包含 api 時提供。
-- 頁面：target 列表、目錄樹瀏覽（分頁載入）、搜尋（檔名、副檔名、標籤、內文、大小、日期）、檔案詳情（特徵、標籤、近期變更）、重複檔、變更歷史、統計、掃描狀態、這把 key 提出的 Plan。
-- API key 只存在瀏覽器的 sessionStorage（關閉分頁即清除），每個請求以 `Authorization: Bearer` 送出；masked 的 key 看到的就是假名。
+- 位置：`src/fileatlas/ui/`（`app.py` + `static/` 的 HTML／CSS／JS，不需建置、不載入外部資源），由 `serve` 掛在 `/ui`；只有 `--only` 包含 api 時提供。只有繁體中文介面，支援深色模式與手機寬度。
+- 登入（D30）：帳號密碼，帳號由 CLI `fileatlas user` 管理（§6.7.1），不分角色。
+  - 密碼：scrypt（Python 內建）；帳號不存在時也算一次 scrypt，讓回應時間一致。
+  - 防暴力：連續失敗 `web.max_failed_logins`（預設 5）次暫停 `web.lockout_minutes`（預設 15）分鐘。
+  - session：隨機 token 放在 `fa_session` cookie（HttpOnly、SameSite=Strict、Path=/ui；HTTPS 時加 Secure，`web.secure_cookie: true` 可強制）；資料庫只存 SHA-256。閒置 `web.idle_minutes`（預設 30）分鐘或登入超過 `web.max_session_hours`（預設 12）小時就失效。
+  - 登入／登出的 POST 必須帶 `X-FileAtlas: 1` 標頭（擋跨站請求）；其餘 API 都是 GET 且唯讀。
+  - 回應一律帶 CSP（只允許同源）、`X-Frame-Options: DENY`、`nosniff`、`no-referrer`、`no-store`。
+- service 層：`AtlasService.invoke(..., interface="web")` 以 session 驗證，只允許唯讀 tool（`WEB_TOOLS`）；提出 Plan、觸發掃描一律 403。網頁 session 不能當 API key 用，反之亦然。
+- 頁面：瀏覽（每層最多 200 項，資料夾在前、依大小排序，其餘請用搜尋）、搜尋（檔名、內文、副檔名、標籤、路徑、大小、日期、排序；分頁載入）、檔案詳情（基本資料、hash、特徵、標籤、近期變更）、重複檔、變更歷史、統計與掃描狀態、Plan 列表與內容。
+- Plan：API key 只看得到自己提出的；網頁帳號看得到該 target 的全部（唯讀）。masked 帳號看不到標題與理由（別的 key 寫的內容可能含真實名稱），操作路徑一律是假名。
+- masked 帳號：所有回傳都是假名，不能依檔名／內文搜尋、不能依名稱／路徑排序，只看得到依副檔名產生的標籤。
 - 不提供任何寫入操作；隔離區與操作紀錄屬於管理功能，維持只在 CLI。
-- 測試：以 TestClient 驗證靜態檔案可取得、未帶 key 的 API 請求被拒絕；masked key 的頁面資料不含真實名稱。
+- migration 0009：`web_users`、`web_sessions`。
+- 測試（`tests/integration/test_web_ui.py`，SQLite 與 PG 都跑）：靜態頁與安全標頭、未登入被拒、cookie 屬性、登入失敗訊息一致、暫停與解除、登出／閒置／逾時／改密碼／停用都會讓 session 失效、唯讀限制、憑證不能跨介面、target 限制、masked 不含真實名稱、Plan 可見範圍、CLI `user` 指令與 audit。
 

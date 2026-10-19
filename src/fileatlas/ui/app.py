@@ -1,0 +1,144 @@
+"""唯讀網頁介面（M8，D30）：`serve` 掛在 /ui。
+
+- 靜態頁面（HTML / CSS / JS，不需建置工具、不載入外部 CDN）
+- /ui/api/*：帳密登入發 HttpOnly cookie；其餘全是 GET，一律轉給 AtlasService（interface="web"），
+  所以和 REST / MCP 一樣經過驗證、masking 與 audit。service 端只允許唯讀 tool（WEB_TOOLS）
+- 不提供提出 Plan、核准、還原、purge，也不提供檔案內容、下載或預覽
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import Cookie, FastAPI, Header, HTTPException, Request, Response
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from fileatlas.services.atlas import AtlasService
+from fileatlas.services.errors import ServiceError
+
+COOKIE = "fa_session"
+CSRF_HEADER = "x-fileatlas"  # POST 必須帶這個標頭：跨站表單送不出自訂標頭，跨站 fetch 會被 CORS 預檢擋下
+STATIC = Path(__file__).parent / "static"
+SECURITY_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
+        "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",
+}
+
+Session = Annotated[str | None, Cookie(alias=COOKIE)]
+
+
+class LoginIn(BaseModel):
+    username: str = Field(max_length=100)
+    password: str = Field(max_length=1024)
+
+
+def create_ui(svc: AtlasService) -> FastAPI:
+    app = FastAPI(title="FileAtlas UI", docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.middleware("http")
+    async def _headers(request: Request, call_next):  # noqa: ANN001, ANN202
+        response = await call_next(request)
+        for k, v in SECURITY_HEADERS.items():
+            response.headers.setdefault(k, v)
+        return response
+
+    def run(tool: str, token: str | None, **params) -> dict:
+        try:
+            return svc.invoke(tool, token, "web", **{k: v for k, v in params.items() if v is not None})
+        except ServiceError as exc:
+            raise HTTPException(exc.http_status, detail=str(exc)) from exc
+
+    def check_csrf(value: str | None) -> None:
+        if value != "1":
+            raise HTTPException(403, detail="缺少 X-FileAtlas 標頭")
+
+    def secure(request: Request) -> bool:
+        mode = svc.web.secure_cookie
+        return request.url.scheme == "https" if mode == "auto" else mode
+
+    @app.get("/", include_in_schema=False)
+    def index() -> FileResponse:
+        return FileResponse(STATIC / "index.html", media_type="text/html; charset=utf-8")
+
+    @app.post("/api/login")
+    def login(body: LoginIn, request: Request, response: Response,
+              x_fileatlas: Annotated[str | None, Header()] = None) -> dict:
+        check_csrf(x_fileatlas)
+        try:
+            token, info = svc.web_login(body.username, body.password)
+        except ServiceError as exc:
+            raise HTTPException(exc.http_status, detail=str(exc)) from exc
+        response.set_cookie(COOKIE, token, max_age=svc.web.max_session_hours * 3600, path="/ui",
+                            httponly=True, samesite="strict", secure=secure(request))
+        return info
+
+    @app.post("/api/logout")
+    def logout(response: Response, fa_session: Session = None,
+               x_fileatlas: Annotated[str | None, Header()] = None) -> dict:
+        check_csrf(x_fileatlas)
+        svc.web_logout(fa_session)
+        response.delete_cookie(COOKIE, path="/ui")
+        return {"ok": True}
+
+    @app.get("/api/me")
+    def me(fa_session: Session = None) -> dict:
+        return run("whoami", fa_session)
+
+    @app.get("/api/targets")
+    def targets(fa_session: Session = None) -> dict:
+        return run("list_targets", fa_session)
+
+    @app.get("/api/targets/{target}/tree")
+    def tree(target: str, fa_session: Session = None, path: str = "") -> dict:
+        return run("get_tree", fa_session, target=target, path=path, depth=1, max_children=200)
+
+    @app.get("/api/targets/{target}/files")
+    def files(target: str, fa_session: Session = None, name_contains: str | None = None, ext: str | None = None,
+              tag: str | None = None, text: str | None = None, path: str | None = None,
+              min_size: int | None = None, max_size: int | None = None, modified_after: str | None = None,
+              modified_before: str | None = None, sort: str = "path", order: str = "asc", limit: int = 50,
+              cursor: str | None = None) -> dict:
+        return run("search_files", fa_session, target=target, name_contains=name_contains, ext=ext, tag=tag,
+                   text=text, path=path, min_size=min_size, max_size=max_size, modified_after=modified_after,
+                   modified_before=modified_before, sort=sort, order=order, limit=limit, cursor=cursor)
+
+    @app.get("/api/targets/{target}/file")
+    def file_info(target: str, id: int, fa_session: Session = None) -> dict:  # noqa: A002
+        return run("get_file_info", fa_session, target=target, id=id)
+
+    @app.get("/api/targets/{target}/duplicates")
+    def duplicates(target: str, fa_session: Session = None, cursor: str | None = None) -> dict:
+        return run("find_duplicates", fa_session, target=target, limit=20, cursor=cursor)
+
+    @app.get("/api/targets/{target}/changes")
+    def changes(target: str, fa_session: Session = None, since: str | None = None,
+                cursor: str | None = None) -> dict:
+        return run("get_changes", fa_session, target=target, since=since, limit=100, cursor=cursor)
+
+    @app.get("/api/targets/{target}/stats")
+    def stats(target: str, fa_session: Session = None) -> dict:
+        return run("get_stats", fa_session, target=target, top=10)
+
+    @app.get("/api/targets/{target}/scan-status")
+    def scan_status(target: str, fa_session: Session = None) -> dict:
+        return run("get_scan_status", fa_session, target=target)
+
+    @app.get("/api/targets/{target}/plans")
+    def plans(target: str, fa_session: Session = None, status: str | None = None) -> dict:
+        return run("list_plans", fa_session, target=target, status=status, limit=100)
+
+    @app.get("/api/targets/{target}/plans/{plan_id}")
+    def plan(target: str, plan_id: int, fa_session: Session = None) -> dict:
+        return run("get_plan", fa_session, target=target, plan_id=plan_id)
+
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    return app

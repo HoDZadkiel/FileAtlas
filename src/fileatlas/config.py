@@ -142,6 +142,17 @@ def default_config_path() -> Path:
     return Path(user_config_dir(APP_NAME, appauthor=False)) / "fileatlas.yaml"
 
 
+class WebConfig(BaseModel):
+    """唯讀網頁介面（M8）的登入設定。帳號只能用 CLI `fileatlas user` 建立。"""
+
+    idle_minutes: int = Field(default=30, ge=1)  # 閒置多久自動登出
+    max_session_hours: int = Field(default=12, ge=1)  # 不論是否活動，登入多久後強制重新登入
+    max_failed_logins: int = Field(default=5, ge=1)  # 連續失敗幾次就暫停登入
+    lockout_minutes: int = Field(default=15, ge=1)
+    # cookie 是否加 Secure（只走 HTTPS）。auto = 依請求是否為 HTTPS 決定；放在反向代理後面請設 true
+    secure_cookie: Literal["auto"] | bool = "auto"
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="FILEATLAS_",
@@ -157,6 +168,7 @@ class Settings(BaseSettings):
     extract_batch: int = Field(default=64, ge=1)  # 累積多少個待擷取檔案送一次執行緒池
     # masked 模式的假名密鑰；只從環境變數 FILEATLAS_MASK_SECRET 設定，未設定時自動產生並存於使用者資料目錄
     mask_secret: SecretStr | None = None
+    web: WebConfig = Field(default_factory=WebConfig)
 
     @field_validator("targets")
     @classmethod

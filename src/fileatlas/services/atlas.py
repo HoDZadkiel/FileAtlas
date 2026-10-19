@@ -18,13 +18,14 @@ from pydantic import ValidationError
 from sqlalchemy import BigInteger, Integer, and_, cast, desc, func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from fileatlas.config import FullScanPolicy
+from fileatlas.config import FullScanPolicy, WebConfig
 from fileatlas.metrics import TOOL_CALLS
 from fileatlas.services import plans
 from fileatlas.services.auth import AuthContext, TargetAccess, authenticate, effective_access
 from fileatlas.services.errors import BadRequest, Forbidden, NotFound, ServiceError
 from fileatlas.services.masking import Masker, filter_features
 from fileatlas.services.plans import PlanOpIn
+from fileatlas.services import webauth
 from fileatlas.services.shaping import (
     clamp_limit,
     decode_cursor,
@@ -41,6 +42,7 @@ from fileatlas.store.models import (
     EntryTag,
     Feature,
     Plan,
+    PlanOp,
     ScanError,
     ScanRun,
     ScanTarget,
@@ -49,6 +51,11 @@ from fileatlas.store import search
 from fileatlas.surveyor.queue import describe, enqueue
 
 AUDIT_PARAM_MAX = 2000  # audit 中單一參數值的最大長度
+# 網頁介面（D30）只能呼叫這些唯讀 tool；提出 Plan、觸發掃描一律拒絕
+WEB_TOOLS = frozenset({
+    "whoami", "list_targets", "get_tree", "search_files", "get_file_info", "find_duplicates", "get_changes",
+    "get_stats", "get_scan_status", "get_plan", "list_plans",
+})
 
 
 def _sum(expr):
@@ -63,10 +70,12 @@ class _Call:
 
 
 class AtlasService:
-    def __init__(self, sf: sessionmaker[Session], masker: Masker) -> None:
+    def __init__(self, sf: sessionmaker[Session], masker: Masker, web: WebConfig | None = None) -> None:
         self._sf = sf
         self._masker = masker
+        self.web = web or WebConfig()
         self._tools: dict[str, Callable[..., dict]] = {
+            "whoami": self._whoami,
             "list_targets": self._list_targets,
             "get_tree": self._get_tree,
             "search_files": self._search_files,
@@ -83,11 +92,13 @@ class AtlasService:
 
     @property
     def tool_names(self) -> list[str]:
-        return list(self._tools)
+        """REST / MCP 提供的 tool（whoami 只給網頁介面用）。"""
+        return [t for t in self._tools if t != "whoami"]
 
     # ---- 入口 ---------------------------------------------------------
 
     def invoke(self, tool: str, api_key: str | None, interface: str, **params) -> dict:
+        """interface="web" 時 api_key 是網頁登入 session 的 token。"""
         t0 = time.perf_counter()
         ctx: AuthContext | None = None
         status, error, result = "ok", None, None
@@ -96,7 +107,12 @@ class AtlasService:
             if fn is None:
                 raise NotFound(f"沒有這個 tool：{tool}")
             with self._sf() as s:
-                ctx = authenticate(s, api_key, interface)
+                if interface == "web":
+                    ctx = webauth.authenticate_session(s, self.web, api_key)
+                    if tool not in WEB_TOOLS:
+                        raise Forbidden("網頁介面是唯讀的，不能執行這個操作")
+                else:
+                    ctx = authenticate(s, api_key, interface)
                 call = _Call(s, ctx)
                 try:
                     inspect.signature(fn).bind(call, **params)
@@ -114,7 +130,33 @@ class AtlasService:
         finally:
             self._audit(tool, ctx, interface, params, result, status, error, t0)
 
-    def _audit(self, tool, ctx, interface, params, result, status, error, t0) -> None:  # noqa: ANN001
+    # ---- 網頁登入（D30）-------------------------------------------------
+
+    def web_login(self, name: str, password: str) -> tuple[str, dict]:
+        """帳密登入，回傳 (session token, 帳號資訊)。成功與失敗都寫 audit。"""
+        t0 = time.perf_counter()
+        status, error = "ok", None
+        try:
+            with self._sf() as s:
+                token, user = webauth.login(s, self.web, name, password)
+                return token, {"user": user.name, "display": user.display_mode}
+        except ServiceError as exc:
+            status, error = exc.status, str(exc)
+            raise
+        finally:
+            self._audit("web.login", None, "web", {"user": name}, None, status, error, t0, caller=name or None)
+
+    def web_logout(self, token: str | None) -> None:
+        t0 = time.perf_counter()
+        with self._sf() as s:
+            try:
+                caller = webauth.authenticate_session(s, self.web, token).caller
+            except ServiceError:
+                caller = None
+            webauth.logout(s, token)
+        self._audit("web.logout", None, "web", {}, None, "ok", None, t0, caller=caller)
+
+    def _audit(self, tool, ctx, interface, params, result, status, error, t0, caller=None) -> None:  # noqa: ANN001
         def jsonable(v):  # noqa: ANN001, ANN202
             return v.model_dump(exclude_none=True) if hasattr(v, "model_dump") else str(v)
 
@@ -124,7 +166,7 @@ class AtlasService:
         TOOL_CALLS.labels(tool, interface, status).inc()
         with self._sf() as s:
             s.add(AuditLog(
-                api_key_id=ctx.key_id if ctx else None, caller=ctx.caller if ctx else None,
+                api_key_id=ctx.key_id if ctx else None, caller=ctx.caller if ctx else caller,
                 interface=interface, tool=tool, params=clean,
                 result_count=result.get("count") if result else None,
                 est_tokens=result.get("estimated_tokens") if result else None,
@@ -224,6 +266,9 @@ class AtlasService:
         return and_(Entry.target_id == acc.target_id, Entry.rel_path.startswith(base.rel_path + "/", autoescape=True))
 
     # ---- tools --------------------------------------------------------
+
+    def _whoami(self, c: _Call) -> dict:
+        return {"user": c.ctx.caller, "display": c.ctx.display_mode, "op_mode": c.ctx.op_mode, "count": 1}
 
     def _list_targets(self, c: _Call) -> dict:
         items = []
@@ -561,17 +606,28 @@ class AtlasService:
         acc = self._target(c, target)
         plan = plans.own_plan(c.s, c.ctx, acc, plan_id)
         result = plans.plan_view(c.s, plan, acc, self._masker, lambda es: self._display_paths(c, acc, es))
+        if c.ctx.web_user_id is not None and acc.masked:
+            result["title"], result["rationale"] = "(masked)", None  # 別人寫的標題 / 理由可能含真實名稱
         result["access"] = self._access_info(acc)
         return result
 
     def _list_plans(self, c: _Call, target: str, status: str | None = None, limit: int = 20) -> dict:
         acc = self._target(c, target)
-        q = select(Plan).where(Plan.target_id == acc.target_id, Plan.api_key_id == c.ctx.key_id)
+        q = select(Plan).where(Plan.target_id == acc.target_id)
+        web = c.ctx.web_user_id is not None
+        if not web:  # API key 只看得到自己提出的；網頁帳號（唯讀）看得到這個 target 的全部
+            q = q.where(Plan.api_key_id == c.ctx.key_id)
         if status:
             q = q.where(Plan.status == status)
         rows = list(c.s.scalars(q.order_by(Plan.id.desc()).limit(clamp_limit(limit, 20))))
-        items = [{"plan_id": p.id, "status": p.status, "title": p.title, "created": dt_to_iso(p.created_at)}
-                 for p in rows]
+        ops: dict[int, dict[str, int]] = {}
+        for pid, op, n in c.s.execute(select(PlanOp.plan_id, PlanOp.op, func.count())
+                                      .where(PlanOp.plan_id.in_([p.id for p in rows]))
+                                      .group_by(PlanOp.plan_id, PlanOp.op)):
+            ops.setdefault(pid, {})[op] = n
+        hide = web and acc.masked
+        items = [{"plan_id": p.id, "status": p.status, "title": "(masked)" if hide else p.title,
+                  "created": dt_to_iso(p.created_at), "ops": ops.get(p.id, {})} for p in rows]
         return {"access": self._access_info(acc), "items": items, "count": len(items)}
 
     def _trigger_scan(self, c: _Call, target: str, full: bool = False) -> dict:

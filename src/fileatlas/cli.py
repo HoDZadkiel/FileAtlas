@@ -1,4 +1,4 @@
-"""fileatlas 指令列：db、targets、scan、runs、apikey、api（REST）、mcp。"""
+"""fileatlas 指令列：db、targets、scan、runs、apikey、user（網頁帳號）、api（REST）、mcp。"""
 
 from __future__ import annotations
 
@@ -17,11 +17,21 @@ from sqlalchemy import func, select
 from fileatlas.config import Settings, load_settings
 from fileatlas.store.db import create_db_engine, migration_status, session_factory, upgrade
 from fileatlas.executor.export import export_script
-from fileatlas.services import plan_admin
+from fileatlas.services import plan_admin, webauth
 from fileatlas.services.auth import DISPLAY_ORDER, OP_ORDER, create_key, revoke_key
 from fileatlas.services.errors import ServiceError
 from fileatlas.services.factory import DatabaseNotReady, build_service
-from fileatlas.store.models import ApiKey, AuditLog, Plan, PlanOp, ScanError, ScanRun, ScanTarget, utcnow
+from fileatlas.store.models import (
+    ApiKey,
+    AuditLog,
+    Plan,
+    PlanOp,
+    ScanError,
+    ScanRun,
+    ScanTarget,
+    WebUser,
+    utcnow,
+)
 from fileatlas.store.search import rebuild_search_index
 from fileatlas.store.targets import sync_targets, target_config
 from fileatlas.surveyor.runner import ScanRunner
@@ -43,6 +53,8 @@ index_app = typer.Typer(no_args_is_help=True, help="標籤與全文索引")
 app.add_typer(index_app, name="index")
 app.add_typer(runs_app, name="runs")
 app.add_typer(apikey_app, name="apikey")
+user_app = typer.Typer(no_args_is_help=True, help="唯讀網頁介面的帳號（只在本機 CLI 管理）")
+app.add_typer(user_app, name="user")
 
 
 @dataclass
@@ -309,6 +321,101 @@ def apikey_revoke(ctx: typer.Context, name: str) -> None:
             typer.echo(f"找不到有效的 key：{name}", err=True)
             raise typer.Exit(1)
     typer.echo(f"已撤銷 {name}")
+
+
+# ---- user（網頁帳號，D30）------------------------------------------------
+
+
+def _read_password(from_stdin: bool) -> str:
+    if from_stdin:
+        return sys.stdin.readline().rstrip("\r\n")
+    return typer.prompt("密碼", hide_input=True, confirmation_prompt="再輸入一次")
+
+
+@user_app.command("add")
+@_audit("user.add")
+def user_add(
+    ctx: typer.Context,
+    name: str,
+    targets: Annotated[str | None, typer.Option(help="可瀏覽的 target，逗號分隔；省略 = 全部")] = None,
+    display: Annotated[str, typer.Option(help="clear / masked")] = "clear",
+    password_stdin: Annotated[bool, typer.Option("--password-stdin", help="從標準輸入讀密碼（給腳本用）")] = False,
+) -> None:
+    """建立網頁帳號。網頁只能唯讀瀏覽，不能提出、核准或還原 Plan。"""
+    target_list = [t.strip() for t in targets.split(",")] if targets else None
+    password = _read_password(password_stdin)
+    with _sessions(ctx.obj)() as s:
+        try:
+            webauth.create_user(s, name, password, target_list, display)
+        except ServiceError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from exc
+    typer.echo(f"已建立帳號 {name}")
+
+
+@user_app.command("list")
+def user_list(ctx: typer.Context) -> None:
+    """列出網頁帳號。"""
+    with _sessions(ctx.obj)() as s:
+        for u in s.scalars(select(WebUser).order_by(WebUser.name)):
+            if u.disabled_at:
+                state = "已停用"
+            elif webauth.is_locked(u):
+                state = "暫停登入中"
+            else:
+                state = "有效"
+            targets = ",".join(u.allowed_targets) if u.allowed_targets else "全部"
+            last = u.last_login_at.isoformat(timespec="seconds") if u.last_login_at else "-"
+            typer.echo(f"{u.name}\t{state}\ttargets={targets}\t{u.display_mode}\t上次登入 {last}")
+
+
+@user_app.command("passwd")
+@_audit("user.passwd")
+def user_passwd(
+    ctx: typer.Context,
+    name: str,
+    password_stdin: Annotated[bool, typer.Option("--password-stdin", help="從標準輸入讀密碼（給腳本用）")] = False,
+) -> None:
+    """重設密碼（同時登出這個帳號所有的 session、解除暫停）。"""
+    password = _read_password(password_stdin)
+    with _sessions(ctx.obj)() as s:
+        try:
+            webauth.set_password(s, name, password)
+        except ServiceError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from exc
+    typer.echo(f"已重設 {name} 的密碼")
+
+
+def _user_state(ctx: typer.Context, name: str, fn, done: str) -> None:  # noqa: ANN001
+    with _sessions(ctx.obj)() as s:
+        try:
+            fn(s, name)
+        except ServiceError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from exc
+    typer.echo(done)
+
+
+@user_app.command("disable")
+@_audit("user.disable")
+def user_disable(ctx: typer.Context, name: str) -> None:
+    """停用帳號並立即登出。"""
+    _user_state(ctx, name, lambda s, n: webauth.set_disabled(s, n, True), f"已停用 {name}")
+
+
+@user_app.command("enable")
+@_audit("user.enable")
+def user_enable(ctx: typer.Context, name: str) -> None:
+    """重新啟用帳號。"""
+    _user_state(ctx, name, lambda s, n: webauth.set_disabled(s, n, False), f"已啟用 {name}")
+
+
+@user_app.command("unlock")
+@_audit("user.unlock")
+def user_unlock(ctx: typer.Context, name: str) -> None:
+    """解除登入失敗造成的暫停。"""
+    _user_state(ctx, name, webauth.unlock, f"已解除 {name} 的暫停")
 
 
 # ---- plan --------------------------------------------------------------
@@ -686,13 +793,13 @@ def serve_mcp(
 @app.command("serve")
 def serve(
     ctx: typer.Context,
-    only: Annotated[str, typer.Option(help="要啟動的元件，逗號分隔：worker,api,mcp")] = "worker,api,mcp",
+    only: Annotated[str, typer.Option(help="要啟動的元件，逗號分隔：worker,api,mcp（網頁 /ui 隨 api 提供）")] = "worker,api,mcp",
     host: Annotated[str, typer.Option(help="預設只聽本機；對外開放請確認防火牆與 TLS")] = "127.0.0.1",
-    port: Annotated[int, typer.Option(help="REST（/）、MCP（/mcp）、/healthz、/metrics 共用的埠")] = 8765,
+    port: Annotated[int, typer.Option(help="REST（/）、網頁（/ui）、MCP（/mcp）、/healthz、/metrics 共用的埠")] = 8765,
     metrics_port: Annotated[int, typer.Option(help="只啟動 worker 時，/metrics 使用的埠")] = 9108,
     poll_seconds: Annotated[float, typer.Option(help="worker 檢查佇列的間隔")] = 10,
 ) -> None:
-    """常駐服務：worker（排程 + 掃描 + Executor）與 HTTP（REST + MCP）。可用 --only 拆分部署。"""
+    """常駐服務：worker（排程 + 掃描 + Executor）與 HTTP（REST + 唯讀網頁 + MCP）。可用 --only 拆分部署。"""
     import logging
     import threading
 

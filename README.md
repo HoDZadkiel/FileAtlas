@@ -120,10 +120,20 @@ uv run fileatlas quarantine purge --expired       # 真正刪除：FileAtlas 唯
 
 ```powershell
 uv run fileatlas serve                            # worker + REST + MCP，同一個埠：http://127.0.0.1:8765
-                                                  #   REST: /   MCP: /mcp   健康檢查: /healthz   Prometheus: /metrics
+                                                  #   REST: /   唯讀網頁: /ui   MCP: /mcp   健康檢查: /healthz   Prometheus: /metrics
 uv run fileatlas serve --only worker              # 拆分部署：只跑排程 / 掃描 / Executor（metrics 在 :9108）
 uv run fileatlas serve --only api,mcp             # 拆分部署：只跑 HTTP（可多個）
 ```
+
+**唯讀網頁**（給人看的瀏覽介面，隨 api 提供在 `/ui`）：
+
+```powershell
+uv run fileatlas user add alice                   # 互動輸入密碼；--targets a,b 限定 target，--display masked 只看假名
+uv run fileatlas user list
+uv run fileatlas user passwd alice                # 重設密碼（會登出所有 session）；另有 disable / enable / unlock
+```
+
+登入後可以瀏覽目錄、搜尋、看檔案詳情、重複檔、變更歷史、統計與掃描狀態、Plan；網頁只能看，不能提出或核准 Plan，也不提供檔案內容、預覽或下載。網頁帳號不能呼叫 REST／MCP，API key 也不能登入網頁。對外開放時請放在 HTTPS 反向代理後面，並設定 `web.secure_cookie: true`。
 
 worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選用）排程全量掃描（重讀所有檔案內容，抓出 mtime 沒變的內容變更；手動執行用 `fileatlas scan <target> --full`），並處理 `trigger_scan` 排入的掃描與已核准的 Plan。agent 可用 `trigger_scan(full=true)` 請求全量，但只是排程：worker 依各 target 的 `full_policy`（`min_interval_hours`、`window`）決定立即執行、延後到允許時段，或改做增量。同一時間只能有一個 worker。
 
@@ -138,7 +148,7 @@ worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選�
 
 ## 現況與下一步
 
-**目前階段**：M7 完成，等待檢查；下一步 M8 唯讀網頁（規劃見 `docs/architecture.md` §10）
+**目前階段**：M8 完成，等待檢查；M6b、M6c 暫緩（規劃見 `docs/architecture.md` §9、§10）
 
 - [x] 架構設計定案（見 `docs/architecture.md`；DB 採 SQLite 預設 + PostgreSQL 進階）
 - [ ] macOS 支援（roadmap）
@@ -149,7 +159,7 @@ worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選�
 - [x] M5：Executor（organize / full）、undo、隔離區；serve、metrics、部署檔（Windows、Linux 原生 + PostgreSQL 16、Docker compose 已實測）
 - [x] M6a：標籤（規則產生）、內文擷取、全文搜尋（FTS5／pg_trgm）
 - [x] M7：安全強化（目的地取代、中斷復原、移除門檻、hash 驗證、purge 加強、操作紀錄與人工稽核、單步 undo）
-- [ ] M8：唯讀網頁瀏覽介面
+- [x] M8：唯讀網頁瀏覽介面（帳密登入，`fileatlas user add` 建帳號，`serve` 的 `/ui`）
 - [ ] M6b：LLM 摘要與標籤——暫緩
 - [ ] M6c：Embedding 語意搜尋——暫緩
 

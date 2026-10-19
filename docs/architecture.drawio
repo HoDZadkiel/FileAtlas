@@ -28,7 +28,7 @@
         <mxCell id="ifHttp" value="MCP（HTTP）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="L1">
           <mxGeometry x="195" y="40" width="150" height="55" as="geometry" />
         </mxCell>
-        <mxCell id="ifRest" value="REST API ＋ 網頁（M8）&#10;(FastAPI)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="L1">
+        <mxCell id="ifRest" value="REST API ＋ 唯讀網頁 /ui（M8）&#10;(FastAPI；網頁用帳密登入)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="L1">
           <mxGeometry x="370" y="40" width="150" height="55" as="geometry" />
         </mxCell>
         <mxCell id="ifCli" value="CLI&#10;(typer，含核准)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="L1">
@@ -164,10 +164,13 @@
         <mxCell id="e3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.7;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="actRemote" target="ifRest">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
+        <mxCell id="e4b" value="瀏覽（唯讀）" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.2;exitY=1;entryX=0.8;entryY=0;labelBackgroundColor=#ffffff;fontSize=10;dashed=1;" edge="1" parent="1" source="actAdmin" target="ifRest">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
         <mxCell id="e4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="actAdmin" target="ifCli">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e5" value="API key" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;labelBackgroundColor=#ffffff;fontSize=10;" edge="1" parent="1" source="L1" target="svAuth">
+        <mxCell id="e5" value="API key／網頁 session" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;labelBackgroundColor=#ffffff;fontSize=10;" edge="1" parent="1" source="L1" target="svAuth">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="400" y="265" />
