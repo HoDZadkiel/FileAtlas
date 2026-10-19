@@ -145,6 +145,7 @@ worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選�
 - Python 套件名 `fileatlas`，程式碼放 `src/fileatlas/`，設定範例放 `config/`，部署檔放 `deploy/`，migration 放 `migrations/`
 - 路徑一律存相對於掃描目標根目錄的相對路徑；時間一律 UTC `timestamptz`
 - 依里程碑推進，每完成一個里程碑先停下來讓使用者檢查
+- CI（`.github/workflows/ci.yml`）：每次 push 都在 Windows、Linux（Python 3.12、3.13）跑全部測試，Linux 另外連 PostgreSQL 16 跑一次；本機要跑 PG 測試請設定 `FILEATLAS_TEST_PG_URL`
 
 ## 現況與下一步
 
