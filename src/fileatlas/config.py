@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Literal
 
 from platformdirs import user_config_dir, user_data_dir
-from pydantic import BaseModel, Field, SecretStr, field_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -60,6 +60,31 @@ class FullScanPolicy(BaseModel):
         return v
 
 
+class TagRule(BaseModel):
+    """依副檔名 / mime / 路徑產生標籤。欄位之間為「且」，同一欄位的多個值為「或」。"""
+
+    tag: str = Field(pattern=r"^[\w.+-]{1,64}$")  # 可用中文；不可含空白與 / 等符號
+    ext: list[str] = Field(default_factory=list)  # 不含點，不分大小寫，例如 ["jpg", "png"]
+    mime: list[str] = Field(default_factory=list)  # 可用 * 萬用字元，例如 ["image/*"]
+    glob: list[str] = Field(default_factory=list)  # rel_path 樣式，語法同 include / exclude
+
+    @field_validator("ext", "mime")
+    @classmethod
+    def _lower(cls, v: list[str]) -> list[str]:
+        return [x.lower().lstrip(".") for x in v]
+
+    @model_validator(mode="after")
+    def _has_criterion(self) -> TagRule:
+        if not (self.ext or self.mime or self.glob):
+            raise ValueError(f"標籤規則 {self.tag} 至少要有 ext、mime 或 glob 其中一項")
+        return self
+
+    @property
+    def source(self) -> str:
+        # 依路徑產生的標籤會洩漏資料夾名稱，masked 模式不回傳
+        return "path" if self.glob else "type"
+
+
 class TargetConfig(BaseModel):
     """單一掃描目標。"""
 
@@ -83,6 +108,8 @@ class TargetConfig(BaseModel):
     partial_hash_chunk_mib: int = Field(default=4, ge=1)  # 頭 / 中 / 尾各讀這麼多
     text_snippet: bool = False  # 文字檔前 N 字元摘要（會把內容交給 agent，預設關閉）
     text_snippet_chars: int = Field(default=200, ge=1, le=2000)
+    content_index: bool = False  # 擷取內文供全文搜尋（內文只存在索引中，不會回傳給 agent）
+    tag_rules: list[TagRule] = Field(default_factory=list)
     max_mode: OpMode = "observe"
     min_display: DisplayMode = "clear"
     auto_approve_organize: bool = False

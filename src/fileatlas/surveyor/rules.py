@@ -32,15 +32,16 @@ class Rules:
         self._exclude = list(target.exclude)
         self._sensitive = list(target.sensitive)
 
-    def _match(self, rel_path: str, patterns: list[str]) -> bool:
+    def matches(self, rel_path: str, patterns: list[str]) -> bool:
+        """rel_path 是否符合任一樣式（語法與大小寫規則同 include / exclude）。"""
         return bool(patterns) and glob.globmatch(rel_path, patterns, flags=self._flags)
 
     def evaluate(self, rel_path: str, kind: str) -> Verdict:
         top = rel_path.split("/", 1)[0]
         if top == QUARANTINE_DIR:
             return Verdict(excluded=True)
-        if self._match(rel_path, self._exclude):
+        if self.matches(rel_path, self._exclude):
             return Verdict(excluded=True)
-        if kind == "file" and not self._match(rel_path, self._include):
+        if kind == "file" and not self.matches(rel_path, self._include):
             return Verdict(excluded=True)
-        return Verdict(excluded=False, sensitive=self._match(rel_path, self._sensitive))
+        return Verdict(excluded=False, sensitive=self.matches(rel_path, self._sensitive))

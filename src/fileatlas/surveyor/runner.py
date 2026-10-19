@@ -22,14 +22,16 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from fileatlas.config import Settings, TargetConfig
 from fileatlas.extractors.base import ExtractOptions, FileMeta
-from fileatlas.extractors.pipeline import Job, run_job
+from fileatlas.extractors.pipeline import Job, JobResult, run_job
 from fileatlas.extractors.plugins.mime import guess_by_extension
-from fileatlas.extractors.registry import load_extractors, signature
+from fileatlas.extractors.registry import active_extractors, load_extractors, signature
 from fileatlas.platform.fs import FsEntry, classify_os_error, list_dir, to_os_path
 from fileatlas.platform.names import split_ext
 from fileatlas.store.models import (
     Entry,
     EntryHistory,
+    EntryTag,
+    EntryText,
     Feature,
     Plan,
     ScanError,
@@ -42,6 +44,7 @@ from fileatlas.surveyor.moves import Match, Rec, match_moves
 from fileatlas.surveyor.reconcile import Known, Observed, diff_dir
 from fileatlas.surveyor.rules import Rules
 from fileatlas.surveyor.safety import drop_unknown, is_suspicious
+from fileatlas.surveyor.tags import recompute_rule_tags
 
 # 超過這個時間仍為 running 的 run 視為行程已中斷，標記為 failed 以釋放鎖
 STALE_RUN_AFTER = timedelta(hours=24)
@@ -58,6 +61,11 @@ class _Dir:
     rel_path: str
     os_path: str
     depth: int
+
+
+def _feature(res: JobResult, extractor: str, key: str) -> object:
+    f = next((f for f in res.features if f.extractor == extractor), None)
+    return (f.data or {}).get(key) if f is not None else None
 
 
 def _known(e: Entry) -> Known:
@@ -188,8 +196,8 @@ class _Scan:
         self.visited_dirs: set[tuple[str | None, str | None]] = set()
         self.added_ids: list[int] = []
         # 特徵擷取
-        self.extractors = load_extractors()
         self.opts = ExtractOptions.from_target(cfg)
+        self.extractors = active_extractors(load_extractors(), self.opts)
         self.sig = signature(self.extractors, self.opts)
         self.jobs: list[Job] = []
         self.pending_hist: dict[int, EntryHistory] = {}  # 等擷取完補上 new_hash 的歷史紀錄
@@ -382,7 +390,7 @@ class _Scan:
         if e.is_sensitive:
             # 敏感檔不保留任何內容特徵；若之前（規則變更前）擷取過，一併清除
             if e.hash_xx or e.extract_sig:
-                self.s.execute(delete(Feature).where(Feature.entry_id == e.id))
+                self._drop_content(e.id)
                 e.hash_xx, e.hash_sha256, e.hash_partial, e.extract_sig = None, None, False, None
                 e.mime = guess_by_extension(e.name)
             return
@@ -410,7 +418,7 @@ class _Scan:
                     self._error(e.rel_path, error_type, f"無法開檔擷取特徵：{msg}")
                 # 不變式：extract_sig 為 None 時沒有 features（舊特徵已不對應目前內容）
                 if e.extract_sig is not None:
-                    self.s.execute(delete(Feature).where(Feature.entry_id == e.id))
+                    self._drop_content(e.id)
                 e.hash_xx, e.hash_sha256, e.hash_partial, e.extract_sig = None, None, False, None
                 continue
             # 擷取設定沒變時 hash 才可比較；不同就是內容變了但大小與 mtime 沒變（只有重讀時才看得到）
@@ -420,8 +428,12 @@ class _Scan:
                 setattr(e, k, v)
             if comparable and e.hash_xx is not None and e.hash_xx != old_hash:
                 self._silent_change(e, old_hash)
-            if e.extract_sig is not None:  # 擷取過才可能有舊 features；全新檔案省掉這次 DELETE
-                self.s.execute(delete(Feature).where(Feature.entry_id == e.id))
+            if e.extract_sig is not None:  # 擷取過才可能有舊 features / 內文；全新檔案省掉這次 DELETE
+                self._drop_content(e.id)
+            if res.text is not None:
+                self.s.execute(insert(EntryText).values(entry_id=e.id, text=res.text, chars=len(res.text),
+                                                        truncated=bool(_feature(res, "content", "truncated")),
+                                                        extracted_at=utcnow()))
             for f in res.features:
                 self.s.add(Feature(
                     entry_id=e.id, extractor=f.extractor, extractor_version=f.version, data=f.data, error=f.error,
@@ -435,6 +447,11 @@ class _Scan:
             if h is not None:
                 h.new_hash = e.hash_xx
         self.s.flush()
+
+    def _drop_content(self, entry_id: int) -> None:
+        """移除擷取結果（features 與內文）；內文刪除會透過觸發器同步清掉全文索引。"""
+        self.s.execute(delete(Feature).where(Feature.entry_id == entry_id))
+        self.s.execute(delete(EntryText).where(EntryText.entry_id == entry_id))
 
     def _silent_change(self, e: Entry, old_hash: str) -> None:
         e.last_changed_run_id = self.run.id
@@ -483,8 +500,9 @@ class _Scan:
         t = Entry.__table__
         new_row = self.s.execute(select(t).where(t.c.id == new.id)).mappings().one()
         self.s.execute(update(t).where(t.c.parent_id == new.id).values(parent_id=old.id))
-        self.s.execute(delete(Feature).where(Feature.entry_id == old.id))
-        self.s.execute(update(Feature).where(Feature.entry_id == new.id).values(entry_id=old.id))
+        for model in (Feature, EntryText, EntryTag):  # 擷取結果與標籤跟著沿用的舊 id
+            self.s.execute(delete(model).where(model.entry_id == old.id))
+            self.s.execute(update(model).where(model.entry_id == new.id).values(entry_id=old.id))
         self.s.execute(delete(EntryHistory).where(EntryHistory.entry_id == new.id, EntryHistory.run_id == self.run.id))
         self.s.execute(delete(t).where(t.c.id == new.id))
         values = {k: v for k, v in new_row.items() if k not in ("id", "first_seen_run_id")}
@@ -518,6 +536,7 @@ class _Scan:
             self.run.deleted = self._delete_subtrees(cands)
             self.run.status = "succeeded"
         recompute_aggregates(self.s, self.target.id)
+        recompute_rule_tags(self.s, self.target.id, self.cfg)
         self.run.finished_at = utcnow()
         self.s.commit()
 

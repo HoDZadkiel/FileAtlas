@@ -90,6 +90,8 @@ uv run fileatlas mcp --transport http         # MCP over HTTP，預設 http://12
 
 MCP tools：`list_targets`、`get_tree`、`search_files`、`get_file_info`、`find_duplicates`、`get_changes`、`get_stats`、`get_scan_status`、`trigger_scan`、`propose_plan`、`get_plan`、`list_plans`。所有呼叫都會寫入 `audit_log`。
 
+**標籤與全文搜尋**：在 target 設定 `tag_rules`（依副檔名、mime 或路徑產生標籤）與 `content_index: true`（擷取 txt／md／PDF／docx／xlsx／pptx 的內文）後，agent 可用 `search_files` 的 `tag`、`text` 參數搜尋。內文只存在索引中，任何 API／MCP 都不會回傳內文；masked 模式不能依內文搜尋，也只看得到依副檔名或 mime 產生的標籤。改了 `tag_rules` 想立即套用，執行 `fileatlas index rebuild`。
+
 **變更計畫（agent 提出、由你決定）**：
 
 ```powershell
@@ -132,7 +134,7 @@ worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選�
 
 ## 現況與下一步
 
-**目前階段**：M5 完成，等待檢查（Windows、Linux、Docker compose 已實測）
+**目前階段**：M6a 完成，等待檢查（規則標籤、內文擷取、全文搜尋）
 
 - [x] 架構設計定案（見 `docs/architecture.md`；DB 採 SQLite 預設 + PostgreSQL 進階）
 - [ ] macOS 支援（roadmap）
@@ -141,7 +143,7 @@ worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選�
 - [x] M3：REST API 與 MCP server、Masking（masked 顯示）、分頁與結果摘要化、audit log
 - [x] M4：Plan（observe）：propose_plan、核准流程、腳本匯出
 - [x] M5：Executor（organize / full）、undo、隔離區；serve、metrics、部署檔（Windows、Linux 原生 + PostgreSQL 16、Docker compose 已實測）
-- [ ] M6a：標籤（規則產生）、內文擷取、全文搜尋（FTS5／pg_trgm）
+- [x] M6a：標籤（規則產生）、內文擷取、全文搜尋（FTS5／pg_trgm）
 - [ ] M6b：LLM 摘要與標籤（本機或 Claude API）
 - [ ] M6c：Embedding 語意搜尋（sqlite-vec／pgvector）
 

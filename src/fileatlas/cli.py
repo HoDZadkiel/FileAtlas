@@ -18,9 +18,11 @@ from fileatlas.services.auth import DISPLAY_ORDER, OP_ORDER, create_key, revoke_
 from fileatlas.services.errors import ServiceError
 from fileatlas.services.factory import DatabaseNotReady, build_service
 from fileatlas.store.models import ApiKey, Plan, PlanOp, ScanError, ScanRun, ScanTarget, utcnow
+from fileatlas.store.search import rebuild_search_index
 from fileatlas.store.targets import sync_targets
 from fileatlas.surveyor.runner import ScanRunner
 from fileatlas.surveyor.runs import RunStateError, approve_run, pending_paths, reject_run
+from fileatlas.surveyor.tags import recompute_rule_tags
 
 app = typer.Typer(no_args_is_help=True, help="FileAtlas：目錄測繪與索引系統")
 db_app = typer.Typer(no_args_is_help=True, help="資料庫管理")
@@ -33,6 +35,8 @@ quarantine_app = typer.Typer(no_args_is_help=True, help="隔離區（purge 是�
 app.add_typer(quarantine_app, name="quarantine")
 app.add_typer(db_app, name="db")
 app.add_typer(targets_app, name="targets")
+index_app = typer.Typer(no_args_is_help=True, help="標籤與全文索引")
+app.add_typer(index_app, name="index")
 app.add_typer(runs_app, name="runs")
 app.add_typer(apikey_app, name="apikey")
 
@@ -76,6 +80,31 @@ def db_migrate(ctx: typer.Context) -> None:
     url = ctx.obj.settings.database_url
     upgrade(url)
     typer.echo(f"已升級到最新版本：{url.split('@')[-1]}")
+
+
+# ---- index -------------------------------------------------------------
+
+
+@index_app.command("rebuild")
+def index_rebuild(
+    ctx: typer.Context,
+    target: Annotated[str | None, typer.Argument(help="只重算這個 target 的標籤；省略 = 全部")] = None,
+) -> None:
+    """依目前的 tag_rules 重算標籤，並重建全文索引（不會重讀檔案；要重新擷取內文請用 scan --full）。"""
+    try:
+        cfgs = [ctx.obj.settings.target(target)] if target else [t for t in ctx.obj.settings.targets if t.enabled]
+    except KeyError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    with _sessions(ctx.obj)() as s:
+        sync_targets(s, ctx.obj.settings)
+        for cfg in cfgs:
+            t = s.scalar(select(ScanTarget).where(ScanTarget.name == cfg.name))
+            n = recompute_rule_tags(s, t.id, cfg)
+            typer.echo(f"{cfg.name}：標籤變動 {n} 筆")
+        ok = rebuild_search_index(s.connection())
+        s.commit()
+    typer.echo("全文索引已重建" if ok else "全文索引無法建立（SQLite 不支援 FTS5 trigram 或 PG 無法建立 pg_trgm），搜尋將退回 LIKE")
 
 
 # ---- targets -----------------------------------------------------------

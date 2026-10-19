@@ -32,6 +32,7 @@ class JobResult:
     fields: dict = field(default_factory=dict)
     features: list[FeatureOut] = field(default_factory=list)
     unstable: bool = False  # 讀取期間檔案被改動，下一輪需重新確認
+    text: str | None = None  # content extractor 擷取的內文（寫入 entry_text）
     open_error: tuple[str, str] | None = None  # (error_type, message)
 
 
@@ -56,6 +57,8 @@ def run_job(job: Job, extractors: list[Extractor], opts: ExtractOptions) -> JobR
             fields = {k: v for k, v in res.fields.items() if k in ENTRY_FIELDS}
             result.fields.update(fields)
             result.features.append(FeatureOut(ex.name, ex.version, res.data, None))
+            if res.text is not None:
+                result.text = res.text
             if "mime" in fields:
                 by_content = (res.data or {}).get("source") == "magic"
                 meta = replace(meta, mime=fields["mime"], mime_from_content=by_content)

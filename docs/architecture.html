@@ -178,7 +178,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <div class="wrap"><table>
 <tr><th>部件</th><th>職責</th></tr>
 <tr><td>Repository 介面</td><td>各資料表的存取介面，加上 SearchBackend（search / aggregate）</td></tr>
-<tr><td>SQLite adapter</td><td>預設後端。WAL、檔案鎖；資料庫放在使用者資料目錄。M6a 加入 FTS5（trigram）全文索引，M6c 加入 sqlite-vec 向量索引</td></tr>
+<tr><td>SQLite adapter</td><td>預設後端。WAL、檔案鎖、FTS5（trigram）全文索引；資料庫放在使用者資料目錄。M6c 加入 sqlite-vec 向量索引。全文索引在每次 <code>db migrate</code> 後建立或補齊，建不起來時搜尋退回 LIKE</td></tr>
 <tr><td>PostgreSQL adapter</td><td>進階後端。GIN、依月分割、LISTEN/NOTIFY 等優化只放在這一層</td></tr>
 <tr><td>搜尋索引（M6）</td><td>不使用 Elasticsearch：全文用 FTS5／pg_trgm，向量用 sqlite-vec／pgvector，都放在同一個 DB 內</td></tr>
 </table></div></div>
@@ -191,7 +191,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>scan_pending_deletions</td><td>被安全閥擋下、等待 <code>runs approve</code> 的刪除候選</td></tr>
 <tr><td>scan_errors</td><td>單檔或單目錄的錯誤（權限、編碼、消失、I/O、路徑過長、extractor）</td></tr>
 <tr><td>entries</td><td>目前狀態的檔案與資料夾，含 parent 關係、hash、旗標，以及目錄的 subtree 彙總</td></tr>
-<tr><td>entry_tags</td><td>標籤（M6a 規則產生；M6b 加上 LLM 產生）</td></tr>
+<tr><td>entry_tags</td><td>標籤：<code>type</code>（依副檔名或 mime，masked 可回傳）、<code>path</code>（依路徑，masked 不回傳）、<code>llm</code>（M6b）</td></tr>
 <tr><td>entry_text</td><td>M6a：內文純文字，只供全文索引、LLM、embedding 使用，任何 API／MCP 都不回傳</td></tr>
 <tr><td>entry_vectors</td><td>M6c：embedding 向量（sqlite-vec／pgvector）</td></tr>
 <tr><td>entry_history</td><td>新增、修改、刪除、移動、只改 metadata、移入隔離區、還原的歷史，附 plan_id，保留 365 天</td></tr>
@@ -278,13 +278,13 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>M3</td><td>Service 層、REST、MCP（stdio＋HTTP）、Auth、Masking、Audit、ResponseShaper</td></tr>
 <tr><td>M4</td><td>Plan（observe）：propose_plan、驗證、樣板解析、CLI 核准流程、腳本匯出</td></tr>
 <tr><td>M5</td><td>Executor（organize / full）：Validator、Journal、直接更新索引、undo、隔離區；Worker 與 serve（REST、/mcp、/healthz、/metrics 共用一個埠）、Prometheus metrics、Docker compose（選用）、三平台整合測試</td></tr>
-<tr><td>M6a</td><td>標籤（規則產生）、內文擷取、全文搜尋（FTS5／pg_trgm）</td></tr>
+<tr><td>M6a</td><td>標籤（規則產生）、內文擷取、全文搜尋（FTS5／pg_trgm）——已實作</td></tr>
 <tr><td>M6b</td><td>LLM 摘要與標籤（本機或 Claude API）</td></tr>
 <tr><td>M6c</td><td>Embedding 語意搜尋（sqlite-vec／pgvector）</td></tr>
 <tr><td>Roadmap</td><td>macOS、單一執行檔、內嵌 PG 啟動器、事件驅動掃描</td></tr>
 </table></div>
 
-<p>M6 共通規則：masked 模式不能依內文、標籤文字或語意搜尋，也不回傳摘要與 LLM 標籤；敏感檔與雲端檔不擷取內文、不送 LLM、不建 embedding；搜尋只回傳命中的項目，不回傳內文片段。細節見 <code>architecture.md</code> §9。</p>
+<p>M6 共通規則：masked 模式不能依內文或語意搜尋、不回傳摘要，標籤只回傳與搜尋依副檔名或 mime 產生的；敏感檔不擷取內文、不送 LLM、不建 embedding，雲端佔位檔不讀取；搜尋只回傳命中的項目，不回傳內文片段。細節見 <code>architecture.md</code> §9。</p>
 
 <div class="callout warn"><strong>維護規則：</strong>修改架構時，<code>architecture.md</code>、<code>architecture.html</code>、<code>architecture.drawio</code> 三者必須同步；兩者不一致時，以 md 為準。</div>
 
