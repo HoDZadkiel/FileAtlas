@@ -1,0 +1,155 @@
+# FileAtlas
+
+> 目錄測繪與索引系統：定時掃描指定資料夾，把目錄結構與檔案特徵存入資料庫，讓 AI agent 只透過查詢索引理解與管理檔案
+
+## 專案性質
+
+| 項目 | 內容 |
+|------|------|
+| 類型 | `software`（純軟體） |
+| 技術棧 | Python 3.12+ / FastAPI / FastMCP / PostgreSQL 16 (SQLAlchemy 2 + Alembic) / APScheduler / Docker Swarm |
+| 支援平台 | Windows、Linux（全部元件皆可原生執行，不依賴 Docker）；macOS 列入 roadmap |
+| 建立日期 | 2026-10-04 |
+| 版控 | git，託管於 GitHub |
+| 授權 | [Apache-2.0](LICENSE) |
+
+## 資料夾結構
+
+```
+FileAtlas/
+├── README.md
+├── CLAUDE.md
+├── LICENSE
+├── src/         # 程式碼本體（套件 src/fileatlas/）
+├── tests/       # 測試
+├── config/      # 設定檔範例（不放機密）
+├── migrations/  # Alembic migration
+├── deploy/      # Dockerfile、compose、Swarm stack（選用）
+├── docs/        # 設計文件、API 說明
+│   └── images/  # 文件用圖
+├── scripts/     # 開發輔助腳本（build / release / 資料處理）
+└── examples/    # 可執行的使用範例
+```
+
+## 快速開始
+
+目前（M5）功能完整：掃描與增量索引、特徵擷取、搬移偵測、REST / MCP 查詢、變更計畫（observe 匯出腳本；organize / full 經核准由 Executor 執行，可 undo）、隔離區、常駐 worker 排程、Prometheus metrics。M6（Elasticsearch、LLM 摘要、embedding）為擴充階段。
+
+**開發環境**：用 `uv` 管理相依。若專案放在 Nextcloud / OneDrive 等同步目錄內，**虛擬環境必須放在外面**：
+
+```powershell
+$env:UV_PROJECT_ENVIRONMENT = "$HOME\.venvs\fileatlas"   # Linux: export UV_PROJECT_ENVIRONMENT=~/.venvs/fileatlas
+uv sync --python 3.12          # 要用 PostgreSQL 再加 --extra pg
+uv run pytest                  # PG 測試需設定 FILEATLAS_TEST_PG_URL，否則略過
+```
+
+**使用**：
+
+```powershell
+copy config\fileatlas.example.yaml <使用者設定目錄>\fileatlas.yaml   # 或以 -c / FILEATLAS_CONFIG 指定
+uv run fileatlas db migrate          # 建立 / 升級資料庫（預設為使用者資料目錄下的 SQLite）
+uv run fileatlas targets sync        # 把 YAML 的掃描目標同步進資料庫
+uv run fileatlas scan <target>       # 立即掃描
+uv run fileatlas runs list           # 掃描紀錄
+uv run fileatlas runs show <id>      # 錯誤與待核准刪除
+uv run fileatlas runs approve <id>   # 核准被安全閥擋下的刪除（只影響索引，不動檔案）
+```
+
+PostgreSQL：設定 `FILEATLAS_DATABASE_URL=postgresql+psycopg://user:pass@host/db`（機密只放環境變數）。
+
+**API key 與服務**：
+
+```powershell
+uv run fileatlas apikey create --name claude-desktop --targets projects --display masked   # 明文只顯示一次
+uv run fileatlas apikey list
+uv run fileatlas apikey revoke claude-desktop
+uv run fileatlas api                          # REST，預設 http://127.0.0.1:8765（Authorization: Bearer <key>）
+uv run fileatlas mcp --transport http         # MCP over HTTP，預設 http://127.0.0.1:8766/mcp
+```
+
+**MCP 接入（Claude Desktop / Claude Code，stdio）**：以 `uv tool install` 安裝後，`fileatlas` 會在 PATH 上：
+
+```json
+{
+  "mcpServers": {
+    "fileatlas": {
+      "command": "fileatlas",
+      "args": ["mcp", "--transport", "stdio"],
+      "env": {
+        "FILEATLAS_API_KEY": "fa_...",
+        "FILEATLAS_CONFIG": "C:/path/to/fileatlas.yaml"
+      }
+    }
+  }
+}
+```
+
+開發中直接從原始碼跑，可改成 `"command": "uv"`、`"args": ["run", "--project", "<專案路徑>", "fileatlas", "mcp"]`，並在 env 加上 `UV_PROJECT_ENVIRONMENT`。
+
+MCP tools：`list_targets`、`get_tree`、`search_files`、`get_file_info`、`find_duplicates`、`get_changes`、`get_stats`、`get_scan_status`、`trigger_scan`、`propose_plan`、`get_plan`、`list_plans`。所有呼叫都會寫入 `audit_log`。
+
+**變更計畫（agent 提出、由你決定）**：
+
+```powershell
+uv run fileatlas plan list --status suggested      # observe 模式的建議
+uv run fileatlas plan show <id>                    # 以真實路徑檢視，並與目前索引比對
+uv run fileatlas plan export <id> --format ps1     # 匯出腳本，檢查後自行執行（Linux / macOS 用 --format sh）
+uv run fileatlas plan approve <id>                 # organize / full 模式：核准後由 worker 的 Executor 執行
+uv run fileatlas plan execute <id>                 # 不等 worker，立即執行已核准的 Plan
+uv run fileatlas plan undo <id>                    # 逆序還原（mkdir 建立的資料夾會保留）
+uv run fileatlas plan reject <id> --reason "..."
+```
+
+**隔離區**（`remove` 只會搬進 `<root>/.fileatlas-quarantine/<plan_id>/`，到期也不會自動刪除）：
+
+```powershell
+uv run fileatlas quarantine list
+uv run fileatlas quarantine restore <id>          # 搬回原路徑並重新掃描
+uv run fileatlas quarantine purge --expired       # 真正刪除：FileAtlas 唯一會刪檔的動作，無法復原
+```
+
+**常駐服務**：
+
+```powershell
+uv run fileatlas serve                            # worker + REST + MCP，同一個埠：http://127.0.0.1:8765
+                                                  #   REST: /   MCP: /mcp   健康檢查: /healthz   Prometheus: /metrics
+uv run fileatlas serve --only worker              # 拆分部署：只跑排程 / 掃描 / Executor（metrics 在 :9108）
+uv run fileatlas serve --only api,mcp             # 拆分部署：只跑 HTTP（可多個）
+```
+
+worker 依 YAML 中各 target 的 `cron` 排程掃描，並處理 `trigger_scan` 排入的掃描與已核准的 Plan。同一時間只能有一個 worker。
+
+**Docker / Swarm（選用）**：見 `deploy/`（`Dockerfile`、`docker-compose.yml`、`stack.yml`、`fileatlas.docker.yaml`）。被管理目錄預設唯讀掛載，只有使用 organize / full 時才把 worker 的掛載改為可寫。**這些檔案尚未實際以 Docker 建置與執行過。**
+
+## 開發約定
+
+- 架構：Surveyor（唯讀掃描）→ Store（SQLite / PostgreSQL）→ Service layer → REST API / MCP server；agent 只碰索引，變更只能提交 Plan，由使用者自行執行（observe）或經核准後由 Executor 執行（organize / full）。詳見 `docs/architecture.md`
+- Python 套件名 `fileatlas`，程式碼放 `src/fileatlas/`，設定範例放 `config/`，部署檔放 `deploy/`，migration 放 `migrations/`
+- 路徑一律存相對於掃描目標根目錄的相對路徑；時間一律 UTC `timestamptz`
+- 依里程碑推進，每完成一個里程碑先停下來讓使用者檢查
+
+## 現況與下一步
+
+**目前階段**：M5 完成，等待檢查（Linux 實測待環境準備；Docker 未實測）
+
+- [x] 架構設計定案（見 `docs/architecture.md`；DB 採 SQLite 預設 + PostgreSQL 進階）
+- [ ] macOS 支援（roadmap）
+- [x] M1：專案骨架、設定檔、DB schema、基本 metadata 掃描與增量判斷、安全閥
+- [x] M2：Extractor plugin 架構與 MVP 特徵、變更歷史、移動偵測
+- [x] M3：REST API 與 MCP server、Masking（masked 顯示）、分頁與結果摘要化、audit log
+- [x] M4：Plan（observe）：propose_plan、核准流程、腳本匯出
+- [x] M5：Executor（organize / full）、undo、隔離區；serve、metrics、部署檔（Windows 已實測；Linux、Docker 待實測）
+- [ ] M6：Elasticsearch adapter、LLM 摘要與 embedding
+
+## 相關文件
+
+- `docs/architecture.html` —— 架構與工作流程（給人看，含圖）
+- `docs/architecture.md` —— 架構與工作流程（給 agent 讀，設計的正式依據）
+- `docs/architecture.drawio` —— 架構圖原始檔（系統架構 / 掃描流程 / 查詢流程 / 變更計畫流程），匯出於 `docs/images/`
+- `docs/package-research.html` —— 套件調研與跨平台選型
+- `CLAUDE.md` —— 給 AI agent 的專案級指示
+- 來源：無
+
+## 授權
+
+本專案以 [Apache License 2.0](LICENSE) 授權。

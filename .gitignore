@@ -1,0 +1,47 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# 虛擬環境（應建在專案外，這裡只是保險）
+.venv/
+venv/
+
+# 測試 / 工具快取
+.pytest_cache/
+.hypothesis/
+.coverage
+htmlcov/
+.ruff_cache/
+.mypy_cache/
+
+# 機密
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+id_rsa*
+
+# 本機資料
+*.db
+*.sqlite
+*.sqlite3
+mask_secret
+
+# 本機設定（保留範例檔）
+config/*.yaml
+!config/*.example.yaml
+
+# 個人檔案
+.claude/settings.local.json
+DEVLOG.md
+
+# OS / 編輯器
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

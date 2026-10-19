@@ -1,0 +1,127 @@
+"""REST 與 MCP 轉接層：驗證、錯誤對應、與 service 結果一致、audit 的 interface 欄位。"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+from fastmcp import Client
+from fastmcp.exceptions import ToolError
+
+from fileatlas.api.app import create_app
+from fileatlas.mcp.server import create_mcp
+from tests.integration.test_service import SECRETS, audits, env  # noqa: F401 — env 是 fixture
+
+
+# ---- REST -----------------------------------------------------------------
+
+
+def test_rest_requires_bearer_key(env):
+    atlas, svc, key = env
+    client = TestClient(create_app(svc))
+    assert client.get("/healthz").status_code == 200  # 健康檢查不需 key
+    r = client.get("/targets")
+    assert r.status_code == 401 and r.headers["www-authenticate"] == "Bearer"
+    ok = client.get("/targets", headers={"Authorization": f"Bearer {key('rest')}"})
+    assert ok.status_code == 200 and ok.json()["items"][0]["name"] == "t"
+    assert audits(atlas)[-1].interface == "rest"
+
+
+def test_rest_maps_service_errors_to_http_status(env):
+    atlas, svc, key = env
+    client = TestClient(create_app(svc))
+    h = {"Authorization": f"Bearer {key('rest')}"}
+    assert client.get("/targets/nope/tree", headers=h).status_code == 404
+    assert client.get("/targets/t/files?sort=bogus", headers=h).status_code == 400
+    assert client.post("/targets/t/scan", headers=h).status_code == 403  # 沒有觸發掃描權限
+
+
+def test_rest_search_and_pagination(env):
+    atlas, svc, key = env
+    client = TestClient(create_app(svc))
+    h = {"Authorization": f"Bearer {key('rest')}"}
+    page = client.get("/targets/t/files", params={"limit": 4, "sort": "size", "order": "desc"}, headers=h).json()
+    assert page["count"] == 4 and page["total"] == 11 and page["next_cursor"]
+    nxt = client.get("/targets/t/files", params={"limit": 4, "sort": "size", "order": "desc",
+                                                 "cursor": page["next_cursor"]}, headers=h).json()
+    assert not {i["id"] for i in page["items"]} & {i["id"] for i in nxt["items"]}
+
+
+# ---- MCP ------------------------------------------------------------------
+
+
+def _mcp_call(svc, tool, args=None):
+    async def go():
+        async with Client(create_mcp(svc)) as c:
+            return await c.call_tool(tool, args or {})
+
+    return asyncio.run(go())
+
+
+def test_mcp_lists_all_tools_with_descriptions(env):
+    atlas, svc, key = env
+
+    async def go():
+        async with Client(create_mcp(svc)) as c:
+            return await c.list_tools()
+
+    tools = {t.name: t for t in asyncio.run(go())}
+    assert set(tools) == set(svc.tool_names)
+    assert all(len(t.description) > 40 for t in tools.values())  # 描述要足以讓 agent 判斷何時使用
+    assert tools["get_tree"].annotations.readOnlyHint is True
+
+
+def test_mcp_stdio_reads_key_from_environment(env, monkeypatch):
+    atlas, svc, key = env
+    monkeypatch.delenv("FILEATLAS_API_KEY", raising=False)
+    with pytest.raises(ToolError, match="unauthorized"):
+        _mcp_call(svc, "list_targets")
+    monkeypatch.setenv("FILEATLAS_API_KEY", key("claude-desktop"))
+    res = _mcp_call(svc, "get_stats", {"target": "t"})
+    assert res.data["summary"]["files"] == 11
+    a = audits(atlas)[-1]
+    assert (a.interface, a.caller, a.tool) == ("mcp-stdio", "claude-desktop", "get_stats")
+
+
+def test_mcp_masked_results_do_not_leak(env, monkeypatch):
+    atlas, svc, key = env
+    monkeypatch.setenv("FILEATLAS_API_KEY", key("m", display="masked"))
+    res = _mcp_call(svc, "get_tree", {"target": "t", "depth": 6})
+    blob = json.dumps(res.data, ensure_ascii=False)
+    assert [s for s in SECRETS if s in blob] == []
+
+
+def test_mcp_propose_and_get_plan(env, monkeypatch):
+    atlas, svc, key = env
+    monkeypatch.setenv("FILEATLAS_API_KEY", key("agent"))
+    ops = [{"op": "mkdir", "dest_dir": "public", "name": "images"},
+           {"op": "move", "source": "public/img0.jpg", "dest_dir": "public/images"}]
+    r = _mcp_call(svc, "propose_plan", {"target": "t", "title": "圖片歸檔", "ops": ops})
+    assert r.data["status"] == "suggested" and r.data["count"] == 2
+    got = _mcp_call(svc, "get_plan", {"target": "t", "plan_id": r.data["plan_id"]})
+    assert [o["op"] for o in got.data["ops"]] == ["mkdir", "move"]
+    # 不合法的 op 類型在 schema 層就被擋下
+    with pytest.raises(ToolError):
+        _mcp_call(svc, "propose_plan", {"target": "t", "title": "x", "ops": [{"op": "delete", "source": "a"}]})
+
+
+def test_rest_propose_plan(env):
+    atlas, svc, key = env
+    client = TestClient(create_app(svc))
+    h = {"Authorization": f"Bearer {key('rest')}"}
+    body = {"title": "清理", "ops": [{"op": "remove", "source": "public/readme.txt"}]}
+    r = client.post("/targets/t/plans", json=body, headers=h)
+    assert r.status_code == 201 and r.json()["status"] == "suggested"
+    assert client.get(f"/targets/t/plans/{r.json()['plan_id']}", headers=h).json()["ops"][0]["op"] == "remove"
+    bad = client.post("/targets/t/plans", json={"title": "x", "ops": [{"op": "move", "source": "public/readme.txt",
+                                                                       "dest_dir": "public"}]}, headers=h)
+    assert bad.status_code == 400 and "第 1 個操作" in bad.json()["detail"]
+
+
+def test_mcp_invalid_argument_is_rejected_before_reaching_service(env, monkeypatch):
+    atlas, svc, key = env
+    monkeypatch.setenv("FILEATLAS_API_KEY", key("k"))
+    with pytest.raises(ToolError):
+        _mcp_call(svc, "get_tree", {"target": "t", "depth": 99})  # schema 限制 0~6

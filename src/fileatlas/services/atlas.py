@@ -1,0 +1,565 @@
+"""AtlasService：所有查詢與操作的唯一入口（REST、MCP 都只是轉接）。
+
+每次呼叫：驗證 API key → 解析 target 與生效模式 → 執行 → 遮罩（masked）→ 估算 token → 寫 audit_log。
+驗證失敗、權限不足、參數錯誤也都會寫 audit。
+"""
+
+from __future__ import annotations
+
+import inspect
+import json
+import time
+import unicodedata
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+from pydantic import ValidationError
+from sqlalchemy import Integer, and_, cast, desc, func, or_, select
+from sqlalchemy.orm import Session, sessionmaker
+
+from fileatlas.metrics import TOOL_CALLS
+from fileatlas.services import plans
+from fileatlas.services.auth import AuthContext, TargetAccess, authenticate, effective_access
+from fileatlas.services.errors import BadRequest, Forbidden, NotFound, ServiceError
+from fileatlas.services.masking import Masker, filter_features
+from fileatlas.services.plans import PlanOpIn
+from fileatlas.services.shaping import (
+    clamp_limit,
+    decode_cursor,
+    dt_to_iso,
+    encode_cursor,
+    estimate_tokens,
+    ns_to_iso,
+    parse_iso,
+)
+from fileatlas.store.models import (
+    AuditLog,
+    Entry,
+    EntryHistory,
+    Feature,
+    Plan,
+    ScanError,
+    ScanRun,
+    ScanTarget,
+    utcnow,
+)
+
+AUDIT_PARAM_MAX = 2000  # audit 中單一參數值的最大長度
+
+
+@dataclass(slots=True)
+class _Call:
+    s: Session
+    ctx: AuthContext
+
+
+class AtlasService:
+    def __init__(self, sf: sessionmaker[Session], masker: Masker) -> None:
+        self._sf = sf
+        self._masker = masker
+        self._tools: dict[str, Callable[..., dict]] = {
+            "list_targets": self._list_targets,
+            "get_tree": self._get_tree,
+            "search_files": self._search_files,
+            "get_file_info": self._get_file_info,
+            "find_duplicates": self._find_duplicates,
+            "get_changes": self._get_changes,
+            "get_stats": self._get_stats,
+            "get_scan_status": self._get_scan_status,
+            "trigger_scan": self._trigger_scan,
+            "propose_plan": self._propose_plan,
+            "get_plan": self._get_plan,
+            "list_plans": self._list_plans,
+        }
+
+    @property
+    def tool_names(self) -> list[str]:
+        return list(self._tools)
+
+    # ---- 入口 ---------------------------------------------------------
+
+    def invoke(self, tool: str, api_key: str | None, interface: str, **params) -> dict:
+        t0 = time.perf_counter()
+        ctx: AuthContext | None = None
+        status, error, result = "ok", None, None
+        try:
+            fn = self._tools.get(tool)
+            if fn is None:
+                raise NotFound(f"沒有這個 tool：{tool}")
+            with self._sf() as s:
+                ctx = authenticate(s, api_key, interface)
+                call = _Call(s, ctx)
+                try:
+                    inspect.signature(fn).bind(call, **params)
+                except TypeError as exc:
+                    raise BadRequest(f"參數錯誤：{exc}") from exc
+                result = fn(call, **params)
+            result["estimated_tokens"] = estimate_tokens(result)
+            return result
+        except ServiceError as exc:
+            status, error = exc.status, str(exc)
+            raise
+        except Exception as exc:
+            status, error = "error", f"{type(exc).__name__}: {exc}"
+            raise
+        finally:
+            self._audit(tool, ctx, interface, params, result, status, error, t0)
+
+    def _audit(self, tool, ctx, interface, params, result, status, error, t0) -> None:  # noqa: ANN001
+        def jsonable(v):  # noqa: ANN001, ANN202
+            return v.model_dump(exclude_none=True) if hasattr(v, "model_dump") else str(v)
+
+        clean = json.loads(json.dumps(params, default=jsonable, ensure_ascii=False))
+        clean = {k: (v if not isinstance(v, str) or len(v) <= AUDIT_PARAM_MAX else v[:AUDIT_PARAM_MAX] + "…")
+                 for k, v in clean.items()}
+        TOOL_CALLS.labels(tool, interface, status).inc()
+        with self._sf() as s:
+            s.add(AuditLog(
+                api_key_id=ctx.key_id if ctx else None, caller=ctx.caller if ctx else None,
+                interface=interface, tool=tool, params=clean,
+                result_count=result.get("count") if result else None,
+                est_tokens=result.get("estimated_tokens") if result else None,
+                duration_ms=int((time.perf_counter() - t0) * 1000), status=status, error=error,
+            ))
+            s.commit()
+
+    # ---- 共用 ---------------------------------------------------------
+
+    def _target(self, c: _Call, name: str) -> TargetAccess:
+        t = c.s.scalar(select(ScanTarget).where(ScanTarget.name == name, ScanTarget.enabled.is_(True)))
+        # 不存在與無權限回同樣的錯誤，避免以此探測有哪些 target
+        if t is None or not c.ctx.can_access(name):
+            raise NotFound(f"找不到 target：{name}")
+        return effective_access(c.ctx, t)
+
+    def _resolve(self, c: _Call, acc: TargetAccess, path: str | None = None, entry_id: int | None = None) -> Entry:
+        if entry_id is not None:
+            e = c.s.scalar(select(Entry).where(Entry.target_id == acc.target_id, Entry.id == entry_id))
+            if e is None:
+                raise NotFound(f"找不到 entry {entry_id}")
+            return e
+        segments = [p for p in (path or "").replace("\\", "/").split("/") if p]
+        if not acc.masked:
+            rel = unicodedata.normalize("NFC", "/".join(segments))
+            e = c.s.scalar(select(Entry).where(Entry.target_id == acc.target_id, Entry.rel_path == rel))
+            if e is None:
+                raise NotFound(f"找不到路徑：{rel or '/'}")
+            return e
+        # masked：逐層以假名比對子項
+        e = c.s.scalar(select(Entry).where(Entry.target_id == acc.target_id, Entry.rel_path == ""))
+        for seg in segments:
+            match = None
+            for child in c.s.scalars(select(Entry).where(Entry.parent_id == e.id)):
+                if self._masker.name(acc.target_id, child.id, child.kind, child.ext) == seg:
+                    match = child
+                    break
+            if match is None:
+                raise NotFound(f"找不到路徑：{path}")
+            e = match
+        return e
+
+    def _display_paths(self, c: _Call, acc: TargetAccess, entries: list[Entry]) -> dict[int, str]:
+        """entry id → 對外顯示的路徑（masked 時每一層都換成假名）。"""
+        if not acc.masked:
+            return {e.id: e.rel_path for e in entries}
+        prefixes: set[str] = set()
+        for e in entries:
+            parts = e.rel_path.split("/") if e.rel_path else []
+            prefixes.update("/".join(parts[:i]) for i in range(1, len(parts) + 1))
+        pseudo: dict[str, str] = {}
+        plist = sorted(prefixes)
+        for i in range(0, len(plist), 500):
+            rows = c.s.execute(
+                select(Entry.rel_path, Entry.id, Entry.kind, Entry.ext)
+                .where(Entry.target_id == acc.target_id, Entry.rel_path.in_(plist[i : i + 500]))
+            )
+            for rel, eid, kind, ext in rows:
+                pseudo[rel] = self._masker.name(acc.target_id, eid, kind, ext)
+        out = {}
+        for e in entries:
+            parts = e.rel_path.split("/") if e.rel_path else []
+            out[e.id] = "/".join(pseudo["/".join(parts[:i])] for i in range(1, len(parts) + 1))
+        return out
+
+    def _name(self, acc: TargetAccess, e: Entry) -> str:
+        return self._masker.name(acc.target_id, e.id, e.kind, e.ext) if acc.masked else e.name
+
+    def _view(self, acc: TargetAccess, e: Entry, path: str) -> dict:
+        v = {
+            "id": e.id,
+            "name": self._name(acc, e),
+            "path": path,
+            "kind": e.kind,
+            "size": e.subtree_size if e.kind == "dir" else e.size,
+            "modified": ns_to_iso(e.mtime_ns),
+        }
+        if e.kind == "file":
+            v.update(ext=e.ext, mime=e.mime)
+        else:
+            v.update(files=e.subtree_files, dirs=e.subtree_dirs)
+        return v
+
+    def _views(self, c: _Call, acc: TargetAccess, entries: list[Entry]) -> list[dict]:
+        paths = self._display_paths(c, acc, entries)
+        return [self._view(acc, e, paths[e.id]) for e in entries]
+
+    @staticmethod
+    def _access_info(acc: TargetAccess) -> dict:
+        return {"target": acc.name, "op_mode": acc.op_mode, "display": acc.display_mode}
+
+    @staticmethod
+    def _under(acc: TargetAccess, base: Entry):  # noqa: ANN205
+        """base 底下（不含自己）的條件。"""
+        if base.rel_path == "":
+            return and_(Entry.target_id == acc.target_id, Entry.rel_path != "")
+        return and_(Entry.target_id == acc.target_id, Entry.rel_path.startswith(base.rel_path + "/", autoescape=True))
+
+    # ---- tools --------------------------------------------------------
+
+    def _list_targets(self, c: _Call) -> dict:
+        items = []
+        for t in c.s.scalars(select(ScanTarget).where(ScanTarget.enabled.is_(True)).order_by(ScanTarget.name)):
+            if not c.ctx.can_access(t.name):
+                continue
+            acc = effective_access(c.ctx, t)
+            root = c.s.scalar(select(Entry).where(Entry.target_id == t.id, Entry.rel_path == ""))
+            last = c.s.scalar(select(ScanRun).where(ScanRun.target_id == t.id).order_by(ScanRun.id.desc()).limit(1))
+            item = {
+                "name": t.name,
+                "op_mode": acc.op_mode,
+                "display": acc.display_mode,
+                "files": root.subtree_files if root else 0,
+                "dirs": root.subtree_dirs if root else 0,
+                "size": root.subtree_size if root else 0,
+                "last_scan": {"status": last.status, "finished": dt_to_iso(last.finished_at)} if last else None,
+            }
+            if not acc.masked:
+                item["root"] = t.root_path
+            items.append(item)
+        return {"items": items, "count": len(items)}
+
+    def _get_tree(self, c: _Call, target: str, path: str = "", depth: int = 2, dirs_only: bool = False,
+                  max_children: int = 30) -> dict:
+        acc = self._target(c, target)
+        if not 0 <= depth <= 6:
+            raise BadRequest("depth 需介於 0 ~ 6")
+        max_children = max(1, min(max_children, 200))
+        base = self._resolve(c, acc, path)
+        if base.kind != "dir":
+            raise BadRequest("get_tree 只能用在資料夾；檔案請用 get_file_info")
+        base_path = self._display_paths(c, acc, [base])[base.id]
+        count = 0
+
+        def node(e: Entry, display_path: str, level: int) -> dict:
+            nonlocal count
+            count += 1
+            n = self._view(acc, e, display_path)
+            if e.kind != "dir" or level >= depth:
+                return n
+            kids = list(c.s.scalars(select(Entry).where(Entry.parent_id == e.id)))
+            if dirs_only:
+                kids = [k for k in kids if k.kind == "dir"]
+            # 資料夾在前，各自依大小遞減：對 agent 最有資訊量的先出現
+            kids.sort(key=lambda k: (k.kind != "dir", -((k.subtree_size if k.kind == "dir" else k.size) or 0)))
+            shown, hidden = kids[:max_children], kids[max_children:]
+            n["children"] = [
+                node(k, f"{display_path}/{self._name(acc, k)}" if display_path else self._name(acc, k), level + 1)
+                for k in shown
+            ]
+            if hidden:
+                n["more"] = {
+                    "count": len(hidden),
+                    "size": sum((k.subtree_size if k.kind == "dir" else k.size) or 0 for k in hidden),
+                }
+            return n
+
+        return {"access": self._access_info(acc), "tree": node(base, base_path, 0), "count": count}
+
+    _SORTS = {"name": Entry.name, "size": Entry.size, "modified": Entry.mtime_ns, "path": Entry.rel_path}
+
+    def _search_files(self, c: _Call, target: str, name_contains: str | None = None, ext: str | None = None,
+                      mime_prefix: str | None = None, min_size: int | None = None, max_size: int | None = None,
+                      modified_after: str | None = None, modified_before: str | None = None,
+                      path: str | None = None, kind: str = "file", sort: str = "path", order: str = "asc",
+                      limit: int = 50, cursor: str | None = None) -> dict:
+        acc = self._target(c, target)
+        if acc.masked and name_contains:
+            raise BadRequest("masked 模式不支援依檔名搜尋")
+        if acc.masked and sort in ("name", "path"):
+            sort = "id"  # 依真實名稱排序會洩漏名稱的相對順序
+        if kind not in ("file", "dir", "any"):
+            raise BadRequest("kind 需為 file / dir / any")
+        if order not in ("asc", "desc"):
+            raise BadRequest("order 需為 asc / desc")
+        col = Entry.id if sort == "id" else self._SORTS.get(sort)
+        if col is None:
+            raise BadRequest(f"sort 需為 {', '.join(self._SORTS)}")
+        limit = clamp_limit(limit)
+        base = self._resolve(c, acc, path) if path else None
+
+        conds = [Entry.target_id == acc.target_id, Entry.rel_path != ""]
+        if base is not None:
+            conds.append(self._under(acc, base))
+        if kind != "any":
+            conds.append(Entry.kind == kind)
+        if name_contains:
+            conds.append(func.lower(Entry.name).contains(name_contains.lower(), autoescape=True))
+        if ext:
+            conds.append(Entry.ext == ext.lower().lstrip("."))
+        if mime_prefix:
+            conds.append(Entry.mime.startswith(mime_prefix, autoescape=True))
+        if min_size is not None:
+            conds.append(Entry.size >= min_size)
+        if max_size is not None:
+            conds.append(Entry.size <= max_size)
+        for value, field, op in ((modified_after, "modified_after", ">="), (modified_before, "modified_before", "<")):
+            dt = parse_iso(value, field)
+            if dt is not None:
+                ns = int(dt.timestamp() * 1e9)
+                conds.append(Entry.mtime_ns >= ns if op == ">=" else Entry.mtime_ns < ns)
+
+        total = c.s.scalar(select(func.count()).select_from(Entry).where(*conds))
+        q = select(Entry).where(*conds)
+        if cursor:
+            cur = decode_cursor(cursor)
+            if cur.get("s") != sort or cur.get("o") != order:
+                raise BadRequest("cursor 與目前的排序條件不符")
+            k, last_id = cur["k"], cur["id"]
+            if order == "asc":
+                q = q.where(or_(col > k, and_(col == k, Entry.id > last_id)))
+            else:
+                q = q.where(or_(col < k, and_(col == k, Entry.id < last_id)))
+        ordering = (col.asc(), Entry.id.asc()) if order == "asc" else (col.desc(), Entry.id.desc())
+        rows = list(c.s.scalars(q.order_by(*ordering).limit(limit + 1)))
+        has_more = len(rows) > limit
+        rows = rows[:limit]
+        next_cursor = None
+        if has_more:
+            last = rows[-1]
+            key = last.id if sort == "id" else getattr(last, col.key)
+            next_cursor = encode_cursor({"s": sort, "o": order, "k": key, "id": last.id})
+        return {
+            "access": self._access_info(acc), "items": self._views(c, acc, rows),
+            "count": len(rows), "total": total, "next_cursor": next_cursor,
+        }
+
+    def _get_file_info(self, c: _Call, target: str, path: str | None = None, id: int | None = None) -> dict:  # noqa: A002
+        acc = self._target(c, target)
+        if path is None and id is None:
+            raise BadRequest("需要 path 或 id")
+        e = self._resolve(c, acc, path, id)
+        info = self._view(acc, e, self._display_paths(c, acc, [e])[e.id])
+        info.update(
+            created=ns_to_iso(e.birthtime_ns),
+            is_sensitive=e.is_sensitive,
+            is_placeholder=e.is_placeholder,
+            needs_recheck=e.needs_recheck,
+        )
+        if e.kind == "file":
+            info["hash"] = {"xxh3_128": e.hash_xx, "sha256": e.hash_sha256, "partial": e.hash_partial}
+            feats = {f.extractor: f.data for f in c.s.scalars(select(Feature).where(Feature.entry_id == e.id))}
+            info["features"] = filter_features(feats) if acc.masked else feats
+        if not acc.masked:
+            info["owner"] = e.owner
+        hist = c.s.scalars(
+            select(EntryHistory).where(EntryHistory.entry_id == e.id).order_by(EntryHistory.id.desc()).limit(5)
+        )
+        info["recent_changes"] = [
+            {"change": h.change_type, "at": dt_to_iso(h.changed_at)}
+            | ({} if acc.masked else {"from": h.old_rel_path, "to": h.new_rel_path})
+            for h in hist
+        ]
+        return {"access": self._access_info(acc), "entry": info, "count": 1}
+
+    def _find_duplicates(self, c: _Call, target: str, min_size: int = 1, path: str | None = None,
+                         limit: int = 20, cursor: str | None = None) -> dict:
+        acc = self._target(c, target)
+        limit = clamp_limit(limit, 20)
+        offset = int(decode_cursor(cursor).get("offset", 0)) if cursor else 0
+        conds = [Entry.target_id == acc.target_id, Entry.kind == "file", Entry.hash_xx.is_not(None),
+                 Entry.size >= max(min_size, 0)]
+        if path:
+            conds.append(self._under(acc, self._resolve(c, acc, path)))
+        n = func.count().label("n")
+        groups_q = (
+            select(Entry.size, Entry.hash_xx, n, func.max(cast(Entry.hash_partial, Integer)).label("p"))
+            .where(*conds).group_by(Entry.size, Entry.hash_xx).having(func.count() > 1)
+        )
+        sub = groups_q.subquery()
+        total_groups, total_wasted = c.s.execute(
+            select(func.count(), func.coalesce(func.sum(sub.c.size * (sub.c.n - 1)), 0))
+        ).one()
+        groups = c.s.execute(
+            groups_q.order_by(desc(Entry.size * (func.count() - 1)), Entry.hash_xx).offset(offset).limit(limit)
+        ).all()
+        items = []
+        for size, h, count, partial in groups:
+            members = list(c.s.scalars(
+                select(Entry).where(*conds, Entry.size == size, Entry.hash_xx == h).order_by(Entry.id).limit(10)
+            ))
+            items.append({
+                "size": size, "copies": count, "wasted": size * (count - 1),
+                # 部分 hash 只看了頭 / 中 / 尾，不能當成確定重複
+                "confidence": "partial" if partial else "exact",
+                "files": self._views(c, acc, members),
+            })
+        has_more = offset + limit < total_groups
+        return {
+            "access": self._access_info(acc), "items": items, "count": len(items),
+            "total_groups": total_groups, "total_wasted": total_wasted,
+            "next_cursor": encode_cursor({"offset": offset + limit}) if has_more else None,
+        }
+
+    def _get_changes(self, c: _Call, target: str, since: str | None = None, until: str | None = None,
+                     change_types: list[str] | None = None, include_children: bool = False,
+                     limit: int = 100, cursor: str | None = None) -> dict:
+        acc = self._target(c, target)
+        limit = clamp_limit(limit, 100)
+        since_dt = parse_iso(since, "since") or (datetime.now(UTC) - timedelta(days=7))
+        until_dt = parse_iso(until, "until") or datetime.now(UTC)
+        conds = [EntryHistory.target_id == acc.target_id, EntryHistory.changed_at >= since_dt,
+                 EntryHistory.changed_at < until_dt]
+        if change_types:
+            conds.append(EntryHistory.change_type.in_(change_types))
+        summary = dict(c.s.execute(
+            select(EntryHistory.change_type, func.count()).where(*conds).group_by(EntryHistory.change_type)
+        ).all())
+        if not include_children:
+            conds.append(EntryHistory.via_parent_move.is_(False))
+        if cursor:
+            conds.append(EntryHistory.id < int(decode_cursor(cursor).get("before", 0)))
+        rows = list(c.s.scalars(select(EntryHistory).where(*conds).order_by(EntryHistory.id.desc()).limit(limit + 1)))
+        has_more = len(rows) > limit
+        rows = rows[:limit]
+
+        live = {e.id: e for e in c.s.scalars(select(Entry).where(Entry.id.in_({h.entry_id for h in rows})))}
+        paths = self._display_paths(c, acc, list(live.values()))
+        items = []
+        for h in rows:
+            item = {"change": h.change_type, "kind": h.kind, "at": dt_to_iso(h.changed_at),
+                    "size": h.new_size if h.new_size is not None else h.old_size}
+            e = live.get(h.entry_id)
+            if acc.masked:
+                # 已刪除項目的舊路徑無法以假名表示，只回傳該項目自己的假名
+                item["path"] = paths[e.id] if e else self._masker.name(acc.target_id, h.entry_id, h.kind, "")
+            else:
+                item.update(path=h.new_rel_path or h.old_rel_path, old_path=h.old_rel_path)
+            if h.change_type == "moved":
+                item["method"] = h.move_method
+                if h.kind == "dir" and not include_children:
+                    item["children_moved"] = c.s.scalar(select(func.count()).select_from(EntryHistory).where(
+                        EntryHistory.run_id == h.run_id, EntryHistory.via_parent_move.is_(True),
+                        EntryHistory.new_rel_path.startswith(h.new_rel_path + "/", autoescape=True),
+                    ))
+            items.append(item)
+        return {
+            "access": self._access_info(acc), "since": dt_to_iso(since_dt), "until": dt_to_iso(until_dt),
+            "summary": summary, "items": items, "count": len(items),
+            "next_cursor": encode_cursor({"before": rows[-1].id}) if has_more else None,
+        }
+
+    def _get_stats(self, c: _Call, target: str, path: str = "", top: int = 10, stale_days: int = 365) -> dict:
+        acc = self._target(c, target)
+        top = max(1, min(top, 50))
+        base = self._resolve(c, acc, path)
+        if base.kind != "dir":
+            raise BadRequest("get_stats 只能用在資料夾")
+        files = and_(self._under(acc, base), Entry.kind == "file")
+        by_type = [
+            {"ext": ext or "(無)", "files": n, "size": size or 0}
+            for ext, n, size in c.s.execute(
+                select(Entry.ext, func.count(), func.sum(Entry.size)).where(files)
+                .group_by(Entry.ext).order_by(desc(func.sum(Entry.size))).limit(15)
+            )
+        ]
+        largest = list(c.s.scalars(select(Entry).where(files).order_by(Entry.size.desc(), Entry.id).limit(top)))
+        cutoff = int((datetime.now(UTC) - timedelta(days=stale_days)).timestamp() * 1e9)
+        stale = and_(files, Entry.mtime_ns < cutoff)
+        stale_n, stale_size = c.s.execute(select(func.count(), func.coalesce(func.sum(Entry.size), 0)).where(stale)).one()
+        stale_top = list(c.s.scalars(select(Entry).where(stale).order_by(Entry.size.desc(), Entry.id).limit(top)))
+        return {
+            "access": self._access_info(acc),
+            "summary": self._view(acc, base, self._display_paths(c, acc, [base])[base.id]),
+            "by_type": by_type,
+            "largest": self._views(c, acc, largest),
+            "stale": {"older_than_days": stale_days, "files": stale_n, "size": stale_size,
+                      "largest": self._views(c, acc, stale_top)},
+            "count": len(largest) + len(stale_top),
+        }
+
+    def _get_scan_status(self, c: _Call, target: str, runs: int = 5, errors: int = 10) -> dict:
+        acc = self._target(c, target)
+        recent = list(c.s.scalars(
+            select(ScanRun).where(ScanRun.target_id == acc.target_id).order_by(ScanRun.id.desc()).limit(min(runs, 20))
+        ))
+        out_runs = []
+        for r in recent:
+            item = {
+                "id": r.id, "status": r.status, "trigger": r.trigger,
+                "started": dt_to_iso(r.started_at), "finished": dt_to_iso(r.finished_at),
+                "scanned": r.scanned, "added": r.added, "modified": r.modified, "moved": r.moved,
+                "deleted": r.deleted, "pending_deletions": r.pending_deletions, "errors": r.errors,
+            }
+            if not acc.masked:
+                item["notes"] = r.notes  # 可能含路徑或系統錯誤訊息
+            out_runs.append(item)
+        latest_errors = []
+        if recent:
+            errs = list(c.s.scalars(select(ScanError).where(ScanError.run_id == recent[0].id).limit(min(errors, 50))))
+            if acc.masked:
+                live = {e.rel_path: e for e in c.s.scalars(select(Entry).where(
+                    Entry.target_id == acc.target_id, Entry.rel_path.in_([x.rel_path for x in errs])))}
+                paths = self._display_paths(c, acc, list(live.values()))
+                latest_errors = [{"type": x.error_type,
+                                  "path": paths[live[x.rel_path].id] if x.rel_path in live else None} for x in errs]
+            else:
+                latest_errors = [{"type": x.error_type, "path": x.rel_path, "message": x.message} for x in errs]
+        return {"access": self._access_info(acc), "runs": out_runs, "latest_errors": latest_errors,
+                "count": len(out_runs)}
+
+    # ---- 變更計畫 -----------------------------------------------------
+
+    def _propose_plan(self, c: _Call, target: str, title: str, ops: list, rationale: str | None = None) -> dict:
+        acc = self._target(c, target)
+        try:
+            parsed = [o if isinstance(o, PlanOpIn) else PlanOpIn.model_validate(o) for o in ops]
+        except ValidationError as exc:
+            raise BadRequest(f"ops 格式錯誤：{exc.errors(include_url=False)}") from exc
+        result = plans.propose(
+            c.s, c.ctx, acc, self._masker, title, rationale, parsed,
+            display_paths=lambda es: self._display_paths(c, acc, es),
+            resolve=lambda path, eid: self._resolve(c, acc, path, eid),
+        )
+        result["access"] = self._access_info(acc)
+        return result
+
+    def _get_plan(self, c: _Call, target: str, plan_id: int) -> dict:
+        acc = self._target(c, target)
+        plan = plans.own_plan(c.s, c.ctx, acc, plan_id)
+        result = plans.plan_view(c.s, plan, acc, self._masker, lambda es: self._display_paths(c, acc, es))
+        result["access"] = self._access_info(acc)
+        return result
+
+    def _list_plans(self, c: _Call, target: str, status: str | None = None, limit: int = 20) -> dict:
+        acc = self._target(c, target)
+        q = select(Plan).where(Plan.target_id == acc.target_id, Plan.api_key_id == c.ctx.key_id)
+        if status:
+            q = q.where(Plan.status == status)
+        rows = list(c.s.scalars(q.order_by(Plan.id.desc()).limit(clamp_limit(limit, 20))))
+        items = [{"plan_id": p.id, "status": p.status, "title": p.title, "created": dt_to_iso(p.created_at)}
+                 for p in rows]
+        return {"access": self._access_info(acc), "items": items, "count": len(items)}
+
+    def _trigger_scan(self, c: _Call, target: str) -> dict:
+        acc = self._target(c, target)
+        if not c.ctx.can_trigger_scan:
+            raise Forbidden("這把 API key 沒有觸發掃描的權限")
+        existing = c.s.scalar(select(ScanRun).where(
+            ScanRun.target_id == acc.target_id, ScanRun.status.in_(["queued", "running"])))
+        if existing is not None:
+            return {"run_id": existing.id, "status": existing.status, "already_pending": True, "count": 1}
+        run = ScanRun(target_id=acc.target_id, trigger="manual", status="queued", queued_at=utcnow())
+        c.s.add(run)
+        c.s.commit()
+        return {"run_id": run.id, "status": "queued", "already_pending": False, "count": 1}

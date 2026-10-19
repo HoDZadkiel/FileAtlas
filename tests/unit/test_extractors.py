@@ -1,0 +1,262 @@
+"""Extractor 與 pipeline：用真實格式的樣本檔驗證。"""
+
+from __future__ import annotations
+
+import io
+import os
+import zipfile
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from PIL import Image
+from pypdf import PdfWriter
+
+from fileatlas.extractors.base import ExtractOptions, ExtractResult, FileMeta
+from fileatlas.extractors.pipeline import Job, run_job
+from fileatlas.extractors.plugins.hashing import HashExtractor
+from fileatlas.extractors.plugins.text import TextExtractor
+from fileatlas.extractors.reader import BoundedReader, ReadLimitExceeded
+from fileatlas.extractors.registry import builtin_extractors, signature
+from fileatlas.platform.fs import open_readonly, to_os_path
+from fileatlas.platform.names import split_ext
+
+OPTS = ExtractOptions()
+
+
+def extract(path: Path, opts: ExtractOptions = OPTS, extractors=None):
+    st = path.stat()
+    meta = FileMeta(path.name, path.name, split_ext(path.name), st.st_size)
+    job = Job(1, to_os_path(str(path)), meta, st.st_mtime_ns)
+    res = run_job(job, extractors or builtin_extractors(), opts)
+    return res, {f.extractor: f for f in res.features}
+
+
+# ---- 讀檔管道 -----------------------------------------------------------
+
+
+def test_reader_stops_extractor_at_limit(tmp_path):
+    p = tmp_path / "a.bin"
+    p.write_bytes(b"x" * 20)
+    with open(p, "rb") as f:
+        with pytest.raises(ReadLimitExceeded):
+            BoundedReader(f, 20, 10).read()
+
+
+def test_reader_reaching_limit_exactly_at_eof_is_not_an_error(tmp_path):
+    p = tmp_path / "a.bin"
+    p.write_bytes(b"x" * 10)
+    with open(p, "rb") as f:
+        assert BoundedReader(f, 10, 10).read() == b"x" * 10
+
+
+def test_open_readonly_does_not_block_user_from_renaming(tmp_path):
+    # Windows 一般 open() 會讓使用者在掃描期間無法改名 / 刪除檔案
+    p = tmp_path / "busy.txt"
+    p.write_text("data")
+    with open_readonly(to_os_path(str(p))) as f:
+        os.rename(p, tmp_path / "renamed.txt")
+        assert f.read() == b"data"
+
+
+# ---- MIME ----------------------------------------------------------------
+
+
+def test_magic_bytes_win_over_misleading_extension(tmp_path):
+    p = tmp_path / "photo.dat"
+    Image.new("RGB", (2, 2)).save(p, format="PNG")
+    res, _ = extract(p)
+    assert res.fields["mime"] == "image/png"
+
+
+def test_unknown_content_falls_back_to_extension_then_octet_stream(tmp_path):
+    (tmp_path / "notes.txt").write_text("hello")
+    (tmp_path / "blob.zzz").write_bytes(os.urandom(64))
+    assert extract(tmp_path / "notes.txt")[0].fields["mime"] == "text/plain"
+    assert extract(tmp_path / "blob.zzz")[0].fields["mime"] == "application/octet-stream"
+
+
+# ---- hash ----------------------------------------------------------------
+
+
+def test_same_content_same_hash_regardless_of_name(tmp_path):
+    (tmp_path / "a.bin").write_bytes(b"same")
+    (tmp_path / "b.bin").write_bytes(b"same")
+    assert extract(tmp_path / "a.bin")[0].fields["hash_xx"] == extract(tmp_path / "b.bin")[0].fields["hash_xx"]
+
+
+def test_partial_hash_only_sees_head_middle_tail(tmp_path):
+    # 大檔只 hash 頭 / 中 / 尾：這兩個檔案只在「沒被取樣的區段」不同，partial hash 會相同，
+    # 這正是重複檔結果必須標 partial、不能當成確定重複的原因
+    opts = ExtractOptions(partial_hash_threshold=1000, partial_hash_chunk=100)
+    a = bytearray(b"A" * 3000)
+    b = bytearray(a)
+    b[200] = ord("Z")  # 落在頭段（0~100）與中段（1450~1550）之間
+    (tmp_path / "a.bin").write_bytes(a)
+    (tmp_path / "b.bin").write_bytes(b)
+    ra, rb = extract(tmp_path / "a.bin", opts)[0], extract(tmp_path / "b.bin", opts)[0]
+    assert ra.fields["hash_partial"] is True
+    assert ra.fields["hash_xx"] == rb.fields["hash_xx"]
+    # 完整 hash 則能分辨
+    assert extract(tmp_path / "a.bin")[0].fields["hash_xx"] != extract(tmp_path / "b.bin")[0].fields["hash_xx"]
+
+
+def test_sha256_only_when_enabled(tmp_path):
+    p = tmp_path / "a.bin"
+    p.write_bytes(b"abc")
+    assert extract(p)[0].fields["hash_sha256"] is None
+    sha = extract(p, ExtractOptions(hash_sha256=True))[0].fields["hash_sha256"]
+    assert sha == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
+
+# ---- 文字 ---------------------------------------------------------------
+
+
+def test_text_line_count_and_encoding(tmp_path):
+    p = tmp_path / "a.txt"
+    p.write_text("one\ntwo\nthree\n", encoding="utf-8")
+    data = extract(p)[1]["text"].data
+    assert data["line_count"] == 3 and data["truncated"] is False
+    assert "snippet" not in data  # 摘要預設關閉
+
+
+def test_big5_text_is_detected(tmp_path):
+    p = tmp_path / "舊檔.txt"
+    p.write_bytes(("這是一份使用繁體中文撰寫的舊式文件，內容包含會議紀錄與行程安排。\n" * 20).encode("big5"))
+    data = extract(p)[1]["text"].data
+    assert data["encoding"] in {"big5", "big5hkscs", "cp950"}
+    assert data["line_count"] == 20
+
+
+def test_snippet_when_enabled_is_capped(tmp_path):
+    p = tmp_path / "a.md"
+    p.write_bytes(("# 標題\n" + "內容" * 500).encode("utf-8"))
+    data = extract(p, ExtractOptions(text_snippet=True, text_snippet_chars=10))[1]["text"].data
+    assert data["snippet"] == "# 標題\n內容內容內"
+
+
+def test_huge_text_line_count_is_marked_truncated(tmp_path):
+    p = tmp_path / "big.log"
+    p.write_bytes(b"line\n" * 100_000)  # 500 KB
+    small = TextExtractor()
+    small.max_read = 100_000
+    data = extract(p, extractors=[small])[1]["text"].data
+    assert data["truncated"] is True and data["line_count"] < 100_000
+
+
+# ---- 圖片 / PDF / Office -------------------------------------------------
+
+
+def test_image_size_and_exif_datetime(tmp_path):
+    p = tmp_path / "IMG_0001.jpg"
+    exif = Image.Exif()
+    exif.get_ifd(0x8769)[36867] = "2024:05:01 12:34:56"
+    Image.new("RGB", (64, 48)).save(p, format="JPEG", exif=exif)
+    data = extract(p)[1]["image"].data
+    assert (data["width"], data["height"], data["format"]) == (64, 48, "JPEG")
+    assert data["exif_datetime"] == "2024-05-01T12:34:56"
+
+
+def test_pdf_pages_title_author(tmp_path):
+    p = tmp_path / "report.pdf"
+    w = PdfWriter()
+    w.add_blank_page(200, 200)
+    w.add_blank_page(200, 200)
+    w.add_metadata({"/Title": "季報", "/Author": "王小明"})
+    with open(p, "wb") as f:
+        w.write(f)
+    res, feats = extract(p)
+    assert res.fields["mime"] == "application/pdf"
+    assert feats["pdf"].data == {"encrypted": False, "pages": 2, "title": "季報", "author": "王小明"}
+
+
+def _docx(path: Path, title: str, author: str, pages: int) -> None:
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("[Content_Types].xml", "<Types/>")
+        z.writestr("word/document.xml", "<w:document/>")
+        z.writestr(
+            "docProps/core.xml",
+            '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties"'
+            ' xmlns:dc="http://purl.org/dc/elements/1.1/">'
+            f"<dc:title>{title}</dc:title><dc:creator>{author}</dc:creator></cp:coreProperties>",
+        )
+        z.writestr(
+            "docProps/app.xml",
+            '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties">'
+            f"<Pages>{pages}</Pages></Properties>",
+        )
+
+
+def test_docx_title_author_pages(tmp_path):
+    p = tmp_path / "plan.docx"
+    _docx(p, "專案計畫", "Alice", 7)
+    res, feats = extract(p)
+    assert res.fields["mime"].endswith("wordprocessingml.document")
+    d = feats["office"].data
+    assert (d["title"], d["author"], d["pages"]) == ("專案計畫", "Alice", 7)
+
+
+def test_corrupt_office_file_records_error_but_keeps_other_features(tmp_path):
+    p = tmp_path / "broken.docx"
+    p.write_bytes(b"not a zip at all")
+    res, feats = extract(p)
+    assert feats["office"].error is not None
+    assert feats["hash"].error is None and res.fields["hash_xx"]
+
+
+# ---- pipeline 防護 -------------------------------------------------------
+
+
+class _Sneaky:
+    name, version, max_read = "sneaky", 1, 10
+
+    def applies(self, meta):
+        return True
+
+    def extract(self, reader, meta, opts):
+        return ExtractResult(data={"ok": True}, fields={"rel_path": "../../etc", "hash_xx": "forged"})
+
+
+def test_extractor_can_only_write_whitelisted_entry_fields(tmp_path):
+    p = tmp_path / "a.txt"
+    p.write_text("x")
+    res, _ = extract(p, extractors=[_Sneaky()])
+    assert res.fields == {"hash_xx": "forged"}  # rel_path 被濾掉
+
+
+class _Toucher:
+    name, version, max_read = "toucher", 1, 10
+
+    def __init__(self, path):
+        self.path = path
+
+    def applies(self, meta):
+        return True
+
+    def extract(self, reader, meta, opts):
+        with open(self.path, "ab") as f:  # 模擬讀取期間使用者寫入檔案
+            f.write(b"more")
+        return ExtractResult()
+
+
+def test_file_changed_during_extraction_is_flagged_unstable(tmp_path):
+    p = tmp_path / "a.txt"
+    p.write_text("x")
+    res, _ = extract(p, extractors=[_Toucher(p)])
+    assert res.unstable
+
+
+def test_missing_file_reports_open_error(tmp_path):
+    meta = FileMeta("gone.txt", "gone.txt", "txt", 1)
+    res = run_job(Job(1, to_os_path(str(tmp_path / "gone.txt")), meta, 0), builtin_extractors(), OPTS)
+    assert res.open_error[0] == "vanished"
+
+
+def test_signature_changes_with_version_or_options():
+    exts = builtin_extractors()
+    base = signature(exts, OPTS)
+    assert signature(exts, replace(OPTS, text_snippet=True)) != base
+    bumped = TextExtractor()
+    bumped.version = 2
+    assert signature([e if e.name != "text" else bumped for e in exts], OPTS) != base
+    assert signature(builtin_extractors(), OPTS) == base

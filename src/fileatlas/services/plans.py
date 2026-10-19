@@ -1,0 +1,354 @@
+"""變更計畫（Plan）的驗證與建立。只寫 DB，不碰檔案系統。
+
+語意（agent 與人看到的規則相同）：
+- Plan 中的路徑一律指「Plan 執行前」的狀態；只有 dest_dir 可以指向同一份 Plan 裡 mkdir 新建的資料夾
+- 同一個項目只能出現在一個操作中；項目的上層資料夾也在同一份 Plan 被搬移 / 改名 / 移除時拒絕
+- 目的地已存在（或會被同一份 Plan 的其他操作佔用）就拒絕，不覆寫
+- 敏感檔、根目錄不能成為操作對象
+- 有任何一個操作不合法，整份 Plan 拒絕
+"""
+
+from __future__ import annotations
+
+import string
+import unicodedata
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from fileatlas.services.auth import AuthContext, TargetAccess
+from fileatlas.services.errors import BadRequest, Forbidden, NotFound
+from fileatlas.services.masking import Masker
+from fileatlas.store.models import Entry, Feature, Plan, PlanOp, ScanTarget
+
+MAX_OPS = 1000
+ALLOWED_OPS = {
+    "observe": {"mkdir", "move", "rename", "remove"},  # observe 的 Plan 只是建議，由使用者自行執行
+    "organize": {"mkdir", "move", "rename"},
+    "full": {"mkdir", "move", "rename", "remove"},
+}
+TEMPLATE_FIELDS = {"name", "ext", "seq", "mtime", "exif_date", "parent"}
+WIN_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
+BAD_CHARS = set('<>:"/\\|?*')
+
+
+class PlanOpIn(BaseModel):
+    """agent 提交的單一操作。來源以 source（路徑）或 source_id（entry id）擇一指定。"""
+
+    op: Literal["mkdir", "move", "rename", "remove"]
+    source: str | None = Field(default=None, description="來源路徑（move / rename / remove）")
+    source_id: int | None = Field(default=None, description="來源 entry id，可取代 source")
+    dest_dir: str | None = Field(default=None, description="move 的目的資料夾；mkdir 的上層資料夾（根目錄為空字串）")
+    name: str | None = Field(default=None, description="mkdir 的新資料夾名稱；rename 的新名稱（masked 模式不可用）")
+    template: str | None = Field(
+        default=None,
+        description="rename 樣板，例如 {exif_date:%Y-%m-%d}_{seq:03d}{ext}；可用 name / ext / seq / mtime / exif_date / parent",
+    )
+
+
+def validate_name(name: str | None) -> str:
+    """新名稱必須在 Windows、macOS、Linux 都合法，避免跨平台同步時出問題。"""
+    if not name or not name.strip():
+        raise BadRequest("名稱不可為空")
+    name = unicodedata.normalize("NFC", name)
+    if len(name.encode("utf-8")) > 255:
+        raise BadRequest(f"名稱過長：{name[:40]}…")
+    if name in (".", "..") or any(c in BAD_CHARS or ord(c) < 32 for c in name):
+        raise BadRequest(f"名稱含不允許的字元：{name!r}")
+    if name.endswith((".", " ")) or name.split(".")[0].upper() in WIN_RESERVED:
+        raise BadRequest(f"名稱在 Windows 上不合法：{name!r}")
+    return name
+
+
+def render_template(template: str, values: dict) -> str:
+    try:
+        parsed = list(string.Formatter().parse(template))
+    except ValueError as exc:
+        raise BadRequest(f"樣板格式錯誤：{exc}") from exc
+    for _, field, _, conversion in parsed:
+        if field is None:
+            continue
+        if field not in TEMPLATE_FIELDS or conversion:
+            raise BadRequest(f"樣板不支援 {{{field}}}；可用：{', '.join(sorted(TEMPLATE_FIELDS))}")
+        if values.get(field) is None:
+            raise BadRequest(f"此檔案沒有 {field} 可用")
+    try:
+        return template.format_map(values)
+    except (ValueError, TypeError) as exc:
+        raise BadRequest(f"樣板格式錯誤：{exc}") from exc
+
+
+def _join(parent: str, name: str) -> str:
+    return f"{parent}/{name}" if parent else name
+
+
+def _parent(rel: str) -> str:
+    return rel.rpartition("/")[0]
+
+
+@dataclass(slots=True)
+class _Built:
+    op: PlanOp
+    display: dict
+
+
+class PlanBuilder:
+    def __init__(self, s: Session, acc: TargetAccess, masker: Masker, case_sensitive: bool,
+                 resolve: Callable[[str | None, int | None], Entry]) -> None:
+        self.s, self.acc, self.masker = s, acc, masker
+        self.case_sensitive = case_sensitive
+        self.resolve = resolve  # (path, entry_id) → 既有 Entry（masked 時 path 為假名）
+        self.created: set[str] = set()  # 這份 Plan 會佔用的路徑（正規化後）
+        self.vacated: set[str] = set()  # 這份 Plan 會騰出的路徑
+        self.planned_dirs: set[str] = set()
+        self.touched: set[int] = set()
+        self.sources: list[tuple[int, str]] = []  # (seq, 被搬移 / 改名 / 移除的來源路徑)
+        self.dest_dirs: list[tuple[int, str]] = []
+        self.template_seq = 0
+
+    def key(self, rel: str) -> str:
+        return rel if self.case_sensitive else rel.lower()
+
+    # ---- 命名空間 -----------------------------------------------------
+
+    def occupied(self, rel: str, ignore: str | None = None) -> bool:
+        k = self.key(rel)
+        if ignore is not None and k == self.key(ignore):
+            return False  # 只改大小寫時，目的地就是自己
+        if k in self.created:
+            return True
+        parts = k.split("/")
+        if any("/".join(parts[:i]) in self.vacated for i in range(1, len(parts) + 1)):
+            return False
+        col = Entry.rel_path if self.case_sensitive else func.lower(Entry.rel_path)
+        return self.s.scalar(
+            select(Entry.id).where(Entry.target_id == self.acc.target_id, col == k).limit(1)
+        ) is not None
+
+    def _child(self, parent: Entry, seg: str) -> Entry | None:
+        if self.acc.masked:
+            for c in self.s.scalars(select(Entry).where(Entry.parent_id == parent.id, Entry.kind == "dir")):
+                if self.masker.name(self.acc.target_id, c.id, c.kind, c.ext) == seg:
+                    return c
+            return None
+        seg = unicodedata.normalize("NFC", seg)
+        col = Entry.name if self.case_sensitive else func.lower(Entry.name)
+        return self.s.scalar(select(Entry).where(
+            Entry.parent_id == parent.id, Entry.kind == "dir", col == (seg if self.case_sensitive else seg.lower())
+        ))
+
+    def resolve_dir(self, path: str | None) -> str:
+        """目的資料夾 → 真實 rel_path。可以是既有資料夾，或這份 Plan 前面 mkdir 的資料夾。"""
+        segs = [p for p in (path or "").replace("\\", "/").split("/") if p]
+        cur: Entry | None = self.s.scalar(
+            select(Entry).where(Entry.target_id == self.acc.target_id, Entry.rel_path == ""))
+        rel = ""
+        for seg in segs:
+            child = self._child(cur, seg) if cur is not None else None
+            if child is not None:
+                cur, rel = child, child.rel_path
+                continue
+            candidate = _join(rel, unicodedata.normalize("NFC", seg))
+            if self.key(candidate) in self.planned_dirs:
+                cur, rel = None, candidate
+                continue
+            raise NotFound(f"找不到目的資料夾：{path}")
+        return rel
+
+    # ---- 單一操作 -----------------------------------------------------
+
+    def _source(self, seq: int, o: PlanOpIn) -> Entry:
+        if (o.source is None) == (o.source_id is None):
+            raise BadRequest(f"{o.op} 需要 source 或 source_id（擇一）")
+        e = self.resolve(o.source, o.source_id)
+        if e.rel_path == "":
+            raise BadRequest("不能對根目錄操作")
+        if e.is_sensitive:
+            raise Forbidden("敏感檔不能成為 Plan 的操作對象")
+        if e.id in self.touched:
+            raise BadRequest("同一個項目只能出現在一個操作中")
+        self.touched.add(e.id)
+        self.sources.append((seq, e.rel_path))
+        return e
+
+    def _expect(self, op: PlanOp, e: Entry) -> None:
+        op.entry_id, op.kind, op.src_rel_path = e.id, e.kind, e.rel_path
+        if e.kind == "file":
+            op.expect_size, op.expect_mtime_ns, op.expect_hash = e.size, e.mtime_ns, e.hash_xx
+
+    def _claim(self, dst: str, src: str | None = None) -> None:
+        if self.occupied(dst, ignore=src):
+            raise BadRequest(f"目的地已存在或與其他操作衝突：{self._show(dst)}")
+        if src is not None:
+            self.vacated.add(self.key(src))
+        self.created.add(self.key(dst))
+
+    def _show(self, rel: str) -> str:
+        return "(masked)" if self.acc.masked else rel
+
+    def _template_values(self, e: Entry) -> dict:
+        self.template_seq += 1
+        stem, dot, ext = e.name.rpartition(".")
+        if not dot or not stem:
+            stem, ext = e.name, ""
+        exif = None
+        if e.kind == "file":
+            data = self.s.scalar(select(Feature.data).where(Feature.entry_id == e.id, Feature.extractor == "image"))
+            raw = (data or {}).get("exif_datetime")
+            exif = datetime.fromisoformat(raw) if raw else None
+        return {
+            "name": stem if e.kind == "file" else e.name,
+            "ext": f".{ext}" if e.kind == "file" and ext else "",
+            "seq": self.template_seq,
+            "mtime": datetime.fromtimestamp(e.mtime_ns / 1e9, UTC),
+            "exif_date": exif,
+            "parent": _parent(e.rel_path).rpartition("/")[2] or None,
+        }
+
+    def build(self, seq: int, o: PlanOpIn) -> _Built:
+        op = PlanOp(seq=seq, op=o.op, status="pending")
+        if o.op == "mkdir":
+            parent = self.resolve_dir(o.dest_dir)
+            self.dest_dirs.append((seq, parent))
+            dst = _join(parent, validate_name(o.name))
+            self._claim(dst)
+            self.planned_dirs.add(self.key(dst))
+            op.kind, op.dst_rel_path = "dir", dst
+            return _Built(op, {"dest": dst if not self.acc.masked else _join(o.dest_dir or "", o.name)})
+
+        e = self._source(seq, o)
+        self._expect(op, e)
+        if o.op == "remove":
+            return _Built(op, {})
+        if o.op == "move":
+            dest = self.resolve_dir(o.dest_dir)
+            if self.key(dest) == self.key(_parent(e.rel_path)):
+                raise BadRequest(f"{self._show(e.rel_path)} 已經在目的資料夾中")
+            if self.key(dest) == self.key(e.rel_path) or self.key(dest).startswith(self.key(e.rel_path) + "/"):
+                raise BadRequest("不能把資料夾搬進它自己底下")
+            self.dest_dirs.append((seq, dest))
+            dst = _join(dest, e.name)
+            display = {"dest_dir": dest if not self.acc.masked else o.dest_dir}
+        else:  # rename
+            if o.template:
+                new = validate_name(render_template(o.template, self._template_values(e)))
+                op.rename_template = o.template
+                display = {"template": o.template}
+            elif self.acc.masked:
+                raise BadRequest("masked 模式的 rename 只能使用 template")
+            else:
+                new = validate_name(o.name)
+                display = {"new_name": new}
+            if new == e.name:
+                raise BadRequest(f"{self._show(e.rel_path)} 的名稱沒有改變")
+            dst = _join(_parent(e.rel_path), new)
+            if not self.acc.masked:
+                display["dest"] = dst
+        self._claim(dst, src=e.rel_path)
+        op.dst_rel_path = dst
+        return _Built(op, display)
+
+    def check_ancestors(self) -> None:
+        """來源之間、以及目的資料夾與來源之間，不能有上下層關係（語意會變得不明確）。"""
+        srcs = [(seq, self.key(p)) for seq, p in self.sources]
+        for seq, path in srcs + [(seq, self.key(d)) for seq, d in self.dest_dirs]:
+            for s_seq, s in srcs:
+                if path != s and path.startswith(s + "/"):
+                    raise BadRequest(f"第 {s_seq}、{seq} 個操作：同一份 Plan 不能同時操作某個資料夾與它底下的項目"
+                                     "（含把它當目的地）")
+        for seq, d in self.dest_dirs:
+            for s_seq, s in srcs:
+                if self.key(d) == s:
+                    raise BadRequest(f"第 {s_seq}、{seq} 個操作：目的資料夾本身也在這份 Plan 中被搬移、改名或移除")
+
+
+def propose(s: Session, ctx: AuthContext, acc: TargetAccess, masker: Masker, title: str, rationale: str | None,
+            ops: list[PlanOpIn], display_paths: Callable[[list[Entry]], dict[int, str]],
+            resolve: Callable[[str | None, int | None], Entry]) -> dict:
+    if not title or len(title) > 200:
+        raise BadRequest("title 必填，且不超過 200 字")
+    if rationale and len(rationale) > 2000:
+        raise BadRequest("rationale 不超過 2000 字")
+    if not 1 <= len(ops) <= MAX_OPS:
+        raise BadRequest(f"操作數需介於 1 ~ {MAX_OPS}")
+    disallowed = {o.op for o in ops} - ALLOWED_OPS[acc.op_mode]
+    if disallowed:
+        raise Forbidden(f"目前的操作模式 {acc.op_mode} 不允許：{', '.join(sorted(disallowed))}")
+
+    target = s.get(ScanTarget, acc.target_id)
+    builder = PlanBuilder(s, acc, masker, target.case_sensitive, resolve)
+    built = []
+    for i, o in enumerate(ops, start=1):
+        try:
+            built.append(builder.build(i, o))
+        except (BadRequest, NotFound, Forbidden) as exc:
+            raise type(exc)(f"第 {i} 個操作（{o.op}）：{exc}") from exc
+    builder.check_ancestors()
+
+    if acc.op_mode == "observe":
+        status = "suggested"
+    elif any(b.op.op == "remove" for b in built) or not target.auto_approve_organize:
+        status = "pending_approval"
+    else:
+        status = "approved"
+    plan = Plan(
+        target_id=acc.target_id, api_key_id=ctx.key_id, caller=ctx.caller, mode_at_submit=acc.op_mode,
+        display_at_submit=acc.display_mode, title=title, rationale=rationale, status=status,
+    )
+    s.add(plan)
+    s.flush()
+    for b in built:
+        b.op.plan_id = plan.id
+        s.add(b.op)
+    s.commit()
+    return plan_view(s, plan, acc, masker, display_paths, extra={b.op.seq: b.display for b in built})
+
+
+def _next_step(status: str) -> str:
+    return {
+        "suggested": "observe 模式：請使用者以 `fileatlas plan export` 匯出腳本，檢查後自行執行",
+        "pending_approval": "等待使用者以 `fileatlas plan approve` 核准",
+        "approved": "已核准，等待 Executor 執行",
+    }.get(status, "")
+
+
+def plan_view(s: Session, plan: Plan, acc: TargetAccess, masker: Masker,
+              display_paths: Callable[[list[Entry]], dict[int, str]], extra: dict | None = None) -> dict:
+    ops = list(s.scalars(select(PlanOp).where(PlanOp.plan_id == plan.id).order_by(PlanOp.seq)))
+    entries = {e.id: e for e in s.scalars(select(Entry).where(Entry.id.in_([o.entry_id for o in ops if o.entry_id])))}
+    paths = display_paths(list(entries.values()))
+    items = []
+    for o in ops:
+        item = {"seq": o.seq, "op": o.op, "status": o.status}
+        if o.entry_id:
+            e = entries.get(o.entry_id)
+            if acc.masked:
+                item["source"] = paths[e.id] if e else masker.name(acc.target_id, o.entry_id, o.kind, "")
+            else:
+                item["source"] = o.src_rel_path
+        if not acc.masked and o.dst_rel_path and o.op != "remove":
+            item["dest"] = o.dst_rel_path
+        if extra and o.seq in extra:
+            item.update(extra[o.seq])
+        if o.error:
+            item["error"] = o.error if not acc.masked else "(masked)"
+        items.append(item)
+    view = {
+        "plan_id": plan.id, "status": plan.status, "title": plan.title, "rationale": plan.rationale,
+        "mode": plan.mode_at_submit, "created": plan.created_at.isoformat(timespec="seconds"),
+        "next_step": _next_step(plan.status), "ops": items, "count": len(items),
+    }
+    return view
+
+
+def own_plan(s: Session, ctx: AuthContext, acc: TargetAccess, plan_id: int) -> Plan:
+    plan = s.get(Plan, plan_id)
+    # 只能看自己（同一把 key）提交的 Plan：別的 key 可能是 clear 模式，標題 / 理由含真實名稱
+    if plan is None or plan.target_id != acc.target_id or plan.api_key_id != ctx.key_id:
+        raise NotFound(f"找不到 plan {plan_id}")
+    return plan

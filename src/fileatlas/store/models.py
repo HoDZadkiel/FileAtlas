@@ -1,0 +1,290 @@
+"""核心 schema（SQLite / PostgreSQL 共用）。
+
+只使用兩個後端都支援的型別：不用陣列、不用 JSONB 語法、不用分割資料表。
+PG 專屬優化（GIN、text_pattern_ops、分割）日後放在 PG 專用 migration。
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    LargeBinary,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+# SQLite 只有 INTEGER PRIMARY KEY 會自動遞增
+PK = BigInteger().with_variant(Integer, "sqlite")
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class ScanTarget(Base):
+    __tablename__ = "scan_targets"
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    root_path: Mapped[str] = mapped_column(Text)
+    cron: Mapped[str] = mapped_column(String(100))
+    config: Mapped[dict] = mapped_column(JSON)
+    case_sensitive: Mapped[bool] = mapped_column(Boolean)
+    inode_stable: Mapped[bool] = mapped_column(Boolean)
+    max_mode: Mapped[str] = mapped_column(String(10))
+    min_display: Mapped[str] = mapped_column(String(10))
+    auto_approve_organize: Mapped[bool] = mapped_column(Boolean)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ScanRun(Base):
+    __tablename__ = "scan_runs"
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    target_id: Mapped[int] = mapped_column(ForeignKey("scan_targets.id"))
+    trigger: Mapped[str] = mapped_column(String(10))  # cron / manual / executor
+    scope: Mapped[str | None] = mapped_column(Text)
+    # queued / running / succeeded / failed / suspicious / skipped
+    status: Mapped[str] = mapped_column(String(12))
+    queued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    scanned: Mapped[int] = mapped_column(Integer, default=0)
+    added: Mapped[int] = mapped_column(Integer, default=0)
+    modified: Mapped[int] = mapped_column(Integer, default=0)
+    meta_changed: Mapped[int] = mapped_column(Integer, default=0)
+    deleted: Mapped[int] = mapped_column(Integer, default=0)
+    moved: Mapped[int] = mapped_column(Integer, default=0)
+    errors: Mapped[int] = mapped_column(Integer, default=0)
+    vanished: Mapped[int] = mapped_column(Integer, default=0)
+    pending_deletions: Mapped[int] = mapped_column(Integer, default=0)
+    notes: Mapped[str | None] = mapped_column(Text)
+
+    __table_args__ = (Index("ix_scan_runs_target_status", "target_id", "status"),)
+
+
+class ScanError(Base):
+    __tablename__ = "scan_errors"
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("scan_runs.id", ondelete="CASCADE"), index=True)
+    rel_path: Mapped[str] = mapped_column(Text)
+    # permission / encoding / vanished / io / too_long / extractor
+    error_type: Mapped[str] = mapped_column(String(20))
+    message: Mapped[str] = mapped_column(Text)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Entry(Base):
+    __tablename__ = "entries"
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    target_id: Mapped[int] = mapped_column(ForeignKey("scan_targets.id"))
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("entries.id"))
+    kind: Mapped[str] = mapped_column(String(8))  # file / dir / symlink / other
+    rel_path: Mapped[str] = mapped_column(Text)  # 以 / 分隔、NFC；根目錄為 ""
+    name: Mapped[str] = mapped_column(Text)
+    name_raw: Mapped[bytes | None] = mapped_column(LargeBinary)  # 原始名稱與 name 不同時才存
+    name_encoding_ok: Mapped[bool] = mapped_column(Boolean, default=True)
+    ext: Mapped[str] = mapped_column(String(32), default="")
+    depth: Mapped[int] = mapped_column(Integer)
+    size: Mapped[int] = mapped_column(BigInteger, default=0)
+    mtime_ns: Mapped[int] = mapped_column(BigInteger)
+    ctime_ns: Mapped[int | None] = mapped_column(BigInteger)
+    birthtime_ns: Mapped[int | None] = mapped_column(BigInteger)
+    # Windows 檔案 ID 可能超過 signed 64-bit，以字串存
+    inode: Mapped[str | None] = mapped_column(String(40))
+    device: Mapped[str | None] = mapped_column(String(40))
+    uid: Mapped[int | None] = mapped_column(BigInteger)
+    gid: Mapped[int | None] = mapped_column(BigInteger)
+    owner: Mapped[str | None] = mapped_column(String(255))  # Windows 為 NULL
+    mode: Mapped[int | None] = mapped_column(Integer)
+    win_attrs: Mapped[int | None] = mapped_column(BigInteger)
+    mime: Mapped[str | None] = mapped_column(String(255))
+    hash_xx: Mapped[str | None] = mapped_column(String(64))
+    hash_sha256: Mapped[str | None] = mapped_column(String(64))
+    hash_partial: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_sensitive: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_placeholder: Mapped[bool] = mapped_column(Boolean, default=False)
+    needs_recheck: Mapped[bool] = mapped_column(Boolean, default=False)
+    # 上次擷取時的 extractor 版本 + 選項簽章；與目前不同就重新擷取（新增 plugin、升版、改選項都適用）
+    extract_sig: Mapped[str | None] = mapped_column(String(32))
+    subtree_size: Mapped[int | None] = mapped_column(BigInteger)
+    subtree_files: Mapped[int | None] = mapped_column(BigInteger)
+    subtree_dirs: Mapped[int | None] = mapped_column(BigInteger)
+    first_seen_run_id: Mapped[int | None] = mapped_column(BigInteger)
+    last_changed_run_id: Mapped[int | None] = mapped_column(BigInteger)
+
+    __table_args__ = (
+        UniqueConstraint("target_id", "rel_path", name="uq_entries_target_path"),
+        Index("ix_entries_target_parent", "target_id", "parent_id"),
+        Index("ix_entries_hash_size", "hash_xx", "size"),
+        Index("ix_entries_target_ext", "target_id", "ext"),
+        Index("ix_entries_target_mtime", "target_id", "mtime_ns"),
+    )
+
+
+class EntryHistory(Base):
+    __tablename__ = "entry_history"
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    entry_id: Mapped[int] = mapped_column(BigInteger, index=True)  # 不設 FK：檔案可能已刪除
+    target_id: Mapped[int] = mapped_column(ForeignKey("scan_targets.id"))
+    run_id: Mapped[int | None] = mapped_column(BigInteger)
+    plan_id: Mapped[int | None] = mapped_column(BigInteger)
+    # added / modified / deleted / moved / meta_changed / quarantined / restored
+    change_type: Mapped[str] = mapped_column(String(14))
+    kind: Mapped[str] = mapped_column(String(8))
+    old_rel_path: Mapped[str | None] = mapped_column(Text)
+    new_rel_path: Mapped[str | None] = mapped_column(Text)
+    old_size: Mapped[int | None] = mapped_column(BigInteger)
+    new_size: Mapped[int | None] = mapped_column(BigInteger)
+    old_mtime_ns: Mapped[int | None] = mapped_column(BigInteger)
+    new_mtime_ns: Mapped[int | None] = mapped_column(BigInteger)
+    old_hash: Mapped[str | None] = mapped_column(String(64))
+    new_hash: Mapped[str | None] = mapped_column(String(64))
+    move_method: Mapped[str | None] = mapped_column(String(10))
+    via_parent_move: Mapped[bool] = mapped_column(Boolean, default=False)
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    __table_args__ = (Index("ix_history_target_time", "target_id", "changed_at"),)
+
+
+class Feature(Base):
+    """各 extractor 對單一檔案的輸出。extractor_version 升級後會重新擷取。"""
+
+    __tablename__ = "features"
+
+    entry_id: Mapped[int] = mapped_column(ForeignKey("entries.id", ondelete="CASCADE"), primary_key=True)
+    extractor: Mapped[str] = mapped_column(String(40), primary_key=True)
+    extractor_version: Mapped[int] = mapped_column(Integer)
+    data: Mapped[dict | None] = mapped_column(JSON)
+    error: Mapped[str | None] = mapped_column(Text)
+    extracted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ApiKey(Base):
+    """API key：只存 prefix 與 SHA-256（key 本身為 256-bit 隨機值，不需要慢雜湊）。"""
+
+    __tablename__ = "api_keys"
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    key_prefix: Mapped[str] = mapped_column(String(16), index=True)
+    key_hash: Mapped[str] = mapped_column(String(64))
+    allowed_targets: Mapped[list | None] = mapped_column(JSON)  # NULL = 全部 target
+    op_mode: Mapped[str] = mapped_column(String(10))
+    display_mode: Mapped[str] = mapped_column(String(10))
+    can_trigger_scan: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_log"
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    api_key_id: Mapped[int | None] = mapped_column(BigInteger)
+    caller: Mapped[str | None] = mapped_column(String(100))
+    interface: Mapped[str] = mapped_column(String(10))  # rest / mcp-stdio / mcp-http / cli
+    tool: Mapped[str] = mapped_column(String(50))
+    params: Mapped[dict | None] = mapped_column(JSON)
+    result_count: Mapped[int | None] = mapped_column(Integer)
+    est_tokens: Mapped[int | None] = mapped_column(Integer)
+    duration_ms: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(20))  # ok / unauthorized / forbidden / bad_request / not_found / error
+    error: Mapped[str | None] = mapped_column(Text)
+
+
+class Plan(Base):
+    """agent 提交的變更計畫。
+
+    status：suggested（observe，只能匯出腳本）/ pending_approval / approved / rejected /
+            executing / succeeded / failed / partially_done / undone
+    """
+
+    __tablename__ = "plans"
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    target_id: Mapped[int] = mapped_column(ForeignKey("scan_targets.id"))
+    api_key_id: Mapped[int | None] = mapped_column(BigInteger, index=True)
+    caller: Mapped[str | None] = mapped_column(String(100))
+    mode_at_submit: Mapped[str] = mapped_column(String(10))
+    display_at_submit: Mapped[str] = mapped_column(String(10))
+    title: Mapped[str] = mapped_column(String(200))
+    rationale: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decided_by: Mapped[str | None] = mapped_column(String(100))
+    exported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    notes: Mapped[str | None] = mapped_column(Text)
+
+    __table_args__ = (Index("ix_plans_target_status", "target_id", "status"),)
+
+
+class PlanOp(Base):
+    __tablename__ = "plan_ops"
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    plan_id: Mapped[int] = mapped_column(ForeignKey("plans.id", ondelete="CASCADE"), index=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    op: Mapped[str] = mapped_column(String(8))  # mkdir / move / rename / remove
+    entry_id: Mapped[int | None] = mapped_column(BigInteger)  # mkdir 為 NULL
+    kind: Mapped[str] = mapped_column(String(8))  # 操作對象的 kind（mkdir 為 dir）
+    src_rel_path: Mapped[str | None] = mapped_column(Text)
+    dst_rel_path: Mapped[str | None] = mapped_column(Text)  # remove 為 NULL（目的地是隔離區）
+    rename_template: Mapped[str | None] = mapped_column(String(255))
+    expect_size: Mapped[int | None] = mapped_column(BigInteger)
+    expect_mtime_ns: Mapped[int | None] = mapped_column(BigInteger)
+    expect_hash: Mapped[str | None] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(10), default="pending")  # pending / done / failed / skipped / undone
+    error: Mapped[str | None] = mapped_column(Text)
+
+
+class QuarantineItem(Base):
+    """被 remove 的項目：搬進 <root>/.fileatlas-quarantine/<plan_id>/<原路徑>，到期也不會自動刪除。"""
+
+    __tablename__ = "quarantine_items"
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True)
+    target_id: Mapped[int] = mapped_column(ForeignKey("scan_targets.id"), index=True)
+    plan_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    plan_op_id: Mapped[int] = mapped_column(BigInteger)
+    entry_id: Mapped[int | None] = mapped_column(BigInteger)
+    kind: Mapped[str] = mapped_column(String(8))
+    original_rel_path: Mapped[str] = mapped_column(Text)
+    quarantine_rel_path: Mapped[str] = mapped_column(Text)  # 相對於 target 根目錄
+    size: Mapped[int | None] = mapped_column(BigInteger)  # 資料夾為整棵子樹大小
+    removed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    restored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ScanPendingDeletion(Base):
+    """被安全閥擋下、等待 runs approve 的刪除候選（只存最上層的被刪項目）。"""
+
+    __tablename__ = "scan_pending_deletions"
+
+    run_id: Mapped[int] = mapped_column(ForeignKey("scan_runs.id", ondelete="CASCADE"), primary_key=True)
+    entry_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    rel_path: Mapped[str] = mapped_column(Text)

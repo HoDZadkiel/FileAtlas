@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FileAtlas 套件調研</title>
+<style>
+:root{
+  --bg:#fbfaf7;--fg:#1f2328;--muted:#5d646d;--line:#e3e0d8;--card:#ffffff;
+  --accent:#2f5f8a;--ok:#1f7a4d;--ok-bg:#e6f4ec;--alt:#8a5a00;--alt-bg:#fbf0d9;
+  --no:#a1302a;--no-bg:#f9e3e1;--code:#f1efe9;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#16181b;--fg:#e6e6e3;--muted:#a0a4aa;--line:#2e3237;--card:#1d2024;
+    --accent:#8ab6de;--ok:#7fd1a5;--ok-bg:#183326;--alt:#f0c36b;--alt-bg:#3a2e14;
+    --no:#f0938c;--no-bg:#3d1d1b;--code:#25292e;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#16181b;--fg:#e6e6e3;--muted:#a0a4aa;--line:#2e3237;--card:#1d2024;
+  --accent:#8ab6de;--ok:#7fd1a5;--ok-bg:#183326;--alt:#f0c36b;--alt-bg:#3a2e14;
+  --no:#f0938c;--no-bg:#3d1d1b;--code:#25292e;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);
+  font:16px/1.7 "Noto Sans TC","Microsoft JhengHei","PingFang TC",system-ui,sans-serif}
+main{max-width:1040px;margin:0 auto;padding:40px 16px 80px}
+h1{font-size:1.9rem;margin:0 0 4px}
+h2{font-size:1.35rem;margin:48px 0 12px;padding-bottom:6px;border-bottom:2px solid var(--line)}
+h3{font-size:1.08rem;margin:28px 0 8px;color:var(--accent)}
+p,li{color:var(--fg)}
+.meta{color:var(--muted);font-size:.9rem;margin-bottom:24px}
+code{background:var(--code);padding:1px 5px;border-radius:4px;font-size:.88em;
+  font-family:"Cascadia Code",Consolas,ui-monospace,monospace}
+a{color:var(--accent)}
+.callout{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);
+  border-radius:6px;padding:14px 18px;margin:16px 0}
+.wrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+table{border-collapse:collapse;width:100%;font-size:.92rem}
+th,td{padding:9px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{background:var(--code);font-weight:600;white-space:nowrap}
+tr:last-child td{border-bottom:none}
+td:first-child{white-space:nowrap;font-weight:600}
+.tag{display:inline-block;padding:0 8px;border-radius:999px;font-size:.8rem;font-weight:600;white-space:nowrap}
+.ok{color:var(--ok);background:var(--ok-bg)}
+.alt{color:var(--alt);background:var(--alt-bg)}
+.no{color:var(--no);background:var(--no-bg)}
+.small{font-size:.85rem;color:var(--muted)}
+ol.src li{font-size:.88rem;word-break:break-all}
+</style>
+</head>
+<body>
+<main>
+
+<h1>FileAtlas 套件調研</h1>
+<div class="meta">調研日期：2026-10-04 · 範圍：M1–M5 各模組可引用的現成套件與既有方案 · 平台：Windows、Linux（macOS 列入 roadmap）</div>
+
+<div class="callout">
+<strong>結論</strong>
+<ul>
+<li><strong>沒有可以直接拿來用的現成系統。</strong>最接近的是 diskover（Python 爬檔＋Elasticsearch），但它沒有 MCP 介面、沒有 audit log 與 API key 對 target 的權限控管，web 介面也是 PHP。它可以拿來參考 ES 索引設計，但不適合當基底。</li>
+<li>現有的 MCP filesystem server 都是讓 agent <em>直接</em>讀檔案系統，正好違反本專案「agent 只碰索引」的核心原則，所以不採用。</li>
+<li><strong>各模組都有成熟的套件可以引用</strong>，自己要寫的只剩核心邏輯：增量比對、移動偵測、安全閥、結果摘要化。下表的「採用」組合在 Windows 與 Linux 上都有官方 wheel 或是純 Python，不需要額外的系統函式庫。</li>
+</ul>
+</div>
+
+<h2>一、既有方案評估</h2>
+<div class="wrap"><table>
+<tr><th>方案</th><th>是什麼</th><th>評估</th><th>結論</th></tr>
+<tr><td>diskover community</td><td>開源檔案索引器，Python 爬蟲寫入 Elasticsearch，支援本機、NFS、SMB 爬取，可跑在 Linux、macOS、Windows</td>
+<td>需要 ES 7.x＋PHP＋Nginx，沒有 PostgreSQL source of truth、沒有 MCP、沒有逐查詢 audit。社群版功能受限</td>
+<td><span class="tag alt">僅參考</span><br><span class="small">M5 規劃 ES index template 時參考它的欄位設計</span></td></tr>
+<tr><td>MCP Filesystem servers</td><td>官方及社群的 filesystem MCP（directory_tree、search_files、get_file_info…）</td>
+<td>tool 命名可以參考，但它們是直接存取檔案系統，與核心原則 1 衝突</td>
+<td><span class="tag no">不採用</span><br><span class="small">tool 命名與描述可參考</span></td></tr>
+<tr><td>Metadata/semantic MCP（如 Istedlal）</td><td>對檔案 metadata 做過濾搜尋與 embedding 語意搜尋的 MCP</td>
+<td>小型個人專案，成熟度與維護狀況不明</td><td><span class="tag no">不採用</span></td></tr>
+</table></div>
+
+<h2>二、各模組推薦套件</h2>
+
+<h3>1. Surveyor（目錄遍歷與規則）</h3>
+<div class="wrap"><table>
+<tr><th>用途</th><th>套件</th><th>授權</th><th>判定</th><th>說明</th></tr>
+<tr><td>目錄遍歷</td><td><code>os.scandir</code>（標準庫）</td><td>PSF</td><td><span class="tag ok">採用</span></td>
+<td>跨平台，<code>DirEntry</code> 在 Windows 上不需另外 stat 就能取得大部分屬性。Python 3.12 起有 <code>DirEntry.is_junction()</code>，可以用來防止 junction 造成繞圈掃描</td></tr>
+<tr><td>高速遍歷</td><td><code>scandir-rs</code></td><td>MIT</td><td><span class="tag alt">備選</span></td>
+<td>Rust 實作，掃描時釋放 GIL，官方數據在 Linux 快 3–11 倍、Windows 快 6–70 倍。先用標準庫，等量測證明瓶頸在遍歷時再換</td></tr>
+<tr><td>include / exclude / 敏感檔規則</td><td><code>wcmatch</code>（<code>globmatch</code>）</td><td>MIT</td><td><span class="tag ok">採用</span></td>
+<td>支援 <code>**</code>、brace expansion、extglob，可依 target 切換是否分大小寫（Windows 不分大小寫），純 Python</td></tr>
+<tr><td>gitignore 語意</td><td><code>pathspec</code></td><td>MPL-2.0</td><td><span class="tag alt">備選</span></td>
+<td>只有在需要「完全照 .gitignore 語意」時才用。本專案的規則是自訂 glob，用 wcmatch 就夠了</td></tr>
+<tr><td>Windows 雲端佔位檔偵測</td><td><code>os.stat().st_file_attributes</code>（標準庫）</td><td>PSF</td><td><span class="tag ok">採用</span></td>
+<td>檢查 <code>RECALL_ON_DATA_ACCESS (0x00400000)</code>、<code>RECALL_ON_OPEN (0x00040000)</code>、<code>OFFLINE</code>，讀屬性本身不會觸發下載。命中時只記 metadata、不算 hash（Nextcloud、OneDrive 都適用）</td></tr>
+<tr><td>Windows 檔案擁有者</td><td><code>pywin32</code></td><td>PSF</td><td><span class="tag no">不採用</span></td>
+<td>使用者決定：個人電腦多半只有一位使用者，共用電腦也不建議交給 agent 管理，所以 Windows 上 owner 欄位存 NULL。之後若要支援，可以用 environment marker 只在 Windows 安裝</td></tr>
+<tr><td>macOS iCloud 佔位檔</td><td><code>st_flags &amp; SF_DATALESS</code>（標準庫）</td><td>PSF</td><td><span class="tag alt">roadmap</span></td>
+<td>macOS 支援時再做，不需額外套件</td></tr>
+</table></div>
+
+<h3>2. Extractors（特徵擷取）</h3>
+<div class="wrap"><table>
+<tr><th>用途</th><th>套件</th><th>授權</th><th>判定</th><th>說明</th></tr>
+<tr><td>MIME（magic bytes）</td><td><code>puremagic</code></td><td>MIT</td><td><span class="tag ok">採用</span></td>
+<td>純 Python、零依賴，簽章資料庫以 JSON 內建。2.0 起有 deep-scan，可以分辨 OOXML 等用 magic number 判斷不清的格式。缺點是支援的格式比 libmagic 少</td></tr>
+<tr><td>MIME（libmagic）</td><td><code>python-magic</code></td><td>MIT</td><td><span class="tag no">不採用</span></td>
+<td>需要系統安裝 libmagic，在 Windows 上要另外準備 64 位元 DLL，三平台部署成本高</td></tr>
+<tr><td>快速 hash</td><td><code>xxhash</code></td><td>BSD-2</td><td><span class="tag ok">採用</span></td>
+<td>預設使用 <code>xxh3_128</code>，三平台都有 wheel</td></tr>
+<tr><td>SHA-256</td><td><code>hashlib</code>（標準庫）</td><td>PSF</td><td><span class="tag ok">採用</span></td><td>可依 target 設定是否開啟</td></tr>
+<tr><td>文字編碼偵測</td><td><code>charset-normalizer</code></td><td>MIT</td><td><span class="tag ok">採用</span></td>
+<td>純 Python（有選用加速），用來判斷編碼與是否為文字檔、計算行數。只讀前 N KB</td></tr>
+<tr><td>圖片解析度與 EXIF</td><td><code>Pillow</code></td><td>MIT-CMU</td><td><span class="tag ok">採用</span></td>
+<td><code>Image.open</code> 是延遲解碼，只讀檔頭就能拿到尺寸。EXIF 拍攝時間用 <code>getexif()</code></td></tr>
+<tr><td>RAW 相片 EXIF</td><td><code>exifread</code></td><td>BSD</td><td><span class="tag alt">備選</span></td><td>需要支援 CR2、NEF 等 RAW 格式時再加</td></tr>
+<tr><td>PDF 頁數與標題、作者</td><td><code>pypdf</code></td><td>BSD-3</td><td><span class="tag ok">採用</span></td>
+<td>純 Python。速度不是問題，因為只讀 metadata 與頁數，不抽文字</td></tr>
+<tr><td>PDF（高效能）</td><td><code>PyMuPDF</code></td><td>AGPL-3.0／商業</td><td><span class="tag no">不採用</span></td>
+<td>雖然快很多，但 AGPL 會讓整個服務背上開源義務</td></tr>
+<tr><td>Office OOXML metadata</td><td><code>zipfile</code>＋<code>xml.etree</code>（標準庫）</td><td>PSF</td><td><span class="tag ok">採用</span></td>
+<td>直接讀 <code>docProps/core.xml</code>（標題、作者）與 <code>docProps/app.xml</code>（頁數、投影片數），比 python-docx、openpyxl 更輕。注意頁數是 Office 存檔時寫入的值，不一定存在</td></tr>
+<tr><td>舊版 .doc/.xls/.ppt</td><td><code>olefile</code></td><td>BSD-2</td><td><span class="tag ok">採用</span></td><td>讀取 OLE SummaryInformation 取得標題、作者、頁數</td></tr>
+<tr><td>Office 深度解析</td><td><code>python-docx</code> / <code>openpyxl</code> / <code>python-pptx</code></td><td>MIT</td><td><span class="tag alt">備選</span></td><td>MVP 不需要。若 app.xml 沒有頁數、又一定要算時再引入</td></tr>
+</table></div>
+
+<h3>3. Store（儲存層）</h3>
+<div class="wrap"><table>
+<tr><th>用途</th><th>套件</th><th>授權</th><th>判定</th><th>說明</th></tr>
+<tr><td>ORM</td><td><code>SQLAlchemy</code> 2.x</td><td>MIT</td><td><span class="tag ok">採用</span></td><td>需求指定</td></tr>
+<tr><td>Migration</td><td><code>Alembic</code></td><td>MIT</td><td><span class="tag ok">採用</span></td><td>需求指定</td></tr>
+<tr><td>PG driver</td><td><code>psycopg</code> 3（<code>[binary]</code>）</td><td>LGPL-3.0</td><td><span class="tag ok">採用</span></td>
+<td>三平台都有 binary wheel，同時支援 sync 與 async，並支援 <code>COPY</code>，可用於大量寫入 entries。LGPL 以函式庫方式引用沒有問題</td></tr>
+<tr><td>向量欄位</td><td><code>pgvector</code>（Python）</td><td>MIT</td><td><span class="tag alt">M5</span></td><td>DB 映像先用 <code>pgvector/pgvector:pg16</code></td></tr>
+<tr><td>全文與聚合後端</td><td><code>elasticsearch</code> / <code>opensearch-py</code></td><td>Apache-2.0</td><td><span class="tag alt">M5</span></td><td>擇一，視實際部署的叢集而定</td></tr>
+</table></div>
+
+<h3>4. Query API 與 MCP</h3>
+<div class="wrap"><table>
+<tr><th>用途</th><th>套件</th><th>授權</th><th>判定</th><th>說明</th></tr>
+<tr><td>REST API</td><td><code>FastAPI</code>＋<code>uvicorn</code></td><td>MIT / BSD-3</td><td><span class="tag ok">採用</span></td><td>需求指定</td></tr>
+<tr><td>MCP server</td><td><code>fastmcp</code> 3.x（獨立套件，Prefect 維護）</td><td>Apache-2.0</td><td><span class="tag ok">採用</span></td>
+<td>3.0 於 2026-02 發布，內建 auth 與 OpenTelemetry。官方 <code>mcp</code> SDK 內附的 FastMCP 是較早期的 1.0 分支，功能較少。<strong>需鎖定大版本</strong>（<code>fastmcp&gt;=3,&lt;4</code>），因為 2 到 3 曾有不相容變更</td></tr>
+<tr><td>Token 預估</td><td>自寫：<code>len(json) / 4</code></td><td>—</td><td><span class="tag ok">採用</span></td>
+<td><code>tiktoken</code> 是 OpenAI 的 tokenizer，對 Claude 並不精確，又多一個依賴，不值得</td></tr>
+</table></div>
+
+<h3>5. Scheduler、設定、CLI、監控</h3>
+<div class="wrap"><table>
+<tr><th>用途</th><th>套件</th><th>授權</th><th>判定</th><th>說明</th></tr>
+<tr><td>排程</td><td><code>APScheduler</code> 3.11.x</td><td>MIT</td><td><span class="tag ok">採用</span></td>
+<td>3.x 是穩定線，用 <code>CronTrigger.from_crontab()</code>。<strong>不要用 4.0</strong>：目前仍是 alpha（4.0.0a6），官方明言不可用於正式環境，API 也可能不相容地變動</td></tr>
+<tr><td>cron 解析（輕量替代）</td><td><code>croniter</code></td><td>MIT</td><td><span class="tag alt">備選</span></td>
+<td>已移交 pallets-eco 社群維護，仍有更新。若只需要「算下次執行時間」，可以用它搭配自寫迴圈取代 APScheduler</td></tr>
+<tr><td>設定檔</td><td><code>pydantic-settings</code>＋<code>PyYAML</code></td><td>MIT</td><td><span class="tag ok">採用</span></td>
+<td>內建 <code>YamlConfigSettingsSource</code>，以 <code>settings_customise_sources()</code> 排定優先序：環境變數 &gt; YAML &gt; 預設值</td></tr>
+<tr><td>CLI</td><td><code>typer</code></td><td>MIT</td><td><span class="tag ok">採用</span></td><td>與 FastAPI 同作者、同樣以型別標註驅動</td></tr>
+<tr><td>Metrics</td><td><code>prometheus-client</code></td><td>Apache-2.0</td><td><span class="tag ok">採用</span></td>
+<td>Surveyor 與 API 是不同 process，各自暴露 <code>/metrics</code></td></tr>
+<tr><td>HTTP 指標中介層</td><td><code>prometheus-fastapi-instrumentator</code></td><td>ISC</td><td><span class="tag alt">備選</span></td><td>自動產生請求延遲與狀態碼指標，可以不用</td></tr>
+<tr><td>結構化日誌</td><td><code>structlog</code></td><td>MIT / Apache-2.0</td><td><span class="tag alt">備選</span></td><td>標準庫 <code>logging</code> 加 JSON formatter 也夠用</td></tr>
+</table></div>
+
+<h3>6. 測試</h3>
+<div class="wrap"><table>
+<tr><th>用途</th><th>套件</th><th>授權</th><th>判定</th><th>說明</th></tr>
+<tr><td>測試框架</td><td><code>pytest</code></td><td>MIT</td><td><span class="tag ok">採用</span></td><td>需求指定</td></tr>
+<tr><td>整合測試 DB</td><td><code>testcontainers[postgres]</code></td><td>Apache-2.0</td><td><span class="tag ok">採用</span><br><span class="small">需 Docker</span></td><td>沒有 Docker 時改用 <code>FILEATLAS_TEST_DB_URL</code> 指向原生 PG</td></tr>
+<tr><td>增量與移動邏輯</td><td><code>hypothesis</code></td><td>MPL-2.0</td><td><span class="tag ok">採用</span></td>
+<td>用 property-based 方式產生隨機的「改名、搬移、刪除」序列，驗證 reconcile 不會誤判</td></tr>
+<tr><td>假檔案系統</td><td><code>pyfakefs</code></td><td>Apache-2.0</td><td><span class="tag no">不採用於掃描器</span></td>
+<td>模擬不出真實的 inode、Windows 屬性與權限錯誤。掃描器整合測試改用 <code>tmp_path</code> 建立真實的假檔案樹</td></tr>
+</table></div>
+
+<h3>7. 擴充階段（M5 以後，僅預留介面）</h3>
+<div class="wrap"><table>
+<tr><th>用途</th><th>套件</th><th>授權</th><th>說明</th></tr>
+<tr><td>事件驅動掃描</td><td><code>watchdog</code></td><td>Apache-2.0</td><td>跨平台檔案監聽（inotify、ReadDirectoryChangesW、FSEvents）。注意 SMB/NFS 掛載通常收不到事件</td></tr>
+<tr><td>LLM 摘要與標籤</td><td><code>openai</code> SDK</td><td>Apache-2.0</td><td>以 <code>base_url</code> 指向自架的 LiteLLM proxy</td></tr>
+<tr><td>文件內容抽取（給 LLM）</td><td><code>kreuzberg</code> / <code>markitdown</code></td><td>MIT / MIT</td><td>kreuzberg 以 Rust 實作，支援 90+ 格式；markitdown 由 Microsoft 維護，把文件轉成 Markdown。到時用實際檔案做 benchmark 再選</td></tr>
+</table></div>
+
+<h2>三、跨平台相容性重點</h2>
+<div class="wrap"><table>
+<tr><th>項目</th><th>Windows</th><th>Linux</th><th>macOS（roadmap）</th></tr>
+<tr><td>建立時間</td><td><code>st_birthtime</code> ✓</td><td>✗（存 NULL）</td><td><code>st_birthtime</code> ✓</td></tr>
+<tr><td>擁有者</td><td>不抓（NULL）</td><td>uid/gid → <code>pwd</code>/<code>grp</code></td><td>同 Linux</td></tr>
+<tr><td>權限</td><td><code>st_file_attributes</code>（readonly、hidden、system）</td><td><code>st_mode</code></td><td><code>st_mode</code>＋<code>st_flags</code></td></tr>
+<tr><td>穩定檔案 ID</td><td>NTFS file ID（<code>st_ino</code>），SMB 上不一定穩定</td><td>inode（cifs 需 <code>serverino</code>）</td><td>inode</td></tr>
+<tr><td>長路徑</td><td>需要 <code>\\?\</code> 前綴</td><td>PATH_MAX 4096</td><td>PATH_MAX 1024</td></tr>
+<tr><td>大小寫</td><td>不分（保留原樣）</td><td>區分</td><td>預設不分</td></tr>
+<tr><td>檔名 Unicode</td><td>UTF-16，可能出現孤立 surrogate</td><td>任意位元組</td><td>常見 NFD，需正規化成 NFC 比對</td></tr>
+<tr><td>雲端佔位檔</td><td><code>RECALL_ON_*</code> 屬性</td><td>—</td><td><code>SF_DATALESS</code></td></tr>
+<tr><td>唯讀保證</td><td>以唯讀帳號執行＋唯讀開檔</td><td><code>ro,noatime</code> 掛載</td><td>唯讀帳號</td></tr>
+<tr><td>常駐方式</td><td>工作排程器 / NSSM 服務</td><td>systemd / Docker</td><td>launchd</td></tr>
+</table></div>
+
+<h2>四、建議的相依清單（草案）</h2>
+<div class="callout">
+<strong>runtime：</strong>
+<code>fastapi</code> <code>uvicorn</code> <code>fastmcp&gt;=3,&lt;4</code> <code>sqlalchemy&gt;=2</code> <code>alembic</code> <code>psycopg[binary]</code>
+<code>pydantic-settings</code> <code>pyyaml</code> <code>apscheduler&gt;=3.11,&lt;4</code> <code>typer</code> <code>prometheus-client</code>
+<code>wcmatch</code> <code>xxhash</code> <code>puremagic</code> <code>charset-normalizer</code> <code>pillow</code> <code>pypdf</code> <code>olefile</code><br>
+<strong>dev：</strong><code>pytest</code> <code>testcontainers[postgres]</code> <code>hypothesis</code><br>
+<span class="small">版本下限要等 M1 實際建立 <code>pyproject.toml</code> 時，再以當時的 PyPI 最新穩定版確認。</span>
+</div>
+
+<h2>五、Windows / macOS 免 Docker 的資料庫方案</h2>
+<p>需求：整個專案（Surveyor、API、MCP、DB）都要能在三平台原生執行，不能假設使用者有 Docker 或 homelab。</p>
+<div class="wrap"><table>
+<tr><th>方案</th><th>做法</th><th>優點</th><th>缺點與風險</th><th>判定</th></tr>
+<tr><td>A. 內嵌 PostgreSQL<br><code>pixeltable-pgserver</code></td>
+<td>透過 pip 安裝的 wheel 裡附帶 PostgreSQL 執行檔，由 Python 自動執行 initdb 並啟動、停止 server，不需要管理員權限</td>
+<td>只有 PG 一種 schema、一套程式碼。有 win_amd64、win_arm64、macOS、manylinux 的 wheel，支援 Python 3.10–3.14，Apache-2.0 授權，2026-07 仍有新版（0.6.0）</td>
+<td>它是 Pixeltable 自家使用的內部套件，API 沒有穩定承諾。<strong>附帶的 PG 大版本以及是否含 pgvector，這次未能查證</strong>。要自己管理背景 postgres 行程的生命週期（Surveyor 與 API 共用同一個 server）。wheel 檔案較大。上游的 <code>pgserver</code> 自 2024-06 起就沒有再更新，沒有 3.13 的 wheel</td>
+<td><span class="tag alt">備選</span><br><span class="small">需要先做 PoC</span></td></tr>
+<tr><td>B. SQLite＋PostgreSQL 雙後端</td>
+<td>Store 層準備兩個 adapter：SQLite 給單機或個人使用（預設），PostgreSQL 給伺服器或講究效能的情境</td>
+<td>SQLite 是 Python 標準庫，零安裝、沒有背景行程、三平台行為一致。WAL 模式下 Surveyor 寫入時 API 照樣能讀，個人電腦的檔案量（百萬級）沒有問題。FTS5 可以做檔名全文搜尋</td>
+<td>核心 schema 只能用兩邊都支援的功能：不用陣列（tags 改成獨立的表）、JSONB 改用 JSON、不能分割資料表、沒有 LISTEN/NOTIFY（改用輪詢）、沒有 advisory lock（改用 run 狀態欄位加檔案鎖）。Alembic 對 SQLite 要用 batch mode。測試要在兩個後端各跑一次。sqlite-vec 在 Windows 上有載入失敗的回報，M5 的 embedding 可能要另外處理</td>
+<td><span class="tag ok">建議</span></td></tr>
+<tr><td>C. 可攜式 PG（zip 執行檔）</td>
+<td>下載官方或 EDB 的 zip，自己執行 <code>initdb</code> 與 <code>pg_ctl</code></td>
+<td>不需要管理員權限，版本由自己決定</td>
+<td>使用者要手動操作好幾步。Windows 沒有官方的 pgvector 預編譯版。實際上就是「自己裝 PG」的文件版本</td>
+<td><span class="tag alt">文件附錄</span></td></tr>
+<tr><td>D. 原生安裝 PG（EDB installer / Postgres.app / apt）</td>
+<td>使用者自行安裝 PostgreSQL 服務</td>
+<td>效能最好、最標準</td>
+<td>需要管理員權限，門檻較高</td>
+<td><span class="tag ok">進階選項</span><br><span class="small">走 B 的 PG adapter</span></td></tr>
+</table></div>
+<div class="callout">
+<strong>建議：採用 B，SQLite 為預設，PostgreSQL 為進階選項。</strong>
+<ul>
+<li>設計時讓 Repository 介面為兩個後端「共用核心 schema，各自做最佳化」。PG 專屬的優化（例如 <code>text_pattern_ops</code>、GIN、分割資料表、LISTEN/NOTIFY）只放在 PG adapter 裡，service layer 不依賴這些功能。</li>
+<li>設定只需切換 <code>database.url</code>：<code>sqlite:///…/fileatlas.db</code> 或 <code>postgresql+psycopg://…</code>。</li>
+<li>方案 A 可以當成 PG adapter 的「免安裝啟動器」，日後再評估。它不會多出第三條程式碼路徑，因為它只是提供一個 PG 連線 URL。</li>
+<li>Elasticsearch（M5）維持選配，只在使用者已經有叢集時才啟用。</li>
+</ul>
+</div>
+
+<h2>資料來源</h2>
+<ol class="src">
+<li><a href="https://github.com/diskoverdata/diskover-community">diskover-community（GitHub）</a></li>
+<li><a href="https://www.agenticwire.news/article/fastmcp-vs-mcp-python-sdk">FastMCP vs MCP Python SDK: Which to Use in 2026</a></li>
+<li><a href="https://apscheduler.readthedocs.io/en/master/versionhistory.html">APScheduler Version history</a></li>
+<li><a href="https://pypi.python.org/pypi/puremagic">puremagic（PyPI）</a></li>
+<li><a href="https://pypi.org/project/python-magic/0.4.22">python-magic（PyPI）</a></li>
+<li><a href="https://awesome.ecosyste.ms/projects/github.com%2Fpallets-eco%2Fcroniter">pallets-eco/croniter</a></li>
+<li><a href="https://pdf.oxide.fyi/docs/comparison/pymupdf-vs-pypdf">PyMuPDF vs pypdf</a></li>
+<li><a href="https://pypi.python.org/pypi/wcmatch">wcmatch（PyPI）</a></li>
+<li><a href="https://python-path-specification.readthedocs.io/en/stable/readme.html">pathspec 文件</a></li>
+<li><a href="https://picscanner.readthedocs.io/en/latest/autoapi/pic_scanner/helpers/filesystem/attributes/index.html">雲端佔位檔屬性偵測範例（pic_scanner）</a></li>
+<li><a href="https://pydantic.dev/docs/validation/2.12/api/pydantic_settings/">pydantic-settings API</a></li>
+<li><a href="https://dev.to/nhirschfeld/i-benchmarked-4-python-text-extraction-libraries-2025-4e7j">Python 文字抽取函式庫 benchmark（Kreuzberg 作者）</a></li>
+<li><a href="https://pypi.org/project/scandir-rs">scandir-rs（PyPI）</a></li>
+<li><a href="https://glama.ai/mcp/servers/jualu2gcta">MCP Filesystem Server（glama）</a></li>
+<li><a href="https://glama.ai/mcp/servers/w5cevraqmx">Istedlal MCP Server（glama）</a></li>
+<li><a href="https://pypi.org/project/pixeltable-pgserver">pixeltable-pgserver（PyPI，版本與 wheel 清單取自 PyPI JSON API）</a></li>
+<li><a href="https://github.com/pixeltable/pixeltable-pgserver">pixeltable-pgserver（GitHub）</a></li>
+<li><a href="https://pypi.org/project/pgserver">pgserver（PyPI）</a></li>
+<li><a href="https://notepad.onghu.com/2024/portable-postgresql-on-windows-without-installation-pg16/">Portable PostgreSQL on Windows without installation（PG16）</a></li>
+<li><a href="https://pglite.dev/docs/about">PGlite（WASM Postgres，Python 版僅定位於測試）</a></li>
+<li><a href="https://github.com/asg017/sqlite-vec/issues/45">sqlite-vec Windows 載入問題（issue #45）</a></li>
+</ol>
+<p class="small">未列出來源的授權與平台資訊，依據的是各套件的公開資訊，但這次調研沒有逐一重新查證。引入前請以 PyPI 頁面為準。</p>
+
+</main>
+</body>
+</html>

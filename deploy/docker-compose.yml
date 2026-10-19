@@ -1,0 +1,71 @@
+# 本地開發 / 單機部署（PostgreSQL 後端）。在專案根目錄執行：
+#   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d
+# deploy/.env（不要提交、不要放進 Nextcloud 共享）需包含：
+#   POSTGRES_PASSWORD=...
+#   FILEATLAS_MASK_SECRET=...（至少 16 字元；更換會讓所有假名改變）
+#   PHOTOS_DIR=/srv/nas/photos   ← 主機上要掃描的資料夾
+# 第一次啟動後建立 API key：
+#   docker compose -f deploy/docker-compose.yml exec web fileatlas apikey create --name claude --display masked
+
+x-fileatlas: &fileatlas
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile
+  image: fileatlas:latest
+  environment:
+    FILEATLAS_DATABASE_URL: postgresql+psycopg://fileatlas:${POSTGRES_PASSWORD:?需要 POSTGRES_PASSWORD}@db:5432/fileatlas
+    FILEATLAS_MASK_SECRET: ${FILEATLAS_MASK_SECRET:?需要 FILEATLAS_MASK_SECRET}
+  volumes:
+    - ./fileatlas.docker.yaml:/config/fileatlas.yaml:ro
+  depends_on:
+    db:
+      condition: service_healthy
+  restart: unless-stopped
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: fileatlas
+      POSTGRES_DB: fileatlas
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?需要 POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fileatlas -d fileatlas"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  migrate:
+    <<: *fileatlas
+    command: ["db", "migrate"]
+    restart: "no"
+
+  # worker：排程 + 掃描 + Executor。只能有一個。
+  worker:
+    <<: *fileatlas
+    command: ["serve", "--only", "worker", "--host", "0.0.0.0"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - ./fileatlas.docker.yaml:/config/fileatlas.yaml:ro
+      # 預設唯讀。只有 target 使用 organize / full 時才把 :ro 拿掉
+      - ${PHOTOS_DIR:?需要 PHOTOS_DIR}:/targets/photos:ro
+
+  # web：REST（/）+ MCP（/mcp）+ /healthz + /metrics。不需要掛載任何被管理的目錄。
+  web:
+    <<: *fileatlas
+    command: ["serve", "--only", "api,mcp", "--host", "0.0.0.0"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:8765:8765"   # 對外開放請放在 TLS 反向代理之後
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/healthz')"]
+      interval: 30s
+
+volumes:
+  pgdata:

@@ -1,0 +1,74 @@
+# CLAUDE.md — FileAtlas
+
+本檔給進入這個專案的 AI agent 看，**內容自足，不依賴任何特定機器上的設定**。執行環境若另有全域指示，那是額外的；照本檔做就能正確參與這個專案。
+
+## 專案目標
+
+目錄測繪與索引系統：定時掃描指定資料夾，把目錄結構與檔案特徵存入資料庫，讓 AI agent 只透過查詢索引理解與管理檔案
+
+一句話不夠時補在這裡：使用者要讓 agent 協助管理 NAS 共享目錄、專案資料夾等，但不讓 agent 直接存取檔案系統（安全、效率、可追溯）。因此採「掃描器負責碰檔案，agent 只碰索引」的分離架構：Surveyor 定時唯讀掃描並做增量比對與變更歷史，Extractors 以 plugin 擷取特徵，資料存 SQLite（預設）或 PostgreSQL（進階），再由 FastAPI 與 FastMCP 共用同一套 service layer 提供查詢，所有查詢寫入 audit log。agent 的檔案變更只能提交 Plan，由使用者自行執行或經核准後由 Executor 執行。
+
+## 專案性質與技術棧
+
+- 類型：`software`（純軟體）
+- 技術棧：Python 3.12+ / FastAPI / FastMCP / SQLite + PostgreSQL 16 (SQLAlchemy 2 + Alembic) / APScheduler；Docker Swarm 為選用部署
+- 平台：Windows、Linux 必須支援，且**整個專案都要能不靠 Docker 原生執行**（Docker / Swarm 只是部署選項之一）；macOS 列入 roadmap，但寫程式時不要做出只能在 Windows/Linux 跑的假設
+- 跨平台套件選型與理由見 `docs/package-research.html`；Windows 上不擷取檔案擁有者（owner 欄位為 NULL）
+- **動手實作前必讀 `docs/architecture.md`**：它是架構、部件職責、設計決策（D1~D19）與工作流程的正式依據。修改架構時，`architecture.md`、`architecture.html`、`architecture.drawio` 三者必須同步
+
+## 資料夾用途
+
+```
+FileAtlas/
+├── README.md
+├── CLAUDE.md
+├── src/         # 程式碼本體（套件 src/fileatlas/）
+├── tests/       # 測試
+├── config/      # 設定檔範例（不放機密）
+├── migrations/  # Alembic migration
+├── deploy/      # Dockerfile、compose、Swarm stack（選用）
+├── docs/        # 設計文件、API 說明
+│   └── images/  # 文件用圖
+├── scripts/     # 開發輔助腳本（build / release / 資料處理）
+└── examples/    # 可執行的使用範例
+```
+
+寫東西前先確認要寫進哪個目錄。不確定就問，不要自己開新的頂層目錄。
+
+## 版控
+
+本專案以 git 版控，託管於 GitHub（私人 repo）。可以 commit；push 前先做機密檢查，確認 `.gitignore` 涵蓋 `.env`、本機設定與 `DEVLOG.md`。不要 force push。
+
+## 禁止事項
+
+- Surveyor / Extractor 只能唯讀開檔；**對被管理目錄的寫入只能由 Executor 執行**，且只能執行已通過模式檢查與核准的 Plan（見 `docs/architecture.md` D16~D19）
+- 不得新增任何讓 agent 繞過 Plan 直接改動檔案的路徑；不得新增讓 API key 核准 Plan 的端點（核准只能在 CLI）
+- `remove` 只能移入隔離區；真正刪除只有人工 `quarantine purge` 一條路徑，不得新增其他刪除方式
+- masked 顯示模式下，任何回傳都不得出現真實檔名、路徑、標題、作者、摘要
+- 不得讓 API / MCP 回傳檔案內容或提供下載、預覽
+- 敏感檔（如 `.env`、`*.key`、`id_rsa`）只記錄存在，不擷取任何內容特徵（含 hash），也不能成為 Plan 的操作對象
+- 每個 API / MCP 查詢都必須經過 API key 驗證與 audit log，不得新增繞過 service layer 的查詢路徑
+- 不要把 `.venv` 建在專案目錄內（專案位於 Nextcloud 同步目錄）
+- 機密（DB 密碼、API key）走環境變數，不寫進 `config/` 的 YAML
+- 依里程碑推進，不要跨里程碑一次做完；每完成一個里程碑停下來讓使用者檢查
+
+## 變更紀錄
+
+每次涉及檔案修改、除錯或決策的對話結束前，把工作記錄追加到專案根目錄的 `DEVLOG.md`（不存在就建立）。純唯讀的問答可略過。
+
+格式如下 —— 用當天日期當標題，當天已有記錄就往其下追加，不重複建標題：
+
+```markdown
+## YYYY-MM-DD
+
+### 修改內容（Changes）
+- 改了哪些檔案、做了什麼
+
+### 問題與解法（Problems & Solutions）
+- 遇到的障礙與最終採用的解法
+
+### 待辦事項（TODO）
+- 未完成或需要後續跟進的事項
+```
+
+只寫條列，不寫段落。

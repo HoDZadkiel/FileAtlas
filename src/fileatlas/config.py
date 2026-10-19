@@ -1,0 +1,137 @@
+"""設定載入：預設值 < YAML < 環境變數（FILEATLAS_*）。
+
+YAML 路徑依序取：load_settings() 參數 → 環境變數 FILEATLAS_CONFIG → 使用者設定目錄下的 fileatlas.yaml。
+機密（DB 密碼等）只能放環境變數，例如 FILEATLAS_DATABASE_URL。
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+from typing import Literal
+
+from platformdirs import user_config_dir, user_data_dir
+from pydantic import BaseModel, Field, SecretStr, field_validator
+from pydantic_settings import (
+    BaseSettings,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+    YamlConfigSettingsSource,
+)
+
+APP_NAME = "fileatlas"
+QUARANTINE_DIR = ".fileatlas-quarantine"
+
+DEFAULT_SENSITIVE = [
+    ".env*",
+    "*.key",
+    "*.pem",
+    "id_rsa*",
+    "id_ed25519*",
+    "*.kdbx",
+    "*.pfx",
+    "*.p12",
+]
+
+OpMode = Literal["observe", "organize", "full"]
+DisplayMode = Literal["clear", "masked"]
+
+
+def default_case_sensitive() -> bool:
+    """依平台推定檔案系統是否區分大小寫（Windows / macOS 預設不分）。"""
+    return not (sys.platform == "win32" or sys.platform == "darwin")
+
+
+class TargetConfig(BaseModel):
+    """單一掃描目標。"""
+
+    name: str = Field(pattern=r"^[A-Za-z0-9_.-]+$")
+    root: Path
+    cron: str = "0 3 * * *"
+    include: list[str] = Field(default_factory=lambda: ["**"])
+    exclude: list[str] = Field(default_factory=list)
+    # 給定時取代預設清單；要沿用預設再加項目，請把預設值一併列出
+    sensitive: list[str] = Field(default_factory=lambda: list(DEFAULT_SENSITIVE))
+    max_depth: int | None = Field(default=None, ge=0)
+    follow_symlinks: bool = False
+    case_sensitive: bool | None = None  # None = 依平台推定
+    inode_stable: bool = True
+    delete_threshold: float = Field(default=0.30, gt=0, le=1)
+    # 特徵擷取（敏感檔與雲端佔位檔一律不讀內容）
+    hash_sha256: bool = False
+    partial_hash_threshold_mib: int = Field(default=256, ge=1)  # 超過此大小改算部分 hash
+    partial_hash_chunk_mib: int = Field(default=4, ge=1)  # 頭 / 中 / 尾各讀這麼多
+    text_snippet: bool = False  # 文字檔前 N 字元摘要（會把內容交給 agent，預設關閉）
+    text_snippet_chars: int = Field(default=200, ge=1, le=2000)
+    max_mode: OpMode = "observe"
+    min_display: DisplayMode = "clear"
+    auto_approve_organize: bool = False
+    quarantine_days: int = Field(default=30, ge=1)  # 隔離區保留天數；到期只提醒，不自動刪除
+    enabled: bool = True
+
+    @property
+    def effective_case_sensitive(self) -> bool:
+        return default_case_sensitive() if self.case_sensitive is None else self.case_sensitive
+
+
+def default_database_url() -> str:
+    path = Path(user_data_dir(APP_NAME, appauthor=False)) / "fileatlas.db"
+    return f"sqlite:///{path.as_posix()}"
+
+
+def default_config_path() -> Path:
+    return Path(user_config_dir(APP_NAME, appauthor=False)) / "fileatlas.yaml"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="FILEATLAS_",
+        env_nested_delimiter="__",
+        extra="ignore",
+    )
+
+    database_url: str = Field(default_factory=default_database_url)
+    targets: list[TargetConfig] = Field(default_factory=list)
+    batch_dirs: int = Field(default=50, ge=1)
+    mtime_granularity_s: float = Field(default=2.0, ge=0)
+    extract_workers: int = Field(default=4, ge=1)  # 特徵擷取執行緒數；NAS 建議調低
+    extract_batch: int = Field(default=64, ge=1)  # 累積多少個待擷取檔案送一次執行緒池
+    # masked 模式的假名密鑰；只從環境變數 FILEATLAS_MASK_SECRET 設定，未設定時自動產生並存於使用者資料目錄
+    mask_secret: SecretStr | None = None
+
+    @field_validator("targets")
+    @classmethod
+    def _unique_names(cls, v: list[TargetConfig]) -> list[TargetConfig]:
+        names = [t.name for t in v]
+        dup = {n for n in names if names.count(n) > 1}
+        if dup:
+            raise ValueError(f"target 名稱重複：{sorted(dup)}")
+        return v
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        # 排在前面的優先：init > 環境變數 > YAML > 預設值
+        return (init_settings, env_settings, YamlConfigSettingsSource(settings_cls))
+
+    def target(self, name: str) -> TargetConfig:
+        for t in self.targets:
+            if t.name == name:
+                return t
+        raise KeyError(f"找不到 target：{name}")
+
+
+def load_settings(config_path: Path | str | None = None) -> Settings:
+    path = Path(config_path or os.environ.get("FILEATLAS_CONFIG") or default_config_path())
+
+    class _Settings(Settings):
+        model_config = SettingsConfigDict(**{**Settings.model_config, "yaml_file": path, "yaml_file_encoding": "utf-8"})
+
+    return _Settings()

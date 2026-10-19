@@ -1,0 +1,9 @@
+# 容器內使用的設定範例：root 是「容器內」的路徑，對應 compose / stack 的 volume 掛載點。
+# 資料庫連線與 mask secret 由環境變數 / secrets 提供，不寫在這裡。
+targets:
+  - name: photos
+    root: /targets/photos
+    cron: "0 3 * * *"
+    exclude: ["**/@eaDir", "**/.DS_Store", "**/Thumbs.db"]
+    max_mode: observe      # 改成 organize / full 前，請先把 worker 的掛載改為可寫（見 compose 說明）
+    min_display: clear

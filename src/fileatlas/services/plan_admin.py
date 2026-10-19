@@ -1,0 +1,73 @@
+"""人工處理 Plan（只由 CLI 呼叫；任何 API key 都不能核准）。"""
+
+from __future__ import annotations
+
+import getpass
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from fileatlas.store.models import Entry, Plan, PlanOp, ScanTarget, utcnow
+
+
+class PlanStateError(Exception):
+    pass
+
+
+def get_plan(s: Session, plan_id: int) -> tuple[Plan, ScanTarget, list[PlanOp]]:
+    plan = s.get(Plan, plan_id)
+    if plan is None:
+        raise PlanStateError(f"找不到 plan {plan_id}")
+    ops = list(s.scalars(select(PlanOp).where(PlanOp.plan_id == plan_id).order_by(PlanOp.seq)))
+    return plan, s.get(ScanTarget, plan.target_id), ops
+
+
+def check_preconditions(s: Session, target: ScanTarget, ops: list[PlanOp]) -> list[str]:
+    """與目前索引比對：來源是否仍在原處、內容未變，目的地是否仍空著。"""
+    problems = []
+    col = Entry.rel_path if target.case_sensitive else func.lower(Entry.rel_path)
+    for op in ops:
+        if op.status != "pending":
+            continue
+        if op.entry_id is not None:
+            e = s.get(Entry, op.entry_id)
+            if e is None:
+                problems.append(f"#{op.seq} 來源已不在索引中：{op.src_rel_path}")
+                continue
+            if e.rel_path != op.src_rel_path:
+                problems.append(f"#{op.seq} 來源已被移動：{op.src_rel_path} → {e.rel_path}")
+                continue
+            if e.kind == "file" and (
+                (e.size, e.mtime_ns) != (op.expect_size, op.expect_mtime_ns)
+                or (op.expect_hash and e.hash_xx and e.hash_xx != op.expect_hash)
+            ):
+                problems.append(f"#{op.seq} 來源內容已變更：{op.src_rel_path}")
+        if op.op != "remove" and op.dst_rel_path:
+            key = op.dst_rel_path if target.case_sensitive else op.dst_rel_path.lower()
+            other = s.scalar(select(Entry.id).where(Entry.target_id == target.id, col == key).limit(1))
+            if other is not None and other != op.entry_id:
+                problems.append(f"#{op.seq} 目的地已存在：{op.dst_rel_path}")
+    return problems
+
+
+def approve(s: Session, plan_id: int) -> Plan:
+    plan, target, ops = get_plan(s, plan_id)
+    if plan.status != "pending_approval":
+        raise PlanStateError(f"plan {plan_id} 狀態為 {plan.status}，不能核准")
+    problems = check_preconditions(s, target, ops)
+    if problems:
+        raise PlanStateError("索引已與 Plan 建立時不同，不能核准（請拒絕後讓 agent 重新提出）：\n" + "\n".join(problems))
+    plan.status, plan.decided_at, plan.decided_by = "approved", utcnow(), getpass.getuser()
+    s.commit()
+    return plan
+
+
+def reject(s: Session, plan_id: int, reason: str | None = None) -> Plan:
+    plan, _, _ = get_plan(s, plan_id)
+    if plan.status not in ("suggested", "pending_approval", "approved"):
+        raise PlanStateError(f"plan {plan_id} 狀態為 {plan.status}，不能拒絕")
+    plan.status, plan.decided_at, plan.decided_by = "rejected", utcnow(), getpass.getuser()
+    if reason:
+        plan.notes = reason
+    s.commit()
+    return plan

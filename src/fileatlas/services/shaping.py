@@ -1,0 +1,65 @@
+"""回傳大小控制：cursor 分頁、token 預估。"""
+
+from __future__ import annotations
+
+import base64
+import json
+from datetime import UTC, datetime
+
+from fileatlas.services.errors import BadRequest
+
+MAX_LIMIT = 200
+
+
+def encode_cursor(data: dict) -> str:
+    return base64.urlsafe_b64encode(json.dumps(data, separators=(",", ":")).encode()).decode().rstrip("=")
+
+
+def decode_cursor(cursor: str) -> dict:
+    try:
+        padded = cursor + "=" * (-len(cursor) % 4)
+        data = json.loads(base64.urlsafe_b64decode(padded))
+    except (ValueError, json.JSONDecodeError) as exc:
+        raise BadRequest("cursor 格式錯誤") from exc
+    if not isinstance(data, dict):
+        raise BadRequest("cursor 格式錯誤")
+    return data
+
+
+def clamp_limit(limit: int, default: int = 50) -> int:
+    if limit is None:
+        return default
+    if limit < 1:
+        raise BadRequest("limit 必須 ≥ 1")
+    return min(limit, MAX_LIMIT)
+
+
+def estimate_tokens(obj: object) -> int:
+    """粗估 token 數：ASCII 約 4 字元 1 token，CJK 等非 ASCII 字元約 1 字元 1 token。"""
+    text = json.dumps(obj, ensure_ascii=False, default=str)
+    non_ascii = sum(1 for c in text if ord(c) > 127)
+    return (len(text) - non_ascii) // 4 + non_ascii + 1
+
+
+def ns_to_iso(ns: int | None) -> str | None:
+    if ns is None:
+        return None
+    return datetime.fromtimestamp(ns / 1e9, UTC).isoformat(timespec="seconds")
+
+
+def dt_to_iso(dt: datetime | None) -> str | None:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    return dt.isoformat(timespec="seconds")
+
+
+def parse_iso(value: str | None, field: str) -> datetime | None:
+    if value is None:
+        return None
+    try:
+        dt = datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise BadRequest(f"{field} 不是 ISO 8601 時間：{value}") from exc
+    return (dt if dt.tzinfo else dt.replace(tzinfo=UTC)).astimezone(UTC)

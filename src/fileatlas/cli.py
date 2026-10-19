@@ -1,0 +1,562 @@
+"""fileatlas 指令列：db、targets、scan、runs、apikey、api（REST）、mcp。"""
+
+from __future__ import annotations
+
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Annotated
+
+import typer
+from sqlalchemy import func, select
+
+from fileatlas.config import Settings, load_settings
+from fileatlas.store.db import create_db_engine, migration_status, session_factory, upgrade
+from fileatlas.executor.export import export_script
+from fileatlas.services import plan_admin
+from fileatlas.services.auth import DISPLAY_ORDER, OP_ORDER, create_key, revoke_key
+from fileatlas.services.errors import ServiceError
+from fileatlas.services.factory import DatabaseNotReady, build_service
+from fileatlas.store.models import ApiKey, Plan, PlanOp, ScanError, ScanRun, ScanTarget, utcnow
+from fileatlas.store.targets import sync_targets
+from fileatlas.surveyor.runner import ScanRunner
+from fileatlas.surveyor.runs import RunStateError, approve_run, pending_paths, reject_run
+
+app = typer.Typer(no_args_is_help=True, help="FileAtlas：目錄測繪與索引系統")
+db_app = typer.Typer(no_args_is_help=True, help="資料庫管理")
+targets_app = typer.Typer(no_args_is_help=True, help="掃描目標")
+runs_app = typer.Typer(no_args_is_help=True, help="掃描紀錄")
+apikey_app = typer.Typer(no_args_is_help=True, help="API key 管理（只在本機 CLI 執行）")
+plan_app = typer.Typer(no_args_is_help=True, help="變更計畫（核准只能在這裡執行）")
+app.add_typer(plan_app, name="plan")
+quarantine_app = typer.Typer(no_args_is_help=True, help="隔離區（purge 是唯一會真正刪除檔案的動作）")
+app.add_typer(quarantine_app, name="quarantine")
+app.add_typer(db_app, name="db")
+app.add_typer(targets_app, name="targets")
+app.add_typer(runs_app, name="runs")
+app.add_typer(apikey_app, name="apikey")
+
+
+@dataclass
+class _State:
+    config: Path | None
+    _settings: Settings | None = None
+
+    @property
+    def settings(self) -> Settings:
+        if self._settings is None:
+            self._settings = load_settings(self.config)
+        return self._settings
+
+
+@app.callback()
+def _main(
+    ctx: typer.Context,
+    config: Annotated[Path | None, typer.Option("--config", "-c", help="YAML 設定檔路徑")] = None,
+) -> None:
+    ctx.obj = _State(config)
+
+
+def _sessions(state: _State):
+    url = state.settings.database_url
+    engine = create_db_engine(url)
+    current, head = migration_status(engine, url)
+    if current != head:
+        typer.echo(f"資料庫版本 {current or '(未初始化)'} 落後於 {head}，請先執行：fileatlas db migrate", err=True)
+        raise typer.Exit(2)
+    return session_factory(engine)
+
+
+# ---- db ----------------------------------------------------------------
+
+
+@db_app.command("migrate")
+def db_migrate(ctx: typer.Context) -> None:
+    """把資料庫升級到最新版本。"""
+    url = ctx.obj.settings.database_url
+    upgrade(url)
+    typer.echo(f"已升級到最新版本：{url.split('@')[-1]}")
+
+
+# ---- targets -----------------------------------------------------------
+
+
+@targets_app.command("sync")
+def targets_sync(ctx: typer.Context) -> None:
+    """把 YAML 的掃描目標同步進資料庫。"""
+    with _sessions(ctx.obj)() as s:
+        r = sync_targets(s, ctx.obj.settings)
+    typer.echo(f"新增 {r.created or '-'}｜更新 {r.updated or '-'}｜停用 {r.disabled or '-'}")
+
+
+@targets_app.command("list")
+def targets_list(ctx: typer.Context) -> None:
+    """列出資料庫中的掃描目標。"""
+    with _sessions(ctx.obj)() as s:
+        for t in s.scalars(select(ScanTarget).order_by(ScanTarget.name)):
+            flag = "" if t.enabled else "（停用）"
+            typer.echo(f"{t.name}{flag}\t{t.root_path}\tcron={t.cron}\tmode≤{t.max_mode}\tdisplay≥{t.min_display}")
+
+
+# ---- scan --------------------------------------------------------------
+
+
+@app.command("scan")
+def scan(ctx: typer.Context, target: Annotated[str, typer.Argument(help="target 名稱")]) -> None:
+    """立即掃描一個 target（同步執行；會先同步 YAML 中的目標設定）。"""
+    sf = _sessions(ctx.obj)
+    with sf() as s:
+        sync_targets(s, ctx.obj.settings)
+    try:
+        run_id = ScanRunner(sf, ctx.obj.settings).run(target, trigger="manual")
+    except (KeyError, ValueError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    with sf() as s:
+        _print_run(s.get(ScanRun, run_id))
+
+
+# ---- runs --------------------------------------------------------------
+
+
+def _print_run(r: ScanRun) -> None:
+    typer.echo(
+        f"run {r.id} [{r.status}] 掃描 {r.scanned}｜新增 {r.added}｜修改 {r.modified}｜metadata {r.meta_changed}"
+        f"｜刪除 {r.deleted}｜待核准刪除 {r.pending_deletions}｜錯誤 {r.errors}｜途中消失 {r.vanished}"
+    )
+    if r.notes:
+        typer.echo(f"  {r.notes}")
+
+
+@runs_app.command("list")
+def runs_list(
+    ctx: typer.Context,
+    target: Annotated[str | None, typer.Option(help="只列出這個 target")] = None,
+    limit: int = 20,
+) -> None:
+    """列出最近的掃描紀錄。"""
+    with _sessions(ctx.obj)() as s:
+        q = select(ScanRun, ScanTarget.name).join(ScanTarget).order_by(ScanRun.id.desc()).limit(limit)
+        if target:
+            q = q.where(ScanTarget.name == target)
+        for r, name in s.execute(q):
+            typer.echo(f"{name}\t", nl=False)
+            _print_run(r)
+
+
+@runs_app.command("show")
+def runs_show(ctx: typer.Context, run_id: int, limit: int = 20) -> None:
+    """顯示單次 run 的錯誤與待核准刪除。"""
+    with _sessions(ctx.obj)() as s:
+        r = s.get(ScanRun, run_id)
+        if r is None:
+            typer.echo(f"找不到 run {run_id}", err=True)
+            raise typer.Exit(1)
+        _print_run(r)
+        n_err = s.scalar(select(func.count()).select_from(ScanError).where(ScanError.run_id == run_id))
+        if n_err:
+            typer.echo(f"錯誤（前 {limit} 筆，共 {n_err}）：")
+            for e in s.scalars(select(ScanError).where(ScanError.run_id == run_id).limit(limit)):
+                typer.echo(f"  [{e.error_type}] {e.rel_path}：{e.message}")
+        pending = pending_paths(s, run_id)
+        if pending:
+            typer.echo(f"待核准刪除（最上層 {len(pending)} 項，前 {limit} 項）：")
+            for p in pending[:limit]:
+                typer.echo(f"  {p}")
+
+
+@runs_app.command("approve")
+def runs_approve(
+    ctx: typer.Context, run_id: int, yes: Annotated[bool, typer.Option("--yes", "-y", help="略過確認")] = False
+) -> None:
+    """核准被安全閥擋下的刪除（只影響索引，不會動到實際檔案）。"""
+    if not yes:
+        typer.confirm(f"確認 run {run_id} 的刪除候選都是真的被刪除了，要從索引移除？", abort=True)
+    with _sessions(ctx.obj)() as s:
+        try:
+            n = approve_run(s, run_id)
+        except RunStateError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from exc
+    typer.echo(f"已從索引移除 {n} 筆")
+
+
+@apikey_app.command("create")
+def apikey_create(
+    ctx: typer.Context,
+    name: Annotated[str, typer.Option(help="識別名稱，會出現在 audit_log")],
+    targets: Annotated[str | None, typer.Option(help="可存取的 target，逗號分隔；省略 = 全部")] = None,
+    mode: Annotated[str, typer.Option(help="observe / organize / full")] = "observe",
+    display: Annotated[str, typer.Option(help="clear / masked")] = "clear",
+    can_trigger_scan: Annotated[bool, typer.Option("--can-trigger-scan", help="允許觸發掃描")] = False,
+) -> None:
+    """發行 API key。明文只顯示這一次，請立即保存。"""
+    target_list = [t.strip() for t in targets.split(",")] if targets else None
+    with _sessions(ctx.obj)() as s:
+        try:
+            _, plaintext = create_key(s, name, target_list, mode, display, can_trigger_scan)
+        except ServiceError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from exc
+        rows = s.scalars(select(ScanTarget).where(ScanTarget.enabled.is_(True))).all()
+        for t in rows:
+            if target_list and t.name not in target_list:
+                continue
+            if OP_ORDER[mode] > OP_ORDER[t.max_mode] or DISPLAY_ORDER[display] < DISPLAY_ORDER[t.min_display]:
+                typer.echo(f"注意：target {t.name} 的上限為 {t.max_mode} / {t.min_display}，這把 key 在該處會被降級",
+                           err=True)
+    typer.echo(plaintext)
+
+
+@apikey_app.command("list")
+def apikey_list(ctx: typer.Context) -> None:
+    """列出 API key（不含明文）。"""
+    with _sessions(ctx.obj)() as s:
+        for k in s.scalars(select(ApiKey).order_by(ApiKey.name)):
+            state = "已撤銷" if k.revoked_at else "有效"
+            targets = ",".join(k.allowed_targets) if k.allowed_targets else "全部"
+            scan = "｜可觸發掃描" if k.can_trigger_scan else ""
+            typer.echo(f"{k.name}\t{k.key_prefix}…\t{state}\ttargets={targets}\t{k.op_mode}/{k.display_mode}{scan}")
+
+
+@apikey_app.command("revoke")
+def apikey_revoke(ctx: typer.Context, name: str) -> None:
+    """撤銷 API key（立即生效）。"""
+    with _sessions(ctx.obj)() as s:
+        if not revoke_key(s, name):
+            typer.echo(f"找不到有效的 key：{name}", err=True)
+            raise typer.Exit(1)
+    typer.echo(f"已撤銷 {name}")
+
+
+# ---- plan --------------------------------------------------------------
+
+
+@plan_app.command("list")
+def plan_list(
+    ctx: typer.Context,
+    target: Annotated[str | None, typer.Option(help="只列出這個 target")] = None,
+    status: Annotated[str | None, typer.Option(help="例如 pending_approval / suggested")] = None,
+    limit: int = 20,
+) -> None:
+    """列出變更計畫。"""
+    with _sessions(ctx.obj)() as s:
+        q = select(Plan, ScanTarget.name).join(ScanTarget).order_by(Plan.id.desc()).limit(limit)
+        if target:
+            q = q.where(ScanTarget.name == target)
+        if status:
+            q = q.where(Plan.status == status)
+        for p, name in s.execute(q):
+            n = s.scalar(select(func.count()).select_from(PlanOp).where(PlanOp.plan_id == p.id))
+            typer.echo(f"plan {p.id} [{p.status}] {name}｜{n} 個操作｜{p.caller or '-'}｜{p.title}")
+
+
+@plan_app.command("show")
+def plan_show(ctx: typer.Context, plan_id: int) -> None:
+    """以真實路徑顯示 Plan，並與目前索引比對是否仍適用。"""
+    with _sessions(ctx.obj)() as s:
+        try:
+            plan, target, ops = plan_admin.get_plan(s, plan_id)
+        except plan_admin.PlanStateError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from exc
+        typer.echo(f"plan {plan.id} [{plan.status}] target={target.name}｜提交者 {plan.caller}｜模式 {plan.mode_at_submit}")
+        typer.echo(f"標題：{plan.title}")
+        if plan.rationale:
+            typer.echo(f"理由：{plan.rationale}")
+        for o in ops:
+            if o.op == "mkdir":
+                desc = f"建立資料夾 {o.dst_rel_path}"
+            elif o.op == "remove":
+                desc = f"移到隔離區 {o.src_rel_path}"
+            else:
+                desc = f"{o.src_rel_path} → {o.dst_rel_path}"
+            tpl = f"（樣板 {o.rename_template}）" if o.rename_template else ""
+            typer.echo(f"  #{o.seq} {o.op:<6} [{o.status}] {desc}{tpl}")
+        problems = plan_admin.check_preconditions(s, target, ops)
+        if problems:
+            typer.echo("與目前索引的差異：")
+            for p in problems:
+                typer.echo(f"  ! {p}")
+        else:
+            typer.echo("與目前索引一致")
+
+
+@plan_app.command("approve")
+def plan_approve(
+    ctx: typer.Context, plan_id: int, yes: Annotated[bool, typer.Option("--yes", "-y", help="略過確認")] = False
+) -> None:
+    """核准 Plan（organize / full 模式），之後由 Executor 執行。請先用 plan show 檢查。"""
+    if not yes:
+        typer.confirm(f"確認核准 plan {plan_id}？核准後 Executor 會實際改動檔案", abort=True)
+    with _sessions(ctx.obj)() as s:
+        try:
+            plan_admin.approve(s, plan_id)
+        except plan_admin.PlanStateError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from exc
+    typer.echo(f"plan {plan_id} 已核准")
+
+
+@plan_app.command("reject")
+def plan_reject(ctx: typer.Context, plan_id: int, reason: Annotated[str | None, typer.Option()] = None) -> None:
+    """拒絕 Plan。"""
+    with _sessions(ctx.obj)() as s:
+        try:
+            plan_admin.reject(s, plan_id, reason)
+        except plan_admin.PlanStateError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from exc
+    typer.echo(f"plan {plan_id} 已拒絕")
+
+
+@plan_app.command("export")
+def plan_export(
+    ctx: typer.Context,
+    plan_id: int,
+    fmt: Annotated[str | None, typer.Option("--format", help="ps1 / sh；預設依作業系統")] = None,
+    out: Annotated[Path | None, typer.Option(help="輸出檔案；預設 plan-<id>.<副檔名>")] = None,
+) -> None:
+    """把 observe 模式的 Plan 匯出成腳本，由你檢查後自行執行。"""
+    fmt = fmt or ("ps1" if sys.platform == "win32" else "sh")
+    out = out or Path(f"plan-{plan_id}.{fmt}")
+    with _sessions(ctx.obj)() as s:
+        try:
+            data = export_script(s, plan_id, fmt)
+        except plan_admin.PlanStateError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from exc
+        if out.exists():
+            typer.echo(f"{out} 已存在，請指定其他 --out", err=True)
+            raise typer.Exit(1)
+        out.write_bytes(data)
+        s.get(Plan, plan_id).exported_at = utcnow()
+        s.commit()
+    run_hint = f"powershell -ExecutionPolicy Bypass -File {out}" if fmt == "ps1" else f"sh {out}"
+    typer.echo(f"已匯出 {out}。請先檢查內容，確認後執行：{run_hint}")
+
+
+@plan_app.command("execute")
+def plan_execute(ctx: typer.Context, plan_id: int) -> None:
+    """立即執行已核准的 Plan（不必等 worker）。"""
+    from fileatlas.executor.runner import Executor, ExecutorError
+
+    sf = _sessions(ctx.obj)
+    try:
+        status = Executor(sf, ctx.obj.settings).execute(plan_id)
+    except ExecutorError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    _print_plan_result(sf, plan_id, status)
+
+
+@plan_app.command("undo")
+def plan_undo(
+    ctx: typer.Context, plan_id: int, yes: Annotated[bool, typer.Option("--yes", "-y", help="略過確認")] = False
+) -> None:
+    """逆序還原已執行的操作（mkdir 建立的資料夾會保留）。"""
+    from fileatlas.executor.runner import Executor, ExecutorError
+
+    if not yes:
+        typer.confirm(f"確認還原 plan {plan_id} 已完成的操作？", abort=True)
+    sf = _sessions(ctx.obj)
+    try:
+        status = Executor(sf, ctx.obj.settings).undo(plan_id)
+    except ExecutorError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    _print_plan_result(sf, plan_id, status)
+
+
+def _print_plan_result(sf, plan_id: int, status: str) -> None:  # noqa: ANN001
+    typer.echo(f"plan {plan_id}：{status}")
+    with sf() as s:
+        for o in s.scalars(select(PlanOp).where(PlanOp.plan_id == plan_id).order_by(PlanOp.seq)):
+            err = f"｜{o.error}" if o.error else ""
+            typer.echo(f"  #{o.seq} {o.op:<6} [{o.status}]{err}")
+
+
+# ---- quarantine ---------------------------------------------------------
+
+
+@quarantine_app.command("list")
+def quarantine_list(
+    ctx: typer.Context,
+    target: Annotated[str | None, typer.Option()] = None,
+    all_: Annotated[bool, typer.Option("--all", help="包含已還原 / 已清除的項目")] = False,
+) -> None:
+    """列出隔離區中的項目與到期日（到期只提醒，不會自動刪除）。"""
+    from fileatlas.executor import quarantine
+
+    with _sessions(ctx.obj)() as s:
+        for item, name in quarantine.list_items(s, target, include_done=all_):
+            state = ("已還原" if item.restored_at else "已清除" if item.purged_at
+                     else "已到期" if quarantine.is_expired(item) else "保留中")
+            typer.echo(f"#{item.id} [{state}] {name}：{item.original_rel_path}（plan {item.plan_id}，"
+                       f"{item.size or 0} bytes，到期 {item.expires_at:%Y-%m-%d}）")
+
+
+@quarantine_app.command("restore")
+def quarantine_restore(ctx: typer.Context, item_id: int) -> None:
+    """把隔離項目搬回原路徑（原路徑已有東西時中止），並重新掃描。"""
+    from fileatlas.executor import quarantine
+    from fileatlas.executor.runner import OpFailed
+
+    try:
+        quarantine.restore(_sessions(ctx.obj), ctx.obj.settings, item_id)
+    except (OpFailed, OSError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(f"#{item_id} 已還原")
+
+
+@quarantine_app.command("purge")
+def quarantine_purge(
+    ctx: typer.Context,
+    item_id: Annotated[int | None, typer.Argument(help="要清除的項目；與 --expired 擇一")] = None,
+    expired: Annotated[bool, typer.Option("--expired", help="清除所有已到期的項目")] = False,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="略過確認")] = False,
+) -> None:
+    """真正刪除隔離區中的項目。這是 FileAtlas 唯一會真正刪除檔案的動作，無法復原。"""
+    from fileatlas.executor import quarantine
+    from fileatlas.executor.runner import OpFailed
+    from fileatlas.store.models import QuarantineItem
+
+    if (item_id is None) == (not expired):
+        typer.echo("請指定一個項目 id，或使用 --expired", err=True)
+        raise typer.Exit(1)
+    with _sessions(ctx.obj)() as s:
+        if expired:
+            items = [i for i, _ in quarantine.list_items(s) if quarantine.is_expired(i)]
+        else:
+            item = s.get(QuarantineItem, item_id)
+            items = [item] if item else []
+        if not items:
+            typer.echo("沒有可清除的項目")
+            return
+        for i in items:
+            typer.echo(f"  #{i.id} {i.original_rel_path}（{i.size or 0} bytes）")
+        if not yes:
+            typer.confirm(f"確認永久刪除以上 {len(items)} 個項目？無法復原", abort=True)
+        for i in items:
+            try:
+                quarantine.purge(s, ctx.obj.settings, i)
+                typer.echo(f"已刪除 #{i.id}")
+            except (OpFailed, OSError) as exc:
+                typer.echo(f"#{i.id} 刪除失敗：{exc}", err=True)
+
+
+# ---- 服務 --------------------------------------------------------------
+
+
+def _service(state: _State):
+    try:
+        return build_service(state.settings)
+    except DatabaseNotReady as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from exc
+
+
+@app.command("api")
+def serve_api(
+    ctx: typer.Context,
+    host: Annotated[str, typer.Option(help="預設只聽本機；對外開放請確認防火牆與 TLS")] = "127.0.0.1",
+    port: int = 8765,
+) -> None:
+    """啟動 REST API（Authorization: Bearer <API key>）。"""
+    import uvicorn
+
+    from fileatlas.api.app import create_app
+
+    uvicorn.run(create_app(_service(ctx.obj)), host=host, port=port)
+
+
+@app.command("mcp")
+def serve_mcp(
+    ctx: typer.Context,
+    transport: Annotated[str, typer.Option(help="stdio（本機 client 啟動）/ http（遠端連線）")] = "stdio",
+    host: str = "127.0.0.1",
+    port: int = 8766,
+) -> None:
+    """啟動 MCP server。stdio 從環境變數 FILEATLAS_API_KEY 取 key；http 從 Authorization 標頭取。"""
+    from fileatlas.mcp.server import create_mcp
+
+    mcp = create_mcp(_service(ctx.obj))
+    if transport == "stdio":
+        mcp.run(transport="stdio", show_banner=False)
+    elif transport == "http":
+        mcp.run(transport="http", host=host, port=port, show_banner=False)
+    else:
+        typer.echo("transport 需為 stdio 或 http", err=True)
+        raise typer.Exit(1)
+
+
+@app.command("serve")
+def serve(
+    ctx: typer.Context,
+    only: Annotated[str, typer.Option(help="要啟動的元件，逗號分隔：worker,api,mcp")] = "worker,api,mcp",
+    host: Annotated[str, typer.Option(help="預設只聽本機；對外開放請確認防火牆與 TLS")] = "127.0.0.1",
+    port: Annotated[int, typer.Option(help="REST（/）、MCP（/mcp）、/healthz、/metrics 共用的埠")] = 8765,
+    metrics_port: Annotated[int, typer.Option(help="只啟動 worker 時，/metrics 使用的埠")] = 9108,
+    poll_seconds: Annotated[float, typer.Option(help="worker 檢查佇列的間隔")] = 10,
+) -> None:
+    """常駐服務：worker（排程 + 掃描 + Executor）與 HTTP（REST + MCP）。可用 --only 拆分部署。"""
+    import logging
+    import threading
+
+    from fileatlas.metrics import REGISTRY, register_db_collector
+    from fileatlas.services.factory import build_sessions
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.getLogger("apscheduler").setLevel(logging.WARNING)  # 每次 tick 都記 INFO 會淹沒其他訊息
+    parts = {p.strip() for p in only.split(",") if p.strip()}
+    if not parts or parts - {"worker", "api", "mcp"}:
+        typer.echo("--only 只能是 worker、api、mcp 的組合", err=True)
+        raise typer.Exit(1)
+    settings = ctx.obj.settings
+    try:
+        sf = build_sessions(settings)
+    except DatabaseNotReady as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from exc
+    with sf() as s:
+        r = sync_targets(s, settings)
+    typer.echo(f"targets：新增 {r.created or '-'}｜更新 {r.updated or '-'}｜停用 {r.disabled or '-'}", err=True)
+    register_db_collector(sf)
+
+    sched = None
+    if "worker" in parts:
+        from fileatlas.worker import Worker
+
+        sched = Worker(sf, settings).start(poll_seconds)
+    try:
+        if parts & {"api", "mcp"}:
+            import uvicorn
+
+            from fileatlas.web import build_web_app
+
+            app = build_web_app(build_service(settings, sf), rest="api" in parts, mcp="mcp" in parts)
+            uvicorn.run(app, host=host, port=port)
+        else:
+            from prometheus_client import start_http_server
+
+            start_http_server(metrics_port, addr=host, registry=REGISTRY)
+            typer.echo(f"worker 執行中；metrics：http://{host}:{metrics_port}/metrics（Ctrl+C 結束）", err=True)
+            threading.Event().wait()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if sched is not None:
+            sched.shutdown(wait=False)
+
+
+@runs_app.command("reject")
+def runs_reject(ctx: typer.Context, run_id: int) -> None:
+    """丟棄被安全閥擋下的刪除，索引維持原狀。"""
+    with _sessions(ctx.obj)() as s:
+        try:
+            reject_run(s, run_id)
+        except RunStateError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from exc
+    typer.echo("已丟棄刪除候選")

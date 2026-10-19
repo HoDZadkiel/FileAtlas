@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FileAtlas 架構與流程</title>
+<style>
+:root{
+  --bg:#fbfaf7;--fg:#1f2328;--muted:#5d646d;--line:#e3e0d8;--card:#ffffff;--code:#f1efe9;
+  --accent:#2f5f8a;--if:#6c8ebf;--sv:#9673a6;--co:#d79b00;--st:#5f9a4a;--warn:#b85450;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#16181b;--fg:#e6e6e3;--muted:#a0a4aa;--line:#2e3237;--card:#1d2024;--code:#25292e;
+    --accent:#8ab6de;--if:#8ab0e0;--sv:#c4a3d6;--co:#f0b84a;--st:#8fcf7a;--warn:#f0938c;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#16181b;--fg:#e6e6e3;--muted:#a0a4aa;--line:#2e3237;--card:#1d2024;--code:#25292e;
+  --accent:#8ab6de;--if:#8ab0e0;--sv:#c4a3d6;--co:#f0b84a;--st:#8fcf7a;--warn:#f0938c;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);
+  font:16px/1.7 "Noto Sans TC","Microsoft JhengHei","PingFang TC",system-ui,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:40px 16px 80px}
+h1{font-size:1.9rem;margin:0 0 4px}
+h2{font-size:1.35rem;margin:52px 0 12px;padding-bottom:6px;border-bottom:2px solid var(--line)}
+h3{font-size:1.08rem;margin:26px 0 8px}
+.meta{color:var(--muted);font-size:.9rem}
+nav{margin:20px 0 8px;display:flex;flex-wrap:wrap;gap:8px}
+nav a{font-size:.88rem;padding:3px 12px;border:1px solid var(--line);border-radius:999px;text-decoration:none;color:var(--accent);background:var(--card)}
+code{background:var(--code);padding:1px 5px;border-radius:4px;font-size:.88em;font-family:"Cascadia Code",Consolas,ui-monospace,monospace}
+a{color:var(--accent)}
+.callout{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:6px;padding:14px 18px;margin:16px 0}
+.callout.warn{border-left-color:var(--warn)}
+figure{margin:16px 0;background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto}
+figure img{display:block;max-width:100%;height:auto;margin:0 auto}
+figcaption{font-size:.85rem;color:#5d646d;text-align:center;margin-top:6px}
+.wrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+table{border-collapse:collapse;width:100%;font-size:.92rem}
+th,td{padding:9px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{background:var(--code);font-weight:600;white-space:nowrap}
+tr:last-child td{border-bottom:none}
+td:first-child{white-space:nowrap;font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;font-size:.92rem}
+.card b{display:block;margin-bottom:2px}
+.card .k{font-size:.78rem;color:var(--muted)}
+.layer{border-left:5px solid var(--line);padding-left:14px;margin:22px 0}
+.layer.if{border-color:var(--if)}.layer.sv{border-color:var(--sv)}.layer.co{border-color:var(--co)}.layer.st{border-color:var(--st)}
+ol.steps{counter-reset:s;list-style:none;padding:0;margin:0}
+ol.steps>li{counter-increment:s;position:relative;padding:8px 0 8px 44px;border-left:2px solid var(--line);margin-left:14px}
+ol.steps>li::before{content:counter(s);position:absolute;left:-15px;top:8px;width:28px;height:28px;border-radius:50%;
+  background:var(--card);border:2px solid var(--accent);color:var(--accent);font-weight:700;font-size:.85rem;
+  display:flex;align-items:center;justify-content:center}
+ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
+.small{font-size:.85rem;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+
+<h1>FileAtlas 架構與工作流程</h1>
+<div class="meta">2026-10-04 · 給人閱讀的版本；agent 以 <code>docs/architecture.md</code> 為準 · 圖檔原始檔 <code>docs/architecture.drawio</code></div>
+<nav>
+  <a href="#principles">核心原則</a><a href="#decisions">設計決策</a><a href="#modes">操作與顯示模式</a><a href="#arch">系統架構</a>
+  <a href="#components">部件職責</a><a href="#data">資料表</a><a href="#scan">掃描流程</a>
+  <a href="#query">查詢流程</a><a href="#plan">變更計畫流程</a><a href="#ops">管理流程</a><a href="#milestones">里程碑</a>
+</nav>
+
+<div class="callout">
+<strong>一句話：</strong>掃描器負責碰檔案，agent 只碰索引。Surveyor 定時以唯讀方式掃描指定資料夾，把目錄結構與檔案特徵寫入資料庫（SQLite 或 PostgreSQL）。Agent 透過 MCP 或 REST 查詢索引；要整理檔案時只能提交「變更計畫（Plan）」，依操作模式由使用者自行執行，或在核准後由 Executor 代為執行。每個請求都要經過 API key 驗證並留下 audit。
+</div>
+
+<h2 id="principles">一、核心原則</h2>
+<div class="grid">
+  <div class="card"><b>Agent 不碰檔案系統</b>只能透過服務層查詢索引、提交 Plan</div>
+  <div class="card"><b>讀寫分離</b>Surveyor 只讀；唯一能寫入的是 Executor，而且只執行已核准的 Plan</div>
+  <div class="card"><b>變更必須寫成 Plan</b>可用的操作由操作模式決定：observe / organize / full</div>
+  <div class="card"><b>核准只能由人</b>只能在 CLI 執行，任何 API key 都不能核准</div>
+  <div class="card"><b>移除先進隔離區</b>真正刪除只能由人執行 <code>quarantine purge</code></div>
+  <div class="card"><b>全面 audit</b>所有請求都要驗證 API key 並寫入 audit_log，連本機 stdio 也不例外</div>
+  <div class="card"><b>不提供內容</b>不提供檔案下載與預覽</div>
+  <div class="card"><b>三平台原生</b>Windows、Linux 不靠 Docker 就能執行全部元件；macOS 列入 roadmap</div>
+</div>
+
+<h2 id="decisions">二、已確定的設計決策</h2>
+<div class="wrap"><table>
+<tr><th>主題</th><th>決策</th></tr>
+<tr><td>執行型態</td><td><code>fileatlas serve</code> 一個行程跑全部元件；<code>--only worker|api|mcp</code> 可以拆分部署（worker 包含 Scheduler、Surveyor、Executor）</td></tr>
+<tr><td>MCP 傳輸</td><td>stdio（本機 client 以子行程啟動）＋ streamable HTTP（遠端）</td></tr>
+<tr><td>安裝</td><td><code>uv tool install</code> / <code>pipx install</code>；單一執行檔列入 roadmap</td></tr>
+<tr><td>設定來源</td><td>掃描目標與規則放 YAML，機密放環境變數；API key 由 CLI 發行，DB 只存 hash</td></tr>
+<tr><td>DB 後端</td><td>SQLite（預設，零安裝）＋ PostgreSQL（進階），兩者共用核心 schema</td></tr>
+<tr><td>刪除安全閥</td><td>刪除比例超過 30%（可依 target 覆寫）或根目錄異常時，run 標為 suspicious，需人工 approve</td></tr>
+<tr><td>雲端佔位檔</td><td>只記 metadata，不讀內容、不算 hash，因此不會觸發下載</td></tr>
+<tr><td>Hash</td><td>xxh3-128；超過 256 MiB 的檔案改算部分 hash（頭、中、尾各 4 MiB），重複檔結果標 partial；SHA-256 選用</td></tr>
+<tr><td>擷取並行</td><td>執行緒池，預設 4</td></tr>
+<tr><td>歷史保留</td><td>365 天，可設定，0 代表永久</td></tr>
+<tr><td>文字摘要</td><td>預設關閉，依 target 開啟，上限 200 字元</td></tr>
+<tr><td>權限模型</td><td>API key 綁定 target 清單、操作模式、顯示模式、是否可觸發掃描；生效模式 = min(key, target 上限)</td></tr>
+<tr><td>操作模式</td><td>observe / organize / full（見下一節）；target 在 YAML 設定 <code>max_mode</code>，預設 observe</td></tr>
+<tr><td>顯示模式</td><td>clear / masked；target 在 YAML 設定 <code>min_display</code>，預設 clear</td></tr>
+<tr><td>核准</td><td><code>remove</code> 一律需要人工核准；mkdir、move、rename 依 target 的 <code>auto_approve_organize</code>（預設需要核准）</td></tr>
+<tr><td>移除語意</td><td>搬到 <code>&lt;root&gt;/.fileatlas-quarantine/</code>，保留 30 天可還原；真正刪除只能由人執行 <code>quarantine purge</code></td></tr>
+<tr><td>Windows owner</td><td>不擷取（NULL）</td></tr>
+<tr><td>敏感檔</td><td>只記錄存在，也不能成為 Plan 的操作對象；預設規則包含 <code>.env*</code> <code>*.key</code> <code>*.pem</code> <code>id_rsa*</code> <code>*.kdbx</code> <code>*.pfx</code> 等</td></tr>
+<tr><td>Symlink</td><td>預設不跟隨 symlink 與 junction</td></tr>
+</table></div>
+
+<h2 id="modes">三、操作模式與顯示模式</h2>
+<p>兩種模式彼此獨立。target 在 YAML 設定上限（最高允許的操作模式、最低要求的遮罩），每把 API key 再於上限內指定；每次請求都以 <code>min(key, target)</code> 計算實際生效的模式。</p>
+<div class="wrap"><table>
+<tr><th>操作模式</th><th>agent 能做的</th><th>誰執行變更</th></tr>
+<tr><td>observe</td><td>查詢索引，提交 Plan 當作建議</td><td><strong>使用者</strong>：<code>fileatlas plan export &lt;id&gt; --format ps1|sh</code> 在本機產生使用真實路徑的腳本，每一步都會先檢查前置條件；使用者檢查後自行執行</td></tr>
+<tr><td>organize</td><td>再加上 <code>mkdir</code>、<code>move</code>、<code>rename</code></td><td>Executor（預設需要人工核准，可依 target 設為自動）</td></tr>
+<tr><td>full</td><td>再加上 <code>remove</code>（移入隔離區）</td><td>Executor（<code>remove</code> 一律需要人工核准）</td></tr>
+</table></div>
+<div class="wrap" style="margin-top:12px"><table>
+<tr><th>顯示模式</th><th>agent 看到的內容</th></tr>
+<tr><td>clear</td><td>完整的檔名、路徑與特徵</td></tr>
+<tr><td>masked</td><td>檔名與資料夾名換成穩定假名，例如 <code>d_7Q2KM4XA/f_9XA3B2CD.pdf</code>，<strong>保留副檔名</strong>。標題、作者、文字摘要、路徑規則產生的標籤一併隱藏；大小、時間、MIME、解析度、頁數保留，供整理使用。不能用檔名字串搜尋；改名只能使用樣板，例如 <code>{exif_date:%Y-%m-%d}_{seq}{ext}</code>，由伺服器代入真實值</td></tr>
+</table></div>
+<p class="small">假名 = HMAC-SHA256(mask_secret, target_id:entry_id) 取 base32 前 8 碼。同一個檔案每次都是同一個假名，搬移後也不變；假名不存進資料庫。</p>
+
+<h2 id="arch">四、系統架構</h2>
+<figure>
+  <img src="images/architecture.svg" alt="FileAtlas 系統架構圖：介面層、服務層、核心層、儲存層與橫切關注點">
+  <figcaption>系統架構（draw.io 第 1 頁）</figcaption>
+</figure>
+
+<h2 id="components">五、部件職責</h2>
+
+<div class="layer if"><h3>介面層：薄轉接，不含業務邏輯</h3>
+<div class="wrap"><table>
+<tr><th>部件</th><th>職責</th></tr>
+<tr><td>REST API</td><td>FastAPI，把 HTTP 請求轉成 Service 呼叫；提供 <code>/healthz</code>、<code>/metrics</code></td></tr>
+<tr><td>MCP（stdio）</td><td>給本機 Claude Desktop / Code 使用，key 從 <code>FILEATLAS_API_KEY</code> 讀取</td></tr>
+<tr><td>MCP（HTTP）</td><td>給遠端 agent 使用，以 <code>Authorization: Bearer</code> 傳 key</td></tr>
+<tr><td>CLI</td><td><code>serve</code> <code>scan</code> <code>runs</code> <code>plan</code>（list / show / approve / reject / export / undo）<code>quarantine</code>（list / restore / purge）<code>apikey</code> <code>db migrate</code> <code>targets</code>。<strong>核准只能在這裡執行</strong></td></tr>
+</table></div></div>
+
+<div class="layer sv"><h3>服務層：所有查詢與操作的唯一入口</h3>
+<div class="wrap"><table>
+<tr><th>部件</th><th>職責</th></tr>
+<tr><td>Auth</td><td>驗證 API key，建立 AuthContext（可存取的 target、操作模式、顯示模式、是否可觸發掃描）</td></tr>
+<tr><td>Masking</td><td>masked 模式下，出口把名稱換成假名，入口把假名解析回 entry id；拒絕依檔名字串搜尋</td></tr>
+<tr><td>QueryService</td><td><code>list_targets</code> <code>get_tree</code> <code>search_files</code> <code>get_file_info</code> <code>find_duplicates</code> <code>get_changes</code> <code>get_stats</code> <code>get_scan_status</code></td></tr>
+<tr><td>PlanService</td><td>接收 <code>propose_plan</code>：檢查模式、敏感檔、衝突、越界；解析假名與樣板；記錄前置條件（size、mtime、hash）；決定是否需要核准</td></tr>
+<tr><td>AdminService</td><td>手動觸發掃描、核准或拒絕 Plan 與 suspicious run（僅限 CLI）、管理 API key 與隔離區</td></tr>
+<tr><td>ResponseShaper</td><td>cursor 分頁（預設 50 筆）、樹狀結構摘要化（預設深度 2、每個目錄最多 30 個子項）、token 預估、截斷旗標</td></tr>
+<tr><td>AuditService</td><td>每次呼叫都寫入 audit_log，被拒絕的請求也要寫</td></tr>
+</table></div></div>
+
+<div class="layer co"><h3>核心層：唯一接觸檔案系統的部分（Surveyor 只讀，Executor 唯一可寫）</h3>
+<div class="wrap"><table>
+<tr><th>部件</th><th>職責</th></tr>
+<tr><td>Scheduler</td><td>APScheduler 3.x 依 cron 排程，並輪詢 queued run 與 approved Plan；同一 target 同時只有一個 run 或 Plan 在執行</td></tr>
+<tr><td>Executor：Validator</td><td>執行前重新檢查前置條件：來源與預期相符、目的地不存在（不覆寫）、不越出 target、不是敏感檔、模式仍然允許</td></tr>
+<tr><td>Executor：Runner</td><td>依序執行，遇到第一個失敗就停止</td></tr>
+<tr><td>Executor：Journal</td><td>每個操作完成後立即記錄，作為 <code>plan undo</code>（逆序反向執行）的依據</td></tr>
+<tr><td>Executor：Quarantine</td><td><code>remove</code> 時把檔案搬進隔離區；負責還原；清除只由 CLI 觸發，且只能刪除隔離區底下的路徑</td></tr>
+<tr><td>Executor → 索引</td><td>直接改寫索引而不重新掃描：搬移沿用原 entry id、整棵子樹改寫路徑，歷史記為 moved（executor）。檔案系統寫入集中在 <code>executor/fsops.py</code>，是專案中唯一會改動被管理目錄的模組</td></tr>
+<tr><td>Runner</td><td>管理 run 的生命週期：鎖、根目錄檢查、統計、收尾</td></tr>
+<tr><td>Walker</td><td>Posix 與 Windows 各一種實作，處理長路徑、深度、symlink 與 junction</td></tr>
+<tr><td>Rules</td><td>include / exclude / 敏感檔規則（wcmatch）與雲端佔位檔偵測</td></tr>
+<tr><td>Reconciler</td><td>增量比對，判定新增、修改、只改 metadata、未變、刪除候選，並負責移動配對</td></tr>
+<tr><td>SafetyValve</td><td>擋下異常的大量刪除</td></tr>
+<tr><td>Extractor Pipeline</td><td>依序執行 plugin（mime、hash、text、image、pdf、office；第三方以 entry point <code>fileatlas.extractors</code> 註冊）；BoundedReader 統一以唯讀方式開檔並限制讀取量，plugin 不自行開檔、只能寫回白名單欄位；Windows 開檔不妨礙使用者改名或刪除。以 <code>extract_sig</code>（版本＋選項簽章）判斷是否需要重新擷取，沒變的檔案不重讀</td></tr>
+</table></div></div>
+
+<div class="layer st"><h3>儲存層：Repository 介面，後端可替換</h3>
+<div class="wrap"><table>
+<tr><th>部件</th><th>職責</th></tr>
+<tr><td>Repository 介面</td><td>各資料表的存取介面，加上 SearchBackend（search / aggregate）</td></tr>
+<tr><td>SQLite adapter</td><td>預設後端。WAL、FTS5、檔案鎖；資料庫放在使用者資料目錄</td></tr>
+<tr><td>PostgreSQL adapter</td><td>進階後端。GIN、依月分割、LISTEN/NOTIFY 等優化只放在這一層</td></tr>
+<tr><td>Search adapter</td><td>M6 選配，Elasticsearch / OpenSearch</td></tr>
+</table></div></div>
+
+<h2 id="data">六、資料表</h2>
+<div class="wrap"><table>
+<tr><th>表</th><th>用途</th></tr>
+<tr><td>scan_targets</td><td>掃描目標，由 YAML 同步而來</td></tr>
+<tr><td>scan_runs</td><td>每次掃描：狀態（queued / running / succeeded / failed / suspicious / skipped）與各類計數</td></tr>
+<tr><td>scan_pending_deletions</td><td>被安全閥擋下、等待 <code>runs approve</code> 的刪除候選</td></tr>
+<tr><td>scan_errors</td><td>單檔或單目錄的錯誤（權限、編碼、消失、I/O、路徑過長、extractor）</td></tr>
+<tr><td>entries</td><td>目前狀態的檔案與資料夾，含 parent 關係、hash、旗標，以及目錄的 subtree 彙總</td></tr>
+<tr><td>entry_tags</td><td>標籤（規則產生；M6 再加 LLM 產生）——尚未建立，延後實作</td></tr>
+<tr><td>entry_history</td><td>新增、修改、刪除、移動、只改 metadata、移入隔離區、還原的歷史，附 plan_id，保留 365 天</td></tr>
+<tr><td>features</td><td>各 extractor 的輸出（JSON），附 extractor 版本</td></tr>
+<tr><td>plans</td><td>變更計畫：提交時的模式、標題、理由、狀態（suggested / pending_approval / approved / rejected / executing / succeeded / failed / partially_done / undone）</td></tr>
+<tr><td>plan_ops</td><td>計畫中的每個操作：op、來源、目的地或改名樣板、前置條件、執行狀態</td></tr>
+<tr><td>quarantine_items</td><td>隔離中的檔案：原路徑、隔離路徑、到期日、還原或清除時間</td></tr>
+<tr><td>api_keys</td><td>key 的 hash、可存取的 target、操作模式、顯示模式、是否可觸發掃描、撤銷時間</td></tr>
+<tr><td>audit_log</td><td>呼叫者、tool、參數、回傳筆數、token、耗時、狀態</td></tr>
+</table></div>
+<p class="small">路徑一律存相對於 target 根目錄的相對路徑（以 <code>/</code> 分隔、NFC 正規化）；時間一律存 UTC。檔案移動時沿用原本的 entry id，所以特徵與歷史都能延續。</p>
+
+<h2 id="scan">七、掃描流程</h2>
+<figure>
+  <img src="images/scan-flow.svg" alt="掃描流程圖">
+  <figcaption>一次 scan run 的完整流程（draw.io 第 2 頁）</figcaption>
+</figure>
+<ol class="steps">
+  <li>由 cron 觸發，或輪詢到 queued run</li>
+  <li>取得 target 鎖；已有 run 在進行時記為 skipped</li>
+  <li>檢查根目錄是否存在且非空；失敗時 run 記為 failed，<strong>不做任何刪除</strong></li>
+  <li>逐目錄 scandir；列舉失敗時記錄錯誤，並把該子樹標為 unknown</li>
+  <li>套用規則：exclude、敏感檔、雲端佔位檔、深度、symlink</li>
+  <li>和 DB 中同一目錄的子項比對
+    <ul><li>新路徑：新增</li><li>size 或 mtime 不同：修改</li><li>只有權限或屬性改變：只改 metadata</li><li>完全相同：不寫 DB</li><li>DB 有、磁碟上沒有：列為刪除候選</li></ul></li>
+  <li>新增與修改的檔案送進 Extractor Pipeline；敏感檔與雲端檔只記 metadata</li>
+  <li>批次寫入；掃描當下正在被修改的檔案，下一輪強制重新檢查</li>
+  <li>移動配對（在安全閥之前，所以整理資料夾不會被誤判成大量刪除）：inode 必須搭配內容證據 → size＋hash 一對一 → 新目錄 80% 檔案來自同一個舊目錄 → 跟著已配對的父目錄；有疑義時不猜。配對成功就沿用原本的 entry id 與特徵</li>
+  <li>安全閥：剔除 unknown 子樹下的刪除候選；超過門檻就把 run 標為 suspicious，等人工 approve</li>
+  <li>套用刪除並寫入歷史，由下而上更新目錄彙總，run 標為 succeeded</li>
+</ol>
+
+<h2 id="query">八、查詢流程</h2>
+<figure>
+  <img src="images/query-flow.svg" alt="查詢流程圖">
+  <figcaption>REST / MCP 查詢流程（draw.io 第 3 頁）</figcaption>
+</figure>
+<ol class="steps">
+  <li>Agent 呼叫 MCP tool 或 REST endpoint</li>
+  <li>驗證 API key：無效時回 401</li>
+  <li>檢查 target 是否在允許清單內：不在時回 403；以 key 與 target 上限計算生效模式</li>
+  <li>masked 模式下：用檔名字串搜尋回 400；否則把假名解析回 entry id</li>
+  <li>透過 Repository 唯讀查詢</li>
+  <li>masked 模式下：名稱換成假名，移除標題、作者、摘要、路徑標籤</li>
+  <li>ResponseShaper 分頁、摘要化、截斷，並估算 token</li>
+  <li>寫入 audit_log（被拒絕的請求也寫），回傳結果並附上生效模式</li>
+</ol>
+
+<h2 id="plan">九、變更計畫流程（Plan）</h2>
+<figure>
+  <img src="images/plan-flow.svg" alt="變更計畫流程圖">
+  <figcaption>從 agent 提交 Plan 到執行或匯出腳本（draw.io 第 4 頁）</figcaption>
+</figure>
+<ol class="steps">
+  <li>Agent 呼叫 <code>propose_plan</code>：操作清單（以 entry id 或假名指定）、標題、理由</li>
+  <li>PlanService 驗證：有任何操作超出模式、對象是敏感檔、有衝突或越出 target，就<strong>整份拒絕</strong>；操作數上限預設 1000</li>
+  <li>把假名與樣板解析成真實路徑，並以目前索引記錄前置條件（size、mtime、hash）</li>
+  <li>依生效模式分流
+    <ul><li><b>observe</b>：狀態設為 suggested（建議）。使用者執行 <code>plan export</code> 產生 ps1 或 sh 腳本，自行檢查後執行；腳本每一步都先確認來源未變更、目的地不存在，不符就停止</li>
+    <li><b>organize / full</b>：含 remove 或 target 未開自動核准時，狀態設為 pending_approval，否則直接 approved</li></ul></li>
+  <li>人工在 CLI 執行 <code>plan show</code>，看真實路徑並與目前索引比對，再決定 <code>plan approve</code> 或 <code>plan reject</code></li>
+  <li>Scheduler 取得 target 鎖，交給 Executor</li>
+  <li>Executor 逐一執行：重新檢查前置條件 → 執行 → 記錄；remove 改為移入隔離區；遇到失敗就停止</li>
+  <li>每一步完成即直接更新索引：搬移沿用原本的 entry id 並記為 executor，移除記為 quarantined</li>
+  <li>狀態設為 succeeded，agent 用 <code>get_plan</code> 查看結果；必要時人工執行 <code>plan undo</code></li>
+</ol>
+
+<h2 id="ops">十、管理流程</h2>
+<div class="grid">
+  <div class="card"><b>手動觸發掃描</b><span class="k">can_trigger_scan</span><br><code>fileatlas scan &lt;target&gt;</code>、<code>POST /targets/{name}/scan</code> 或 MCP <code>trigger_scan</code>，寫入 DB 佇列，由 Scheduler 接手。拆分部署時，各服務只透過 DB 溝通</div>
+  <div class="card"><b>放行 suspicious run</b><span class="k">CLI</span><br><code>runs show &lt;id&gt;</code> 先看摘要，確認後用 <code>runs approve &lt;id&gt;</code> 套用刪除，或用 <code>runs reject &lt;id&gt;</code> 丟棄</div>
+  <div class="card"><b>隔離區</b><span class="k">CLI</span><br><code>quarantine list</code> 查看、<code>restore &lt;id&gt;</code> 還原（原路徑已有檔案時中止）、<code>purge [--expired]</code> 真正刪除。這是唯一會真正刪除檔案的動作；到期的項目不會自動刪除</div>
+  <div class="card"><b>發行 API key</b><span class="k">CLI</span><br><code>apikey create --name n --targets a,b --mode observe --display masked [--can-trigger-scan]</code>，明文只顯示一次；超過 target 上限時會警告，實際會被降級</div>
+  <div class="card"><b>啟動</b><span class="k">serve</span><br>載入設定 → 檢查 migration 版本（不自動升級）→ 同步 YAML 中的掃描目標（已移除的只停用）→ 確認 mask_secret → 依 <code>--only</code> 啟動元件</div>
+</div>
+
+<div class="callout warn"><strong>Executor 的已知限制：</strong>POSIX 的 rename 會覆寫既有檔案，執行前一刻雖會檢查目的地，仍有極短的競態窗口；不支援跨磁碟搬移；undo 不刪除 mkdir 建立的資料夾（真正刪除只能透過 <code>quarantine purge</code>）。</div>
+
+<h2 id="milestones">十一、里程碑</h2>
+<div class="wrap"><table>
+<tr><th>里程碑</th><th>範圍</th></tr>
+<tr><td>M1</td><td>骨架、設定、核心 schema（SQLite＋PG）、migration、Walker（Win / Posix）、基本 metadata、增量判斷、安全閥</td></tr>
+<tr><td>M2</td><td>Extractor plugin 架構與 MVP 特徵、變更歷史、移動偵測</td></tr>
+<tr><td>M3</td><td>Service 層、REST、MCP（stdio＋HTTP）、Auth、Masking、Audit、ResponseShaper</td></tr>
+<tr><td>M4</td><td>Plan（observe）：propose_plan、驗證、樣板解析、CLI 核准流程、腳本匯出</td></tr>
+<tr><td>M5</td><td>Executor（organize / full）：Validator、Journal、直接更新索引、undo、隔離區；Worker 與 serve（REST、/mcp、/healthz、/metrics 共用一個埠）、Prometheus metrics、Docker / Swarm（選用，未實測）、三平台整合測試</td></tr>
+<tr><td>M6</td><td>Elasticsearch adapter、LLM 摘要與標籤、embedding</td></tr>
+<tr><td>Roadmap</td><td>macOS、單一執行檔、內嵌 PG 啟動器、事件驅動掃描</td></tr>
+</table></div>
+
+<div class="callout warn"><strong>維護規則：</strong>修改架構時，<code>architecture.md</code>、<code>architecture.html</code>、<code>architecture.drawio</code> 三者必須同步；兩者不一致時，以 md 為準。</div>
+
+</main>
+</body>
+</html>

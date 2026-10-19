@@ -1,0 +1,12 @@
+# BuildKit 會讀取與 Dockerfile 同名的 .dockerignore
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.claude
+.env
+*.db
+docs
+tests
+examples
+scripts
+DEVLOG.md

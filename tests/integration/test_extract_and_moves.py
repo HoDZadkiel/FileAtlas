@@ -1,0 +1,202 @@
+"""M2 整合測試：特徵擷取接入掃描流程、移動偵測。"""
+
+from __future__ import annotations
+
+import dataclasses
+import os
+import shutil
+
+from sqlalchemy import select
+
+from fileatlas.store.models import EntryHistory, Feature
+from fileatlas.surveyor import runner as runner_mod
+from tests.conftest import write_file
+
+
+def features(atlas, rel: str) -> dict[str, Feature]:
+    e = atlas.entry(rel)
+    with atlas.sf() as s:
+        return {f.extractor: f for f in s.scalars(select(Feature).where(Feature.entry_id == e.id))}
+
+
+def history(atlas, run_id: int) -> list[EntryHistory]:
+    with atlas.sf() as s:
+        return list(s.scalars(select(EntryHistory).where(EntryHistory.run_id == run_id)))
+
+
+def count_jobs(monkeypatch) -> list:
+    calls = []
+    real = runner_mod.run_job
+
+    def spy(job, extractors, opts):
+        calls.append(job.meta.rel_path)
+        return real(job, extractors, opts)
+
+    monkeypatch.setattr(runner_mod, "run_job", spy)
+    return calls
+
+
+# ---- 擷取 -----------------------------------------------------------------
+
+
+def test_scan_records_hash_mime_and_features(tree, make_atlas):
+    atlas = make_atlas(tree)
+    atlas.scan()
+    a = atlas.entry("docs/a.txt")
+    assert a.hash_xx and a.mime == "text/plain" and a.extract_sig
+    assert features(atlas, "docs/a.txt")["text"].data["line_count"] == 0  # "hello" 沒有換行
+    assert set(features(atlas, "docs/a.txt")) == {"mime", "hash", "text"}
+
+
+def test_sensitive_file_gets_no_content_features(tree, make_atlas):
+    atlas = make_atlas(tree)
+    atlas.scan()
+    env = atlas.entry(".env")
+    assert env.hash_xx is None and env.extract_sig is None
+    assert features(atlas, ".env") == {}
+
+
+def test_file_becoming_sensitive_has_its_features_purged(tree, make_atlas):
+    atlas = make_atlas(tree)
+    atlas.scan()
+    assert atlas.entry("readme.txt").hash_xx
+    atlas.reconfigure(sensitive=["readme.txt"])
+    atlas.scan()
+    assert atlas.entry("readme.txt").hash_xx is None
+    assert features(atlas, "readme.txt") == {}
+
+
+def test_unchanged_files_are_not_reread(tree, make_atlas, monkeypatch):
+    atlas = make_atlas(tree)
+    atlas.scan()
+    jobs = count_jobs(monkeypatch)
+    atlas.scan()
+    assert jobs == []  # 增量掃描的重點：沒變的檔案不重讀
+
+
+def test_changing_extract_options_reextracts_existing_files(tree, make_atlas, monkeypatch):
+    atlas = make_atlas(tree)
+    atlas.scan()
+    atlas.reconfigure(text_snippet=True)
+    jobs = count_jobs(monkeypatch)
+    atlas.scan()
+    assert "docs/a.txt" in jobs
+    assert features(atlas, "docs/a.txt")["text"].data["snippet"] == "hello"
+
+
+def test_cloud_placeholder_is_never_read(tree, make_atlas, monkeypatch):
+    real = runner_mod.list_dir
+
+    def as_placeholder(os_dir, follow=False):
+        entries, errs = real(os_dir, follow)
+        return [dataclasses.replace(e, is_placeholder=e.name == "p1.jpg") for e in entries], errs
+
+    monkeypatch.setattr(runner_mod, "list_dir", as_placeholder)
+    jobs = count_jobs(monkeypatch)
+    atlas = make_atlas(tree)
+    atlas.scan()
+    assert "photos/p1.jpg" not in jobs  # 讀內容會觸發雲端下載
+    p1 = atlas.entry("photos/p1.jpg")
+    assert p1.is_placeholder and p1.hash_xx is None and p1.mime == "image/jpeg"  # 只有副檔名推定
+
+
+def test_modified_history_records_old_and_new_hash(tree, make_atlas):
+    atlas = make_atlas(tree)
+    atlas.scan()
+    old_hash = atlas.entry("docs/a.txt").hash_xx
+    write_file(tree / "docs" / "a.txt", "changed!", mtime_ns=1_700_000_000 * 10**9)
+    run = atlas.scan()
+    (h,) = [h for h in history(atlas, run.id) if h.change_type == "modified"]
+    assert h.old_hash == old_hash and h.new_hash == atlas.entry("docs/a.txt").hash_xx != old_hash
+
+
+def test_failed_open_clears_stale_features_and_next_scan_recovers(tree, make_atlas, monkeypatch):
+    # 回歸測試：開檔失敗後舊 features 若殘留，下次擷取會撞主鍵
+    atlas = make_atlas(tree)
+    atlas.scan()
+    write_file(tree / "docs" / "a.txt", "changed", mtime_ns=1_700_000_000 * 10**9)
+    real = runner_mod.run_job
+
+    def locked(job, extractors, opts):
+        if job.meta.rel_path == "docs/a.txt":
+            return dataclasses.replace(real(job, [], opts), open_error=("permission", "locked"), features=[])
+        return real(job, extractors, opts)
+
+    monkeypatch.setattr(runner_mod, "run_job", locked)
+    run = atlas.scan()
+    assert run.errors == 1
+    assert atlas.entry("docs/a.txt").hash_xx is None and features(atlas, "docs/a.txt") == {}
+    monkeypatch.setattr(runner_mod, "run_job", real)
+    atlas.scan()  # 檔案可讀了，應能重新擷取而不出錯
+    assert atlas.entry("docs/a.txt").hash_xx and "text" in features(atlas, "docs/a.txt")
+
+
+# ---- 移動偵測 -------------------------------------------------------------
+
+
+def test_rename_keeps_entry_id_and_features(tree, make_atlas):
+    atlas = make_atlas(tree)
+    atlas.scan()
+    before = atlas.entry("docs/a.txt")
+    os.rename(tree / "docs" / "a.txt", tree / "docs" / "renamed.txt")
+    run = atlas.scan()
+    after = atlas.entry("docs/renamed.txt")
+    assert after.id == before.id and after.first_seen_run_id == before.first_seen_run_id
+    assert (run.moved, run.added, run.deleted) == (1, 0, 0)
+    assert "hash" in features(atlas, "docs/renamed.txt")
+    (h,) = history(atlas, run.id)
+    assert (h.change_type, h.old_rel_path, h.new_rel_path) == ("moved", "docs/a.txt", "docs/renamed.txt")
+
+
+def test_directory_move_is_one_logical_move(tree, make_atlas):
+    atlas = make_atlas(tree)
+    atlas.scan()
+    docs_id = atlas.entry("docs").id
+    c_id = atlas.entry("docs/deep/c.txt").id
+    (tree / "archive").mkdir()
+    shutil.move(str(tree / "docs"), str(tree / "archive" / "docs2024"))
+    run = atlas.scan()
+    assert run.deleted == 0 and run.added == 1  # 只有 archive 是新的
+    assert atlas.entry("archive/docs2024").id == docs_id
+    assert atlas.entry("archive/docs2024/deep/c.txt").id == c_id
+    moved = {h.new_rel_path: h for h in history(atlas, run.id) if h.change_type == "moved"}
+    assert moved["archive/docs2024"].via_parent_move is False
+    assert moved["archive/docs2024/deep/c.txt"].via_parent_move is True
+    # 彙總跟著搬過去
+    assert atlas.entry("archive").subtree_files == 3
+
+
+def test_reorganizing_most_files_is_not_mistaken_for_mass_deletion(tree, make_atlas):
+    # 把 80% 的內容搬進新資料夾：若沒有移動偵測，安全閥會把它當成大量刪除擋下來
+    atlas = make_atlas(tree)
+    atlas.scan()
+    (tree / "sorted").mkdir()
+    shutil.move(str(tree / "docs"), str(tree / "sorted" / "docs"))
+    shutil.move(str(tree / "photos"), str(tree / "sorted" / "photos"))
+    run = atlas.scan()
+    assert run.status == "succeeded"
+    assert run.deleted == 0 and run.moved == 8
+
+
+def test_move_detected_by_hash_when_inodes_are_unstable(tree, make_atlas):
+    atlas = make_atlas(tree, inode_stable=False)  # 例如 SMB 掛載沒有 serverino
+    atlas.scan()
+    before = atlas.entry("photos/p1.jpg").id
+    os.rename(tree / "photos" / "p1.jpg", tree / "p1-moved.jpg")
+    run = atlas.scan()
+    assert run.moved == 1 and atlas.entry("p1-moved.jpg").id == before
+    (h,) = [h for h in history(atlas, run.id) if h.change_type == "moved"]
+    assert h.move_method == "hash"
+
+
+def test_sensitive_file_moves_with_its_folder(tmp_path, make_atlas):
+    root = tmp_path / "r"
+    write_file(root / "cfg" / "app.yaml", "a: 1")
+    write_file(root / "cfg" / ".env", "SECRET=1")
+    atlas = make_atlas(root)
+    atlas.scan()
+    env_id = atlas.entry("cfg/.env").id
+    os.rename(root / "cfg", root / "config")
+    run = atlas.scan()
+    assert atlas.entry("config/.env").id == env_id  # 沒有 hash，靠父資料夾一起認出
+    assert run.deleted == 0

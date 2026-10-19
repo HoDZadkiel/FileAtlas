@@ -1,0 +1,567 @@
+"""一次 scan run 的編排：
+鎖 → 根目錄檢查 → 逐目錄比對寫入（新增 / 修改的檔案送執行緒池擷取特徵）
+→ 移動配對 → 安全閥 → 套用刪除 → 重算彙總。
+"""
+
+from __future__ import annotations
+
+import os
+import time
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from datetime import timedelta
+from pathlib import Path
+
+from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy.orm import Session, sessionmaker
+
+from fileatlas.config import Settings, TargetConfig
+from fileatlas.extractors.base import ExtractOptions, FileMeta
+from fileatlas.extractors.pipeline import Job, run_job
+from fileatlas.extractors.plugins.mime import guess_by_extension
+from fileatlas.extractors.registry import load_extractors, signature
+from fileatlas.platform.fs import FsEntry, classify_os_error, list_dir, to_os_path
+from fileatlas.platform.names import split_ext
+from fileatlas.store.models import (
+    Entry,
+    EntryHistory,
+    Feature,
+    Plan,
+    ScanError,
+    ScanPendingDeletion,
+    ScanRun,
+    ScanTarget,
+    utcnow,
+)
+from fileatlas.surveyor.moves import Match, Rec, match_moves
+from fileatlas.surveyor.reconcile import Known, Observed, diff_dir
+from fileatlas.surveyor.rules import Rules
+from fileatlas.surveyor.safety import drop_unknown, is_suspicious
+
+# 超過這個時間仍為 running 的 run 視為行程已中斷，標記為 failed 以釋放鎖
+STALE_RUN_AFTER = timedelta(hours=24)
+DELETE_CHUNK = 500
+
+
+class ScanAborted(Exception):
+    """根目錄異常等情況，整個 run 標為 failed，且不做任何刪除。"""
+
+
+@dataclass(slots=True)
+class _Dir:
+    id: int
+    rel_path: str
+    os_path: str
+    depth: int
+
+
+def _known(e: Entry) -> Known:
+    return Known(
+        id=e.id,
+        name=e.name,
+        kind=e.kind,
+        size=e.size,
+        mtime_ns=e.mtime_ns,
+        mode=e.mode,
+        uid=e.uid,
+        gid=e.gid,
+        win_attrs=e.win_attrs,
+        is_sensitive=e.is_sensitive,
+        is_placeholder=e.is_placeholder,
+        needs_recheck=e.needs_recheck,
+    )
+
+
+def _fs_values(fe: FsEntry) -> dict:
+    return {
+        "kind": fe.kind,
+        "name": fe.name,
+        "name_raw": fe.name_raw,
+        "name_encoding_ok": fe.name_encoding_ok,
+        "ext": split_ext(fe.name) if fe.kind == "file" else "",
+        "size": fe.size,
+        "mtime_ns": fe.mtime_ns,
+        "ctime_ns": fe.ctime_ns,
+        "birthtime_ns": fe.birthtime_ns,
+        "inode": fe.inode,
+        "device": fe.device,
+        "uid": fe.uid,
+        "gid": fe.gid,
+        "owner": fe.owner,
+        "mode": fe.mode,
+        "win_attrs": fe.win_attrs,
+        "is_placeholder": fe.is_placeholder,
+    }
+
+
+class ScanRunner:
+    def __init__(self, sf: sessionmaker[Session], settings: Settings) -> None:
+        self._sf = sf
+        self._settings = settings
+
+    # ---- 公開入口 -------------------------------------------------------
+
+    def run(self, target_name: str, trigger: str = "manual", queued_run_id: int | None = None) -> int:
+        """執行一次完整掃描，回傳 run id。queued_run_id 指定時接手那筆排隊中的 run。"""
+        cfg = self._settings.target(target_name)
+        with self._sf() as s:
+            target = s.scalar(select(ScanTarget).where(ScanTarget.name == target_name))
+            if target is None:
+                raise KeyError(f"target {target_name} 尚未同步進 DB，請先執行 fileatlas targets sync")
+            if not target.enabled:
+                raise ValueError(f"target {target_name} 已停用")
+            run = self._start_run(s, target, trigger, queued_run_id)
+            if run.status == "skipped":
+                return run.id
+            try:
+                _Scan(s, self._settings, cfg, target, run).execute()
+            except Exception as exc:
+                s.rollback()
+                run = s.get(ScanRun, run.id)
+                run.status = "failed"
+                run.finished_at = utcnow()
+                run.notes = f"{type(exc).__name__}: {exc}"
+                s.commit()
+                if not isinstance(exc, ScanAborted):
+                    raise
+            return run.id
+
+    # ---- 內部 ---------------------------------------------------------
+
+    def _start_run(self, s: Session, target: ScanTarget, trigger: str, queued_run_id: int | None) -> ScanRun:
+        now = utcnow()
+        active = s.scalars(
+            select(ScanRun).where(ScanRun.target_id == target.id, ScanRun.status == "running")
+        ).all()
+        blocking = None
+        for r in active:
+            started = r.started_at.replace(tzinfo=now.tzinfo) if r.started_at.tzinfo is None else r.started_at
+            if now - started > STALE_RUN_AFTER:
+                r.status = "failed"
+                r.finished_at = now
+                r.notes = "逾時未結束，視為中斷"
+            else:
+                blocking = f"run {r.id} 進行中"
+        executing = s.scalar(select(Plan.id).where(Plan.target_id == target.id, Plan.status == "executing"))
+        if executing is not None:
+            blocking = f"plan {executing} 執行中"  # Executor 正在改動檔案，此時掃描會看到半套狀態
+        if queued_run_id is not None:
+            run = s.get(ScanRun, queued_run_id)
+            run.started_at = now
+        else:
+            run = ScanRun(target_id=target.id, trigger=trigger, queued_at=now, started_at=now)
+            s.add(run)
+        if blocking is not None:
+            run.status = "skipped"
+            run.finished_at = now
+            run.notes = blocking
+        else:
+            run.status = "running"
+        s.commit()
+        return run
+
+
+class _Scan:
+    """單次掃描的狀態與步驟。"""
+
+    def __init__(self, s: Session, settings: Settings, cfg: TargetConfig, target: ScanTarget, run: ScanRun):
+        self.s = s
+        self.settings = settings
+        self.cfg = cfg
+        self.target = target
+        self.run = run
+        self.rules = Rules(cfg)
+        self.racy_cutoff_ns = time.time_ns() - int(settings.mtime_granularity_s * 1_000_000_000)
+        self.unknown: list[str] = []
+        self.candidates: dict[str, int] = {}  # rel_path -> entry id（最上層的刪除候選）
+        self.visited_dirs: set[tuple[str | None, str | None]] = set()
+        self.added_ids: list[int] = []
+        # 特徵擷取
+        self.extractors = load_extractors()
+        self.opts = ExtractOptions.from_target(cfg)
+        self.sig = signature(self.extractors, self.opts)
+        self.jobs: list[Job] = []
+        self.pending_hist: dict[int, EntryHistory] = {}  # 等擷取完補上 new_hash 的歷史紀錄
+        self.pool: ThreadPoolExecutor | None = None
+
+    # ---- 主流程 -------------------------------------------------------
+
+    def execute(self) -> None:
+        root = self._root_entry()
+        total_before = self.s.scalar(
+            select(func.count()).select_from(Entry).where(Entry.target_id == self.target.id, Entry.rel_path != "")
+        )
+        queue = deque([_Dir(root.id, "", to_os_path(str(Path(self.cfg.root))), 0)])
+        dirs_done = 0
+        with ThreadPoolExecutor(max_workers=self.settings.extract_workers, thread_name_prefix="extract") as pool:
+            self.pool = pool
+            while queue:
+                d = queue.popleft()
+                queue.extend(self._process_dir(d))
+                if len(self.jobs) >= self.settings.extract_batch:
+                    self._flush_jobs()
+                dirs_done += 1
+                if dirs_done % self.settings.batch_dirs == 0:
+                    self._flush_jobs()
+                    self.s.commit()
+            self._flush_jobs()
+        self._finalize(total_before)
+
+    def _root_entry(self) -> Entry:
+        root = self.s.scalar(select(Entry).where(Entry.target_id == self.target.id, Entry.rel_path == ""))
+        if root is None:
+            root = Entry(
+                target_id=self.target.id, parent_id=None, kind="dir", rel_path="", name="",
+                depth=0, mtime_ns=0, first_seen_run_id=self.run.id, last_changed_run_id=self.run.id,
+            )
+            self.s.add(root)
+            self.s.flush()
+        return root
+
+    def _process_dir(self, d: _Dir) -> list[_Dir]:
+        try:
+            fs_list, errs = list_dir(d.os_path, self.cfg.follow_symlinks)
+        except OSError as exc:
+            if d.rel_path == "":
+                raise ScanAborted(f"根目錄無法列舉：{exc}") from exc
+            self._error(d.rel_path, classify_os_error(exc), str(exc))
+            self.unknown.append(d.rel_path)
+            return []
+        if d.rel_path == "":
+            if not fs_list and not errs:
+                raise ScanAborted("根目錄為空，疑似掛載點消失；本次不做任何刪除")
+            self.s.get(Entry, d.id).mtime_ns = os.stat(d.os_path).st_mtime_ns
+
+        for e in errs:
+            rel = self._child_rel(d.rel_path, e.os_name)
+            if e.error_type == "vanished":
+                self.run.vanished += 1
+            else:
+                self._error(rel, e.error_type, e.message)
+                # 看不到的項目不能當成被刪除
+                self.unknown.append(rel)
+
+        observed = []
+        for fe in fs_list:
+            rel = self._child_rel(d.rel_path, fe.name)
+            verdict = self.rules.evaluate(rel, fe.kind)
+            if not verdict.excluded:
+                observed.append(Observed(fe, rel, verdict.sensitive))
+        rows = {
+            e.name: e
+            for e in self.s.scalars(select(Entry).where(Entry.target_id == self.target.id, Entry.parent_id == d.id))
+        }
+        diff = diff_dir(observed, {n: _known(e) for n, e in rows.items()})
+        self.run.scanned += len(observed)
+
+        current: dict[str, tuple[Entry, Observed]] = {}
+        for o in diff.collisions:
+            self._error(o.rel_path, "encoding", f"名稱正規化後與同目錄其他項目相同：{o.fs.os_name!r}")
+        if diff.replaced:
+            self._delete_subtrees([rows[k.name].rel_path for k, _ in diff.replaced])
+        new_entries = [(self._add(d, o), o) for o in diff.added + [o for _, o in diff.replaced]]
+        self.s.flush()  # 同一目錄的新增項目一次 flush 取得 id
+        for e, o in new_entries:
+            self._record_added(e)
+            current[o.fs.name] = (e, o)
+        for k, o in diff.modified:
+            self._update(rows[k.name], o, "modified")
+        for k, o in diff.meta_changed:
+            self._update(rows[k.name], o, "meta_changed")
+        for k, o in diff.touched:
+            rows[k.name].mtime_ns = o.fs.mtime_ns
+        for k, o in diff.modified + diff.meta_changed + diff.touched + diff.unchanged:
+            current[o.fs.name] = (rows[k.name], o)
+        for k in diff.missing:
+            self.candidates[rows[k.name].rel_path] = k.id
+        self.s.flush()
+
+        changed = {o.fs.name for o in diff.added} | {o.fs.name for _, o in diff.replaced + diff.modified}
+        for name, (entry, o) in current.items():
+            if entry.kind == "file":
+                self._plan_extraction(entry, os.path.join(d.os_path, o.fs.os_name), force=name in changed)
+
+        children: list[_Dir] = []
+        for entry, o in current.values():
+            if entry.kind != "dir":
+                continue
+            child = _Dir(entry.id, o.rel_path, os.path.join(d.os_path, o.fs.os_name), d.depth + 1)
+            if self.cfg.max_depth is not None and child.depth >= self.cfg.max_depth:
+                # 不展開的資料夾，其底下既有的紀錄已超出範圍，列為刪除候選
+                for sub in self.s.scalars(select(Entry).where(Entry.parent_id == entry.id)):
+                    self.candidates[sub.rel_path] = sub.id
+                continue
+            if self.cfg.follow_symlinks:
+                key = (o.fs.device, o.fs.inode)
+                if o.fs.inode and key in self.visited_dirs:
+                    self._error(o.rel_path, "io", "偵測到目錄迴圈，略過")
+                    continue
+                self.visited_dirs.add(key)
+            children.append(child)
+        return children
+
+    # ---- 寫入 ---------------------------------------------------------
+
+    @staticmethod
+    def _child_rel(parent_rel: str, name: str) -> str:
+        return f"{parent_rel}/{name}" if parent_rel else name
+
+    def _racy(self, fe: FsEntry) -> bool:
+        return fe.kind == "file" and fe.mtime_ns >= self.racy_cutoff_ns
+
+    def _add(self, d: _Dir, o: Observed) -> Entry:
+        e = Entry(
+            target_id=self.target.id,
+            parent_id=d.id,
+            rel_path=o.rel_path,
+            depth=d.depth + 1,
+            is_sensitive=o.sensitive,
+            needs_recheck=self._racy(o.fs),
+            first_seen_run_id=self.run.id,
+            last_changed_run_id=self.run.id,
+            **_fs_values(o.fs),
+        )
+        if e.kind == "file":
+            e.mime = guess_by_extension(e.name)  # 先以副檔名推定；可讀內容的檔案稍後由 mime extractor 覆寫
+        self.s.add(e)
+        return e
+
+    def _record_added(self, e: Entry) -> None:
+        h = self._history(e.id, "added", e.kind, new_path=e.rel_path, new_size=e.size, new_mtime=e.mtime_ns)
+        self.pending_hist[e.id] = h
+        self.added_ids.append(e.id)
+        self.run.added += 1
+
+    def _update(self, e: Entry, o: Observed, change: str) -> None:
+        old_size, old_mtime, old_hash = e.size, e.mtime_ns, e.hash_xx
+        for k, v in _fs_values(o.fs).items():
+            setattr(e, k, v)
+        e.is_sensitive = o.sensitive
+        e.needs_recheck = self._racy(o.fs)
+        if change == "modified" and old_size == e.size and old_mtime == e.mtime_ns:
+            # 只是上一輪的 needs_recheck 複查，實際沒變（M2 起會以 hash 再確認）
+            return
+        e.last_changed_run_id = self.run.id
+        h = self._history(
+            e.id, change, e.kind, old_path=e.rel_path, new_path=e.rel_path,
+            old_size=old_size, new_size=e.size, old_mtime=old_mtime, new_mtime=e.mtime_ns,
+            old_hash=old_hash, new_hash=old_hash if change == "meta_changed" else None,
+        )
+        if change == "modified":
+            self.pending_hist[e.id] = h
+            self.run.modified += 1
+        else:
+            self.run.meta_changed += 1
+
+    def _history(self, entry_id: int, change: str, kind: str, *, old_path=None, new_path=None,
+                 old_size=None, new_size=None, old_mtime=None, new_mtime=None,
+                 old_hash=None, new_hash=None) -> EntryHistory:
+        h = EntryHistory(
+            entry_id=entry_id, target_id=self.target.id, run_id=self.run.id, change_type=change, kind=kind,
+            old_rel_path=old_path, new_rel_path=new_path, old_size=old_size, new_size=new_size,
+            old_mtime_ns=old_mtime, new_mtime_ns=new_mtime, old_hash=old_hash, new_hash=new_hash,
+        )
+        self.s.add(h)
+        return h
+
+    # ---- 特徵擷取 -----------------------------------------------------
+
+    def _plan_extraction(self, e: Entry, os_path: str, force: bool) -> None:
+        if e.is_sensitive:
+            # 敏感檔不保留任何內容特徵；若之前（規則變更前）擷取過，一併清除
+            if e.hash_xx or e.extract_sig:
+                self.s.execute(delete(Feature).where(Feature.entry_id == e.id))
+                e.hash_xx, e.hash_sha256, e.hash_partial, e.extract_sig = None, None, False, None
+                e.mime = guess_by_extension(e.name)
+            return
+        if e.is_placeholder:
+            return  # 讀內容會觸發雲端下載；保留檔案仍在本機時擷取的結果
+        if not force and e.extract_sig == self.sig:
+            return
+        meta = FileMeta(e.rel_path, e.name, e.ext, e.size)
+        self.jobs.append(Job(e.id, os_path, meta, e.mtime_ns))
+
+    def _flush_jobs(self) -> None:
+        if not self.jobs:
+            return
+        jobs, self.jobs = self.jobs, []
+        results = self.pool.map(lambda j: run_job(j, self.extractors, self.opts), jobs)
+        for res in results:  # 執行緒只做檔案 I/O；DB 寫入一律在主執行緒
+            e = self.s.get(Entry, res.entry_id)
+            if e is None:
+                continue
+            if res.open_error is not None:
+                error_type, msg = res.open_error
+                if error_type == "vanished":
+                    self.run.vanished += 1
+                else:
+                    self._error(e.rel_path, error_type, f"無法開檔擷取特徵：{msg}")
+                # 不變式：extract_sig 為 None 時沒有 features（舊特徵已不對應目前內容）
+                if e.extract_sig is not None:
+                    self.s.execute(delete(Feature).where(Feature.entry_id == e.id))
+                e.hash_xx, e.hash_sha256, e.hash_partial, e.extract_sig = None, None, False, None
+                continue
+            for k, v in res.fields.items():
+                setattr(e, k, v)
+            if e.extract_sig is not None:  # 擷取過才可能有舊 features；全新檔案省掉這次 DELETE
+                self.s.execute(delete(Feature).where(Feature.entry_id == e.id))
+            for f in res.features:
+                self.s.add(Feature(
+                    entry_id=e.id, extractor=f.extractor, extractor_version=f.version, data=f.data, error=f.error,
+                ))
+                if f.error:
+                    self._error(e.rel_path, "extractor", f"{f.extractor}: {f.error}")
+            e.extract_sig = self.sig
+            if res.unstable:
+                e.needs_recheck = True
+            h = self.pending_hist.pop(e.id, None)
+            if h is not None:
+                h.new_hash = e.hash_xx
+        self.s.flush()
+
+    def _error(self, rel_path: str, error_type: str, message: str) -> None:
+        self.s.add(ScanError(run_id=self.run.id, rel_path=rel_path, error_type=error_type, message=message))
+        self.run.errors += 1
+
+    def _delete_subtrees(self, rel_paths: list[str]) -> int:
+        return delete_subtrees(self.s, self.target.id, self.run.id, rel_paths)
+
+    # ---- 收尾 ---------------------------------------------------------
+
+    def _detect_moves(self, cands: list[str]) -> None:
+        """把「消失」與「新出現」配對成搬移：沿用舊的 entry id，新列併入舊列。"""
+        if not cands or not self.added_ids:
+            return
+        self.s.flush()
+        cols = (Entry.id, Entry.rel_path, Entry.name, Entry.kind, Entry.size, Entry.mtime_ns,
+                Entry.hash_xx, Entry.device, Entry.inode)
+        deleted = [Rec(*r) for rel in cands
+                   for r in self.s.execute(select(*cols).where(_subtree_filter(self.target.id, rel)))]
+        added = [Rec(*r) for i in range(0, len(self.added_ids), DELETE_CHUNK)
+                 for r in self.s.execute(select(*cols).where(Entry.id.in_(self.added_ids[i : i + DELETE_CHUNK])))]
+        matches = match_moves(deleted, added, self.target.inode_stable)
+        if not matches:
+            return
+        old_by_id = {r.id: r for r in deleted}
+        new_by_id = {r.id: r for r in added}
+        # 由淺到深：父資料夾先併入，子項的 parent_id 才會指到沿用的舊 id
+        for m in sorted(matches, key=lambda m: new_by_id[m.new_id].rel_path.count("/")):
+            self._apply_move(m, old_by_id[m.old_id], new_by_id[m.new_id])
+        n = len(matches)
+        self.s.expire_all()  # 上面用 core 語句改了 entries，ORM 快取已過時
+        self.run.moved += n
+        self.run.added -= n
+
+    def _apply_move(self, m: Match, old: Rec, new: Rec) -> None:
+        t = Entry.__table__
+        new_row = self.s.execute(select(t).where(t.c.id == new.id)).mappings().one()
+        self.s.execute(update(t).where(t.c.parent_id == new.id).values(parent_id=old.id))
+        self.s.execute(delete(Feature).where(Feature.entry_id == old.id))
+        self.s.execute(update(Feature).where(Feature.entry_id == new.id).values(entry_id=old.id))
+        self.s.execute(delete(EntryHistory).where(EntryHistory.entry_id == new.id, EntryHistory.run_id == self.run.id))
+        self.s.execute(delete(t).where(t.c.id == new.id))
+        values = {k: v for k, v in new_row.items() if k not in ("id", "first_seen_run_id")}
+        values["last_changed_run_id"] = self.run.id
+        self.s.execute(update(t).where(t.c.id == old.id).values(**values))
+        common = dict(entry_id=old.id, target_id=self.target.id, run_id=self.run.id, kind=new.kind,
+                      old_rel_path=old.rel_path, new_rel_path=new.rel_path, old_size=old.size, new_size=new.size,
+                      old_mtime_ns=old.mtime_ns, new_mtime_ns=new.mtime_ns, old_hash=old.hash_xx, new_hash=new.hash_xx)
+        self.s.execute(insert(EntryHistory).values(
+            change_type="moved", move_method=m.method, via_parent_move=m.via_parent_move, changed_at=utcnow(), **common,
+        ))
+        if new.kind == "file" and (old.size != new.size or (old.hash_xx and new.hash_xx and old.hash_xx != new.hash_xx)):
+            self.s.execute(insert(EntryHistory).values(
+                change_type="modified", via_parent_move=False, changed_at=utcnow(), **common,
+            ))
+
+    def _finalize(self, total_before: int) -> None:
+        cands = drop_unknown(sorted(self.candidates), self.unknown)
+        self._detect_moves(cands)
+        deleted_total = count_subtrees(self.s, self.target.id, cands)
+        if is_suspicious(deleted_total, total_before, self.cfg.delete_threshold):
+            for rel in cands:
+                self.s.add(ScanPendingDeletion(run_id=self.run.id, entry_id=self.candidates[rel], rel_path=rel))
+            self.run.pending_deletions = deleted_total
+            self.run.status = "suspicious"
+            self.run.notes = (
+                f"刪除 {deleted_total} / {total_before} 筆，超過門檻 {self.cfg.delete_threshold:.0%}；"
+                f"確認後執行 fileatlas runs approve {self.run.id}"
+            )
+        else:
+            self.run.deleted = self._delete_subtrees(cands)
+            self.run.status = "succeeded"
+        recompute_aggregates(self.s, self.target.id)
+        self.run.finished_at = utcnow()
+        self.s.commit()
+
+
+
+# ---- 可重用的 DB 操作（runs approve 也會用到） ---------------------------
+
+
+def _subtree_filter(target_id: int, rel: str):
+    return (Entry.target_id == target_id) & (
+        (Entry.rel_path == rel) | Entry.rel_path.startswith(rel + "/", autoescape=True)
+    )
+
+
+def count_subtrees(s: Session, target_id: int, rel_paths: list[str]) -> int:
+    total = 0
+    for rel in rel_paths:
+        total += s.scalar(select(func.count()).select_from(Entry).where(_subtree_filter(target_id, rel)))
+    return total
+
+
+def delete_subtrees(s: Session, target_id: int, run_id: int | None, rel_paths: list[str],
+                    change_type: str = "deleted", plan_id: int | None = None) -> int:
+    """從索引移除多棵子樹並寫入歷史（掃描：deleted；Executor 移入隔離區：quarantined）。
+    由深到淺刪除以滿足 parent 外鍵。"""
+    removed = 0
+    for rel in rel_paths:
+        rows = s.execute(
+            select(Entry.id, Entry.kind, Entry.rel_path, Entry.size, Entry.mtime_ns, Entry.hash_xx, Entry.depth)
+            .where(_subtree_filter(target_id, rel))
+            .order_by(Entry.depth.desc())
+        ).all()
+        s.add_all(
+            EntryHistory(
+                entry_id=r.id, target_id=target_id, run_id=run_id, plan_id=plan_id, change_type=change_type,
+                kind=r.kind,
+                old_rel_path=r.rel_path, old_size=r.size, old_mtime_ns=r.mtime_ns, old_hash=r.hash_xx,
+            )
+            for r in rows
+        )
+        ids = [r.id for r in rows]
+        for i in range(0, len(ids), DELETE_CHUNK):
+            s.execute(delete(Entry).where(Entry.id.in_(ids[i : i + DELETE_CHUNK])))
+        removed += len(ids)
+    s.flush()
+    return removed
+
+
+def recompute_aggregates(s: Session, target_id: int) -> None:
+    """由下而上重算每個資料夾的 subtree_size / files / dirs。"""
+    rows = s.execute(
+        select(Entry.id, Entry.parent_id, Entry.kind, Entry.size, Entry.depth)
+        .where(Entry.target_id == target_id)
+        .order_by(Entry.depth.desc())
+    ).all()
+    agg: dict[int, list[int]] = {r.id: [0, 0, 0] for r in rows if r.kind == "dir"}
+    for r in rows:
+        if r.parent_id is None or r.parent_id not in agg:
+            continue
+        p = agg[r.parent_id]
+        if r.kind == "dir":
+            size, files, dirs = agg[r.id]
+            p[0] += size
+            p[1] += files
+            p[2] += dirs + 1
+        elif r.kind == "file":
+            p[0] += r.size
+            p[1] += 1
+    if agg:
+        s.execute(
+            update(Entry),
+            [{"id": i, "subtree_size": v[0], "subtree_files": v[1], "subtree_dirs": v[2]} for i, v in agg.items()],
+        )
