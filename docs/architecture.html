@@ -106,6 +106,12 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>內文擷取（M6）</td><td>依 target 開啟（預設關閉），存在 <code>entry_text</code>，只供索引與 LLM 使用，不回傳給 API／MCP；敏感檔與雲端檔不擷取</td></tr>
 <tr><td>LLM（M6）</td><td>可插拔：本機或內網的 OpenAI 相容端點，或 Claude API；依 target 開啟，雲端 provider 需另外設定 <code>allow_cloud</code>；掃描後由 worker 排程，有每輪上限</td></tr>
 <tr><td>Embedding（M6）</td><td>OpenAI 相容的 embeddings 端點；向量存在 sqlite-vec／pgvector；新增 <code>semantic_search</code></td></tr>
+<tr><td>目的地取代（M7）</td><td>預設不覆寫；目的地已有檔案時，操作要明確帶 <code>replace</code>，且舊檔符合 <code>replaceable</code> 規則（或內容相同）才允許，否則提出 Plan 時就拒絕。舊檔先移入隔離區再放新檔，需 full 模式與人工核准，可 undo</td></tr>
+<tr><td>中斷復原（M7）</td><td>每一步動檔案前先記為 running；中斷後由 worker 啟動或 <code>plan recover</code> 依檔案系統判斷該步是否完成，補記索引並解除鎖定</td></tr>
+<tr><td>移除門檻（M7）</td><td>每份 Plan 移除數上限（預設 200）；超過 20 個或 1 GiB 時，核准要輸入確認字串</td></tr>
+<tr><td>hash 驗證（M7）</td><td>Executor 動檔案前、purge 刪除前都重算 hash 比對；purge 不再能用 <code>--yes</code> 跳過確認</td></tr>
+<tr><td>操作紀錄（M7）</td><td>人工 CLI 操作寫入 audit_log；<code>fileatlas oplog</code> 列出所有檔案操作；可以只 undo 單一步</td></tr>
+<tr><td>唯讀網頁（M8）</td><td><code>serve</code> 在 <code>/ui</code> 提供網頁，以 API key 透過 REST 讀取（同樣經過 masking 與 audit）；不提供任何寫入、內容或下載</td></tr>
 <tr><td>移除語意</td><td>搬到 <code>&lt;root&gt;/.fileatlas-quarantine/</code>，保留 30 天可還原；真正刪除只能由人執行 <code>quarantine purge</code></td></tr>
 <tr><td>掃描模式</td><td>增量＋全量混合：增量（<code>cron</code>）只重讀有變的檔案；全量（<code>full_cron</code> 或 <code>scan --full</code>）重讀所有內容，抓出 mtime 沒變的內容變更或位元損壞。agent 也能請求全量，但只是排程：worker 依 <code>full_policy</code> 決定執行、延後到允許時段（deferred），或因距上次全量太近改做增量；人工 <code>scan --full</code> 不受限</td></tr>
 <tr><td>Windows owner</td><td>不擷取（NULL）</td></tr>
@@ -279,8 +285,10 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>M4</td><td>Plan（observe）：propose_plan、驗證、樣板解析、CLI 核准流程、腳本匯出</td></tr>
 <tr><td>M5</td><td>Executor（organize / full）：Validator、Journal、直接更新索引、undo、隔離區；Worker 與 serve（REST、/mcp、/healthz、/metrics 共用一個埠）、Prometheus metrics、Docker compose（選用）、三平台整合測試</td></tr>
 <tr><td>M6a</td><td>標籤（規則產生）、內文擷取、全文搜尋（FTS5／pg_trgm）——已實作</td></tr>
-<tr><td>M6b</td><td>LLM 摘要與標籤（本機或 Claude API）</td></tr>
-<tr><td>M6c</td><td>Embedding 語意搜尋（sqlite-vec／pgvector）</td></tr>
+<tr><td>M6b</td><td>LLM 摘要與標籤（本機或 Claude API）——暫緩</td></tr>
+<tr><td>M6c</td><td>Embedding 語意搜尋（sqlite-vec／pgvector）——暫緩</td></tr>
+<tr><td>M7</td><td>安全強化：目的地取代、中斷復原、移除門檻、hash 驗證、purge 加強、操作紀錄與人工稽核、單步 undo</td></tr>
+<tr><td>M8</td><td>唯讀網頁瀏覽介面</td></tr>
 <tr><td>Roadmap</td><td>macOS、單一執行檔、內嵌 PG 啟動器、事件驅動掃描</td></tr>
 </table></div>
 

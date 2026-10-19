@@ -28,7 +28,7 @@
         <mxCell id="ifHttp" value="MCP（HTTP）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="L1">
           <mxGeometry x="195" y="40" width="150" height="55" as="geometry" />
         </mxCell>
-        <mxCell id="ifRest" value="REST API&#10;(FastAPI)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="L1">
+        <mxCell id="ifRest" value="REST API ＋ 網頁（M8）&#10;(FastAPI)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="L1">
           <mxGeometry x="370" y="40" width="150" height="55" as="geometry" />
         </mxCell>
         <mxCell id="ifCli" value="CLI&#10;(typer，含核准)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="L1">

@@ -134,7 +134,7 @@ worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選�
 
 ## 現況與下一步
 
-**目前階段**：M6a 完成，等待檢查（規則標籤、內文擷取、全文搜尋）
+**目前階段**：M6a 已完成；下一步 M7 安全強化，再來 M8 唯讀網頁（規劃見 `docs/architecture.md` §10）
 
 - [x] 架構設計定案（見 `docs/architecture.md`；DB 採 SQLite 預設 + PostgreSQL 進階）
 - [ ] macOS 支援（roadmap）
@@ -144,8 +144,10 @@ worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選�
 - [x] M4：Plan（observe）：propose_plan、核准流程、腳本匯出
 - [x] M5：Executor（organize / full）、undo、隔離區；serve、metrics、部署檔（Windows、Linux 原生 + PostgreSQL 16、Docker compose 已實測）
 - [x] M6a：標籤（規則產生）、內文擷取、全文搜尋（FTS5／pg_trgm）
-- [ ] M6b：LLM 摘要與標籤（本機或 Claude API）
-- [ ] M6c：Embedding 語意搜尋（sqlite-vec／pgvector）
+- [ ] M7：安全強化（目的地取代、中斷復原、移除門檻、hash 驗證、purge 加強、操作紀錄與人工稽核、單步 undo）
+- [ ] M8：唯讀網頁瀏覽介面
+- [ ] M6b：LLM 摘要與標籤——暫緩
+- [ ] M6c：Embedding 語意搜尋——暫緩
 
 ## 相關文件
 
