@@ -296,11 +296,11 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
 
 ### 6.10 部署（選用）
 
-`deploy/` 提供 Dockerfile、docker-compose（PostgreSQL）與 Swarm stack。原則：
+`deploy/` 提供 Dockerfile 與 docker-compose（PostgreSQL）。不支援 Docker Swarm。原則：
 - worker 只能有 1 個 replica；web 不碰檔案系統，可以水平擴充。
 - 被管理目錄預設唯讀掛載；只有 target 使用 organize / full 時，才把 **worker** 的掛載改為可寫。web 不掛載任何被管理目錄。
-- 機密：compose 用 `deploy/.env`；Swarm 用 docker secrets，啟動時讀進環境變數。
-- 這些檔案只做過靜態檢查（YAML 語法、容器設定可通過驗證），**尚未實際以 Docker 建置與執行過**。
+- 機密：放在 `deploy/.env`（不提交），由 compose 帶入環境變數。
+- 已在 Linux（Docker 29）實測映像建置與 compose 啟動。
 
 ## 7. 專案目錄（預定）
 
@@ -319,7 +319,7 @@ FileAtlas/
 │  └─ mcp/               # FastMCP
 ├─ migrations/           # Alembic（需使用者同意建立此頂層目錄）
 ├─ config/               # fileatlas.example.yaml（需使用者同意）
-├─ deploy/               # Dockerfile, compose, stack（需使用者同意）
+├─ deploy/               # Dockerfile, compose
 ├─ tests/  docs/  scripts/  examples/
 ```
 
@@ -331,7 +331,7 @@ FileAtlas/
 | M2 | Extractor plugin 架構與 MVP 特徵、變更歷史、移動偵測 |
 | M3 | Service 層、REST、MCP（stdio + HTTP）、Auth、Masking（masked 顯示）、Audit、ResponseShaper |
 | M4 | Plan（observe）：`propose_plan`、驗證、樣板解析、CLI 核准流程、腳本匯出（ps1 / sh） |
-| M5 | Executor（organize / full）：Validator、Journal、直接更新索引、undo、隔離區；Worker 與 `serve`、metrics、Docker / Swarm（選用）、三平台整合測試 |
+| M5 | Executor（organize / full）：Validator、Journal、直接更新索引、undo、隔離區；Worker 與 `serve`、metrics、Docker compose（選用）、三平台整合測試 |
 | M6 | Elasticsearch adapter、LLM 摘要與標籤、embedding |
 | Roadmap | macOS 支援、PyInstaller 單一執行檔、內嵌 PG 啟動器（pixeltable-pgserver）、事件驅動掃描（watchdog） |
 

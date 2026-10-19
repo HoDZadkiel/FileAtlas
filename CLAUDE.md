@@ -11,8 +11,8 @@
 ## 專案性質與技術棧
 
 - 類型：`software`（純軟體）
-- 技術棧：Python 3.12+ / FastAPI / FastMCP / SQLite + PostgreSQL 16 (SQLAlchemy 2 + Alembic) / APScheduler；Docker Swarm 為選用部署
-- 平台：Windows、Linux 必須支援，且**整個專案都要能不靠 Docker 原生執行**（Docker / Swarm 只是部署選項之一）；macOS 列入 roadmap，但寫程式時不要做出只能在 Windows/Linux 跑的假設
+- 技術棧：Python 3.12+ / FastAPI / FastMCP / SQLite + PostgreSQL 16 (SQLAlchemy 2 + Alembic) / APScheduler；Docker compose 為選用部署（不支援 Docker Swarm）
+- 平台：Windows、Linux 必須支援，且**整個專案都要能不靠 Docker 原生執行**（Docker compose 只是部署選項之一）；macOS 列入 roadmap，但寫程式時不要做出只能在 Windows/Linux 跑的假設
 - 跨平台套件選型與理由見 `docs/package-research.html`；Windows 上不擷取檔案擁有者（owner 欄位為 NULL）
 - **動手實作前必讀 `docs/architecture.md`**：它是架構、部件職責、設計決策（D1~D19）與工作流程的正式依據。修改架構時，`architecture.md`、`architecture.html`、`architecture.drawio` 三者必須同步
 
@@ -26,7 +26,7 @@ FileAtlas/
 ├── tests/       # 測試
 ├── config/      # 設定檔範例（不放機密）
 ├── migrations/  # Alembic migration
-├── deploy/      # Dockerfile、compose、Swarm stack（選用）
+├── deploy/      # Dockerfile、docker compose（選用）
 ├── docs/        # 設計文件、API 說明
 │   └── images/  # 文件用圖
 ├── scripts/     # 開發輔助腳本（build / release / 資料處理）
