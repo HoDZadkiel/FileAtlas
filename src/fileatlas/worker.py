@@ -1,6 +1,6 @@
 """Worker：Scheduler + Surveyor + Executor。
 
-- 依各 target 的 cron 把掃描放進佇列（只寫 DB）
+- 依各 target 的 cron（增量）與 full_cron（全量）把掃描放進佇列（只寫 DB）
 - 定期 tick：依序處理排隊中的掃描與已核准的 Plan
 所有實際工作都在同一個 tick 內依序執行，同一時間只會有一個掃描或 Plan 在動檔案系統。
 """
@@ -31,17 +31,25 @@ class Worker:
         self._scanner = ScanRunner(sf, settings)
         self._executor = Executor(sf, settings)
 
-    def enqueue_scan(self, target_name: str, trigger: str = "cron") -> int | None:
-        """把掃描放進佇列；已有排隊或執行中的就不重複放。"""
+    def enqueue_scan(self, target_name: str, trigger: str = "cron", full: bool = False) -> int | None:
+        """把掃描放進佇列；已有排隊或執行中的就不重複放。
+        全量涵蓋增量：要求全量時，排隊中的增量直接升級；只有執行中的增量時，另排一筆全量。"""
         with self._sf() as s:
             t = s.scalar(select(ScanTarget).where(ScanTarget.name == target_name, ScanTarget.enabled.is_(True)))
             if t is None:
                 return None
-            pending = s.scalar(select(ScanRun.id).where(ScanRun.target_id == t.id,
-                                                        ScanRun.status.in_(["queued", "running"])))
-            if pending is not None:
-                return pending
-            run = ScanRun(target_id=t.id, trigger=trigger, status="queued", queued_at=utcnow())
+            pending = s.scalars(select(ScanRun).where(ScanRun.target_id == t.id,
+                                                      ScanRun.status.in_(["queued", "running"]))).all()
+            queued = next((r for r in pending if r.status == "queued"), None)
+            if queued is not None:
+                if full and queued.mode != "full":
+                    queued.mode = "full"
+                    s.commit()
+                return queued.id
+            if pending and (not full or pending[0].mode == "full"):
+                return pending[0].id
+            run = ScanRun(target_id=t.id, trigger=trigger, mode="full" if full else "incremental",
+                          status="queued", queued_at=utcnow())
             s.add(run)
             s.commit()
             return run.id
@@ -97,6 +105,9 @@ class Worker:
             if t.enabled:
                 sched.add_job(self.enqueue_scan, CronTrigger.from_crontab(t.cron), args=[t.name],
                               id=f"cron:{t.name}", coalesce=True, max_instances=1)
+                if t.full_cron:
+                    sched.add_job(self.enqueue_scan, CronTrigger.from_crontab(t.full_cron), args=[t.name],
+                                  kwargs={"full": True}, id=f"cron-full:{t.name}", coalesce=True, max_instances=1)
         sched.add_job(self._safe_tick, "interval", seconds=poll_seconds, id="tick",
                       coalesce=True, max_instances=1, next_run_time=utcnow())
         sched.start()

@@ -39,6 +39,7 @@
 | D17 | 顯示模式 | `clear`：完整顯示。`masked`：檔名與資料夾名換成穩定假名，**保留副檔名**；標題、作者、文字摘要、路徑規則產生的標籤一併隱藏。target 在 YAML 設定 `min_display`（預設 clear），key 只能指定同等或更嚴格的模式 |
 | D18 | 核准 | `remove` 一律需要人工核准（`fileatlas plan approve`）。`mkdir`、`move`、`rename` 依 target 的 `auto_approve_organize` 設定（預設 false，也就是需要核准） |
 | D19 | 移除語意 | 移到 target 內的隔離區 `<root>/.fileatlas-quarantine/<plan_id>/`（同磁碟搬移，瞬間完成），保留 30 天（可設定）可還原；清除只能由人執行 `fileatlas quarantine purge`。隔離區永遠排除在掃描之外 |
+| D20 | 掃描模式 | 增量與全量混合。兩者都會走完整棵目錄樹比對 metadata；**增量**（`cron`，預設每天）只重讀新增、大小或 mtime 有變、或擷取設定改過的檔案；**全量**（`full_cron`，預設不排程；或 `fileatlas scan --full`）重讀所有檔案內容，hash 改變但大小與 mtime 沒變的檔案記為 modified，並記一筆 `content_changed` 錯誤（被保留 mtime 的工具改寫，或位元損壞）。擷取設定改變時 hash 不可比較，不做此判定。全量涵蓋增量：要求全量時，排隊中的增量直接升級。agent 的 `trigger_scan` 只能排入增量掃描，避免對 NAS 造成大量讀取。Pillow 讀不了的 SVG、HEIC／HEIF 不送進 `image` 擷取器 |
 
 ## 3. 分層與部件職責
 
@@ -175,7 +176,7 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
 
 ### 6.1 掃描流程（scan run）
 
-1. Scheduler 依 cron 觸發，或輪詢到 `queued` run。
+1. Scheduler 依 `cron`（增量）或 `full_cron`（全量）觸發，或輪詢到 `queued` run（模式記在 `scan_runs.mode`，見 D20）。
 2. 取得 target 鎖。如果已有 run 或 Plan 在執行，記錄為 `skipped` 後結束。
 3. 檢查根目錄是否存在且非空。失敗時 run 記為 `failed`，**不做任何刪除**。（因此空的資料夾無法作為 target 掃描，這是刻意的取捨。）
 4. 建立 `scan_run`，狀態設為 `running`。
@@ -191,7 +192,7 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
    - DB 有但磁碟上沒有：**刪除候選**（先暫存）。
    - kind 改變：視為刪除加新增。
    - lstat 時檔案已消失：計入 vanished，不算錯誤。
-8. 新增與修改的檔案送進 Extractor Pipeline（MIME → hash → 依類型的 plugin）。敏感檔與雲端檔只記 metadata。
+8. 新增與修改的檔案送進 Extractor Pipeline（MIME → hash → 依類型的 plugin）；全量掃描時所有檔案都送進去，hash 改變但大小與 mtime 沒變的記為 modified。敏感檔與雲端檔只記 metadata。
 9. 每 N 個目錄批次寫入並 commit 一次（刪除留到最後）。
 10. mtime 落在「掃描開始時間減時間精度」之後的檔案，標記 `needs_recheck`，下一輪強制重新擷取。
 11. 全部目錄走完、待擷取的檔案都處理完後，進行移動配對（`surveyor/moves.py`，純邏輯）。配對在安全閥之前執行，所以「大規模整理資料夾」不會被誤判成大量刪除：

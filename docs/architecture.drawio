@@ -63,7 +63,7 @@
         <mxCell id="L3" value="核心層（Surveyor 只讀；Executor 唯一可寫）" style="swimlane;startSize=30;html=1;whiteSpace=wrap;fontStyle=1;fillColor=#ffe6cc;strokeColor=#d79b00;swimlaneFillColor=#ffffff;" vertex="1" parent="1">
           <mxGeometry x="820" y="130" width="760" height="410" as="geometry" />
         </mxCell>
-        <mxCell id="coSched" value="Scheduler / Job Dispatcher&#10;cron + 輪詢 queued run&#10;與 approved Plan" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="L3">
+        <mxCell id="coSched" value="Scheduler / Job Dispatcher&#10;cron（增量／全量）+ 輪詢&#10;與 approved Plan" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="L3">
           <mxGeometry x="20" y="45" width="200" height="80" as="geometry" />
         </mxCell>
         <mxCell id="L3x" value="Executor（唯一可寫，只執行已核准 Plan）" style="swimlane;startSize=26;html=1;whiteSpace=wrap;fontStyle=1;fillColor=#f8cecc;strokeColor=#b85450;swimlaneFillColor=#fff7f6;" vertex="1" parent="L3">
@@ -99,7 +99,7 @@
         <mxCell id="suSafety" value="SafetyValve&#10;刪除比例 ≤ 30%" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="L3s">
           <mxGeometry x="570" y="36" width="135" height="60" as="geometry" />
         </mxCell>
-        <mxCell id="L3e" value="Extractor Pipeline（只處理新增 / 修改的檔案）" style="swimlane;startSize=26;html=1;whiteSpace=wrap;fontStyle=1;fillColor=#ffe6cc;strokeColor=#d79b00;swimlaneFillColor=#fffaf3;" vertex="1" parent="L3">
+        <mxCell id="L3e" value="Extractor Pipeline（增量：新增 / 修改；全量：全部）" style="swimlane;startSize=26;html=1;whiteSpace=wrap;fontStyle=1;fillColor=#ffe6cc;strokeColor=#d79b00;swimlaneFillColor=#fffaf3;" vertex="1" parent="L3">
           <mxGeometry x="20" y="290" width="720" height="105" as="geometry" />
         </mxCell>
         <mxCell id="exReg" value="Registry&#10;依 MIME / 副檔名分派" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=11;" vertex="1" parent="L3e">

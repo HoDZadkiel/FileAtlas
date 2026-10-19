@@ -48,7 +48,8 @@ class TargetConfig(BaseModel):
 
     name: str = Field(pattern=r"^[A-Za-z0-9_.-]+$")
     root: Path
-    cron: str = "0 3 * * *"
+    cron: str = "0 3 * * *"  # 增量掃描
+    full_cron: str | None = None  # 全量掃描（重讀所有檔案內容）；None = 不排程，只能以 scan --full 手動執行
     include: list[str] = Field(default_factory=lambda: ["**"])
     exclude: list[str] = Field(default_factory=list)
     # 給定時取代預設清單；要沿用預設再加項目，請把預設值一併列出

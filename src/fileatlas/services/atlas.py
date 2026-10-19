@@ -501,7 +501,7 @@ class AtlasService:
         out_runs = []
         for r in recent:
             item = {
-                "id": r.id, "status": r.status, "trigger": r.trigger,
+                "id": r.id, "status": r.status, "trigger": r.trigger, "mode": r.mode,
                 "started": dt_to_iso(r.started_at), "finished": dt_to_iso(r.finished_at),
                 "scanned": r.scanned, "added": r.added, "modified": r.modified, "moved": r.moved,
                 "deleted": r.deleted, "pending_deletions": r.pending_deletions, "errors": r.errors,

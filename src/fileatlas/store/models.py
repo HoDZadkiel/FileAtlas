@@ -59,6 +59,8 @@ class ScanRun(Base):
     id: Mapped[int] = mapped_column(PK, primary_key=True)
     target_id: Mapped[int] = mapped_column(ForeignKey("scan_targets.id"))
     trigger: Mapped[str] = mapped_column(String(10))  # cron / manual / executor
+    # incremental：只重讀大小或 mtime 有變的檔案；full：重讀所有檔案內容（抓出 mtime 沒變的內容變更）
+    mode: Mapped[str] = mapped_column(String(12), default="incremental", server_default="incremental")
     scope: Mapped[str | None] = mapped_column(Text)
     # queued / running / succeeded / failed / suspicious / skipped
     status: Mapped[str] = mapped_column(String(12))

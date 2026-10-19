@@ -1,6 +1,10 @@
 """一次 scan run 的編排：
 鎖 → 根目錄檢查 → 逐目錄比對寫入（新增 / 修改的檔案送執行緒池擷取特徵）
 → 移動配對 → 安全閥 → 套用刪除 → 重算彙總。
+
+兩種模式都會走完整棵目錄樹比對 metadata，差別在讀不讀內容：
+- incremental：只重讀新增、大小或 mtime 有變、或擷取設定改過的檔案
+- full：重讀所有檔案內容；hash 改變但大小與 mtime 沒變的檔案記為 modified（內容被保留 mtime 的工具改過、或位元損壞）
 """
 
 from __future__ import annotations
@@ -102,8 +106,9 @@ class ScanRunner:
 
     # ---- 公開入口 -------------------------------------------------------
 
-    def run(self, target_name: str, trigger: str = "manual", queued_run_id: int | None = None) -> int:
-        """執行一次完整掃描，回傳 run id。queued_run_id 指定時接手那筆排隊中的 run。"""
+    def run(self, target_name: str, trigger: str = "manual", queued_run_id: int | None = None,
+            full: bool = False) -> int:
+        """執行一次掃描，回傳 run id。queued_run_id 指定時接手那筆排隊中的 run（模式依該筆 run）。"""
         cfg = self._settings.target(target_name)
         with self._sf() as s:
             target = s.scalar(select(ScanTarget).where(ScanTarget.name == target_name))
@@ -111,7 +116,7 @@ class ScanRunner:
                 raise KeyError(f"target {target_name} 尚未同步進 DB，請先執行 fileatlas targets sync")
             if not target.enabled:
                 raise ValueError(f"target {target_name} 已停用")
-            run = self._start_run(s, target, trigger, queued_run_id)
+            run = self._start_run(s, target, trigger, queued_run_id, full)
             if run.status == "skipped":
                 return run.id
             try:
@@ -129,7 +134,8 @@ class ScanRunner:
 
     # ---- 內部 ---------------------------------------------------------
 
-    def _start_run(self, s: Session, target: ScanTarget, trigger: str, queued_run_id: int | None) -> ScanRun:
+    def _start_run(self, s: Session, target: ScanTarget, trigger: str, queued_run_id: int | None,
+                   full: bool) -> ScanRun:
         now = utcnow()
         active = s.scalars(
             select(ScanRun).where(ScanRun.target_id == target.id, ScanRun.status == "running")
@@ -149,8 +155,11 @@ class ScanRunner:
         if queued_run_id is not None:
             run = s.get(ScanRun, queued_run_id)
             run.started_at = now
+            if full:
+                run.mode = "full"
         else:
-            run = ScanRun(target_id=target.id, trigger=trigger, queued_at=now, started_at=now)
+            run = ScanRun(target_id=target.id, trigger=trigger, mode="full" if full else "incremental",
+                          queued_at=now, started_at=now)
             s.add(run)
         if blocking is not None:
             run.status = "skipped"
@@ -172,6 +181,7 @@ class _Scan:
         self.target = target
         self.run = run
         self.rules = Rules(cfg)
+        self.full = run.mode == "full"
         self.racy_cutoff_ns = time.time_ns() - int(settings.mtime_granularity_s * 1_000_000_000)
         self.unknown: list[str] = []
         self.candidates: dict[str, int] = {}  # rel_path -> entry id（最上層的刪除候選）
@@ -280,7 +290,8 @@ class _Scan:
         changed = {o.fs.name for o in diff.added} | {o.fs.name for _, o in diff.replaced + diff.modified}
         for name, (entry, o) in current.items():
             if entry.kind == "file":
-                self._plan_extraction(entry, os.path.join(d.os_path, o.fs.os_name), force=name in changed)
+                self._plan_extraction(entry, os.path.join(d.os_path, o.fs.os_name),
+                                      force=self.full or name in changed)
 
         children: list[_Dir] = []
         for entry, o in current.values():
@@ -402,8 +413,13 @@ class _Scan:
                     self.s.execute(delete(Feature).where(Feature.entry_id == e.id))
                 e.hash_xx, e.hash_sha256, e.hash_partial, e.extract_sig = None, None, False, None
                 continue
+            # 擷取設定沒變時 hash 才可比較；不同就是內容變了但大小與 mtime 沒變（只有重讀時才看得到）
+            comparable = e.extract_sig == self.sig and e.id not in self.pending_hist and e.hash_xx is not None
+            old_hash = e.hash_xx
             for k, v in res.fields.items():
                 setattr(e, k, v)
+            if comparable and e.hash_xx is not None and e.hash_xx != old_hash:
+                self._silent_change(e, old_hash)
             if e.extract_sig is not None:  # 擷取過才可能有舊 features；全新檔案省掉這次 DELETE
                 self.s.execute(delete(Feature).where(Feature.entry_id == e.id))
             for f in res.features:
@@ -419,6 +435,16 @@ class _Scan:
             if h is not None:
                 h.new_hash = e.hash_xx
         self.s.flush()
+
+    def _silent_change(self, e: Entry, old_hash: str) -> None:
+        e.last_changed_run_id = self.run.id
+        self._history(
+            e.id, "modified", e.kind, old_path=e.rel_path, new_path=e.rel_path,
+            old_size=e.size, new_size=e.size, old_mtime=e.mtime_ns, new_mtime=e.mtime_ns,
+            old_hash=old_hash, new_hash=e.hash_xx,
+        )
+        self.run.modified += 1
+        self._error(e.rel_path, "content_changed", "內容改變但大小與修改時間未變（可能被保留 mtime 的工具改寫，或位元損壞）")
 
     def _error(self, rel_path: str, error_type: str, message: str) -> None:
         self.s.add(ScanError(run_id=self.run.id, rel_path=rel_path, error_type=error_type, message=message))

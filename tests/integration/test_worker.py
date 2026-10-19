@@ -33,6 +33,44 @@ def test_enqueue_does_not_duplicate_pending_scans(env):
     assert w.enqueue_scan("no-such-target") is None
 
 
+def test_full_scan_request_upgrades_queued_incremental(env):
+    atlas, svc, key = env
+    w = Worker(atlas.sf, atlas.settings)
+    first = w.enqueue_scan("t")
+    assert w.enqueue_scan("t", full=True) == first  # 同一筆，升級成全量
+    assert w.enqueue_scan("t") == first  # 全量涵蓋增量
+    w.tick()
+    with atlas.sf() as s:
+        run = s.get(ScanRun, first)
+        assert (run.status, run.mode) == ("succeeded", "full")
+
+
+def test_full_scan_is_queued_behind_running_incremental(env):
+    atlas, svc, key = env
+    w = Worker(atlas.sf, atlas.settings)
+    running = w.enqueue_scan("t")
+    with atlas.sf() as s:
+        s.get(ScanRun, running).status = "running"
+        s.commit()
+    full = w.enqueue_scan("t", full=True)
+    assert full != running and w.enqueue_scan("t", full=True) == full
+
+
+def test_scheduler_adds_full_scan_job_only_when_configured(env):
+    atlas, svc, key = env
+    sched = Worker(atlas.sf, atlas.settings).start(poll_seconds=3600)
+    try:
+        assert sched.get_job("cron-full:t") is None
+    finally:
+        sched.shutdown(wait=False)
+    atlas.reconfigure(full_cron="0 4 * * 0")
+    sched = Worker(atlas.sf, atlas.settings).start(poll_seconds=3600)
+    try:
+        assert sched.get_job("cron:t") is not None and sched.get_job("cron-full:t").kwargs == {"full": True}
+    finally:
+        sched.shutdown(wait=False)
+
+
 def test_worker_executes_approved_plans(ws):
     atlas, root, plan, ex = ws
     pid = plan([{"op": "rename", "source": "keep.txt", "name": "kept.txt"}])

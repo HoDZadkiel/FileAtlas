@@ -12,7 +12,8 @@ targets:
   # 範例一：NAS 上的照片共享目錄。允許 agent 整理（搬移 / 改名），但每次仍需人工核准
   - name: nas-photos
     root: "//nas/photos"           # Windows UNC；Linux 可寫 /mnt/nas/photos
-    cron: "0 3 * * *"              # 每天 03:00
+    cron: "0 3 * * *"              # 每天 03:00 增量掃描（只重讀有變的檔案）
+    full_cron: "0 4 * * 0"         # 每週日 04:00 全量掃描（重讀所有內容）；省略 = 不排程
     exclude:
       - "**/@eaDir"                # Synology 縮圖目錄
       - "**/.DS_Store"

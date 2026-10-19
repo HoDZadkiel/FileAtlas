@@ -95,6 +95,18 @@ def test_content_decides_which_extractors_run(tmp_path):
     assert "pdf" not in feats and feats["image"].error is None
 
 
+@pytest.mark.parametrize(("name", "data"), [
+    ("logo.svg", b'<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"></svg>'),
+    ("photo.heic", b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic" + b"\x00" * 64),
+    ("photo.heif", b"\x00" * 64),  # 內容判斷不出來時，副檔名也不會讓它進 image
+])
+def test_formats_pillow_cannot_read_skip_image_extractor(tmp_path, name, data):
+    p = tmp_path / name
+    p.write_bytes(data)
+    _, feats = extract(p)
+    assert "image" not in feats and all(f.error is None for f in feats.values())
+
+
 def test_office_detected_by_content_without_extension(tmp_path):
     p = tmp_path / "plan_no_ext"
     _docx(p, "沒有副檔名", "Bob", 2)
