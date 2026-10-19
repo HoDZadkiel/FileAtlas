@@ -107,9 +107,10 @@ def test_full_scan_catches_content_change_that_kept_size_and_mtime(tree, make_at
     assert new.id == old.id and new.hash_xx != old.hash_xx and new.last_changed_run_id == run.id
     h = [h for h in history(atlas, run.id) if h.change_type == "modified"]
     assert len(h) == 1 and (h[0].old_hash, h[0].new_hash) == (old.hash_xx, new.hash_xx)
-    with atlas.sf() as s:
-        err = s.scalar(select(ScanError).where(ScanError.run_id == run.id))
-    assert err.rel_path == "docs/a.txt" and err.error_type == "content_changed"
+    with atlas.sf() as s:  # 同一輪還有假 jpg 的 extractor 錯誤，寫入順序取決於擷取執行緒，所以只比對內容變更
+        errs = list(s.scalars(select(ScanError).where(ScanError.run_id == run.id,
+                                                       ScanError.error_type == "content_changed")))
+    assert [e.rel_path for e in errs] == ["docs/a.txt"]
 
 
 def test_full_scan_after_option_change_does_not_report_false_changes(tree, make_atlas):
