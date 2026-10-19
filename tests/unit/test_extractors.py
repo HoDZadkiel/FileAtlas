@@ -76,6 +76,40 @@ def test_unknown_content_falls_back_to_extension_then_octet_stream(tmp_path):
     assert extract(tmp_path / "blob.zzz")[0].fields["mime"] == "application/octet-stream"
 
 
+def test_content_decides_which_extractors_run(tmp_path):
+    # 副檔名與內容不符：依內容選擇 extractor，不會因副檔名而硬開成圖片並記錯誤
+    video = tmp_path / "actually_video.jpg"
+    video.write_bytes(b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomavc1" + os.urandom(256))
+    res, feats = extract(video)
+    assert res.fields["mime"] == "video/mp4" and "image" not in feats
+    assert all(f.error is None for f in feats.values())
+
+    png = tmp_path / "picture.txt"
+    Image.new("RGB", (3, 2)).save(png, format="PNG")
+    _, feats = extract(png)
+    assert "text" not in feats and (feats["image"].data["width"], feats["image"].data["height"]) == (3, 2)
+
+    fake_pdf = tmp_path / "report.pdf"
+    Image.new("RGB", (2, 2)).save(fake_pdf, format="PNG")
+    _, feats = extract(fake_pdf)
+    assert "pdf" not in feats and feats["image"].error is None
+
+
+def test_office_detected_by_content_without_extension(tmp_path):
+    p = tmp_path / "plan_no_ext"
+    _docx(p, "沒有副檔名", "Bob", 2)
+    _, feats = extract(p)
+    assert feats["office"].error is None and feats["office"].data["title"] == "沒有副檔名"
+
+
+def test_extension_still_used_when_content_is_unrecognised(tmp_path):
+    # 內容判斷不出型別時才退回副檔名：壞掉的 .jpg 仍會嘗試圖片擷取並記錄錯誤
+    p = tmp_path / "broken.jpg"
+    p.write_bytes(os.urandom(64))
+    _, feats = extract(p)
+    assert feats["image"].error is not None
+
+
 # ---- hash ----------------------------------------------------------------
 
 

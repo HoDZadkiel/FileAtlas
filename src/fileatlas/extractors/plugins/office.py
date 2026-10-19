@@ -17,6 +17,15 @@ from fileatlas.extractors.reader import BoundedReader
 
 OOXML_EXTS = {"docx", "docm", "xlsx", "xlsm", "pptx", "pptm"}
 OLE_EXTS = {"doc", "xls", "ppt"}
+# 內容判定為 Office 的 mime（puremagic 對 OLE 舊格式會回傳 application/excel 等非標準名稱）
+OOXML_MIME_PREFIXES = (
+    "application/vnd.openxmlformats-officedocument.",
+    "application/vnd.ms-word.", "application/vnd.ms-excel.", "application/vnd.ms-powerpoint.",  # 含巨集的 OOXML
+)
+OLE_MIMES = {
+    "application/msword", "application/excel", "application/mspowerpoint",
+    "application/vnd.ms-excel", "application/vnd.ms-powerpoint", "application/x-ole-storage",
+}
 MAX_XML = 1 * MIB  # 防 zip bomb：docProps 超過這個大小就不讀
 NS = {
     "cp": "http://schemas.openxmlformats.org/package/2006/metadata/core-properties",
@@ -92,7 +101,13 @@ class OfficeExtractor:
     max_read = 32 * MIB
 
     def applies(self, meta: FileMeta) -> bool:
-        return meta.ext in OOXML_EXTS or meta.ext in OLE_EXTS
+        mime = meta.mime or ""
+        office_mime = mime in OLE_MIMES or mime.startswith(OOXML_MIME_PREFIXES)
+        return meta.matches(office_mime, meta.ext in OOXML_EXTS or meta.ext in OLE_EXTS)
 
     def extract(self, reader: BoundedReader, meta: FileMeta, opts: ExtractOptions) -> ExtractResult:
-        return ExtractResult(data=_ooxml(reader) if meta.ext in OOXML_EXTS else _ole(reader))
+        if meta.mime_from_content:
+            ooxml = (meta.mime or "").startswith(OOXML_MIME_PREFIXES)
+        else:
+            ooxml = meta.ext in OOXML_EXTS
+        return ExtractResult(data=_ooxml(reader) if ooxml else _ole(reader))

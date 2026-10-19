@@ -28,6 +28,11 @@ class FileMeta:
     ext: str
     size: int
     mime: str | None = None  # 由前面的 mime extractor 填入
+    mime_from_content: bool = False  # mime 是否由 magic bytes 判定（而非副檔名）
+
+    def matches(self, mime_ok: bool, ext_ok: bool) -> bool:
+        """以內容為準：mime 由內容判定時只看 mime；判斷不出內容時，mime 或副檔名任一符合即可。"""
+        return mime_ok if self.mime_from_content else (mime_ok or ext_ok)
 
 
 @dataclass(frozen=True, slots=True)

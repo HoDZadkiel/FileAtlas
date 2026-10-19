@@ -27,7 +27,7 @@ class ImageExtractor:
     max_read = 64 * MIB
 
     def applies(self, meta: FileMeta) -> bool:
-        return (meta.mime or "").startswith("image/") or meta.ext in IMAGE_EXTS
+        return meta.matches((meta.mime or "").startswith("image/"), meta.ext in IMAGE_EXTS)
 
     def extract(self, reader: BoundedReader, meta: FileMeta, opts: ExtractOptions) -> ExtractResult:
         with Image.open(reader) as im:

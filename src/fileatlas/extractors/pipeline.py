@@ -57,7 +57,8 @@ def run_job(job: Job, extractors: list[Extractor], opts: ExtractOptions) -> JobR
             result.fields.update(fields)
             result.features.append(FeatureOut(ex.name, ex.version, res.data, None))
             if "mime" in fields:
-                meta = replace(meta, mime=fields["mime"])
+                by_content = (res.data or {}).get("source") == "magic"
+                meta = replace(meta, mime=fields["mime"], mime_from_content=by_content)
         st = os.fstat(f.fileno())
     result.unstable = (st.st_size, st.st_mtime_ns) != (job.meta.size, job.mtime_ns)
     return result

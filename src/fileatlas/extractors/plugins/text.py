@@ -26,7 +26,7 @@ class TextExtractor:
 
     def applies(self, meta: FileMeta) -> bool:
         mime = meta.mime or ""
-        return mime.startswith("text/") or mime in TEXT_MIMES or meta.ext in TEXT_EXTS
+        return meta.matches(mime.startswith("text/") or mime in TEXT_MIMES, meta.ext in TEXT_EXTS)
 
     def extract(self, reader: BoundedReader, meta: FileMeta, opts: ExtractOptions) -> ExtractResult:
         head = reader.read(HEAD)

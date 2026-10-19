@@ -93,6 +93,8 @@
 
 Extractor plugin（MVP；基本 metadata 由 Walker 直接寫入 entries，不另設 plugin）：`mime`（puremagic，容器格式或低信心時改用副檔名）、`hash`（xxhash／hashlib）、`text`（charset-normalizer：編碼、行數、選用摘要）、`image`（Pillow：解析度、EXIF 拍攝時間）、`pdf`（pypdf：頁數、標題、作者）、`office`（zipfile 讀 docProps，舊格式用 olefile）。M6 預留：`llm_summary`、`embedding`。
 
+Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=magic`）時，`text`／`image`／`pdf`／`office` 只看 mime，不看副檔名（例如內容是 mp4 的 `.jpg` 不會跑 `image`）；內容判斷不出或信心不足時才退回副檔名。
+
 ### 3.4 儲存層
 
 - Repository 介面：`TargetRepo`、`RunRepo`、`ErrorRepo`、`EntryRepo`、`TagRepo`、`HistoryRepo`、`FeatureRepo`、`PlanRepo`、`QuarantineRepo`、`ApiKeyRepo`、`AuditRepo`，以及 `SearchBackend`（search / aggregate）。
