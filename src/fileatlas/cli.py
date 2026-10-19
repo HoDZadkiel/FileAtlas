@@ -316,13 +316,16 @@ def plan_export(
     plan_id: int,
     fmt: Annotated[str | None, typer.Option("--format", help="ps1 / sh；預設依作業系統")] = None,
     out: Annotated[Path | None, typer.Option(help="輸出檔案；預設 plan-<id>.<副檔名>")] = None,
+    root: Annotated[str | None, typer.Option(
+        help="以這個路徑取代 target 根目錄（例如在容器內匯出、到主機上執行）；ps1 需為 Windows 路徑，sh 需為 POSIX 路徑",
+    )] = None,
 ) -> None:
     """把 observe 模式的 Plan 匯出成腳本，由你檢查後自行執行。"""
     fmt = fmt or ("ps1" if sys.platform == "win32" else "sh")
     out = out or Path(f"plan-{plan_id}.{fmt}")
     with _sessions(ctx.obj)() as s:
         try:
-            data = export_script(s, plan_id, fmt)
+            data = export_script(s, plan_id, fmt, root)
         except plan_admin.PlanStateError as exc:
             typer.echo(str(exc), err=True)
             raise typer.Exit(1) from exc

@@ -291,6 +291,42 @@ def test_sh_script_applies_plan(messy, tmp_path):
     _expected_after(root, plan_id)
 
 
+@pytest.mark.skipif(shutil.which("sh") is None, reason="需要 POSIX sh")
+def test_sh_script_with_replaced_root_runs_elsewhere(messy, tmp_path):
+    # 模擬在容器內匯出、到主機上執行：腳本只碰 --root 指向的資料夾
+    atlas, root, plan_id = messy
+    elsewhere = tmp_path / "host view"
+    shutil.copytree(root, elsewhere, copy_function=shutil.copy2)
+    with atlas.sf() as s:
+        text = export_script(s, plan_id, "sh", str(elsewhere) + "/")
+    assert str(root) + "/" not in text.decode("utf-8")
+    script = tmp_path / "plan.sh"
+    script.write_bytes(text)
+    r = subprocess.run(["sh", str(script)], capture_output=True)
+    assert r.returncode == 0, r.stderr.decode("utf-8", "replace")
+    _expected_after(elsewhere, plan_id)
+    assert (root / "inbox" / "photo.jpg").exists()  # 原本的資料夾沒被動到
+
+
+def test_ps1_with_replaced_root_uses_windows_paths(messy):
+    atlas, _, plan_id = messy
+    with atlas.sf() as s:
+        ps1 = export_script(s, plan_id, "ps1", "D:/nas/photos/").decode("utf-8-sig")
+    assert "'D:\\nas\\photos\\inbox\\photo.jpg'" in ps1
+    assert f"CreateDirectory('D:\\nas\\photos\\.fileatlas-quarantine\\{plan_id}\\inbox')" in ps1
+    assert "根目錄已以 D:\\nas\\photos 取代" in ps1
+
+
+@pytest.mark.parametrize(("fmt", "root"), [
+    ("sh", "relative/dir"), ("sh", "C:\\photos"), ("ps1", "/srv/photos"), ("ps1", "photos"),
+    ("sh", "/srv/pho\ntos"),
+])
+def test_replaced_root_must_be_absolute_for_script_format(messy, fmt, root):
+    atlas, _, plan_id = messy
+    with atlas.sf() as s, pytest.raises(plan_admin.PlanStateError, match="--root"):
+        export_script(s, plan_id, fmt, root)
+
+
 def test_only_observe_plans_can_be_exported(env):
     atlas, svc, key = env
     atlas.reconfigure(max_mode="organize")

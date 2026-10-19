@@ -95,7 +95,7 @@ MCP tools：`list_targets`、`get_tree`、`search_files`、`get_file_info`、`fi
 ```powershell
 uv run fileatlas plan list --status suggested      # observe 模式的建議
 uv run fileatlas plan show <id>                    # 以真實路徑檢視，並與目前索引比對
-uv run fileatlas plan export <id> --format ps1     # 匯出腳本，檢查後自行執行（Linux / macOS 用 --format sh）
+uv run fileatlas plan export <id> --format ps1     # 匯出腳本，檢查後自行執行（Linux / macOS 用 --format sh；--root 可替換根目錄）
 uv run fileatlas plan approve <id>                 # organize / full 模式：核准後由 worker 的 Executor 執行
 uv run fileatlas plan execute <id>                 # 不等 worker，立即執行已核准的 Plan
 uv run fileatlas plan undo <id>                    # 逆序還原（mkdir 建立的資料夾會保留）
@@ -121,7 +121,7 @@ uv run fileatlas serve --only api,mcp             # 拆分部署：只跑 HTTP�
 
 worker 依 YAML 中各 target 的 `cron` 排程掃描，並處理 `trigger_scan` 排入的掃描與已核准的 Plan。同一時間只能有一個 worker。
 
-**Docker / Swarm（選用）**：見 `deploy/`（`Dockerfile`、`docker-compose.yml`、`stack.yml`、`fileatlas.docker.yaml`）。被管理目錄預設唯讀掛載，只有使用 organize / full 時才把 worker 的掛載改為可寫。已在 Linux（Docker 29）實測：映像建置、compose 啟動、migrate、worker 從佇列接手 `trigger_scan`、REST / masked / metrics。Swarm（`stack.yml`）尚未實測。注意：容器中匯出的 sh 腳本使用**容器內路徑**（如 `/targets/photos`），在主機上執行前要先換成實際路徑，或在掛載相同路徑的容器內執行。
+**Docker / Swarm（選用）**：見 `deploy/`（`Dockerfile`、`docker-compose.yml`、`stack.yml`、`fileatlas.docker.yaml`）。被管理目錄預設唯讀掛載，只有使用 organize / full 時才把 worker 的掛載改為可寫。已在 Linux（Docker 29）實測：映像建置、compose 啟動、migrate、worker 從佇列接手 `trigger_scan`、REST / masked / metrics。Swarm（`stack.yml`）尚未實測。在容器中匯出腳本時，用 `--root` 換成主機上的實際路徑，例如 `fileatlas plan export 1 --format sh --root /srv/nas/photos`（Windows 主機用 `--format ps1 --root D:\photos`）；不加 `--root` 的話，腳本使用容器內路徑（如 `/targets/photos`）。
 
 ## 開發約定
 

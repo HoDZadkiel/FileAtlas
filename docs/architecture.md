@@ -164,7 +164,7 @@ Plan 的操作格式與規則（M4 實作）：
 - 新名稱必須三平台都合法：不得含 `<>:"/\|?*` 與控制字元、不能是 `.`、`..`、Windows 保留名（CON、NUL、COM1 等），不能以 `.` 或空白結尾，UTF-8 長度不超過 255 bytes。
 - rename：clear 模式可以直接給新名稱；masked 模式只能用樣板。樣板變數有 `{name}`（原檔名，不含副檔名）、`{ext}`（含點）、`{seq}`（同一份 Plan 內第幾個用樣板的改名，可寫 `{seq:03d}`）、`{mtime:%Y-%m-%d}`、`{exif_date:...}`、`{parent}`，由伺服器代入真實值。缺少資料（例如沒有 EXIF）時拒絕。masked 模式的回應中不會出現樣板代入後的結果。
 - 任何一個操作不合法，整份 Plan 都不會建立，錯誤訊息會指出是第幾個操作。
-- 腳本匯出（`fileatlas plan export`，只限 suggested）：PowerShell 使用 .NET 的 File / Directory API；sh 使用 POSIX 指令（支援 GNU 與 BSD stat）。每一步都會先確認來源與目的地：檔案比對大小與 mtime（shell 無法計算 xxh3），資料夾只檢查存在；目的地已存在就停止。只改大小寫的改名以暫存名稱分兩步完成。路徑一律以單引號字串輸出並跳脫；agent 提供的標題與理由只出現在已移除換行的單行註解中。ps1 以 UTF-8 BOM 輸出，讓 Windows PowerShell 5.1 能正確讀取。
+- 腳本匯出（`fileatlas plan export`，只限 suggested）：PowerShell 使用 .NET 的 File / Directory API；sh 使用 POSIX 指令（支援 GNU 與 BSD stat）。每一步都會先確認來源與目的地：檔案比對大小與 mtime（shell 無法計算 xxh3），資料夾只檢查存在；目的地已存在就停止。只改大小寫的改名以暫存名稱分兩步完成。路徑一律以單引號字串輸出並跳脫；agent 提供的標題與理由只出現在已移除換行的單行註解中。ps1 以 UTF-8 BOM 輸出，讓 Windows PowerShell 5.1 能正確讀取。`--root <路徑>` 以指定路徑取代 target 根目錄（例如在容器內匯出、到主機上執行）：必須是該腳本格式的絕對路徑（ps1 為含磁碟機或 UNC 的 Windows 路徑，sh 為 POSIX 路徑），腳本開頭會註明已取代。
 - 核准（`fileatlas plan approve`，只限 pending_approval）：先與目前索引比對前置條件，不一致就拒絕核准。
 
 Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式下只能用樣板（細節見上）。

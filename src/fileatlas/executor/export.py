@@ -3,11 +3,14 @@
 腳本的每一步：先確認來源未變更（檔案比對大小與修改時間）、目的地不存在 → 執行 → 任何一步失敗就停止。
 不覆寫任何檔案；「移除」是搬進 <root>/.fileatlas-quarantine/<plan_id>/，不會真正刪除。
 所有路徑都以單引號字串輸出並跳脫；agent 提供的文字只會出現在註解中，且已移除換行。
+指定 root 時以它取代 target 根目錄（例如在容器內匯出、到主機上執行）；ps1 以 Windows 路徑、sh 以 POSIX 路徑組合。
 """
 
 from __future__ import annotations
 
+import ntpath
 import os
+import posixpath
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -29,31 +32,63 @@ class Step:
     kind: str
     src: str | None
     dst: str
+    dst_parent: str
     size: int | None
     mtime_ns: int | None
 
 
-def build_steps(s: Session, plan_id: int) -> tuple[list[Step], object, object]:
+def _long_nt(path: str) -> str:
+    # Windows PowerShell 5.1（.NET Framework）超過 260 字元需要 \\?\ 前綴
+    if len(path) <= 240 or path.startswith("\\\\?\\"):
+        return path
+    return "\\\\?\\UNC\\" + path[2:] if path.startswith("\\\\") else "\\\\?\\" + path
+
+
+def override_root(root: str, fmt: str) -> str:
+    """檢查並正規化取代用的根目錄：必須是該腳本格式的絕對路徑，不得含控制字元。"""
+    pm = ntpath if fmt == "ps1" else posixpath
+    if any(ord(c) < 32 or ord(c) == 127 for c in root):
+        raise PlanStateError("--root 不得含控制字元")
+    norm = pm.normpath(root.strip())
+    if not pm.isabs(norm) or (pm is ntpath and not ntpath.splitdrive(norm)[0]):
+        kind = "Windows 絕對路徑（如 D:\\photos 或 \\\\nas\\photos）" if pm is ntpath else "POSIX 絕對路徑（如 /srv/photos）"
+        raise PlanStateError(f"--root 需為 {kind}：{root}")
+    return norm
+
+
+def build_steps(s: Session, plan_id: int, root: str | None = None, fmt: str = "sh") -> tuple[list[Step], object, object]:
     plan, target, ops = get_plan(s, plan_id)
     if plan.status != "suggested":
         raise PlanStateError(f"只有 observe 模式的 Plan（suggested）可以匯出；plan {plan_id} 為 {plan.status}")
     problems = check_preconditions(s, target, ops)
     if problems:
         raise PlanStateError("索引已與 Plan 建立時不同，請重新掃描並讓 agent 重新提出：\n" + "\n".join(problems))
-    root = target.root_path
+    if root is None:
+        root, dirname = target.root_path, os.path.dirname
+
+        def absolute_(parts: list[str]) -> str:
+            return absolute(root, parts)
+    else:
+        pm = ntpath if fmt == "ps1" else posixpath
+        dirname = pm.dirname
+
+        def absolute_(parts: list[str]) -> str:
+            path = pm.join(root, *parts)
+            return _long_nt(path) if pm is ntpath else path
+
     steps = []
     for op in ops:
-        src = absolute(root, components(s, target.id, op.src_rel_path)) if op.src_rel_path else None
+        src = absolute_(components(s, target.id, op.src_rel_path)) if op.src_rel_path else None
         if op.op == "remove":
-            dst = absolute(root, [QUARANTINE_DIR, str(plan.id), *components(s, target.id, op.src_rel_path)])
+            dst = absolute_([QUARANTINE_DIR, str(plan.id), *components(s, target.id, op.src_rel_path)])
         elif op.op == "move":
             e = s.get(Entry, op.entry_id)
             parent = op.dst_rel_path.rpartition("/")[0]
-            dst = absolute(root, [*components(s, target.id, parent), restore_name(e.name, e.name_raw)])
+            dst = absolute_([*components(s, target.id, parent), restore_name(e.name, e.name_raw)])
         else:  # mkdir / rename：最後一段是新名稱
             parent, _, new = op.dst_rel_path.rpartition("/")
-            dst = absolute(root, [*components(s, target.id, parent), new])
-        steps.append(Step(op.seq, op.op, op.kind, src, dst, op.expect_size, op.expect_mtime_ns))
+            dst = absolute_([*components(s, target.id, parent), new])
+        steps.append(Step(op.seq, op.op, op.kind, src, dst, dirname(dst), op.expect_size, op.expect_mtime_ns))
     return steps, plan, target
 
 
@@ -61,12 +96,14 @@ def _one_line(text: str | None) -> str:
     return " ".join((text or "").split())[:300]
 
 
-def _header(plan, target, comment: str) -> list[str]:  # noqa: ANN001
+def _header(plan, target, comment: str, root: str | None) -> list[str]:  # noqa: ANN001
     now = datetime.now().isoformat(timespec="seconds")
+    replaced = [f"{comment} 根目錄已以 {_one_line(root)} 取代；請確認它與上面的 target 是同一個資料夾。"] if root else []
     return [
         f"{comment} FileAtlas plan {plan.id}：{_one_line(plan.title)}",
         f"{comment} 理由：{_one_line(plan.rationale)}",
         f"{comment} target：{target.name}（{_one_line(target.root_path)}）｜產生時間：{now}",
+        *replaced,
         f"{comment} 這份腳本來自 observe 模式的建議，FileAtlas 不會自動執行。請逐行檢查後再自行執行。",
         f"{comment} 每一步都會先確認來源未變更、目的地不存在；任何一步失敗就停止，不會覆寫任何檔案。",
         f"{comment} 「移除」是搬到 {QUARANTINE_DIR}/{plan.id}/，不會真正刪除；確認無誤後可自行清除該資料夾。",
@@ -114,7 +151,7 @@ def _ps_steps(steps: list[Step]) -> list[str]:
         ticks = st.mtime_ns // 100 + DOTNET_EPOCH_TICKS if st.mtime_ns is not None else -1
         out.append(f"Assert-FaSource {_ps(st.src)} {_ps(st.kind)} {size} {ticks}")
         if st.op == "remove":
-            out.append(f"[void][System.IO.Directory]::CreateDirectory({_ps(os.path.dirname(st.dst))})")
+            out.append(f"[void][System.IO.Directory]::CreateDirectory({_ps(st.dst_parent)})")
         if st.src.lower() == st.dst.lower():  # 只改大小寫：經由暫存名稱兩段式改名
             tmp = f"{st.dst}.fa-tmp-{st.seq}"
             out.append(f"Move-FaItem {_ps(st.src)} {_ps(tmp)} {_ps(st.kind)}")
@@ -159,7 +196,7 @@ def _sh_steps(steps: list[Step]) -> list[str]:
         mtime = st.mtime_ns // 1_000_000_000 if st.mtime_ns is not None else "-"
         out.append(f"fa_source {_sh(st.src)} {st.kind} {size} {mtime}")
         if st.op == "remove":
-            out.append(f"mkdir -p -- {_sh(os.path.dirname(st.dst))}")
+            out.append(f"mkdir -p -- {_sh(st.dst_parent)}")
         if st.src.lower() == st.dst.lower() and st.src != st.dst:
             tmp = f"{st.dst}.fa-tmp-{st.seq}"
             out.append(f"fa_move {_sh(st.src)} {_sh(tmp)}")
@@ -169,17 +206,19 @@ def _sh_steps(steps: list[Step]) -> list[str]:
     return out
 
 
-def export_script(s: Session, plan_id: int, fmt: str) -> bytes:
-    steps, plan, target = build_steps(s, plan_id)
+def export_script(s: Session, plan_id: int, fmt: str, root: str | None = None) -> bytes:
+    if fmt not in ("ps1", "sh"):
+        raise PlanStateError("format 需為 ps1 或 sh")
+    if root is not None:
+        root = override_root(root, fmt)
+    steps, plan, target = build_steps(s, plan_id, root, fmt)
     if fmt == "ps1":
-        lines = [*_header(plan, target, "#"), PS_PRELUDE, *_ps_steps(steps), "Write-Host '完成'", ""]
+        lines = [*_header(plan, target, "#", root), PS_PRELUDE, *_ps_steps(steps), "Write-Host '完成'", ""]
         try:
             # Windows PowerShell 5.1 需要 BOM 才會以 UTF-8 讀取
             return "\n".join(lines).replace("\n", "\r\n").encode("utf-8-sig")
         except UnicodeEncodeError as exc:
             raise PlanStateError("Plan 中有無法以 UTF-8 表示的檔名，無法產生 PowerShell 腳本") from exc
-    if fmt == "sh":
-        lines = ["#!/bin/sh", *_header(plan, target, "#"), SH_PRELUDE, *_sh_steps(steps), "echo '完成'", ""]
-        # POSIX 檔名可能含非 UTF-8 位元組：surrogateescape 會原樣寫回
-        return "\n".join(lines).encode("utf-8", "surrogateescape")
-    raise PlanStateError("format 需為 ps1 或 sh")
+    lines = ["#!/bin/sh", *_header(plan, target, "#", root), SH_PRELUDE, *_sh_steps(steps), "echo '完成'", ""]
+    # POSIX 檔名可能含非 UTF-8 位元組：surrogateescape 會原樣寫回
+    return "\n".join(lines).encode("utf-8", "surrogateescape")

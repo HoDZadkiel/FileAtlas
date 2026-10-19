@@ -243,7 +243,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
   <li>PlanService 驗證：有任何操作超出模式、對象是敏感檔、有衝突或越出 target，就<strong>整份拒絕</strong>；操作數上限預設 1000</li>
   <li>把假名與樣板解析成真實路徑，並以目前索引記錄前置條件（size、mtime、hash）</li>
   <li>依生效模式分流
-    <ul><li><b>observe</b>：狀態設為 suggested（建議）。使用者執行 <code>plan export</code> 產生 ps1 或 sh 腳本，自行檢查後執行；腳本每一步都先確認來源未變更、目的地不存在，不符就停止</li>
+    <ul><li><b>observe</b>：狀態設為 suggested（建議）。使用者執行 <code>plan export</code> 產生 ps1 或 sh 腳本（在容器內匯出時可用 <code>--root</code> 換成主機上的路徑），自行檢查後執行；腳本每一步都先確認來源未變更、目的地不存在，不符就停止</li>
     <li><b>organize / full</b>：含 remove 或 target 未開自動核准時，狀態設為 pending_approval，否則直接 approved</li></ul></li>
   <li>人工在 CLI 執行 <code>plan show</code>，看真實路徑並與目前索引比對，再決定 <code>plan approve</code> 或 <code>plan reject</code></li>
   <li>Scheduler 取得 target 鎖，交給 Executor</li>
