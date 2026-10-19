@@ -1,7 +1,7 @@
 """Worker：Scheduler + Surveyor + Executor。
 
 - 依各 target 的 cron（增量）與 full_cron（全量）把掃描放進佇列（只寫 DB）
-- 定期 tick：依序處理排隊中的掃描與已核准的 Plan
+- 定期 tick：先依 full_policy 決定全量掃描執行、延後或改做增量，再依序處理排隊中的掃描與已核准的 Plan
 所有實際工作都在同一個 tick 內依序執行，同一時間只會有一個掃描或 Plan 在動檔案系統。
 """
 
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import time
+from datetime import datetime, tzinfo
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -19,6 +20,7 @@ from fileatlas.config import Settings
 from fileatlas.executor.runner import Executor, ExecutorError
 from fileatlas.metrics import PLAN_EXECUTIONS, SCAN_DURATION
 from fileatlas.store.models import Plan, ScanRun, ScanTarget, utcnow
+from fileatlas.surveyor.queue import decide_full, enqueue, last_full_finished
 from fileatlas.surveyor.runner import ScanRunner
 
 log = logging.getLogger("fileatlas.worker")
@@ -30,33 +32,48 @@ class Worker:
         self._settings = settings
         self._scanner = ScanRunner(sf, settings)
         self._executor = Executor(sf, settings)
+        self.tz: tzinfo | None = None  # 全量時段的時區；None = worker 所在系統的時區
 
     def enqueue_scan(self, target_name: str, trigger: str = "cron", full: bool = False) -> int | None:
-        """把掃描放進佇列；已有排隊或執行中的就不重複放。
-        全量涵蓋增量：要求全量時，排隊中的增量直接升級；只有執行中的增量時，另排一筆全量。"""
+        """把掃描放進佇列；已有可涵蓋的排程就不重複放（規則見 surveyor/queue.py）。"""
         with self._sf() as s:
             t = s.scalar(select(ScanTarget).where(ScanTarget.name == target_name, ScanTarget.enabled.is_(True)))
             if t is None:
                 return None
-            pending = s.scalars(select(ScanRun).where(ScanRun.target_id == t.id,
-                                                      ScanRun.status.in_(["queued", "running"]))).all()
-            queued = next((r for r in pending if r.status == "queued"), None)
-            if queued is not None:
-                if full and queued.mode != "full":
-                    queued.mode = "full"
-                    s.commit()
-                return queued.id
-            if pending and (not full or pending[0].mode == "full"):
-                return pending[0].id
-            run = ScanRun(target_id=t.id, trigger=trigger, mode="full" if full else "incremental",
-                          status="queued", queued_at=utcnow())
-            s.add(run)
-            s.commit()
-            return run.id
+            return enqueue(s, t.id, trigger, full).run.id
 
-    def tick(self) -> dict:
+    def apply_full_policy(self, now: datetime | None = None) -> None:
+        """排隊中與延後中的全量掃描：依 target 的 full_policy 決定執行、延後或改做增量。"""
+        now = now or utcnow()
+        now_local = now.astimezone(self.tz)
+        cfgs = {t.name: t for t in self._settings.targets}
+        with self._sf() as s:
+            rows = s.execute(
+                select(ScanRun, ScanTarget.name).join(ScanTarget)
+                .where(ScanRun.mode == "full", ScanRun.status.in_(["queued", "deferred"])).order_by(ScanRun.id)
+            ).all()
+            for run, name in rows:
+                cfg = cfgs.get(name)
+                if cfg is None:
+                    continue  # tick 會把它標成 failed
+                decision, note = decide_full(cfg.full_policy, last_full_finished(s, run.target_id), now, now_local)
+                if decision == "run":
+                    run.status = "queued"
+                elif decision == "defer":
+                    run.status, run.notes = "deferred", note
+                else:
+                    other = s.scalar(select(ScanRun.id).where(
+                        ScanRun.target_id == run.target_id, ScanRun.status == "queued", ScanRun.id != run.id))
+                    if other is not None:  # 已有增量在排隊，這筆就不必再跑
+                        run.status, run.finished_at, run.notes = "skipped", now, note
+                    else:
+                        run.mode, run.status, run.notes = "incremental", "queued", note
+            s.commit()
+
+    def tick(self, now: datetime | None = None) -> dict:
         """處理所有排隊中的掃描，再處理所有已核准的 Plan。回傳處理數量。"""
         done = {"scans": 0, "plans": 0}
+        self.apply_full_policy(now)
         with self._sf() as s:
             queued = s.execute(
                 select(ScanRun.id, ScanRun.trigger, ScanTarget.name, ScanTarget.enabled).join(ScanTarget)

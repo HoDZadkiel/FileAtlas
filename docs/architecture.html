@@ -103,7 +103,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>顯示模式</td><td>clear / masked；target 在 YAML 設定 <code>min_display</code>，預設 clear</td></tr>
 <tr><td>核准</td><td><code>remove</code> 一律需要人工核准；mkdir、move、rename 依 target 的 <code>auto_approve_organize</code>（預設需要核准）</td></tr>
 <tr><td>移除語意</td><td>搬到 <code>&lt;root&gt;/.fileatlas-quarantine/</code>，保留 30 天可還原；真正刪除只能由人執行 <code>quarantine purge</code></td></tr>
-<tr><td>掃描模式</td><td>增量＋全量混合：增量（<code>cron</code>）只重讀有變的檔案；全量（<code>full_cron</code> 或 <code>scan --full</code>）重讀所有內容，抓出 mtime 沒變的內容變更或位元損壞。agent 只能觸發增量</td></tr>
+<tr><td>掃描模式</td><td>增量＋全量混合：增量（<code>cron</code>）只重讀有變的檔案；全量（<code>full_cron</code> 或 <code>scan --full</code>）重讀所有內容，抓出 mtime 沒變的內容變更或位元損壞。agent 也能請求全量，但只是排程：worker 依 <code>full_policy</code> 決定執行、延後到允許時段（deferred），或因距上次全量太近改做增量；人工 <code>scan --full</code> 不受限</td></tr>
 <tr><td>Windows owner</td><td>不擷取（NULL）</td></tr>
 <tr><td>敏感檔</td><td>只記錄存在，也不能成為 Plan 的操作對象；預設規則包含 <code>.env*</code> <code>*.key</code> <code>*.pem</code> <code>id_rsa*</code> <code>*.kdbx</code> <code>*.pfx</code> 等</td></tr>
 <tr><td>Symlink</td><td>預設不跟隨 symlink 與 junction</td></tr>
@@ -255,7 +255,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 
 <h2 id="ops">十、管理流程</h2>
 <div class="grid">
-  <div class="card"><b>手動觸發掃描</b><span class="k">can_trigger_scan</span><br><code>fileatlas scan &lt;target&gt;</code>、<code>POST /targets/{name}/scan</code> 或 MCP <code>trigger_scan</code>，寫入 DB 佇列，由 Scheduler 接手。拆分部署時，各服務只透過 DB 溝通</div>
+  <div class="card"><b>手動觸發掃描</b><span class="k">can_trigger_scan</span><br><code>fileatlas scan &lt;target&gt;</code>、<code>POST /targets/{name}/scan</code> 或 MCP <code>trigger_scan</code>（<code>full=true</code> 請求全量），寫入 DB 佇列，由 Scheduler 依策略接手；CLI 直接執行、不受策略限制。拆分部署時，各服務只透過 DB 溝通</div>
   <div class="card"><b>放行 suspicious run</b><span class="k">CLI</span><br><code>runs show &lt;id&gt;</code> 先看摘要，確認後用 <code>runs approve &lt;id&gt;</code> 套用刪除，或用 <code>runs reject &lt;id&gt;</code> 丟棄</div>
   <div class="card"><b>隔離區</b><span class="k">CLI</span><br><code>quarantine list</code> 查看、<code>restore &lt;id&gt;</code> 還原（原路徑已有檔案時中止）、<code>purge [--expired]</code> 真正刪除。這是唯一會真正刪除檔案的動作；到期的項目不會自動刪除</div>
   <div class="card"><b>發行 API key</b><span class="k">CLI</span><br><code>apikey create --name n --targets a,b --mode observe --display masked [--can-trigger-scan]</code>，明文只顯示一次；超過 target 上限時會警告，實際會被降級</div>

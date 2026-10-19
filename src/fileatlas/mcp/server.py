@@ -165,15 +165,23 @@ def create_mcp(svc: AtlasService) -> FastMCP:
     @mcp.tool(annotations=read_only)
     async def get_scan_status(target: Target) -> dict:
         """最近幾次掃描的狀態與統計，以及最近一次的錯誤。索引資料若看起來過時或不完整，先用這個確認。
-        status 為 suspicious 表示偵測到異常的大量刪除，需要使用者人工確認，索引暫時維持原狀。"""
+        status 為 suspicious 表示偵測到異常的大量刪除，需要使用者人工確認，索引暫時維持原狀；
+        deferred 表示全量掃描依策略延後到允許時段。mode 為 incremental（只重讀有變的檔案）或 full（重讀所有內容）。"""
         return await run("get_scan_status", target=target)
 
     @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True,
                            "openWorldHint": False})
-    async def trigger_scan(target: Target) -> dict:
+    async def trigger_scan(
+        target: Target,
+        full: Annotated[bool, Field(description=(
+            "true = 全量：重讀所有檔案內容，可抓出修改時間沒變的內容變更；耗時且對儲存設備負擔大，只在懷疑索引與實際內容不一致時使用"
+        ))] = False,
+    ) -> dict:
         """要求重新掃描某個資料夾（排入佇列，不會立即完成）。需要 API key 具備觸發掃描權限。
-        掃描只讀取檔案系統、更新索引，不會修改任何檔案。已有排隊或執行中的掃描時直接回傳該筆。"""
-        return await run("trigger_scan", target=target)
+        掃描只讀取檔案系統、更新索引，不會修改任何檔案。已有可涵蓋這次請求的排程時直接回傳該筆。
+        全量請求只是排程：系統依策略決定何時執行（回傳的 policy 說明規則），可能延後到允許時段（status=deferred），
+        或因距上次全量太近而改做增量。之後用 get_scan_status 查看結果。"""
+        return await run("trigger_scan", target=target, full=full)
 
     @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False,
                            "openWorldHint": False})

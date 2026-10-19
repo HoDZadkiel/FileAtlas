@@ -14,6 +14,9 @@ targets:
     root: "//nas/photos"           # Windows UNC；Linux 可寫 /mnt/nas/photos
     cron: "0 3 * * *"              # 每天 03:00 增量掃描（只重讀有變的檔案）
     full_cron: "0 4 * * 0"         # 每週日 04:00 全量掃描（重讀所有內容）；省略 = 不排程
+    full_policy:                   # full_cron 與 agent 請求的全量都依此執行；人工 scan --full 不受限
+      min_interval_hours: 24       # 距上次全量未滿：改做增量；0 = 不限制
+      window: "01:00-06:00"        # 只在這段時間（worker 當地時間）執行，時段外延後；省略 = 不限時段
     exclude:
       - "**/@eaDir"                # Synology 縮圖目錄
       - "**/.DS_Store"

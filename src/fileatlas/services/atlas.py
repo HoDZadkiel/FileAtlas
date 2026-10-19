@@ -18,6 +18,7 @@ from pydantic import ValidationError
 from sqlalchemy import BigInteger, Integer, and_, cast, desc, func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from fileatlas.config import FullScanPolicy
 from fileatlas.metrics import TOOL_CALLS
 from fileatlas.services import plans
 from fileatlas.services.auth import AuthContext, TargetAccess, authenticate, effective_access
@@ -42,8 +43,8 @@ from fileatlas.store.models import (
     ScanError,
     ScanRun,
     ScanTarget,
-    utcnow,
 )
+from fileatlas.surveyor.queue import describe, enqueue
 
 AUDIT_PARAM_MAX = 2000  # audit 中單一參數值的最大長度
 
@@ -556,15 +557,15 @@ class AtlasService:
                  for p in rows]
         return {"access": self._access_info(acc), "items": items, "count": len(items)}
 
-    def _trigger_scan(self, c: _Call, target: str) -> dict:
+    def _trigger_scan(self, c: _Call, target: str, full: bool = False) -> dict:
         acc = self._target(c, target)
         if not c.ctx.can_trigger_scan:
             raise Forbidden("這把 API key 沒有觸發掃描的權限")
-        existing = c.s.scalar(select(ScanRun).where(
-            ScanRun.target_id == acc.target_id, ScanRun.status.in_(["queued", "running"])))
-        if existing is not None:
-            return {"run_id": existing.id, "status": existing.status, "already_pending": True, "count": 1}
-        run = ScanRun(target_id=acc.target_id, trigger="manual", status="queued", queued_at=utcnow())
-        c.s.add(run)
-        c.s.commit()
-        return {"run_id": run.id, "status": "queued", "already_pending": False, "count": 1}
+        # 只排入佇列；全量是否、何時執行由 worker 依 target 的 full_policy 決定
+        res = enqueue(c.s, acc.target_id, "manual", full)
+        out = {"run_id": res.run.id, "status": res.run.status, "mode": res.run.mode,
+               "already_pending": res.already_pending, "count": 1}
+        if full:
+            policy = FullScanPolicy.model_validate(c.s.get(ScanTarget, acc.target_id).config.get("full_policy") or {})
+            out["policy"] = describe(policy)
+        return out

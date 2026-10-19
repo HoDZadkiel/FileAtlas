@@ -39,7 +39,7 @@
 | D17 | 顯示模式 | `clear`：完整顯示。`masked`：檔名與資料夾名換成穩定假名，**保留副檔名**；標題、作者、文字摘要、路徑規則產生的標籤一併隱藏。target 在 YAML 設定 `min_display`（預設 clear），key 只能指定同等或更嚴格的模式 |
 | D18 | 核准 | `remove` 一律需要人工核准（`fileatlas plan approve`）。`mkdir`、`move`、`rename` 依 target 的 `auto_approve_organize` 設定（預設 false，也就是需要核准） |
 | D19 | 移除語意 | 移到 target 內的隔離區 `<root>/.fileatlas-quarantine/<plan_id>/`（同磁碟搬移，瞬間完成），保留 30 天（可設定）可還原；清除只能由人執行 `fileatlas quarantine purge`。隔離區永遠排除在掃描之外 |
-| D20 | 掃描模式 | 增量與全量混合。兩者都會走完整棵目錄樹比對 metadata；**增量**（`cron`，預設每天）只重讀新增、大小或 mtime 有變、或擷取設定改過的檔案；**全量**（`full_cron`，預設不排程；或 `fileatlas scan --full`）重讀所有檔案內容，hash 改變但大小與 mtime 沒變的檔案記為 modified，並記一筆 `content_changed` 錯誤（被保留 mtime 的工具改寫，或位元損壞）。擷取設定改變時 hash 不可比較，不做此判定。全量涵蓋增量：要求全量時，排隊中的增量直接升級。agent 的 `trigger_scan` 只能排入增量掃描，避免對 NAS 造成大量讀取。Pillow 讀不了的 SVG、HEIC／HEIF 不送進 `image` 擷取器 |
+| D20 | 掃描模式 | 增量與全量混合。兩者都會走完整棵目錄樹比對 metadata；**增量**（`cron`，預設每天）只重讀新增、大小或 mtime 有變、或擷取設定改過的檔案；**全量**（`full_cron`，預設不排程；或 `fileatlas scan --full`）重讀所有檔案內容，hash 改變但大小與 mtime 沒變的檔案記為 modified，並記一筆 `content_changed` 錯誤（被保留 mtime 的工具改寫，或位元損壞）。擷取設定改變時 hash 不可比較，不做此判定。全量涵蓋增量：要求全量時，排隊中的增量直接升級。**觸發只負責排程，執行與否由 worker 依 target 的 `full_policy` 決定**（agent 的 `trigger_scan(full=true)` 與 `full_cron` 都適用）：距上次成功的全量未滿 `min_interval_hours`（預設 24）時改做增量；不在 `window`（如 `01:00-06:00`，worker 當地時間，可跨午夜）內時狀態改為 `deferred`，時段開始後才執行，期間增量照常進行。人工 `fileatlas scan --full` 不受策略限制。Pillow 讀不了的 SVG、HEIC／HEIF 不送進 `image` 擷取器 |
 
 ## 3. 分層與部件職責
 
@@ -146,7 +146,7 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 | `propose_plan` | 任何 | 提交 Plan（操作清單、標題、理由）。observe 模式下存成建議（suggested）；超出模式的操作整份拒絕 |
 | `get_plan` | 任何 | 查詢 Plan 狀態與各操作的結果（只能看自己這把 key 提交的） |
 | `list_plans` | 任何 | 列出自己提交過的 Plan |
-| `trigger_scan` | `can_trigger_scan` | 把手動掃描放入佇列 |
+| `trigger_scan` | `can_trigger_scan` | 把掃描放入佇列；`full=true` 請求全量，依 `full_policy` 執行、延後或改做增量（D20） |
 
 M3 實作細節：
 - 入口統一為 `AtlasService.invoke(tool, api_key, interface, **params)`：驗證 → 參數綁定檢查 → 執行 → 估 token → 寫 audit（拒絕的請求也寫）。REST、MCP 只做轉接。
@@ -245,9 +245,10 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
 ### 6.4 手動觸發掃描
 
 1. 透過 CLI `fileatlas scan <target>`、REST `POST /targets/{name}/scan`，或 MCP `trigger_scan`（需要 `can_trigger_scan`）。
-2. AdminService 在 `scan_runs` 插入一筆 `queued`（trigger=manual）並寫 audit。
-3. Scheduler 輪詢到這筆 run 後接手，進入 6.1 的第 2 步。
-4. 拆分部署時，API 與 worker 只透過 DB 佇列溝通，彼此不直接呼叫。
+2. AdminService 在 `scan_runs` 插入一筆 `queued`（trigger=manual）並寫 audit；已有可涵蓋的排程就回傳那筆。`full=true` 時回應附上 `policy` 說明。
+3. Scheduler 每次輪詢先處理全量請求的策略（D20）：符合就維持 `queued`；不在時段內改為 `deferred`；距上次全量太近則改做增量（若已有增量排隊，這筆標為 `skipped`）。
+4. 接手 `queued` 的 run，進入 6.1 的第 2 步。CLI `fileatlas scan` 則是立即同步執行，不經佇列也不受策略限制。
+5. 拆分部署時，API 與 worker 只透過 DB 佇列溝通，彼此不直接呼叫。
 
 ### 6.5 放行 suspicious run
 

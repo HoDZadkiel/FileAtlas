@@ -83,8 +83,8 @@ def create_app(svc: AtlasService) -> FastAPI:
         return run("get_scan_status", creds, target=target)
 
     @app.post("/targets/{target}/scan", tags=["admin"], status_code=202)
-    def trigger_scan(creds: Creds, target: str) -> dict:
-        return run("trigger_scan", creds, target=target)
+    def trigger_scan(creds: Creds, target: str, full: bool = False) -> dict:
+        return run("trigger_scan", creds, target=target, full=full)
 
     @app.post("/targets/{target}/plans", tags=["plans"], status_code=201)
     def propose_plan(creds: Creds, target: str, body: PlanIn) -> dict:
