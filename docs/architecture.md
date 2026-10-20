@@ -52,8 +52,8 @@
 | D30 | 唯讀網頁介面（M8） | `serve` 在 `/ui` 提供靜態網頁（不載入外部 CDN，Windows／Linux 原生可用；M8 不需建置工具，M9 起前端改用 Vue 3，見 D31）。以**帳號密碼**登入：帳號只能用 CLI `fileatlas user` 建立，設定可看的 target 與 clear／masked，不分角色；密碼以 scrypt 雜湊，連續失敗會暫停登入；登入後發 HttpOnly、SameSite=Strict 的 session cookie（資料庫只存 token 的 SHA-256），閒置或超過最長時間就失效。網頁帳號只能登入網頁、不能呼叫 REST／MCP，API key 也不能登入網頁。所有資料都經 AtlasService（interface=`web`），一樣經過 masking 與 audit；service 只允許唯讀 tool。只讀：不提供提出 Plan、核准、還原、purge，也不提供檔案內容、下載或預覽 |
 | D31 | 網頁前端框架（M9） | `/ui` 前端改用 **Vue 3 + Vite + TypeScript**，取代 D30 的「不需建置工具」。原始碼在 `src/web/`（不進 wheel），**建置產物 commit 到 `src/fileatlas/ui/static/`**，所以安裝、執行、wheel 與 Docker 都不需要 Node；Node（LTS）只在修改前端時需要。執行期相依只用 `vue` 與 `vue-router`（hash 模式），不用 UI 元件庫、狀態管理套件或 CSS-in-JS；仍不載入外部資源，CSP 不放寬（不加 `unsafe-inline`／`unsafe-eval`）。禁止 `v-html`，伺服器資料一律以文字插值顯示。D30 的登入、session、唯讀限制與 `/ui/api/*` 都不變，安全邊界仍在後端 |
 | D32 | 部署矩陣（最終版本） | 依用途有不同的預設部署方式，**任何用途都必須仍能不靠 Docker 原生執行**：① **NAS 管理**：在任何 Docker 主機（NAS 本身或其他主機）以 Docker compose 執行，透過 **SMB（Docker CIFS volume）** 連線 NAS，權限完全由 NAS 帳號決定，適用所有品牌；② **Linux 本機**：Docker compose，主機目錄 bind 進容器（要掃 NAS 就由使用者自行在主機掛載，屬使用者的取捨）；③ **macOS**：原生執行（不用 Docker，因為 VirtioFS 看不到 `SF_DATALESS` 等 macOS metadata，D7 會失效）；④ **Windows**：免安裝 exe（要掃 UNC 路徑屬使用者的取捨）。不採用：NFS（以用戶端 uid／IP 控管，權限不一定與 NAS 帳號一致）、WebDAV／SFTP、容器內自行 `mount.cifs`（需要 `CAP_SYS_ADMIN`，權限放大） |
-| D33 | 讀寫分離掛載（`exec_root`） | target 新增選用的 `exec_root`：Surveyor 只用 `root`，Executor 只用 `exec_root`（未設定時等於 `root`）。Docker 部署時兩者是同一份資料的兩個掛載：`root` 為唯讀掛載（NAS 用只有讀取權限的帳號，例如 `fileatlas-ro`），`exec_root` 只有使用 organize／full 時才掛，且為可寫（例如 `fileatlas-rw`）。讓「Surveyor 只能讀」在作業系統／NAS 層級成立。Executor 執行前先確認兩個掛載指向同一份資料（比對根目錄與 Plan 涉及項目的 size、mtime、inode），不一致就拒絕執行 |
-| D34 | 部署 profile | 設定新增 `profile`：`nas`、`linux-docker`、`macos`、`windows-portable`（未設定時依平台推定）。profile 只提供預設值，target 可逐項覆寫：資料目錄、大小寫（`nas` 一律不區分，因為 NAS 使用者經由 SMB 存取）、預設排除（回收桶、快照目錄、`@eaDir`、`._*`、`~$*` 等，快照目錄一律排除）、擷取並行數、是否視為網路檔案系統。Windows 免安裝版：exe 旁有 `portable` 標記檔時，設定、DB、`mask_secret` 放在 exe 旁，否則照 platformdirs |
+| D33 | 讀寫分離掛載（`exec_root`） | target 新增選用的 `exec_root`：Surveyor 只用 `root`，Executor 只用 `exec_root`（未設定時等於 `root`）。Docker 部署時兩者是同一份資料的兩個掛載：`root` 為唯讀掛載（NAS 用只有讀取權限的帳號，例如 `fileatlas-ro`），`exec_root` 只有使用 organize／full 時才掛，且為可寫（例如 `fileatlas-rw`）。讓「Surveyor 只能讀」在作業系統／NAS 層級成立。Executor 執行前先確認兩個掛載指向同一份資料（比對根目錄與 Plan 涉及項目的 size、mtime、inode），不一致就拒絕執行。`exec_root` 存在 target 設定（`scan_targets.config`）中，不另設欄位；undo、中斷復原與隔離區的還原／purge 也都經過同一個檢查，檢查失敗時不取得鎖、不改變 Plan 狀態（execute 則標為 failed「未執行」） |
+| D34 | 部署 profile | 設定新增頂層 `profile`：`nas`、`linux-docker`、`macos`、`windows-portable`。未設定時：攜帶模式 → `windows-portable`；macOS → `macos`；其他不套用 profile。profile 只提供預設值，設定明確寫出時以設定為準：`nas` 大小寫一律不分（NAS 使用者經由 SMB 存取）、`extract_workers` 預設 2；其餘 profile 目前沒有額外預設值（M11 起 `nas` 加上網路檔案系統的預設）。**大小寫**的生效值依序為：target 設定 > profile > 掃描時唯讀實測（把子項名稱的 ASCII 大小寫反轉後 lstat）> 平台推定；生效值與來源存在 `scan_targets.case_sensitive`／`case_source`，重新同步 YAML 時保留實測值。**內建排除**（`builtin_exclude`，預設開啟，所有 profile 相同）：回收桶、快照目錄、NAS 縮圖與中繼資料、macOS／Windows 暫存檔、Office 鎖定檔（清單見 `config.BUILTIN_EXCLUDE`），再加上 target 的 `exclude`。**攜帶模式**：打包後的執行檔旁有 `portable` 標記檔時，設定檔在執行檔旁、DB 與 `mask_secret` 在 `data/`，否則照 platformdirs |
 | D35 | 網路檔案系統 | 每次 run 偵測並記錄 target 的檔案系統類型（Linux 讀 mountinfo、macOS 用 statfs、Windows 判斷網路磁碟）。是網路檔案系統（cifs／smb）時：錯誤分類新增 `network`，網路錯誤連續超過門檻就中止 run 且不做刪除；單一目錄列舉逾時視為網路錯誤；`needs_recheck` 的時間窗口加上可設定的 `clock_skew_seconds`；擷取可設定讀取節流（MiB/s）；Windows 上不逐檔 lstat 取 inode（`inode_stable: false` 時）。**DB（SQLite）放在網路檔案系統上就拒絕啟動**。SMB 帳密不由 FileAtlas 管理：Docker 走 `.env` 帶入 CIFS volume 參數（`docker volume inspect` 看得到，因此必須使用權限受限的專用帳號），原生執行時交給作業系統的掛載機制 |
 | D36 | 背景常駐與打包 | 新增 `fileatlas service install／uninstall／status`，讓原生執行的 `serve` 常駐：Windows 用工作排程器（登入時啟動，不需系統管理員）、macOS 用 launchd LaunchAgent、原生 Linux 用 systemd `--user`。Windows 與 macOS 用 PyInstaller **onedir** 打包（不用 onefile：啟動慢且容易被防毒誤判），Windows 為 zip 免安裝、macOS 為執行檔或 `.app`。**不做程式碼簽章與 Apple 公證**：文件說明如何手動放行（Windows SmartScreen「仍要執行」、macOS「系統設定 → 隱私權與安全性 → 強制打開」或移除 quarantine 屬性）。macOS 的「完整磁碟取用權限」等 TCC 授權綁定在程式身分上，未簽章或以 uv 安裝時，升級後可能需要重新授權 |
 
@@ -136,7 +136,7 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 
 | 表 | 用途 | 重點欄位 |
 |----|------|----------|
-| `scan_targets` | YAML 同步進 DB 的掃描目標 | name, root_path, cron, config(JSON), case_sensitive, inode_stable, max_mode, min_display, auto_approve_organize, enabled |
+| `scan_targets` | YAML 同步進 DB 的掃描目標 | name, root_path, cron, config(JSON), case_sensitive, case_source（M10：target／profile／detected／platform）, inode_stable, max_mode, min_display, auto_approve_organize, enabled |
 | `scan_runs` | 每次掃描 | target_id, trigger(cron/manual/executor), mode(incremental/full), scope, status(queued/deferred/running/succeeded/failed/suspicious/skipped), 時間、各類計數 |
 | `scan_pending_deletions` | 被安全閥擋下、等待 `runs approve` 的刪除候選（只存最上層項目） | run_id, entry_id, rel_path |
 | `scan_errors` | 單檔或單目錄錯誤 | run_id, rel_path, error_type(permission/encoding/vanished/io/too_long/extractor/content_changed), message |
@@ -373,14 +373,14 @@ FileAtlas/
 | M7 | 安全強化：目的地取代、中斷復原、移除門檻、hash 驗證、purge 加強、操作紀錄與人工稽核、單步 undo（D25～D29） |
 | M8 | 唯讀網頁瀏覽介面（D30）：帳密登入、瀏覽、搜尋、檔案詳情、重複檔、變更歷史、統計與掃描、Plan（唯讀） |
 | M9 | 網頁前端改用 Vue 3 + Vite + TypeScript（D31）：功能與 M8 相同、後端 API 不變；建置產物 commit、CI 檢查產物與原始碼一致、瀏覽器 E2E 測試 |
-| M10 | 部署共通基礎（D33、D34）：`exec_root`、部署 profile、資料目錄與攜帶模式、預設排除、大小寫偵測、DB 位置檢查；CI 加入 macOS |
-| M11 | NAS 管理（D32、D35）：Docker CIFS compose 範本、網路檔案系統偵測與穩健性、Samba 整合測試、arm64 映像、NAS 帳號與權限指南、對外提供 MCP 的 HTTPS 文件 |
+| M10 | 部署共通基礎（D33、D34）：`exec_root`、部署 profile、資料目錄與攜帶模式、預設排除、大小寫偵測、DB 位置檢查；CI 加入 macOS——**已實作** |
+| M11 | NAS 管理（D32、D35）：Docker CIFS compose 範本、網路檔案系統偵測與穩健性、Samba 整合測試、Dockerfile 在 amd64／arm64 主機自行建置的實測、NAS 帳號與權限指南、對外提供 MCP 的 HTTPS 文件 |
 | M12 | 共享儲存上的 Executor 安全：`min_idle_minutes`、兩個掛載的一致性檢查、隔離區可見性、斷線中止後的復原 |
 | M13 | Windows 免安裝 exe（D36）：PyInstaller onedir、攜帶模式、工作排程器常駐、CI 建置與冒煙測試 |
 | M14 | macOS 原生（D32、D36）：D7 實機驗證、TCC 權限指南、launchd 常駐、打包成執行檔或 `.app` |
 | Roadmap | 內嵌 PG 啟動器（pixeltable-pgserver）、事件驅動掃描（watchdog）、Python SMB 用戶端（smbprotocol，不需掛載）、程式碼簽章與 Apple 公證、NAS 原生套件（Synology `.spk`、QNAP `.qpkg`） |
 
-每完成一個里程碑都要停下來讓使用者檢查（M6 的三個子階段各自算一個里程碑）。M7、M8 已實作；M9 規劃中（§11）；M10～M14 規劃中（§12）；M6b、M6c 暫緩。
+每完成一個里程碑都要停下來讓使用者檢查（M6 的三個子階段各自算一個里程碑）。M7、M8 已實作；M9 規劃中（§11）；M10 已實作，M11～M14 規劃中（§12）；M6b、M6c 暫緩。
 
 ## 9. M6 規劃
 
@@ -535,7 +535,7 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 - CSP 未放寬；E2E 無 CSP 違規；masked 檢查通過。
 - CI：Python（Windows、Linux、PG）與 `web` job 全部通過。
 
-## 12. 部署路線圖：M10～M14（規劃中）
+## 12. 部署路線圖：M10～M14（M10 已實作，其餘規劃中）
 
 設計決策見 D32～D36。目標是讓同一套程式碼依用途有各自的預設部署方式，差別只在打包與預設設定，核心原則（讀寫分離、Plan、核准只在 CLI、audit）不變。
 
@@ -550,23 +550,25 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 
 所有用途都對外提供同一組 REST／MCP（`/mcp`），API key、masking、audit 規則相同。
 
-### 12.2 M10：部署共通基礎
+### 12.2 M10：部署共通基礎（已實作）
 
-- `exec_root`（D33）：設定、`scan_targets` 同步、Executor 只用 `exec_root` 開寫入；兩個掛載的一致性檢查留到 M12 加強，M10 先做根目錄比對。
-- 部署 profile（D34）：`profile` 設定與各 profile 的預設值；`fileatlas targets list` 顯示生效值與來源（profile／target）。
-- 預設排除清單：回收桶（`#recycle`、`@Recycle`、`.recycle`、`$RECYCLE.BIN`）、快照（`#snapshot`、`@Recently-Snapshot`、`.snapshot`、`.zfs`）、縮圖與中繼資料（`@eaDir`、`.@__thumb`、`._*`、`.AppleDouble`、`.DS_Store`、`Thumbs.db`、`desktop.ini`）、Office 鎖定檔（`~$*`）。
-- 大小寫以唯讀方式實測（對既有項目以改變大小寫的名稱 stat，比對是否為同一個項目），取代目前「依平台推定」；`nas` profile 固定不區分。
-- DB 位置檢查：SQLite 路徑在網路檔案系統上就拒絕啟動（D35）。
-- Windows 攜帶模式（D34）。
-- Linux Docker：`deploy/` 的 compose 改為唯讀與可寫兩個掛載、PUID/PGID。
-- CI：新增 macOS（`macos-latest`）跑全部測試（SQLite），及早發現只能在 Windows／Linux 跑的假設。
+- `exec_root`（D33）：Executor（執行、undo、中斷復原、隔離區還原與 purge）只用 `exec_root`；有設定且與 `root` 不同時，動檔案前先比對兩個根目錄的子項（名稱、類型，檔案再比對大小與修改時間），不一致就拒絕。Plan 涉及項目的逐項比對留到 M12。
+- 部署 profile（D34）：頂層 `profile`；`fileatlas targets list` 顯示生效的 profile，以及各 target 的大小寫（含來源：設定／profile／實測／平台推定）、`exec_root`、內建排除是否開啟。
+- 內建排除（`builtin_exclude`）：回收桶（`#recycle`、`@Recycle`、`.recycle`、`$RECYCLE.BIN`、`.Trashes`）、快照（`#snapshot`、`@Recently-Snapshot`、`.snapshot`、`.zfs`）、NAS 縮圖與中繼資料（`@eaDir`、`.@__thumb`、`@SynoResource`、`@SynoEAStream`）、macOS（`._*`、`.AppleDouble`、`.DS_Store`、`.Spotlight-V100`、`.fseventsd`、`.TemporaryItems`）、Windows（`Thumbs.db`、`desktop.ini`、`System Volume Information`）、Office 鎖定檔（`~$*`）。**升級後第一次掃描**，已在索引中的這些項目會被記為刪除（數量通常很少；超過刪除比例時照 D6 需要人工放行）。
+- 大小寫實測：每次掃描開始時，對根目錄（無法判斷時再試前 20 個子資料夾）的子項做唯讀實測；結果記入 `scan_targets`，下一次同步 YAML 時保留。
+- DB 位置檢查（D35）：SQLite 檔在網路檔案系統上就拒絕啟動（`UnsafeDatabaseLocation`）。判斷方式：Linux 讀 `/proc/self/mountinfo`（cifs、smb3、nfs、nfs4、sshfs 等）、macOS 用 `statfs` 的 `MNT_LOCAL`、Windows 用 UNC 路徑或 `GetDriveTypeW` = 網路磁碟；無法判斷時不阻擋。
+- 攜帶模式（D34）：`portable` 標記檔，供 M13 的免安裝版使用。
+- Linux Docker：`deploy/docker-compose.yml` 加上 `user: ${PUID}:${PGID}`，被管理目錄維持唯讀掛載，可寫掛載與 `exec_root` 以註解提供；`deploy/fileatlas.docker.yaml` 設 `profile: linux-docker`。
+- CI：測試矩陣加入 `macos-latest`。
+- migration 0010：`scan_targets.case_source`。
+- 測試：`tests/unit/test_deploy_config.py`（profile、攜帶模式、內建排除、大小寫實測、mountinfo 解析、SQLite 位置）、`tests/integration/test_deploy.py`（實測與來源、profile 優先、內建排除生效、經 `exec_root` 執行與 undo、掛載不一致時 execute／undo／隔離區都拒絕且不改狀態、`targets list`）。
 
 ### 12.3 M11：NAS 管理
 
 - `deploy/nas/`：compose 範本（CIFS volume，`vers=3.x`、`uid`／`gid`、`serverino`、`echo_interval` 等建議參數；帳密由 `.env` 帶入）、`fileatlas.nas.example.yaml`。DB 與 `mask_secret` 放在本機 Docker volume。
 - 網路檔案系統（D35）：偵測、`network` 錯誤分類、連續網路錯誤中止 run、目錄列舉逾時、`clock_skew_seconds`、讀取節流。
 - 掃描前確認掛載仍在且根目錄可列舉（已有「根目錄為空就中止」，再加上掛載類型與容量檢查）。
-- 映像：amd64＋arm64（buildx）。
+- 映像：不發行映像，使用者以 `deploy/Dockerfile` 自行建置（基底映像支援 amd64／arm64，在 ARM NAS 上直接建置即可）；M11 實測兩種架構。
 - 文件：各品牌通用的「建立 NAS 專用帳號與共享權限」指南（唯讀帳號、可寫帳號）、HTTPS 反向代理與對外提供 MCP、建議開啟 NAS 的定期快照。
 - 測試：單元測試以假的檔案系統層注入 `ETIMEDOUT`、`ENOTCONN`、`EHOSTDOWN`、WinError 53／64 等；CI（Linux）起 Samba 容器並以 cifs 掛載跑整合測試（掃描、斷線中止、不做刪除）；`scripts/bench_scan.py` 量測網路掃描耗時。實機驗收由使用者依檢查清單執行。
 
@@ -585,17 +587,35 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 - 攜帶模式（D34）；`fileatlas service install` 建立登入時啟動的工作排程器工作（D36）。
 - Claude Desktop 的 MCP 設定範例直接指向 `fileatlas.exe mcp`。
 - CI（Windows）：建置 exe 後冒煙測試：`db migrate`、`scan` 範例目錄、`serve` 的 `/healthz`、`mcp` 列出 tool。
-- 不簽章：README 說明 SmartScreen「其他資訊 → 仍要執行」。
+- 發行：zip 上傳到 GitHub Releases（私人 repo，只有有權限的帳號能下載）。
+- 不簽章：README 說明 SmartScreen「其他資訊 → 仍要執行」，或下載後在 PowerShell 執行 `Unblock-File`（清除「從網際網路下載」標記）。簽章成本評估見 §12.8。
 
 ### 12.6 M14：macOS 原生
 
 - 第一階段：`uv tool install` ＋ `fileatlas service install`（launchd LaunchAgent）。
 - D7 實機驗證：iCloud Drive 的 `SF_DATALESS` 檔案只記 metadata、不觸發下載；NFD 名稱與 APFS 不分大小寫。
 - TCC 指南：需要「完整磁碟取用權限」或「檔案與資料夾」授權的情況、授權對象、升級後可能要重新授權。
-- 最終：PyInstaller onedir（執行檔或 `.app`），與 M13 共用打包流程；CI（macOS）建置與冒煙測試。
+- 最終：PyInstaller onedir（執行檔或 `.app`），與 M13 共用打包流程；CI（macOS）建置與冒煙測試；發行到 GitHub Releases。
 - 不簽章、不公證：README 說明「系統設定 → 隱私權與安全性 → 強制打開」或 `xattr -d com.apple.quarantine`。
 
-### 12.7 待確認
+### 12.7 已確認
 
-- 里程碑順序：M9 與 M10～M14 互不相依，開工前再確認先做哪一條。
-- 發行方式：映像（例如 GHCR）與 exe、macOS 執行檔（例如 GitHub Releases）的發行位置，在 M11／M13 開工前確認。
+- 里程碑順序：先做 M10（已完成），之後依序 M11～M14；M9 另行安排。
+- 發行方式：Windows zip 與 macOS 執行檔放 GitHub Releases；**不發行 Docker 映像**，只提供 `deploy/Dockerfile` 讓使用者自行建置。
+
+### 12.8 Windows 程式碼簽章成本評估（2026-10）
+
+結論：**個人使用維持不簽章**（D36）。簽章只會讓 SmartScreen 的警告隨下載量逐漸消失，不會讓程式更安全；自己下載自己的 Release 時，用 `Unblock-File` 或「內容 → 解除封鎖」即可。
+
+| 方案 | 費用 | 能否使用 | 備註 |
+|------|------|----------|------|
+| Azure Artifact Signing（原 Trusted Signing） | 約 US$9.99／月（Basic，每月 5,000 次簽章） | 個人只限美國、加拿大；組織限美國、加拿大、歐盟、英國 | 可直接接 GitHub Actions，不需硬體金鑰；最便宜，但所在地不符就不能用 |
+| OV 憑證（Sectigo、SSL.com、DigiCert、Certum 等） | 約 US$130～400／年；另需硬體金鑰或雲端 HSM（例如 SSL.com 的 YubiKey 約 US$379，或雲端簽章服務） | 全球 | 2023-06 起私鑰必須放在 HSM／硬體金鑰；用 USB 金鑰時 CI 無法自動簽章，要改用 CA 的雲端簽章 |
+| EV 憑證 | US$400 以上／年 | 全球 | 2024 起不再能直接略過 SmartScreen，效果與 OV 相同，不建議 |
+| SignPath Foundation（開源專案免費） | 免費 | 需公開、OSI 授權、無專有元件、CI 自動建置 | 本專案目前為私人 repo，不符合 |
+| 自簽憑證 | 免費 | 只在自己匯入憑證的電腦有效 | 對其他人仍會被擋；個人電腦上與不簽章差別不大 |
+| 不簽章 | 免費 | — | 首次執行需「仍要執行」或 `Unblock-File` |
+
+不論 OV 或 Azure Artifact Signing，新發行的檔案一開始仍可能出現 SmartScreen 警告，信譽要隨下載量累積；個人自用、下載量極少時，簽章幾乎無法累積信譽。若日後要公開發行：所在地符合時選 Azure Artifact Signing；否則選含雲端簽章的 OV 憑證（每年約 US$250～600，含金鑰或雲端簽章費）；若改為公開的開源專案，可申請 SignPath Foundation。
+
+資料來源：Microsoft Learn〈Code signing options for Windows app developers〉（2026-08 更新）、各 CA 公開價格（2026）。

@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from fileatlas.config import QUARANTINE_DIR, Settings
 from fileatlas.executor import fsops
-from fileatlas.executor.paths import is_within, real_path
+from fileatlas.executor.paths import is_within, mount_mismatch, real_path
 from fileatlas.extractors.base import ExtractOptions
 from fileatlas.extractors.plugins.hashing import content_hash
 from fileatlas.extractors.reader import BoundedReader
@@ -100,6 +100,7 @@ class Executor:
             try:
                 ctx = _Context(s, self._settings, target, plan)
                 self._check_mode(ctx, ops)
+                ctx.check_mounts()
             except (ExecutorError, KeyError) as exc:
                 plan.status, plan.notes = "failed", f"未執行：{exc}"
                 s.commit()
@@ -149,6 +150,7 @@ class Executor:
 
         restored_any = False
         with self._sf() as s:
+            self._precheck_mounts(s, plan_id)
             plan = self._acquire(s, plan_id, ("succeeded", "partially_done", "failed"))
             target = s.get(ScanTarget, plan.target_id)
             ctx = _Context(s, self._settings, target, plan)
@@ -194,6 +196,12 @@ class Executor:
         return status
 
 
+    def _precheck_mounts(self, s: Session, plan_id: int) -> None:
+        """取得鎖之前確認掛載一致，失敗時 Plan 維持原狀態。"""
+        plan = s.get(Plan, plan_id)
+        if plan is not None:
+            _Context(s, self._settings, s.get(ScanTarget, plan.target_id), plan).check_mounts()
+
     @staticmethod
     def _settle(s: Session, plan: Plan) -> None:
         """依各操作的狀態重算 Plan 狀態（單步 undo 與中斷復原之後）。"""
@@ -223,6 +231,11 @@ class Executor:
                     continue
                 target = s.get(ScanTarget, plan.target_id)
                 ctx = _Context(s, self._settings, target, plan)
+                try:
+                    ctx.check_mounts()
+                except ExecutorError as exc:
+                    reports.append((f"plan {plan.id}：未處理，{exc}", None))
+                    continue
                 lines = []
                 for op in s.scalars(select(PlanOp).where(PlanOp.plan_id == plan.id).order_by(PlanOp.seq)):
                     if op.status == "running":
@@ -251,12 +264,19 @@ class _Context:
     def __init__(self, s: Session, settings: Settings, target: ScanTarget, plan: Plan) -> None:
         self.s, self.target, self.plan = s, target, plan
         self.cfg = settings.target(target.name)
-        self.root = target.root_path
-        self.rules = Rules(self.cfg)
+        self.root = self.cfg.write_root  # D33：Executor 只用 exec_root（未設定時等於 root）
+        self.rules = Rules(self.cfg, target.case_sensitive)
         self.opts = ExtractOptions.from_target(self.cfg)
 
     def path(self, rel: str) -> str:
         return real_path(self.s, self.target.id, self.root, rel)
+
+    def check_mounts(self) -> None:
+        """有設定 exec_root 時，動任何檔案之前先確認它與 root 指向同一份資料（D33）。"""
+        if self.cfg.exec_root is not None and os.path.normcase(self.root) != os.path.normcase(str(self.cfg.root)):
+            reason = mount_mismatch(str(self.cfg.root), self.root)
+            if reason:
+                raise ExecutorError(reason)
 
     def _entry(self, rel: str) -> Entry | None:
         return self.s.scalar(select(Entry).where(Entry.target_id == self.target.id, Entry.rel_path == rel))

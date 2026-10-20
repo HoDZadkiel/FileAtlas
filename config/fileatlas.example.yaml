@@ -2,11 +2,15 @@
 # 複製到使用者設定目錄的 fileatlas.yaml，或以環境變數 FILEATLAS_CONFIG 指定路徑。
 # 機密（例如 PostgreSQL 密碼）不要寫在這裡，改用環境變數：
 #   FILEATLAS_DATABASE_URL=postgresql+psycopg://fileatlas:<密碼>@localhost:5432/fileatlas
-# 未設定 database_url 時，預設使用使用者資料目錄下的 SQLite 檔。
+# 未設定 database_url 時，預設使用使用者資料目錄下的 SQLite 檔（不能放在網路磁碟上，否則拒絕啟動）。
+
+# 部署 profile：nas / linux-docker / macos / windows-portable；省略時依平台推定（macOS → macos）
+# nas：大小寫一律不分（NAS 使用者經 SMB 存取）、extract_workers 預設 2
+# profile: nas
 
 batch_dirs: 50            # 每處理幾個目錄 commit 一次
 mtime_granularity_s: 2.0  # 檔案時間精度；掃描當下才剛改過的檔案，下一輪強制重新檢查
-extract_workers: 4        # 特徵擷取執行緒數；NAS 建議調低以免壓垮來源
+extract_workers: 4        # 特徵擷取執行緒數；NAS 建議調低以免壓垮來源（nas profile 預設 2）
 
 # serve / api / mcp 的日誌（寫到 stderr）。json = 一行一筆 JSON（UTF-8），給 Loki、ELK、docker logs 等收集用
 # 也可用環境變數：FILEATLAS_LOG__FORMAT=json、FILEATLAS_LOG__LEVEL=DEBUG
@@ -31,13 +35,13 @@ targets:
     full_policy:                   # full_cron 與 agent 請求的全量都依此執行；人工 scan --full 不受限
       min_interval_hours: 24       # 距上次全量未滿：改做增量；0 = 不限制
       window: "01:00-06:00"        # 只在這段時間（worker 當地時間）執行，時段外延後；省略 = 不限時段
-    exclude:
-      - "**/@eaDir"                # Synology 縮圖目錄
-      - "**/.DS_Store"
-      - "**/Thumbs.db"
+    # exec_root: "/mnt/nas-rw/photos"  # 選用（D33）：Executor 只用這個可寫掛載，掃描只用 root（唯讀）
+    builtin_exclude: true          # 預設：排除回收桶、快照、@eaDir、._*、.DS_Store、Thumbs.db、~$* 等
+    exclude: []                    # 額外排除的樣式
     max_depth: null                # null = 不限深度
     follow_symlinks: false
     inode_stable: true             # SMB 掛載若 inode 不穩定請設 false
+    # case_sensitive: false        # 省略 = 依 profile，否則掃描時實測
     delete_threshold: 0.30         # 單次刪除比例超過 30% 視為異常，需人工 runs approve
     hash_sha256: false             # 預設只算 xxh3-128
     partial_hash_threshold_mib: 256  # 超過此大小只 hash 頭 / 中 / 尾，重複檔結果會標 partial

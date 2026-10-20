@@ -1,4 +1,4 @@
-# 每次 push（任何分支）：Windows、Linux 原生跑全部測試（SQLite），Linux 另外連 PostgreSQL 16 跑一次。
+# 每次 push（任何分支）：Windows、Linux、macOS 原生跑全部測試（SQLite），Linux 另外連 PostgreSQL 16 跑一次。
 # 私人 repo 沒有 fork PR，PR 上顯示的就是 head commit 的這組結果，所以不另外掛 pull_request 以免重複執行。
 name: CI
 
@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
         python: ["3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4

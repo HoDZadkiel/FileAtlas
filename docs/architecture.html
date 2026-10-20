@@ -113,8 +113,8 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>操作紀錄（M7）</td><td>人工 CLI 操作寫入 audit_log；<code>fileatlas oplog</code> 列出所有檔案操作；可以只 undo 單一步</td></tr>
 <tr><td>唯讀網頁（M8）</td><td><code>serve</code> 在 <code>/ui</code> 提供網頁，以 CLI 建立的帳號密碼登入（不分角色；連續失敗會暫停；HttpOnly／SameSite=Strict cookie，閒置或逾時失效）；資料一律經 Service（同樣經過 masking 與 audit），只允許唯讀查詢；不提供任何寫入、內容或下載。網頁帳號不能呼叫 REST／MCP，API key 也不能登入網頁</td></tr>
 <tr><td>部署矩陣（M10～M14）</td><td>NAS 管理：Docker compose＋SMB（CIFS volume），權限由 NAS 帳號決定、適用所有品牌；Linux 本機：Docker compose＋bind mount；macOS：原生執行（Docker 看不到 macOS metadata）；Windows：免安裝 exe。任何用途都仍能不靠 Docker 原生執行。不採用 NFS、WebDAV／SFTP、容器內自行掛載</td></tr>
-<tr><td>讀寫分離掛載</td><td>target 可設 <code>exec_root</code>：Surveyor 只用唯讀的 <code>root</code>，Executor 只用可寫的 <code>exec_root</code>；NAS 上分成唯讀帳號與可寫帳號，讓「掃描只能讀」由 NAS 權限保證</td></tr>
-<tr><td>部署 profile</td><td><code>nas</code>／<code>linux-docker</code>／<code>macos</code>／<code>windows-portable</code>，提供資料目錄、大小寫、預設排除（回收桶、快照等）、並行數等預設值；Windows 免安裝版可把資料放在 exe 旁</td></tr>
+<tr><td>讀寫分離掛載</td><td>target 可設 <code>exec_root</code>：Surveyor 只用唯讀的 <code>root</code>，Executor 只用可寫的 <code>exec_root</code>；NAS 上分成唯讀帳號與可寫帳號，讓「掃描只能讀」由 NAS 權限保證；動檔案前比對兩個根目錄的內容，不一致就拒絕（M10 已實作）</td></tr>
+<tr><td>部署 profile</td><td><code>nas</code>／<code>linux-docker</code>／<code>macos</code>／<code>windows-portable</code>，提供預設值（<code>nas</code>：大小寫不分、擷取並行數 2）。大小寫依序取設定 &gt; profile &gt; 掃描時唯讀實測 &gt; 平台推定；內建排除回收桶、快照、NAS 縮圖、OS 與 Office 暫存檔（<code>builtin_exclude</code>）；Windows 免安裝版有 <code>portable</code> 標記檔時把資料放在 exe 旁（M10 已實作）</td></tr>
 <tr><td>網路檔案系統</td><td>偵測 cifs／smb；網路錯誤連續發生就中止 run 且不刪除；時鐘偏差容許值、讀取節流；SQLite 放在網路磁碟上就拒絕啟動；SMB 帳密走 <code>.env</code> 或作業系統，不由 FileAtlas 管理</td></tr>
 <tr><td>背景常駐與打包</td><td><code>fileatlas service install</code>：Windows 工作排程器、macOS launchd、Linux systemd --user。PyInstaller onedir；<strong>不做程式碼簽章與 Apple 公證</strong>，文件說明手動放行方式</td></tr>
 <tr><td>網頁前端框架（M9）</td><td>前端改用 Vue 3＋Vite＋TypeScript：原始碼在 <code>src/web/</code>，建置產物 commit 到 <code>src/fileatlas/ui/static/</code>，安裝與執行都不需要 Node（只有改前端時需要）。只用 vue 與 vue-router，不用元件庫；不載入外部資源、CSP 不放寬、禁止 <code>v-html</code>。登入、session、唯讀限制與 <code>/ui/api</code> 不變</td></tr>
@@ -306,8 +306,8 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>M7</td><td>安全強化：目的地取代、中斷復原、移除門檻、hash 驗證、purge 加強、操作紀錄與人工稽核、單步 undo——已實作</td></tr>
 <tr><td>M8</td><td>唯讀網頁瀏覽介面：帳密登入、瀏覽、搜尋、檔案詳情、重複檔、變更歷史、統計與掃描、Plan（唯讀）——已實作</td></tr>
 <tr><td>M9</td><td>網頁前端改用 Vue 3＋Vite＋TypeScript：功能與 M8 相同、後端 API 不變；建置產物 commit、CI 檢查產物一致、瀏覽器 E2E 測試——規劃中</td></tr>
-<tr><td>M10</td><td>部署共通基礎：exec_root、部署 profile、資料目錄與攜帶模式、預設排除、大小寫偵測、DB 位置檢查；CI 加入 macOS——規劃中</td></tr>
-<tr><td>M11</td><td>NAS 管理：Docker CIFS compose、網路穩健性、Samba 整合測試、arm64 映像、NAS 帳號指南、對外 MCP 的 HTTPS 文件——規劃中</td></tr>
+<tr><td>M10</td><td>部署共通基礎：exec_root、部署 profile、資料目錄與攜帶模式、內建排除、大小寫實測、DB 位置檢查；CI 加入 macOS——已實作</td></tr>
+<tr><td>M11</td><td>NAS 管理：Docker CIFS compose、網路穩健性、Samba 整合測試、Dockerfile 在 amd64／arm64 自行建置的實測、NAS 帳號指南、對外 MCP 的 HTTPS 文件——規劃中</td></tr>
 <tr><td>M12</td><td>共享儲存上的 Executor 安全：min_idle_minutes、兩個掛載一致性檢查、隔離區可見性、斷線復原——規劃中</td></tr>
 <tr><td>M13</td><td>Windows 免安裝 exe：PyInstaller onedir、攜帶模式、工作排程器常駐、CI 冒煙測試——規劃中</td></tr>
 <tr><td>M14</td><td>macOS 原生：D7 實機驗證、TCC 權限指南、launchd 常駐、打包——規劃中</td></tr>
@@ -318,7 +318,9 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 
 <p>M9 重點：Vite 輸出相對路徑、資源檔名含 hash 並長期快取，<code>index.html</code> 與 API 維持 no-store；路由用 hash 模式並沿用 M8 的網址；CI 新增 web job（lint、型別檢查、單元測試、建置後比對產物）；Playwright E2E 檢查各頁、無 CSP 違規、masked 不出現真實名稱。開工前要先決定 <code>node_modules</code> 如何避開 Nextcloud 同步。細節見 <code>architecture.md</code> §11。</p>
 
-<p>M10～M14 重點：同一套程式碼依用途有不同的預設部署方式（NAS：Docker＋SMB；Linux：Docker＋bind mount；macOS：原生；Windows：免安裝 exe），差別只在打包與預設設定，讀寫分離、Plan、CLI 核准、audit 等原則不變。里程碑順序與發行方式待確認。細節見 <code>architecture.md</code> §12。</p>
+<p>M10～M14 重點：同一套程式碼依用途有不同的預設部署方式（NAS：Docker＋SMB；Linux：Docker＋bind mount；macOS：原生；Windows：免安裝 exe），差別只在打包與預設設定，讀寫分離、Plan、CLI 核准、audit 等原則不變。發行：Windows zip 與 macOS 執行檔放 GitHub Releases；不發行 Docker 映像，只提供 Dockerfile 讓使用者自行建置。細節見 <code>architecture.md</code> §12。</p>
+
+<div class="callout"><strong>Windows 程式碼簽章（評估，2026-10）：</strong>Azure Artifact Signing 約 US$9.99／月，但個人只限美國、加拿大；OV 憑證約 US$130～400／年，另需硬體金鑰或雲端 HSM；EV 自 2024 起不再能略過 SmartScreen；SignPath Foundation 只給公開的開源專案。任何簽章方式的 SmartScreen 信譽都要靠下載量累積，個人自用效果有限，因此維持不簽章，首次執行用「仍要執行」或 <code>Unblock-File</code>。細節見 <code>architecture.md</code> §12.8。</div>
 
 <div class="callout warn"><strong>維護規則：</strong>修改架構時，<code>architecture.md</code>、<code>architecture.html</code>、<code>architecture.drawio</code> 三者必須同步；兩者不一致時，以 md 為準。</div>
 

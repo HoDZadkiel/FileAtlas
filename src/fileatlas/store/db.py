@@ -12,13 +12,22 @@ from sqlalchemy import Engine, create_engine, event, inspect
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
+from fileatlas.platform.fs import is_network_path
 from fileatlas.store.search import ensure_search_index
+
+
+class UnsafeDatabaseLocation(RuntimeError):
+    """SQLite 放在網路檔案系統上（D35）：檔案鎖在 SMB / NFS 上不可靠，可能損毀資料庫。"""
 
 
 def create_db_engine(url: str) -> Engine:
     u = make_url(url)
     if u.get_backend_name() == "sqlite":
         if u.database and u.database != ":memory:":
+            if is_network_path(u.database):
+                raise UnsafeDatabaseLocation(
+                    f"SQLite 資料庫不能放在網路檔案系統上（SMB / NFS 的檔案鎖不可靠）：{u.database}；"
+                    "請改放本機磁碟或 Docker volume，或改用 PostgreSQL")
             Path(u.database).parent.mkdir(parents=True, exist_ok=True)
         engine = create_engine(url, connect_args={"timeout": 30})
 
