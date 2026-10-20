@@ -336,7 +336,7 @@ class _Context:
         return old, path
 
     def _check_dest(self, dst: str, src: str | None = None) -> None:
-        same = src is not None and os.path.normcase(src) == os.path.normcase(dst)
+        same = src is not None and fsops.is_case_variant(src, dst)
         if not same and os.path.lexists(dst):
             raise OpFailed(f"目的地已存在：{dst}")
 

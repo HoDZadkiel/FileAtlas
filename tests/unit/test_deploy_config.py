@@ -151,3 +151,30 @@ def test_sqlite_on_a_network_filesystem_is_refused(tmp_path, monkeypatch):
     with pytest.raises(UnsafeDatabaseLocation):
         create_db_engine(f"sqlite:///{(tmp_path / 'atlas.db').as_posix()}")
     create_db_engine("sqlite:///:memory:").dispose()  # 記憶體 DB 不受影響
+
+
+# ---- 只改大小寫的改名（macOS 的 normcase 不轉小寫，改以檔案系統實況判斷）------------------
+
+
+def test_case_variant_follows_the_filesystem_not_the_platform(tmp_path):
+    from fileatlas.executor.fsops import is_case_variant
+
+    src = tmp_path / "keep.txt"
+    src.write_text("x")
+    insensitive = probe_case_sensitive(str(tmp_path)) is False
+    assert is_case_variant(str(src), str(src))
+    assert is_case_variant(str(src), str(tmp_path / "KEEP.txt")) is insensitive
+    assert not is_case_variant(str(src), str(tmp_path / "other.txt"))
+
+
+def test_case_variant_rejects_a_hard_link_on_a_case_sensitive_filesystem(tmp_path):
+    import os
+
+    from fileatlas.executor.fsops import is_case_variant
+
+    src = tmp_path / "keep.txt"
+    src.write_text("x")
+    if probe_case_sensitive(str(tmp_path)) is not True:
+        pytest.skip("只在區分大小寫的檔案系統上能建立只差大小寫的硬連結")
+    os.link(src, tmp_path / "KEEP.txt")
+    assert not is_case_variant(str(src), str(tmp_path / "KEEP.txt"))

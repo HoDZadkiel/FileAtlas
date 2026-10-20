@@ -20,6 +20,7 @@ import errno
 import functools
 import os
 import shutil
+import stat
 import sys
 from collections.abc import Callable
 
@@ -43,9 +44,26 @@ def make_parents(path: str) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
 
 
+def is_case_variant(src: str, dst: str) -> bool:
+    """dst 是否只是 src 換了大小寫、且在磁碟上就是同一個項目（不分大小寫的檔案系統）。
+    以檔案系統實況判斷，不依平台：macOS 的 os.path.normcase 不轉小寫，但 APFS 預設不分大小寫。"""
+    if src == dst:
+        return True
+    if src.casefold() != dst.casefold():
+        return False
+    try:
+        a, b = os.lstat(src), os.lstat(dst)
+    except FileNotFoundError:
+        return False
+    if a.st_ino == 0:  # 取不到 inode 的檔案系統：退回平台的大小寫規則
+        return os.path.normcase(src) == os.path.normcase(dst)
+    # 硬連結也會是同一個 inode；只差大小寫的硬連結只可能在區分大小寫的檔案系統上，排除
+    return os.path.samestat(a, b) and (stat.S_ISDIR(a.st_mode) or a.st_nlink == 1)
+
+
 def move(src: str, dst: str) -> None:
     """搬移 / 改名。只改大小寫時（不分大小寫的檔案系統）經由暫存名稱兩段式完成。"""
-    if os.path.normcase(src) != os.path.normcase(dst) or src == dst:
+    if src == dst or not is_case_variant(src, dst):
         _ensure_absent(dst)
         _rename(src, dst)
         return
