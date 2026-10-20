@@ -153,7 +153,7 @@ worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選�
 
 ## 現況與下一步
 
-**目前階段**：M8 之後的補強完成，等待檢查；M6b、M6c 最後再做（M6 規劃見 `docs/architecture.md` §9，M7／M8 見 §10）
+**目前階段**：M8 之後的補強完成；M9（網頁前端改用 Vue 3）規劃中；M6b、M6c 暫緩（M6 規劃見 `docs/architecture.md` §9，M7／M8 見 §10，M9 見 §11）
 
 - [x] 架構設計定案（見 `docs/architecture.md`；DB 採 SQLite 預設 + PostgreSQL 進階）
 - [ ] macOS 支援（roadmap）
@@ -166,8 +166,9 @@ worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選�
 - [x] M7：安全強化（目的地取代、中斷復原、移除門檻、hash 驗證、purge 加強、操作紀錄與人工稽核、單步 undo）
 - [x] M8：唯讀網頁瀏覽介面（帳密登入，`fileatlas user add` 建帳號，`serve` 的 `/ui`）
 - [x] M8 之後的補強：變更歷史保留（D10）、JSON 日誌、不覆寫的原子 rename、單一 worker 租約、搬移的檔案不重讀、PostgreSQL LISTEN/NOTIFY 立即喚醒、POSIX 超長路徑、舊版 Office（OLE）測試
-- [ ] M6b：LLM 摘要與標籤——最後再做
-- [ ] M6c：Embedding 語意搜尋——最後再做
+- [ ] M9：網頁前端改用 Vue 3 + Vite + TypeScript（功能不變，安裝與執行不需要 Node）——規劃中
+- [ ] M6b：LLM 摘要與標籤——暫緩
+- [ ] M6c：Embedding 語意搜尋——暫緩
 
 ## 相關文件
 

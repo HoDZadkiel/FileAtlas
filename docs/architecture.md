@@ -49,7 +49,8 @@
 | D27 | 移除門檻（M7） | 移除與取代合計的項目數（資料夾以底下的檔案數計）不得超過 target 的 `max_remove_per_plan`（預設 200），超過時提出 Plan 就拒絕。核准畫面一律列出移除數量、總大小與最大的幾個項目；超過 `remove_confirm_files`（預設 20）或 `remove_confirm_bytes`（預設 1 GiB）時，必須輸入確認字串（例如 `REMOVE 37`）才能核准 |
 | D28 | hash 驗證與 purge 加強（M7） | Executor 對檔案做 move／rename／remove／取代之前，依 target 的 hash 設定重算 hash（大檔用部分 hash），與提出時記錄的 hash 不同就讓該步失敗；資料夾只檢查存在。移入隔離區時記錄 hash，purge 前重算比對，不同就拒絕刪除。purge 不再有 `--yes`，必須輸入要刪除的項目數 |
 | D29 | 操作紀錄與人工稽核（M7） | 人工 CLI 操作（核准、拒絕、匯出、執行、undo、recover、隔離區還原與 purge、runs approve／reject、history prune、apikey create／revoke、user 帳號管理）寫入 `audit_log`（interface=`cli`，caller=作業系統使用者）。新增 `fileatlas oplog`，依時間列出所有已執行的檔案操作；`fileatlas plan undo <id> --op <seq>` 可只還原單一步（與整份 undo 相同的前置檢查，不符合就拒絕） |
-| D30 | 唯讀網頁介面（M8） | `serve` 在 `/ui` 提供靜態網頁（不需建置工具、不載入外部 CDN，Windows／Linux 原生可用）。以**帳號密碼**登入：帳號只能用 CLI `fileatlas user` 建立，設定可看的 target 與 clear／masked，不分角色；密碼以 scrypt 雜湊，連續失敗會暫停登入；登入後發 HttpOnly、SameSite=Strict 的 session cookie（資料庫只存 token 的 SHA-256），閒置或超過最長時間就失效。網頁帳號只能登入網頁、不能呼叫 REST／MCP，API key 也不能登入網頁。所有資料都經 AtlasService（interface=`web`），一樣經過 masking 與 audit；service 只允許唯讀 tool。只讀：不提供提出 Plan、核准、還原、purge，也不提供檔案內容、下載或預覽 |
+| D30 | 唯讀網頁介面（M8） | `serve` 在 `/ui` 提供靜態網頁（不載入外部 CDN，Windows／Linux 原生可用；M8 不需建置工具，M9 起前端改用 Vue 3，見 D31）。以**帳號密碼**登入：帳號只能用 CLI `fileatlas user` 建立，設定可看的 target 與 clear／masked，不分角色；密碼以 scrypt 雜湊，連續失敗會暫停登入；登入後發 HttpOnly、SameSite=Strict 的 session cookie（資料庫只存 token 的 SHA-256），閒置或超過最長時間就失效。網頁帳號只能登入網頁、不能呼叫 REST／MCP，API key 也不能登入網頁。所有資料都經 AtlasService（interface=`web`），一樣經過 masking 與 audit；service 只允許唯讀 tool。只讀：不提供提出 Plan、核准、還原、purge，也不提供檔案內容、下載或預覽 |
+| D31 | 網頁前端框架（M9） | `/ui` 前端改用 **Vue 3 + Vite + TypeScript**，取代 D30 的「不需建置工具」。原始碼在 `src/web/`（不進 wheel），**建置產物 commit 到 `src/fileatlas/ui/static/`**，所以安裝、執行、wheel 與 Docker 都不需要 Node；Node（LTS）只在修改前端時需要。執行期相依只用 `vue` 與 `vue-router`（hash 模式），不用 UI 元件庫、狀態管理套件或 CSS-in-JS；仍不載入外部資源，CSP 不放寬（不加 `unsafe-inline`／`unsafe-eval`）。禁止 `v-html`，伺服器資料一律以文字插值顯示。D30 的登入、session、唯讀限制與 `/ui/api/*` 都不變，安全邊界仍在後端 |
 
 ## 3. 分層與部件職責
 
@@ -69,7 +70,7 @@
 | REST API (FastAPI) | 把 HTTP 請求轉成 Service 呼叫；提供 `/healthz`、`/metrics` | 直接查 DB、含業務邏輯、提供核准端點 |
 | MCP stdio | 給本機 Claude Desktop / Code 使用；key 讀環境變數 `FILEATLAS_API_KEY` | 繞過 Auth |
 | MCP HTTP | 給遠端 agent 使用；key 以 `Authorization: Bearer` 傳入 | 同上 |
-| 唯讀網頁（M8） | `/ui`：靜態頁面＋`/ui/api/*`（帳密登入、session cookie），轉給 AtlasService（interface=`web`） | 寫入任何東西、提出／核准 Plan、回傳檔案內容、接受 API key |
+| 唯讀網頁（M8；M9 改 Vue 3） | `/ui`：靜態頁面（M9 起為 Vue 3 建置產物，D31）＋`/ui/api/*`（帳密登入、session cookie），轉給 AtlasService（interface=`web`） | 寫入任何東西、提出／核准 Plan、回傳檔案內容、接受 API key |
 | CLI (typer) | 使用者與管理指令：`serve`、`api`、`mcp`、`scan`、`runs`（list / show / approve / reject）、`plan`（list / show / approve / reject / export / execute / undo / recover）、`oplog`、`quarantine`（list / restore / purge）、`history prune`、`apikey`、`user`（網頁帳號）、`index rebuild`、`db migrate`、`targets`（sync / list） | 查詢指令同樣要走 Service 層 |
 
 ### 3.2 服務層
@@ -332,6 +333,7 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
 
 ```
 FileAtlas/
+├─ src/web/              # M9：Vue 3 前端原始碼（Vite + TypeScript；不進 wheel，建置輸出到 src/fileatlas/ui/static/）
 ├─ src/fileatlas/
 │  ├─ config.py  cli.py  worker.py（Scheduler 與佇列輪詢）  web.py（serve 的 HTTP 入口）  metrics.py
 │  ├─ platform/          # fs（唯讀列目錄、metadata、唯讀開檔）、names（檔名正規化）
@@ -341,7 +343,7 @@ FileAtlas/
 │  ├─ store/             # db, models, search（FTS5／pg_trgm）, targets
 │  ├─ services/          # atlas（AtlasService 單一入口）, auth, masking, plans, plan_admin, shaping, webauth, factory, errors
 │  ├─ api/               # FastAPI
-│  ├─ ui/                # 唯讀網頁（M8）：app.py + static/（HTML／CSS／JS）
+│  ├─ ui/                # 唯讀網頁（M8）：app.py + static/（HTML／CSS／JS；M9 起為 Vite 建置產物）
 │  └─ mcp/               # FastMCP
 ├─ migrations/           # Alembic
 ├─ config/               # fileatlas.example.yaml
@@ -365,9 +367,10 @@ FileAtlas/
 | M6c | Embedding 語意搜尋（sqlite-vec／pgvector）——**暫緩** |
 | M7 | 安全強化：目的地取代、中斷復原、移除門檻、hash 驗證、purge 加強、操作紀錄與人工稽核、單步 undo（D25～D29） |
 | M8 | 唯讀網頁瀏覽介面（D30）：帳密登入、瀏覽、搜尋、檔案詳情、重複檔、變更歷史、統計與掃描、Plan（唯讀） |
+| M9 | 網頁前端改用 Vue 3 + Vite + TypeScript（D31）：功能與 M8 相同、後端 API 不變；建置產物 commit、CI 檢查產物與原始碼一致、瀏覽器 E2E 測試 |
 | Roadmap | macOS 支援、PyInstaller 單一執行檔、內嵌 PG 啟動器（pixeltable-pgserver）、事件驅動掃描（watchdog） |
 
-每完成一個里程碑都要停下來讓使用者檢查（M6 的三個子階段各自算一個里程碑）。M7、M8 已實作；M6b、M6c 暫緩。
+每完成一個里程碑都要停下來讓使用者檢查（M6 的三個子階段各自算一個里程碑）。M7、M8 已實作；M9 規劃中（§11）；M6b、M6c 暫緩。
 
 ## 9. M6 規劃
 
@@ -452,3 +455,72 @@ FileAtlas/
 - migration 0009：`web_users`、`web_sessions`。
 - 測試（`tests/integration/test_web_ui.py`，SQLite 與 PG 都跑）：靜態頁與安全標頭、未登入被拒、cookie 屬性、登入失敗訊息一致、暫停與解除、登出／閒置／逾時／改密碼／停用都會讓 session 失效、唯讀限制、憑證不能跨介面、target 限制、masked 不含真實名稱、Plan 可見範圍、CLI `user` 指令與 audit。
 
+## 11. M9 規劃：網頁前端改用 Vue 3（規劃中）
+
+設計決策見 D31。只換前端的實作方式：頁面、功能、`/ui/api/*`、登入與 session、masking、audit、唯讀限制都與 M8 相同，不新增任何功能。
+
+### 11.1 開工前要確認
+
+- **`node_modules` 與 Nextcloud**：專案在 Nextcloud 同步目錄（和 `.venv` 不放專案內是同一個原因），`src/web/node_modules` 會被同步。建議在 Nextcloud 用戶端的「忽略的檔案」加入 `node_modules`；`.gitignore` 也會加入。若不接受，替代方案是 Yarn（PnP、全域快取），專案內不產生 `node_modules`。
+- 版本：Node 用當時的 Active LTS；Vue、Vite、vue-router 用當時的穩定版，以 `package-lock.json` 鎖定，`package.json` 寫 `engines.node`。
+
+### 11.2 目錄與建置
+
+```
+src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
+├─ package.json  package-lock.json  vite.config.ts  tsconfig*.json  eslint.config.js  index.html
+└─ src/
+   ├─ main.ts  App.vue  router.ts
+   ├─ api/client.ts           # fetch 包裝：same-origin cookie；POST 帶 X-FileAtlas: 1；401 → 回登入頁
+   ├─ api/types.ts            # /ui/api 回傳的型別
+   ├─ composables/            # useSession（me、targets、目前 target）、usePaging 等
+   ├─ views/                  # Login、Browse、File、Search、Dups、Changes、Stats、Plans、Plan
+   ├─ components/             # TargetPicker、DataTable、Pager、Breadcrumb、Icon 等
+   └─ styles/app.css          # 由 M8 的 app.css 移植（含深色模式、手機寬度）
+```
+
+- `vite.config.ts`：`base: './'`（相對路徑，放在反向代理的子路徑下也能用）、`build.outDir: '../fileatlas/ui/static'`、`emptyOutDir: true`、`assetsInlineLimit: 0`（不產生 `data:` 字型或腳本）、`modulePreload.polyfill: false`、不輸出 sourcemap。
+- 輸出：`static/index.html`＋`static/assets/*.{js,css}`（檔名含 hash）。這些檔案 commit 進 git，`.gitattributes` 標為 `linguist-generated` 並固定 LF。
+- npm scripts：`dev`（Vite dev server，`/ui/api` proxy 到本機 `fileatlas serve`）、`build`、`typecheck`（vue-tsc）、`lint`（ESLint＋eslint-plugin-vue）、`test`（Vitest）。
+- 開發流程：`fileatlas serve` 跑後端，`npm run dev` 跑前端；改完執行 `npm run build`，原始碼與產物在同一個 commit。
+
+### 11.3 前端規則
+
+- 路由：vue-router 的 hash 模式，網址沿用 M8（`#/browse?path=`、`#/file?id=`、`#/search?...`、`#/dups`、`#/changes?days=`、`#/stats`、`#/plans?status=`、`#/plan?id=`），舊書籤仍可用；伺服器只需提供 `/ui/` 一個頁面。
+- 狀態：用 composable（`reactive`／`ref`）保存 me、targets、目前 target，不加 Pinia。
+- 安全：ESLint 把 `vue/no-v-html` 設為 error；不用 `innerHTML`、`eval`、`new Function`；不使用 Vue 的執行期模板編譯（只用 runtime build，SFC 預先編譯），所以 CSP 不需 `unsafe-eval`。
+- API client 只提供 GET 與 login／logout 兩個 POST；寫入限制仍由後端（`WEB_TOOLS`）保證。
+- masked 帳號：前端不做任何「還原名稱」的處理，直接顯示後端給的假名；依 `me.display_mode` 隱藏不可用的搜尋與排序選項（後端仍會拒絕）。
+- 只有繁體中文介面，不引入 i18n 套件。
+
+### 11.4 後端調整（`src/fileatlas/ui/app.py`）
+
+- `/ui/` 回傳 `static/index.html`；把 `StaticFiles` 掛在 `/ui/assets`（取代 `/ui/static`）。
+- 快取：`/ui/assets/*` 檔名含 hash，回 `Cache-Control: public, max-age=31536000, immutable`；`index.html` 與 `/ui/api/*` 維持 `no-store`。
+- CSP 與其他安全標頭維持 M8 的設定；`/ui/api/*`、登入、session 不改。
+- 移除 M8 的 `static/app.js`、`static/app.css`（由建置產物取代）。
+
+### 11.5 CI 與測試
+
+- CI 新增 `web` job（ubuntu）：`npm ci` → `lint` → `typecheck` → `test` → `build` → `git diff --exit-code src/fileatlas/ui/static`（產物必須與原始碼一致）。Python 的 job 不需要 Node，維持不變。
+- `tests/integration/test_web_ui.py`：改為檢查 `index.html` 引用的 `assets/*` 都能取得、安全標頭與快取標頭正確、產物中沒有外部網址；其餘既有測試（登入、session、唯讀、masked、target 限制、audit）照舊。
+- Vitest：格式化工具（大小、時間）、API client（401 處理、POST 帶 `X-FileAtlas`）。
+- 瀏覽器 E2E（新增 `tests/e2e/`，Playwright＋Chromium，dev 相依，CI 在 Linux 執行；pytest marker `e2e`，未安裝瀏覽器時略過）：
+  - 登入、瀏覽、搜尋、檔案詳情、重複檔、變更歷史、統計、Plan 各頁可正常顯示
+  - 整個操作過程沒有任何 CSP 違規與 console error
+  - masked 帳號的 DOM 中不出現任何真實檔名或路徑
+  - 頁面上沒有任何寫入操作的按鈕或表單（登入、登出除外）
+- 手動驗收：Windows、Linux 各以 `uv run fileatlas serve` 原生執行（不裝 Node）打開 `/ui`；深色模式、手機寬度。
+
+### 11.6 文件
+
+- README：開發約定加入前端開發方式（Node 只在改前端時需要）；目前階段與里程碑清單。
+- CLAUDE.md：技術棧加入 Vue 3／Vite；說明 `src/web/` 的用途與 `node_modules` 的處理方式。
+- `docs/architecture.html`、`architecture.drawio`（及 `docs/images/architecture.svg`）同步。
+
+### 11.7 完成條件
+
+- 所有 M8 頁面在 Vue 版功能相同，舊網址可用。
+- 不裝 Node 也能安裝、執行、打包 wheel 與建置 Docker 映像。
+- CSP 未放寬；E2E 無 CSP 違規；masked 檢查通過。
+- CI：Python（Windows、Linux、PG）與 `web` job 全部通過。
