@@ -88,9 +88,9 @@
 
 | 部件 | 職責 |
 |------|------|
-| Scheduler / Job Dispatcher | APScheduler 3.x 依各 target 的 cron 建立 run；輪詢 `queued` run 與 `approved` Plan（PG 可改用 LISTEN/NOTIFY）；同一個 target 同時只能有一個 run 或 Plan 在執行 |
+| Scheduler / Job Dispatcher | APScheduler 3.x 依各 target 的 cron 建立 run；輪詢 `queued` run 與 `approved` Plan；有新工作時立即喚醒：worker 自己排入的掃描直接喚醒，PG 上其他行程排入掃描或核准 Plan 時送出 `NOTIFY fileatlas_work`，worker 以獨立連線 LISTEN（`store/notify.py`；斷線自動重連，漏掉的由輪詢補上）；同一個 target 同時只能有一個 run 或 Plan 在執行 |
 | Surveyor：Runner | 管理一次 run 的生命週期：取得鎖、檢查根目錄、建立 `scan_run`、統計、收尾 |
-| Surveyor：Walker | 逐目錄 scandir（BFS）。Windows 一律以 `\\?\` 前綴支援長路徑，並以 lstat 取得 inode 與建立時間；Posix 以路徑為基礎（超過 PATH_MAX 記為 `too_long` 錯誤；改用 fd-based 列為效能優化項目）。負責深度限制與 symlink、junction 處理（跟隨時以 (device, inode) 防止迴圈） |
+| Surveyor：Walker | 逐目錄 scandir（BFS）。Windows 一律以 `\\?\` 前綴支援長路徑，並以 lstat 取得 inode 與建立時間；Posix 以路徑為基礎，完整路徑超過 PATH_MAX（Linux 4096 位元組）時改為從根目錄逐層 openat、以目錄 fd 列舉與 stat，擷取特徵時同樣以上層資料夾的 fd 開檔（`platform/fs.py`）；Executor 不支援這類路徑，操作會以錯誤停止。負責深度限制與 symlink、junction 處理（跟隨時以 (device, inode) 防止迴圈） |
 | Surveyor：Rules | 用 wcmatch 套用 include / exclude / 敏感規則；以 `st_file_attributes`、`st_flags` 判斷雲端佔位檔；永遠排除隔離區 |
 | Surveyor：Reconciler | 和 DB 中同一目錄的子項比對，判定新增、修改、只改 metadata、未變或刪除候選；run 結束時執行移動配對。可以接受 scope（指定目錄）做局部掃描 |
 | Surveyor：SafetyValve | 剔除 unknown 子樹下的刪除候選；超過門檻就把 run 標成 suspicious，不套用刪除 |
@@ -111,10 +111,10 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 
 - 實作上沒有獨立的 Repository 類別：`store/models.py`（SQLAlchemy models）、`store/db.py`（連線與 migration）、`store/search.py`（全文索引）、`store/targets.py`（YAML 目標同步），查詢直接在服務層以 SQLAlchemy session 進行（見下方「不預先建立空殼抽象層」）。
 - 核心 schema 禁止使用 PG 專屬型別：不用陣列（tags 用獨立的 `entry_tags` 表）、用 JSON 不用 JSONB 語法、不用分割資料表、不依賴 advisory lock。
-- PG 專屬的優化只放在 PG adapter 與 PG 專用的 migration：GIN、`text_pattern_ops`、依月分割、LISTEN/NOTIFY。
+- PG 專屬的優化只放在 PG adapter 與 PG 專用的 migration：GIN（pg_trgm，已實作）、LISTEN/NOTIFY（已實作）。`entry_history` 依月分割評估後不做：保留天數依 target 各自設定，分區無法整個丟棄，仍要逐筆刪除；D10 的分批刪除已有 `(target_id, changed_at)` 索引，分割只會增加遷移與維護成本。
 - SQLite：WAL 模式。檔名與內文搜尋用 FTS5（trigram）全文索引（D21）。
 - 全文索引（SQLite 的 `entry_fts` 虛擬表與觸發器、PG 的 `pg_trgm` GIN 索引）不寫在 migration 裡，而是由 `store/search.py` 的 `ensure_search_index()` 在每次 `db migrate` 結束時建立或補齊（冪等）：SQLite 的 batch migration 會重建資料表並丟掉觸發器。建不起來時（SQLite 沒有 FTS5 trigram、PG 沒有建立擴充的權限）搜尋退回 `LIKE`，結果相同只是比較慢。預設路徑為 `platformdirs.user_data_dir("fileatlas")/fileatlas.db`。
-- 互斥（M1 實作）：以 `scan_runs.status='running'` 判斷同一 target 是否有 run 在執行；超過 24 小時仍為 running 視為行程中斷，改標 failed 以釋放。前提是同一時間只有一個 worker（D1 的部署方式）；多 worker 時需再加 PG advisory lock 或檔案鎖。
+- 互斥（M1 實作）：以 `scan_runs.status='running'` 判斷同一 target 是否有 run 在執行；超過 24 小時仍為 running 視為行程中斷，改標 failed 以釋放。同一個資料庫只能有一個 worker，由 `worker_lease` 租約保證：worker 啟動時以條件更新取得租約（另一個 worker 的心跳在 2 分鐘內就拒絕啟動），執行中每 30 秒續約，正常停止時釋放；租約被接手（例如本行程停頓過久）的 worker 停止處理佇列。SQLite 與 PG 行為相同，不依賴 advisory lock。
 - M1 起兩個後端共用同一份 SQLAlchemy 實作（`store/models.py` 只用共通型別）；需要 PG 專屬優化時才拆出 adapter，不預先建立空殼抽象層。
 - Alembic：SQLite 使用 batch mode；兩個後端共用同一條 migration 線，方言差異在 migration 內分支處理。
 
@@ -146,6 +146,7 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 | `api_keys` | API key | name, key_prefix, key_hash, allowed_targets(JSON；NULL 代表全部), op_mode, display_mode, can_trigger_scan, revoked_at |
 | `web_users` | 網頁帳號（M8） | name, password_hash(scrypt), allowed_targets(JSON；NULL 代表全部), display_mode, failed_logins, locked_until, last_login_at, disabled_at |
 | `web_sessions` | 網頁登入 session | token_hash(SHA-256), user_id, created_at, last_seen_at, revoked_at |
+| `worker_lease` | 單一 worker 租約（只有一列） | holder（主機名:pid:隨機碼）, started_at, heartbeat_at |
 | `audit_log` | 稽核 | ts, api_key_id, caller, interface(rest/mcp-*/cli/web), tool, params(JSON), result_count, est_tokens, duration_ms, status |
 
 - 路徑一律存相對於 target 根目錄的相對路徑；時間一律存 UTC。
@@ -208,7 +209,7 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
    - DB 有但磁碟上沒有：**刪除候選**（先暫存）。
    - kind 改變：視為刪除加新增。
    - lstat 時檔案已消失：計入 vanished，不算錯誤。
-8. 新增與修改的檔案送進 Extractor Pipeline（MIME → hash → 依類型的 plugin）；全量掃描時所有檔案都送進去，hash 改變但大小與 mtime 沒變的記為 modified。敏感檔與雲端檔只記 metadata。
+8. 新增與修改的檔案送進 Extractor Pipeline（MIME → hash → 依類型的 plugin）。例外是**搬移預配對**：`inode_stable` 的 target 做增量掃描時，新出現的檔案若與索引中某個檔案的 (device, inode)、大小、mtime、副檔名都相同，就沿用它的 hash 與 features，不開檔（每個目錄一次查詢，用 `ix_entries_target_inode` 索引）；全量掃描時所有檔案都送進去，hash 改變但大小與 mtime 沒變的記為 modified。敏感檔與雲端檔只記 metadata。
 9. 每 N 個目錄批次寫入並 commit 一次（刪除留到最後）。
 10. mtime 落在「掃描開始時間減時間精度」之後的檔案，標記 `needs_recheck`，下一輪強制重新擷取。
 11. 全部目錄走完、待擷取的檔案都處理完後，進行移動配對（`surveyor/moves.py`，純邏輯）。配對在安全閥之前執行，所以「大規模整理資料夾」不會被誤判成大量刪除：
@@ -217,7 +218,7 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
     3. 目錄移動：新目錄底下已配對的檔案有 80% 以上指向同一個舊目錄，判定為目錄搬移。沒有 hash 又沒配到的檔案（敏感檔、雲端檔）不計入分母。
     4. 跟著父目錄：父目錄已配對，且舊父目錄下有同名、同 kind 的項目，一起判定為搬移（涵蓋空目錄、沒有 hash 的檔案、搬移同時被修改的檔案）。
     5. 配對成功時，新列併入舊列：沿用原本的 entry id 與 first_seen，features 一併轉移，本輪的 added 歷史改寫成 moved（記錄 move_method；父目錄同為搬移時標 `via_parent_move`）；內容也不同時，另記一筆 modified。
-    6. 已知限制：配對發生在擷取之後，所以被搬移的檔案這一輪仍會被重新讀取並計算 hash。待優化方向：先以 inode 預先配對，略過擷取。
+    6. 預配對（第 8 步）的檔案併入的正是來源那一列時，features 直接留在舊列上；沒有併入來源（硬連結，或以 hash 配到另一筆舊列）時，從來源複製 features 與內文。搬移同時被修改、改了副檔名、全量掃描、`inode_stable: false` 的 target，仍照常重新擷取。
 12. SafetyValve 先剔除 unknown 子樹下的刪除候選。刪除比例超過門檻時，run 標 `suspicious`，刪除暫存，等待 approve。
 13. 套用刪除並寫入 `entry_history`。
 14. 由下而上重算目錄的 subtree 彙總。
@@ -255,7 +256,7 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
 10. 復原：`fileatlas plan undo <id>` 以逆序反向執行已完成的操作（move 與 rename 移回原處，remove 與被取代的舊檔從隔離區還原並重新掃描），一樣會先檢查前置條件；`--op <序號>` 只還原單一步。`fileatlas oplog` 依時間列出所有執行過的檔案操作（D29）。
     中斷復原：行程在某一步 `running` 時中斷，worker 啟動後每次輪詢、或 `fileatlas plan recover`，會處理心跳超過 10 分鐘的 `executing` Plan——依檔案系統判斷那一步是否完成並補記索引（取代只做到一半時把舊檔放回原位），其餘未執行的步驟標為 `skipped`，再重新掃描該 target（D26）。**mkdir 建立的資料夾不會被刪除**（真正刪除只能透過 quarantine purge），標記為 skipped，由使用者自行處理。
 11. 已知限制：
-    - POSIX 的 `os.rename` 會直接覆寫既有檔案，標準庫沒有「不覆寫的 rename」。Executor 在 rename 前一刻檢查目的地，但兩者之間仍有極短的競態窗口。Windows 的 rename 本身不會覆寫。
+    - 不覆寫的 rename：POSIX 的 `os.rename` 會直接覆寫既有檔案，所以 Executor 在 Linux 用 `renameat2(RENAME_NOREPLACE)`、macOS 用 `renamex_np(RENAME_EXCL)`，Windows 的 rename 本身不會覆寫——目的地已存在時都是原子地失敗。檔案系統不支援時（部分 SMB／NFS），檔案改用 `link` + `unlink`；只有資料夾或不支援硬連結的檔案系統才退回「先檢查再 rename」，這時仍有極短的競態窗口（`executor/fsops.py`）。
     - 不支援跨磁碟 / 掛載點搬移（不會退回成「複製 + 刪除」）。
     - 隔離區內的路徑以 NFC 名稱建立；原始名稱為 NFD 的檔案（常見於 macOS / SMB）還原後名稱會變成 NFC。
 
@@ -301,8 +302,8 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
 2. 連接 DB，檢查 migration 版本。版本落後時提示執行 `fileatlas db migrate`，不自動升級。
 3. 把 YAML 中的掃描目標同步進 `scan_targets`（新增或更新；YAML 已移除的目標設為 `enabled=false`，不刪除資料）。
 4. 檢查 mask_secret；若不存在就產生一組並存檔。
-5. 依 `--only`（預設 `worker,api,mcp`）啟動對應元件。api / mcp 共用同一個埠：REST 在 `/`、唯讀網頁在 `/ui`（隨 api 提供）、MCP 在 `/mcp`，另有 `/healthz` 與 `/metrics`。只啟動 worker 時，`/metrics` 改在 `--metrics-port`（預設 9108）。
-6. worker 依各 target 的 cron 把掃描放進佇列（只寫 DB），並每 `--poll-seconds`（預設 10 秒）執行一次 tick：依序處理排隊中的掃描，再處理已核准的 Plan。所有實際工作都在同一個 tick 內依序執行。單一 target 出錯只記錄，不會讓 worker 停擺。target 正在掃描時，Plan 留到下次 tick。啟動後第一次 tick 與之後每 24 小時，依各 target 的 `history_days` 清除過期的變更歷史（D10）。
+5. 依 `--only`（預設 `worker,api,mcp`）啟動對應元件。含 worker 時先取得 `worker_lease` 租約，已有其他 worker 在執行就結束（exit 2）。api / mcp 共用同一個埠：REST 在 `/`、唯讀網頁在 `/ui`（隨 api 提供）、MCP 在 `/mcp`，另有 `/healthz` 與 `/metrics`。只啟動 worker 時，`/metrics` 改在 `--metrics-port`（預設 9108）。
+6. worker 依各 target 的 cron 把掃描放進佇列（只寫 DB），並每 `--poll-seconds`（預設 10 秒）、或有新工作被喚醒時（見 §3.3 Scheduler）執行一次 tick：依序處理排隊中的掃描，再處理已核准的 Plan。所有實際工作都在同一個 tick 內依序執行。單一 target 出錯只記錄，不會讓 worker 停擺。target 正在掃描時，Plan 留到下次 tick。啟動後第一次 tick 與之後每 24 小時，依各 target 的 `history_days` 清除過期的變更歷史（D10）。
 
 ### 6.9 Metrics（Prometheus）
 

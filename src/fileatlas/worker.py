@@ -4,11 +4,15 @@
 - 定期 tick：先依 full_policy 決定全量掃描執行、延後或改做增量，再依序處理排隊中的掃描與已核准的 Plan；
   每天一次依各 target 的 history_days 清除過期的變更歷史（D10）
 所有實際工作都在同一個 tick 內依序執行，同一時間只會有一個掃描或 Plan 在動檔案系統。
+同一個資料庫只能有一個 worker：start() 先取得租約（surveyor/lease.py），執行中每 30 秒續約。
+tick 在獨立的執行緒中循環：每 poll_seconds 一次，或被喚醒時立即執行——worker 自己排入掃描時，
+以及 PostgreSQL 收到 NOTIFY（其他行程排入掃描或核准 Plan，store/notify.py）時。
 """
 
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from datetime import datetime, timedelta, tzinfo
 
@@ -21,6 +25,8 @@ from fileatlas.config import Settings
 from fileatlas.executor.runner import Executor, ExecutorError
 from fileatlas.metrics import HISTORY_PRUNED, PLAN_EXECUTIONS, SCAN_DURATION
 from fileatlas.store.history import prune_history
+from fileatlas.store.notify import WorkListener, is_postgres
+from fileatlas.surveyor import lease
 from fileatlas.store.models import Plan, ScanRun, ScanTarget, utcnow
 from fileatlas.surveyor.queue import decide_full, enqueue, last_full_finished
 from fileatlas.surveyor.runner import ScanRunner
@@ -38,6 +44,12 @@ class Worker:
         self._executor = Executor(sf, settings)
         self.tz: tzinfo | None = None  # 全量時段的時區；None = worker 所在系統的時區
         self._pruned_at: datetime | None = None  # 上次清除變更歷史的時間；None = 啟動後還沒做過
+        self._holder: str | None = None  # 持有的租約；None = 沒有用 start() 啟動（例如測試直接呼叫 tick）
+        self._lease_lost = False
+        self._wake = threading.Event()  # 有新工作：不等輪詢間隔，立即 tick
+        self._stopping = threading.Event()
+        self._loop_thread: threading.Thread | None = None
+        self._listener: WorkListener | None = None
 
     def enqueue_scan(self, target_name: str, trigger: str = "cron", full: bool = False) -> int | None:
         """把掃描放進佇列；已有可涵蓋的排程就不重複放（規則見 surveyor/queue.py）。"""
@@ -45,7 +57,9 @@ class Worker:
             t = s.scalar(select(ScanTarget).where(ScanTarget.name == target_name, ScanTarget.enabled.is_(True)))
             if t is None:
                 return None
-            return enqueue(s, t.id, trigger, full).run.id
+            run_id = enqueue(s, t.id, trigger, full).run.id
+        self._wake.set()
+        return run_id
 
     def apply_full_policy(self, now: datetime | None = None) -> None:
         """排隊中與延後中的全量掃描：依 target 的 full_policy 決定執行、延後或改做增量。"""
@@ -147,13 +161,34 @@ class Worker:
             s.commit()
 
     def _safe_tick(self) -> None:
+        if self._lease_lost:
+            log.error("worker 租約已被其他 worker 接手，本行程不再處理佇列；請確認只有一個 worker 後重新啟動")
+            return
         try:
             self.tick()
         except Exception:  # noqa: BLE001
             log.exception("worker tick 失敗")
 
+    def _renew_lease(self) -> None:
+        try:
+            with self._sf() as s:
+                ok = lease.renew(s, self._holder)
+        except Exception:  # noqa: BLE001 — DB 暫時無法連線：下次再續約，過期前恢復就沒事
+            log.exception("worker 租約續約失敗")
+            return
+        if not ok and not self._lease_lost:
+            self._lease_lost = True
+            log.error("worker 租約已被其他 worker 接手（本行程可能停頓超過 %s）", lease.LEASE_TTL)
+
     def start(self, poll_seconds: float = 10) -> BackgroundScheduler:
+        """取得租約並啟動排程；已有其他 worker 在執行時引發 lease.LeaseHeld。"""
+        holder = lease.new_holder_id()
+        with self._sf() as s:
+            lease.acquire(s, holder)
+        self._holder, self._lease_lost = holder, False
         sched = BackgroundScheduler()
+        sched.add_job(self._renew_lease, "interval", seconds=lease.RENEW_SECONDS, id="lease",
+                      coalesce=True, max_instances=1)
         for t in self._settings.targets:
             if t.enabled:
                 sched.add_job(self.enqueue_scan, CronTrigger.from_crontab(t.cron), args=[t.name],
@@ -161,7 +196,37 @@ class Worker:
                 if t.full_cron:
                     sched.add_job(self.enqueue_scan, CronTrigger.from_crontab(t.full_cron), args=[t.name],
                                   kwargs={"full": True}, id=f"cron-full:{t.name}", coalesce=True, max_instances=1)
-        sched.add_job(self._safe_tick, "interval", seconds=poll_seconds, id="tick",
-                      coalesce=True, max_instances=1, next_run_time=utcnow())
         sched.start()
+        self._stopping.clear()
+        self._wake.set()  # 啟動後立即 tick 一次
+        self._loop_thread = threading.Thread(target=self._loop, args=(poll_seconds,), name="fileatlas-tick", daemon=True)
+        self._loop_thread.start()
+        engine = self._sf.kw["bind"]
+        if is_postgres(engine):
+            self._listener = WorkListener(engine, self._wake.set)
+            self._listener.start()
         return sched
+
+    def _loop(self, poll_seconds: float) -> None:
+        while not self._stopping.is_set():
+            self._wake.wait(poll_seconds)
+            self._wake.clear()  # tick 期間到來的通知會再設定一次，tick 結束後馬上再跑
+            if self._stopping.is_set():
+                return
+            self._safe_tick()
+
+    def stop(self, sched: BackgroundScheduler) -> None:
+        """停止排程並釋放租約，讓下一個 worker 不必等租約過期。進行中的 tick 不會被等待。"""
+        sched.shutdown(wait=False)
+        self._stopping.set()
+        self._wake.set()
+        if self._listener is not None:
+            self._listener.stop()
+            self._listener = None
+        if self._holder is not None:
+            try:
+                with self._sf() as s:
+                    lease.release(s, self._holder)
+            except Exception:  # noqa: BLE001 — 釋放失敗只是讓下一個 worker 多等 LEASE_TTL
+                log.exception("釋放 worker 租約失敗")
+            self._holder = None

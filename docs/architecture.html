@@ -174,7 +174,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>Executor：Quarantine</td><td><code>remove</code> 時把檔案搬進隔離區；負責還原；清除只由 CLI 觸發，且只能刪除隔離區底下的路徑</td></tr>
 <tr><td>Executor → 索引</td><td>直接改寫索引而不重新掃描：搬移沿用原 entry id、整棵子樹改寫路徑，歷史記為 moved（executor）。檔案系統寫入集中在 <code>executor/fsops.py</code>，是專案中唯一會改動被管理目錄的模組</td></tr>
 <tr><td>Runner</td><td>管理 run 的生命週期：鎖、根目錄檢查、統計、收尾</td></tr>
-<tr><td>Walker</td><td>Posix 與 Windows 各一種實作，處理長路徑、深度、symlink 與 junction</td></tr>
+<tr><td>Walker</td><td>Posix 與 Windows 各一種實作，處理長路徑（Windows 用 <code>\\?\</code> 前綴；Posix 超過 PATH_MAX 時逐層以目錄 fd 開啟）、深度、symlink 與 junction</td></tr>
 <tr><td>Rules</td><td>include / exclude / 敏感檔規則（wcmatch）與雲端佔位檔偵測</td></tr>
 <tr><td>Reconciler</td><td>增量比對，判定新增、修改、只改 metadata、未變、刪除候選，並負責移動配對</td></tr>
 <tr><td>SafetyValve</td><td>擋下異常的大量刪除</td></tr>
@@ -186,7 +186,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><th>部件</th><th>職責</th></tr>
 <tr><td>共用 models</td><td><code>store/models.py</code> 只用兩個後端共通的型別；沒有獨立的 Repository 類別，服務層直接以 SQLAlchemy session 查詢</td></tr>
 <tr><td>SQLite</td><td>預設後端。WAL、檔案鎖、FTS5（trigram）全文索引；資料庫放在使用者資料目錄。M6c 加入 sqlite-vec 向量索引。全文索引在每次 <code>db migrate</code> 後建立或補齊，建不起來時搜尋退回 LIKE</td></tr>
-<tr><td>PostgreSQL</td><td>進階後端。目前與 SQLite 共用同一份實作，另以 pg_trgm GIN 索引做全文搜尋；依月分割、LISTEN/NOTIFY 等 PG 專屬優化尚未實作</td></tr>
+<tr><td>PostgreSQL</td><td>進階後端。目前與 SQLite 共用同一份實作，另以 pg_trgm GIN 索引做全文搜尋；排入掃描或核准 Plan 時以 LISTEN/NOTIFY 立即喚醒 worker（SQLite 只靠輪詢）。變更歷史依月分割評估後不做（保留天數依 target 各自設定，分區無法整個丟棄）</td></tr>
 <tr><td>搜尋索引（M6）</td><td>不使用 Elasticsearch：全文用 FTS5／pg_trgm，向量用 sqlite-vec／pgvector，都放在同一個 DB 內</td></tr>
 </table></div></div>
 
@@ -213,6 +213,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>plan_ops</td><td>計畫中的每個操作：op、來源、目的地或改名樣板、前置條件、被取代檔案的前置條件（M7）、執行狀態（含中斷復原用的 running）</td></tr>
 <tr><td>quarantine_items</td><td>隔離中的檔案：原路徑、隔離路徑、到期日、還原或清除時間、移入時的 hash、原因（remove / replace）</td></tr>
 <tr><td>api_keys</td><td>key 的 hash、可存取的 target、操作模式、顯示模式、是否可觸發掃描、撤銷時間</td></tr>
+<tr><td>worker_lease</td><td>單一 worker 租約：啟動時取得、每 30 秒續約，另一個 worker 的心跳仍有效時拒絕啟動</td></tr>
 <tr><td>web_users／web_sessions</td><td>網頁帳號（scrypt 密碼、可看的 target、clear／masked、登入失敗計數與暫停）與登入 session（只存 token 的 SHA-256）</td></tr>
 <tr><td>audit_log</td><td>呼叫者、tool、參數、回傳筆數、token、耗時、狀態</td></tr>
 </table></div>
@@ -231,7 +232,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
   <li>套用規則：exclude、敏感檔、雲端佔位檔、深度、symlink</li>
   <li>和 DB 中同一目錄的子項比對
     <ul><li>新路徑：新增</li><li>size 或 mtime 不同：修改</li><li>只有權限或屬性改變：只改 metadata</li><li>完全相同：不寫 DB</li><li>DB 有、磁碟上沒有：列為刪除候選</li></ul></li>
-  <li>新增與修改的檔案送進 Extractor Pipeline（全量掃描時所有檔案都送，hash 變了但 size／mtime 沒變的記為修改）；敏感檔與雲端檔只記 metadata</li>
+  <li>新增與修改的檔案送進 Extractor Pipeline（全量掃描時所有檔案都送，hash 變了但 size／mtime 沒變的記為修改）；敏感檔與雲端檔只記 metadata。增量掃描時，與索引中某個檔案 inode、大小、mtime、副檔名都相同的新檔案視為搬過來的，直接沿用特徵、不重讀</li>
   <li>批次寫入；掃描當下正在被修改的檔案，下一輪強制重新檢查</li>
   <li>移動配對（在安全閥之前，所以整理資料夾不會被誤判成大量刪除）：inode 必須搭配內容證據 → size＋hash 一對一 → 新目錄 80% 檔案來自同一個舊目錄 → 跟著已配對的父目錄；有疑義時不猜。配對成功就沿用原本的 entry id 與特徵</li>
   <li>安全閥：剔除 unknown 子樹下的刪除候選；超過門檻就把 run 標為 suspicious，等人工 approve</li>
@@ -283,7 +284,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
   <div class="card"><b>啟動</b><span class="k">serve</span><br>載入設定 → 檢查 migration 版本（不自動升級）→ 同步 YAML 中的掃描目標（已移除的只停用）→ 確認 mask_secret → 依 <code>--only</code> 啟動元件</div>
 </div>
 
-<div class="callout warn"><strong>Executor 的已知限制：</strong>POSIX 的 rename 會覆寫既有檔案，執行前一刻雖會檢查目的地，仍有極短的競態窗口；不支援跨磁碟搬移；undo 不刪除 mkdir 建立的資料夾（真正刪除只能透過 <code>quarantine purge</code>）。</div>
+<div class="callout warn"><strong>Executor 的已知限制：</strong>rename 以原子的「不覆寫」方式執行（Linux <code>renameat2</code>、macOS <code>renamex_np</code>、Windows 原生），只有檔案系統不支援且無法用硬連結時（資料夾、部分 SMB／NFS）才退回「先檢查再 rename」，仍有極短的競態窗口；不支援跨磁碟搬移；undo 不刪除 mkdir 建立的資料夾（真正刪除只能透過 <code>quarantine purge</code>）。</div>
 
 <h2 id="milestones">十一、里程碑</h2>
 <div class="wrap"><table>

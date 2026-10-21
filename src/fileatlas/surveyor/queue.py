@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from fileatlas.config import FullScanPolicy
 from fileatlas.store.models import ScanRun, utcnow
+from fileatlas.store.notify import notify_work
 
 PENDING = ("queued", "running", "deferred")
 
@@ -39,6 +40,7 @@ def enqueue(s: Session, target_id: int, trigger: str, full: bool = False) -> Enq
             return Enqueued(existing, True)
         if queued is not None:  # 排隊中的增量直接升級
             queued.mode = "full"
+            notify_work(s)
             s.commit()
             return Enqueued(queued, True)
     else:
@@ -48,6 +50,7 @@ def enqueue(s: Session, target_id: int, trigger: str, full: bool = False) -> Enq
     run = ScanRun(target_id=target_id, trigger=trigger, mode="full" if full else "incremental",
                   status="queued", queued_at=utcnow())
     s.add(run)
+    notify_work(s)
     s.commit()
     return Enqueued(run, False)
 

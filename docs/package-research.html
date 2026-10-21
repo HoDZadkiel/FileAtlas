@@ -105,7 +105,7 @@ ol.src li{font-size:.88rem;word-break:break-all}
 <tr><td>MIME（magic bytes）</td><td><code>puremagic</code></td><td>MIT</td><td><span class="tag ok">採用</span></td>
 <td>純 Python、零依賴，簽章資料庫以 JSON 內建。2.0 起有 deep-scan，可以分辨 OOXML 等用 magic number 判斷不清的格式。缺點是支援的格式比 libmagic 少</td></tr>
 <tr><td>MIME（libmagic）</td><td><code>python-magic</code></td><td>MIT</td><td><span class="tag no">不採用</span></td>
-<td>需要系統安裝 libmagic，在 Windows 上要另外準備 64 位元 DLL，三平台部署成本高</td></tr>
+<td>需要系統安裝 libmagic，在 Windows 上要另外準備 64 位元 DLL，三平台部署成本高。2026-10 曾評估作為選用加速：以 3,000 個檔案的前 64 KiB 實測（Linux、libmagic 5.45），單執行緒 libmagic 1.94 ms／檔、puremagic 0.54 ms／檔；4 個執行緒時兩者都約 0.52 ms／檔——沒有加速效果，又會讓不同部署的 MIME 結果不一致，所以維持不採用</td></tr>
 <tr><td>快速 hash</td><td><code>xxhash</code></td><td>BSD-2</td><td><span class="tag ok">採用</span></td>
 <td>預設使用 <code>xxh3_128</code>，三平台都有 wheel</td></tr>
 <tr><td>SHA-256</td><td><code>hashlib</code>（標準庫）</td><td>PSF</td><td><span class="tag ok">採用</span></td><td>可依 target 設定是否開啟</td></tr>

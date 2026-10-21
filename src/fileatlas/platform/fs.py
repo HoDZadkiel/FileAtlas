@@ -165,18 +165,53 @@ def _open_readonly_windows(os_path: str) -> BinaryIO:
     return os.fdopen(fd, "rb")
 
 
+def _open_dir_long(os_path: str) -> int:
+    """POSIX 路徑超過 PATH_MAX 時，從根目錄逐層 openat 開啟資料夾，回傳唯讀的目錄 fd（呼叫端負責關閉）。
+    中間層和一般路徑解析一樣會跟隨 symlink（walker 只會走進 follow_symlinks 允許的資料夾）。"""
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    fd = os.open(os.sep if os.path.isabs(os_path) else os.curdir, flags)
+    try:
+        for part in os_path.split(os.sep):
+            if part:
+                child = os.open(part, flags, dir_fd=fd)
+                os.close(fd)
+                fd = child
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _too_long(exc: OSError) -> bool:
+    return not IS_WINDOWS and exc.errno == errno.ENAMETOOLONG
+
+
 def open_readonly(os_path: str) -> BinaryIO:
-    """以唯讀方式開檔。Windows 允許他人同時改名 / 刪除；Linux 盡量不更新 atime、不跟隨 symlink。"""
+    """以唯讀方式開檔。Windows 允許他人同時改名 / 刪除；Linux 盡量不更新 atime、不跟隨 symlink。
+    POSIX 路徑超過 PATH_MAX 時改用上層資料夾的 fd 開啟。"""
     if IS_WINDOWS:
         return _open_readonly_windows(os_path)
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
     noatime = getattr(os, "O_NOATIME", 0)
+
+    def _open(name: str, dir_fd: int | None) -> int:
+        try:
+            return os.open(name, flags | noatime, dir_fd=dir_fd)
+        except PermissionError:
+            if not noatime:
+                raise
+            return os.open(name, flags, dir_fd=dir_fd)  # O_NOATIME 只允許檔案擁有者使用
+
     try:
-        fd = os.open(os_path, flags | noatime)
-    except PermissionError:
-        if not noatime:
+        fd = _open(os_path, None)
+    except OSError as exc:
+        if not _too_long(exc):
             raise
-        fd = os.open(os_path, flags)  # O_NOATIME 只允許檔案擁有者使用
+        dir_fd = _open_dir_long(os.path.dirname(os_path))
+        try:
+            fd = _open(os.path.basename(os_path), dir_fd)
+        finally:
+            os.close(dir_fd)
     return os.fdopen(fd, "rb")
 
 
@@ -193,21 +228,51 @@ def list_dir(os_dir: str, follow_symlinks: bool = False) -> tuple[list[FsEntry],
     """
     entries: list[FsEntry] = []
     errors: list[EntryError] = []
-    with os.scandir(os_dir) as it:
-        for de in it:
-            try:
-                is_link = de.is_symlink() or (IS_WINDOWS and de.is_junction())
-                if is_link and follow_symlinks:
-                    st = os.stat(de.path, follow_symlinks=True)
-                    kind = _kind(st)
-                elif is_link:
-                    st = os.stat(de.path, follow_symlinks=False)
-                    kind = "symlink"
-                else:
-                    # Windows 的 DirEntry.stat() 不含 inode / 建立時間，直接 lstat
-                    st = os.stat(de.path, follow_symlinks=False) if IS_WINDOWS else de.stat(follow_symlinks=False)
-                    kind = _kind(st)
-                entries.append(_to_entry(de.name, st, kind))
-            except OSError as exc:
-                errors.append(EntryError(de.name, classify_os_error(exc), str(exc)))
+    dir_fd = None
+    try:
+        it = os.scandir(os_dir)
+    except OSError as exc:
+        if not _too_long(exc):
+            raise
+        # 路徑超過 PATH_MAX：逐層開啟資料夾，以 fd 列舉（子項的 stat 也相對於這個 fd）
+        dir_fd = _open_dir_long(os_dir)
+        try:
+            it = os.scandir(dir_fd)
+        except BaseException:
+            os.close(dir_fd)
+            raise
+
+    def lstat(de: os.DirEntry, follow: bool) -> os.stat_result:
+        nonlocal dir_fd
+        if dir_fd is not None:
+            return os.stat(de.name, dir_fd=dir_fd, follow_symlinks=follow)
+        try:
+            # Windows 的 DirEntry.stat() 不含 inode / 建立時間，直接 lstat
+            return os.stat(de.path, follow_symlinks=follow) if IS_WINDOWS or follow else de.stat(follow_symlinks=False)
+        except OSError as exc:
+            if not _too_long(exc):
+                raise
+            dir_fd = _open_dir_long(os_dir)  # 資料夾本身還在上限內，但子項的完整路徑超過
+            return os.stat(de.name, dir_fd=dir_fd, follow_symlinks=follow)
+
+    try:
+        with it:
+            for de in it:
+                try:
+                    is_link = de.is_symlink() or (IS_WINDOWS and de.is_junction())
+                    if is_link and follow_symlinks:
+                        st = lstat(de, follow=True)
+                        kind = _kind(st)
+                    elif is_link:
+                        st = lstat(de, follow=False)
+                        kind = "symlink"
+                    else:
+                        st = lstat(de, follow=False)
+                        kind = _kind(st)
+                    entries.append(_to_entry(de.name, st, kind))
+                except OSError as exc:
+                    errors.append(EntryError(de.name, classify_os_error(exc), str(exc)))
+    finally:
+        if dir_fd is not None:
+            os.close(dir_fd)  # scandir(fd) 不會替我們關閉
     return entries, errors

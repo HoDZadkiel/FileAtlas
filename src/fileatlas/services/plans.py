@@ -28,6 +28,7 @@ from fileatlas.services.auth import AuthContext, TargetAccess
 from fileatlas.services.errors import BadRequest, Forbidden, NotFound
 from fileatlas.services.masking import Masker
 from fileatlas.store.models import Entry, Feature, Plan, PlanOp, ScanTarget
+from fileatlas.store.notify import notify_work
 from fileatlas.store.targets import target_config
 from fileatlas.surveyor.rules import Rules
 from fileatlas.surveyor.tags import match_rule
@@ -351,6 +352,8 @@ def propose(s: Session, ctx: AuthContext, acc: TargetAccess, masker: Masker, tit
     for b in built:
         b.op.plan_id = plan.id
         s.add(b.op)
+    if status == "approved":
+        notify_work(s)
     s.commit()
     return plan_view(s, plan, acc, masker, display_paths, extra={b.op.seq: b.display for b in built})
 

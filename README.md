@@ -139,7 +139,7 @@ uv run fileatlas user passwd alice                # 重設密碼（會登出所�
 
 登入後可以瀏覽目錄、搜尋、看檔案詳情、重複檔、變更歷史、統計與掃描狀態、Plan；網頁只能看，不能提出或核准 Plan，也不提供檔案內容、預覽或下載。網頁帳號不能呼叫 REST／MCP，API key 也不能登入網頁。對外開放時請放在 HTTPS 反向代理後面，並設定 `web.secure_cookie: true`。
 
-worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選用）排程全量掃描（重讀所有檔案內容，抓出 mtime 沒變的內容變更；手動執行用 `fileatlas scan <target> --full`），並處理 `trigger_scan` 排入的掃描與已核准的 Plan。agent 可用 `trigger_scan(full=true)` 請求全量，但只是排程：worker 依各 target 的 `full_policy`（`min_interval_hours`、`window`）決定立即執行、延後到允許時段，或改做增量。同一時間只能有一個 worker。
+worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選用）排程全量掃描（重讀所有檔案內容，抓出 mtime 沒變的內容變更；手動執行用 `fileatlas scan <target> --full`），並處理 `trigger_scan` 排入的掃描與已核准的 Plan。agent 可用 `trigger_scan(full=true)` 請求全量，但只是排程：worker 依各 target 的 `full_policy`（`min_interval_hours`、`window`）決定立即執行、延後到允許時段，或改做增量。同一個資料庫只能有一個 worker：第二個 worker 啟動時會被拒絕（以資料庫中的租約判斷；前一個 worker 異常結束時，約 2 分鐘後才能接手）。
 
 **Docker（選用）**：見 `deploy/`（`Dockerfile`、`docker-compose.yml`、`fileatlas.docker.yaml`）。被管理目錄預設唯讀掛載，只有使用 organize / full 時才把 worker 的掛載改為可寫。已在 Linux（Docker 29）實測：映像建置、compose 啟動、migrate、worker 從佇列接手 `trigger_scan`、REST / masked / metrics。在容器中匯出腳本時，用 `--root` 換成主機上的實際路徑，例如 `fileatlas plan export 1 --format sh --root /srv/nas/photos`（Windows 主機用 `--format ps1 --root D:\photos`）；不加 `--root` 的話，腳本使用容器內路徑（如 `/targets/photos`）。
 
@@ -153,7 +153,7 @@ worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選�
 
 ## 現況與下一步
 
-**目前階段**：M8 完成，等待檢查；M6b、M6c 暫緩（M6 規劃見 `docs/architecture.md` §9，M7／M8 見 §10）
+**目前階段**：M8 之後的補強完成，等待檢查；M6b、M6c 最後再做（M6 規劃見 `docs/architecture.md` §9，M7／M8 見 §10）
 
 - [x] 架構設計定案（見 `docs/architecture.md`；DB 採 SQLite 預設 + PostgreSQL 進階）
 - [ ] macOS 支援（roadmap）
@@ -165,8 +165,9 @@ worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選�
 - [x] M6a：標籤（規則產生）、內文擷取、全文搜尋（FTS5／pg_trgm）
 - [x] M7：安全強化（目的地取代、中斷復原、移除門檻、hash 驗證、purge 加強、操作紀錄與人工稽核、單步 undo）
 - [x] M8：唯讀網頁瀏覽介面（帳密登入，`fileatlas user add` 建帳號，`serve` 的 `/ui`）
-- [ ] M6b：LLM 摘要與標籤——暫緩
-- [ ] M6c：Embedding 語意搜尋——暫緩
+- [x] M8 之後的補強：變更歷史保留（D10）、JSON 日誌、不覆寫的原子 rename、單一 worker 租約、搬移的檔案不重讀、PostgreSQL LISTEN/NOTIFY 立即喚醒、POSIX 超長路徑、舊版 Office（OLE）測試
+- [ ] M6b：LLM 摘要與標籤——最後再做
+- [ ] M6c：Embedding 語意搜尋——最後再做
 
 ## 相關文件
 

@@ -128,7 +128,7 @@
         <mxCell id="stPg" value="PostgreSQL（進階）&#10;pg_trgm GIN" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" vertex="1" parent="L4">
           <mxGeometry x="620" y="130" width="280" height="70" as="geometry" />
         </mxCell>
-        <mxCell id="stSearch" value="全文／向量索引（M6）&#10;FTS5 · pg_trgm · sqlite-vec · pgvector" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;dashed=1;fontSize=11;" vertex="1" parent="L4">
+        <mxCell id="stSearch" value="全文索引（M6a）· 向量索引（M6c，暫緩）&#10;FTS5 · pg_trgm · sqlite-vec · pgvector" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=11;" vertex="1" parent="L4">
           <mxGeometry x="1040" y="130" width="300" height="70" as="geometry" />
         </mxCell>
 
@@ -138,7 +138,7 @@
         <mxCell id="dbPg" value="PostgreSQL 16&#10;（原生 / Docker）" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;size=12;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" vertex="1" parent="1">
           <mxGeometry x="710" y="970" width="180" height="80" as="geometry" />
         </mxCell>
-        <mxCell id="dbEs" value="內建於同一個 DB&#10;（M6）" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;size=12;fillColor=#ffffff;strokeColor=#82b366;dashed=1;fontSize=11;" vertex="1" parent="1">
+        <mxCell id="dbEs" value="內建於同一個 DB&#10;（全文索引）" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;size=12;fillColor=#ffffff;strokeColor=#82b366;fontSize=11;" vertex="1" parent="1">
           <mxGeometry x="1140" y="970" width="180" height="80" as="geometry" />
         </mxCell>
 

@@ -140,6 +140,7 @@ class Entry(Base):
         Index("ix_entries_hash_size", "hash_xx", "size"),
         Index("ix_entries_target_ext", "target_id", "ext"),
         Index("ix_entries_target_mtime", "target_id", "mtime_ns"),
+        Index("ix_entries_target_inode", "target_id", "device", "inode"),  # 搬移預配對
     )
 
 
@@ -357,3 +358,14 @@ class ScanPendingDeletion(Base):
     run_id: Mapped[int] = mapped_column(ForeignKey("scan_runs.id", ondelete="CASCADE"), primary_key=True)
     entry_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     rel_path: Mapped[str] = mapped_column(Text)
+
+
+class WorkerLease(Base):
+    """同一個資料庫只能有一個 worker：worker 啟動時取得租約，執行中定期續約；心跳過期才能被接手。"""
+
+    __tablename__ = "worker_lease"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)  # 固定為 1，只有一列
+    holder: Mapped[str | None] = mapped_column(String(200))  # 主機名:pid:隨機碼；NULL = 已釋放
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

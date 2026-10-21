@@ -21,7 +21,7 @@ from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from fileatlas.config import Settings, TargetConfig
-from fileatlas.extractors.base import ExtractOptions, FileMeta
+from fileatlas.extractors.base import ENTRY_FIELDS, ExtractOptions, FileMeta
 from fileatlas.extractors.pipeline import Job, JobResult, run_job
 from fileatlas.extractors.plugins.mime import guess_by_extension
 from fileatlas.extractors.registry import active_extractors, load_extractors, signature
@@ -202,6 +202,8 @@ class _Scan:
         self.jobs: list[Job] = []
         self.pending_hist: dict[int, EntryHistory] = {}  # 等擷取完補上 new_hash 的歷史紀錄
         self.pool: ThreadPoolExecutor | None = None
+        self.prematched: dict[int, int] = {}  # 搬移預配對：新 entry id -> 沿用擷取結果的來源 entry id
+        self.merged: dict[int, int] = {}  # 移動配對：新 entry id -> 併入的舊 entry id
 
     # ---- 主流程 -------------------------------------------------------
 
@@ -295,9 +297,13 @@ class _Scan:
             self.candidates[rows[k.name].rel_path] = k.id
         self.s.flush()
 
-        changed = {o.fs.name for o in diff.added} | {o.fs.name for _, o in diff.replaced + diff.modified}
+        added = {o.fs.name for o in diff.added} | {o.fs.name for _, o in diff.replaced}
+        changed = added | {o.fs.name for _, o in diff.modified}
+        reused = set() if self.full else self._prematch_moves([current[n][0] for n in added if n in current])
         for name, (entry, o) in current.items():
             if entry.kind == "file":
+                if entry.id in reused:
+                    continue
                 self._plan_extraction(entry, os.path.join(d.os_path, o.fs.os_name),
                                       force=self.full or name in changed)
 
@@ -385,6 +391,64 @@ class _Scan:
         return h
 
     # ---- 特徵擷取 -----------------------------------------------------
+
+    def _prematch_moves(self, entries: list[Entry]) -> set[int]:
+        """新出現的檔案若是索引中某個檔案搬過來的（同一 device + inode，大小、mtime、副檔名都相同），
+        沿用它的擷取結果，不再開檔計算 hash；之後的移動配對會用 inode 把兩者併成同一筆，features
+        直接留在舊列上。沒有併成同一筆的（例如硬連結）在 _finish_prematched 補上 features。
+        條件不夠確定時照常擷取。全量掃描不走這條路（要重讀所有內容）。回傳沿用的 entry id。"""
+        if not self.target.inode_stable:
+            return set()
+        want = {(e.device, e.inode, e.size, e.mtime_ns, e.ext): e for e in entries
+                if e.kind == "file" and e.inode and not (e.is_sensitive or e.is_placeholder or e.needs_recheck)}
+        if not want:
+            return set()
+        inodes = sorted({k[1] for k in want})
+        reused: set[int] = set()
+        for i in range(0, len(inodes), DELETE_CHUNK):
+            for src in self.s.execute(select(Entry.id, Entry.device, Entry.inode, Entry.size, Entry.mtime_ns,
+                                             Entry.ext, *(getattr(Entry, k) for k in ENTRY_FIELDS)).where(
+                Entry.target_id == self.target.id, Entry.inode.in_(inodes[i : i + DELETE_CHUNK]),
+                Entry.kind == "file", Entry.extract_sig == self.sig, Entry.hash_xx.is_not(None),
+                Entry.is_sensitive.is_(False), Entry.needs_recheck.is_(False),
+            )).mappings():
+                e = want.get((src["device"], src["inode"], src["size"], src["mtime_ns"], src["ext"]))
+                if e is None or e.id == src["id"] or e.id in reused:
+                    continue
+                for k in ENTRY_FIELDS:
+                    setattr(e, k, src[k])
+                e.extract_sig = self.sig
+                h = self.pending_hist.pop(e.id, None)
+                if h is not None:
+                    h.new_hash = e.hash_xx
+                self.prematched[e.id] = src["id"]
+                reused.add(e.id)
+        return reused
+
+    def _finish_prematched(self) -> None:
+        """預配對的檔案若沒有併入它的來源（硬連結，或以 hash 配到另一筆舊列）：從來源複製 features 與內文。"""
+        if not self.prematched:
+            return
+        self.s.flush()
+        for new_id, src_id in self.prematched.items():
+            dst_id = self.merged.get(new_id, new_id)
+            if dst_id == src_id:
+                continue  # 併入了來源本身，features 本來就在那裡
+            e, src = self.s.get(Entry, dst_id), self.s.get(Entry, src_id)
+            if e is None:
+                continue
+            self._drop_content(dst_id)
+            if src is None or src.hash_xx != e.hash_xx:
+                e.extract_sig = None  # 來源已不同：下一輪重新擷取
+                continue
+            for f in self.s.scalars(select(Feature).where(Feature.entry_id == src_id)):
+                self.s.add(Feature(entry_id=dst_id, extractor=f.extractor, extractor_version=f.extractor_version,
+                                   data=f.data, error=f.error, extracted_at=f.extracted_at))
+            text = self.s.get(EntryText, src_id)
+            if text is not None:
+                self.s.add(EntryText(entry_id=dst_id, text=text.text, chars=text.chars, truncated=text.truncated,
+                                     extracted_at=text.extracted_at))
+        self.s.flush()
 
     def _plan_extraction(self, e: Entry, os_path: str, force: bool) -> None:
         if e.is_sensitive:
@@ -500,9 +564,11 @@ class _Scan:
         t = Entry.__table__
         new_row = self.s.execute(select(t).where(t.c.id == new.id)).mappings().one()
         self.s.execute(update(t).where(t.c.parent_id == new.id).values(parent_id=old.id))
-        for model in (Feature, EntryText, EntryTag):  # 擷取結果與標籤跟著沿用的舊 id
-            self.s.execute(delete(model).where(model.entry_id == old.id))
-            self.s.execute(update(model).where(model.entry_id == new.id).values(entry_id=old.id))
+        self.merged[new.id] = old.id
+        if self.prematched.get(new.id) != old.id:  # 預配對的檔案沒有自己的擷取結果，舊列上的就是正確的
+            for model in (Feature, EntryText, EntryTag):  # 擷取結果與標籤跟著沿用的舊 id
+                self.s.execute(delete(model).where(model.entry_id == old.id))
+                self.s.execute(update(model).where(model.entry_id == new.id).values(entry_id=old.id))
         self.s.execute(delete(EntryHistory).where(EntryHistory.entry_id == new.id, EntryHistory.run_id == self.run.id))
         self.s.execute(delete(t).where(t.c.id == new.id))
         values = {k: v for k, v in new_row.items() if k not in ("id", "first_seen_run_id")}
@@ -522,6 +588,7 @@ class _Scan:
     def _finalize(self, total_before: int) -> None:
         cands = drop_unknown(sorted(self.candidates), self.unknown)
         self._detect_moves(cands)
+        self._finish_prematched()
         deleted_total = count_subtrees(self.s, self.target.id, cands)
         if is_suspicious(deleted_total, total_before, self.cfg.delete_threshold):
             for rel in cands:

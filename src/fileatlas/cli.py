@@ -840,6 +840,7 @@ def serve(
 ) -> None:
     """常駐服務：worker（排程 + 掃描 + Executor）與 HTTP（REST + 唯讀網頁 + MCP）。可用 --only 拆分部署。"""
     import logging
+    import signal
     import threading
 
     from fileatlas.logs import configure_logging, uvicorn_kwargs
@@ -863,11 +864,21 @@ def serve(
     log.info("targets：新增 %s｜更新 %s｜停用 %s", r.created or "-", r.updated or "-", r.disabled or "-")
     register_db_collector(sf)
 
-    sched = None
+    def _terminate(*_) -> None:  # noqa: ANN002
+        raise KeyboardInterrupt  # SIGTERM（docker stop 等）與 Ctrl+C 一樣正常結束，worker 才會釋放租約
+
+    signal.signal(signal.SIGTERM, _terminate)  # uvicorn 結束時會把收到的 SIGTERM 再送給這個 handler
+    sched = worker = None
     if "worker" in parts:
+        from fileatlas.surveyor.lease import LeaseHeld
         from fileatlas.worker import Worker
 
-        sched = Worker(sf, settings).start(poll_seconds)
+        worker = Worker(sf, settings)
+        try:
+            sched = worker.start(poll_seconds)
+        except LeaseHeld as exc:
+            log.error("%s", exc)
+            raise typer.Exit(2) from exc
     try:
         if parts & {"api", "mcp"}:
             import uvicorn
@@ -886,7 +897,7 @@ def serve(
         pass
     finally:
         if sched is not None:
-            sched.shutdown(wait=False)
+            worker.stop(sched)
 
 
 @runs_app.command("reject")
