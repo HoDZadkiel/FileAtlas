@@ -37,7 +37,6 @@ config/*.yaml
 
 # 個人檔案
 .claude/settings.local.json
-DEVLOG.md
 
 # OS / 編輯器
 .DS_Store
