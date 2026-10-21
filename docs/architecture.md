@@ -88,7 +88,7 @@
 
 | 部件 | 職責 |
 |------|------|
-| Scheduler / Job Dispatcher | APScheduler 3.x 依各 target 的 cron 建立 run；輪詢 `queued` run 與 `approved` Plan（PG 可改用 LISTEN/NOTIFY）；同一個 target 同時只能有一個 run 或 Plan 在執行 |
+| Scheduler / Job Dispatcher | APScheduler 3.x 依各 target 的 cron 建立 run；輪詢 `queued` run 與 `approved` Plan；有新工作時立即喚醒：worker 自己排入的掃描直接喚醒，PG 上其他行程排入掃描或核准 Plan 時送出 `NOTIFY fileatlas_work`，worker 以獨立連線 LISTEN（`store/notify.py`；斷線自動重連，漏掉的由輪詢補上）；同一個 target 同時只能有一個 run 或 Plan 在執行 |
 | Surveyor：Runner | 管理一次 run 的生命週期：取得鎖、檢查根目錄、建立 `scan_run`、統計、收尾 |
 | Surveyor：Walker | 逐目錄 scandir（BFS）。Windows 一律以 `\\?\` 前綴支援長路徑，並以 lstat 取得 inode 與建立時間；Posix 以路徑為基礎（超過 PATH_MAX 記為 `too_long` 錯誤；改用 fd-based 列為效能優化項目）。負責深度限制與 symlink、junction 處理（跟隨時以 (device, inode) 防止迴圈） |
 | Surveyor：Rules | 用 wcmatch 套用 include / exclude / 敏感規則；以 `st_file_attributes`、`st_flags` 判斷雲端佔位檔；永遠排除隔離區 |
@@ -111,7 +111,7 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 
 - 實作上沒有獨立的 Repository 類別：`store/models.py`（SQLAlchemy models）、`store/db.py`（連線與 migration）、`store/search.py`（全文索引）、`store/targets.py`（YAML 目標同步），查詢直接在服務層以 SQLAlchemy session 進行（見下方「不預先建立空殼抽象層」）。
 - 核心 schema 禁止使用 PG 專屬型別：不用陣列（tags 用獨立的 `entry_tags` 表）、用 JSON 不用 JSONB 語法、不用分割資料表、不依賴 advisory lock。
-- PG 專屬的優化只放在 PG adapter 與 PG 專用的 migration：GIN、`text_pattern_ops`、依月分割、LISTEN/NOTIFY。
+- PG 專屬的優化只放在 PG adapter 與 PG 專用的 migration：GIN（pg_trgm，已實作）、LISTEN/NOTIFY（已實作）。`entry_history` 依月分割評估後不做：保留天數依 target 各自設定，分區無法整個丟棄，仍要逐筆刪除；D10 的分批刪除已有 `(target_id, changed_at)` 索引，分割只會增加遷移與維護成本。
 - SQLite：WAL 模式。檔名與內文搜尋用 FTS5（trigram）全文索引（D21）。
 - 全文索引（SQLite 的 `entry_fts` 虛擬表與觸發器、PG 的 `pg_trgm` GIN 索引）不寫在 migration 裡，而是由 `store/search.py` 的 `ensure_search_index()` 在每次 `db migrate` 結束時建立或補齊（冪等）：SQLite 的 batch migration 會重建資料表並丟掉觸發器。建不起來時（SQLite 沒有 FTS5 trigram、PG 沒有建立擴充的權限）搜尋退回 `LIKE`，結果相同只是比較慢。預設路徑為 `platformdirs.user_data_dir("fileatlas")/fileatlas.db`。
 - 互斥（M1 實作）：以 `scan_runs.status='running'` 判斷同一 target 是否有 run 在執行；超過 24 小時仍為 running 視為行程中斷，改標 failed 以釋放。同一個資料庫只能有一個 worker，由 `worker_lease` 租約保證：worker 啟動時以條件更新取得租約（另一個 worker 的心跳在 2 分鐘內就拒絕啟動），執行中每 30 秒續約，正常停止時釋放；租約被接手（例如本行程停頓過久）的 worker 停止處理佇列。SQLite 與 PG 行為相同，不依賴 advisory lock。
@@ -303,7 +303,7 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
 3. 把 YAML 中的掃描目標同步進 `scan_targets`（新增或更新；YAML 已移除的目標設為 `enabled=false`，不刪除資料）。
 4. 檢查 mask_secret；若不存在就產生一組並存檔。
 5. 依 `--only`（預設 `worker,api,mcp`）啟動對應元件。含 worker 時先取得 `worker_lease` 租約，已有其他 worker 在執行就結束（exit 2）。api / mcp 共用同一個埠：REST 在 `/`、唯讀網頁在 `/ui`（隨 api 提供）、MCP 在 `/mcp`，另有 `/healthz` 與 `/metrics`。只啟動 worker 時，`/metrics` 改在 `--metrics-port`（預設 9108）。
-6. worker 依各 target 的 cron 把掃描放進佇列（只寫 DB），並每 `--poll-seconds`（預設 10 秒）執行一次 tick：依序處理排隊中的掃描，再處理已核准的 Plan。所有實際工作都在同一個 tick 內依序執行。單一 target 出錯只記錄，不會讓 worker 停擺。target 正在掃描時，Plan 留到下次 tick。啟動後第一次 tick 與之後每 24 小時，依各 target 的 `history_days` 清除過期的變更歷史（D10）。
+6. worker 依各 target 的 cron 把掃描放進佇列（只寫 DB），並每 `--poll-seconds`（預設 10 秒）、或有新工作被喚醒時（見 §3.3 Scheduler）執行一次 tick：依序處理排隊中的掃描，再處理已核准的 Plan。所有實際工作都在同一個 tick 內依序執行。單一 target 出錯只記錄，不會讓 worker 停擺。target 正在掃描時，Plan 留到下次 tick。啟動後第一次 tick 與之後每 24 小時，依各 target 的 `history_days` 清除過期的變更歷史（D10）。
 
 ### 6.9 Metrics（Prometheus）
 

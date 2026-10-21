@@ -186,7 +186,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><th>部件</th><th>職責</th></tr>
 <tr><td>共用 models</td><td><code>store/models.py</code> 只用兩個後端共通的型別；沒有獨立的 Repository 類別，服務層直接以 SQLAlchemy session 查詢</td></tr>
 <tr><td>SQLite</td><td>預設後端。WAL、檔案鎖、FTS5（trigram）全文索引；資料庫放在使用者資料目錄。M6c 加入 sqlite-vec 向量索引。全文索引在每次 <code>db migrate</code> 後建立或補齊，建不起來時搜尋退回 LIKE</td></tr>
-<tr><td>PostgreSQL</td><td>進階後端。目前與 SQLite 共用同一份實作，另以 pg_trgm GIN 索引做全文搜尋；依月分割、LISTEN/NOTIFY 等 PG 專屬優化尚未實作</td></tr>
+<tr><td>PostgreSQL</td><td>進階後端。目前與 SQLite 共用同一份實作，另以 pg_trgm GIN 索引做全文搜尋；排入掃描或核准 Plan 時以 LISTEN/NOTIFY 立即喚醒 worker（SQLite 只靠輪詢）。變更歷史依月分割評估後不做（保留天數依 target 各自設定，分區無法整個丟棄）</td></tr>
 <tr><td>搜尋索引（M6）</td><td>不使用 Elasticsearch：全文用 FTS5／pg_trgm，向量用 sqlite-vec／pgvector，都放在同一個 DB 內</td></tr>
 </table></div></div>
 

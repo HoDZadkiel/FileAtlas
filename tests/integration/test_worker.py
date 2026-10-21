@@ -6,11 +6,11 @@ from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from fileatlas.metrics import register_db_collector
 from fileatlas.services import plan_admin
-from fileatlas.store.models import Plan, ScanRun, WorkerLease, utcnow
+from fileatlas.store.models import Plan, ScanRun, ScanTarget, WorkerLease, utcnow
 from fileatlas.web import build_web_app
 from fileatlas.worker import Worker
 from tests.integration.test_executor import ws  # noqa: F401 — fixture
@@ -267,3 +267,63 @@ def test_lease_acquire_is_conditional(env):
         lease.release(s, "a")
         lease.acquire(s, "b")
         assert lease.info(s).holder == "b"
+
+
+# ---- 立即喚醒（不等輪詢間隔） ---------------------------------------------------
+
+
+def _wait_until(cond, timeout: float = 15) -> bool:
+    import time
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if cond():
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def _run_status(atlas, run_id):
+    with atlas.sf() as s:
+        return s.get(ScanRun, run_id).status
+
+
+def test_own_enqueue_wakes_the_tick_loop(env):
+    atlas, svc, key = env
+    w = Worker(atlas.sf, atlas.settings)
+    sched = w.start(poll_seconds=3600)  # 輪詢間隔很長：只有喚醒才會處理
+    try:
+        run_id = w.enqueue_scan("t")
+        assert _wait_until(lambda: _run_status(atlas, run_id) == "succeeded")
+    finally:
+        w.stop(sched)
+
+
+def test_postgres_notify_wakes_worker_for_scans_and_approved_plans(ws):
+    atlas, root, plan, ex = ws
+    if not atlas.db_url.startswith("postgresql"):
+        pytest.skip("LISTEN/NOTIFY 只在 PostgreSQL")
+    w = Worker(atlas.sf, atlas.settings)
+    sched = w.start(poll_seconds=3600)
+    try:
+        assert _wait_until(w._listener.listening.is_set)
+        _wait_until(lambda: not w._wake.is_set())  # 啟動時的第一次 tick 已開始
+        from fileatlas.store.db import create_db_engine, session_factory
+        from fileatlas.surveyor.queue import enqueue
+
+        other = session_factory(create_db_engine(atlas.db_url))  # 另一個行程（例如 API）的連線
+        with other() as s:
+            tid = s.scalar(select(ScanTarget.id).where(ScanTarget.name == "t"))
+            run_id = enqueue(s, tid, "manual").run.id
+        assert _wait_until(lambda: _run_status(atlas, run_id) == "succeeded")
+        pid = plan([{"op": "move", "source": "inbox/a.txt", "dest_dir": ""}], approve=False)
+        with other() as s:
+            plan_admin.approve(s, pid)
+        assert _wait_until(lambda: _plan_status(atlas, pid) == "succeeded")
+    finally:
+        w.stop(sched)
+
+
+def _plan_status(atlas, pid):
+    with atlas.sf() as s:
+        return s.get(Plan, pid).status

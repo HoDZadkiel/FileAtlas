@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from fileatlas.config import TargetConfig
 from fileatlas.store.models import Entry, Plan, PlanOp, ScanTarget, utcnow
+from fileatlas.store.notify import notify_work
 
 
 class PlanStateError(Exception):
@@ -94,6 +95,7 @@ def approve(s: Session, plan_id: int) -> Plan:
     if problems:
         raise PlanStateError("索引已與 Plan 建立時不同，不能核准（請拒絕後讓 agent 重新提出）：\n" + "\n".join(problems))
     plan.status, plan.decided_at, plan.decided_by = "approved", utcnow(), getpass.getuser()
+    notify_work(s)
     s.commit()
     return plan
 
