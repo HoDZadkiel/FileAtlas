@@ -139,7 +139,7 @@ uv run fileatlas user passwd alice                # 重設密碼（會登出所�
 
 登入後可以瀏覽目錄、搜尋、看檔案詳情、重複檔、變更歷史、統計與掃描狀態、Plan；網頁只能看，不能提出或核准 Plan，也不提供檔案內容、預覽或下載。網頁帳號不能呼叫 REST／MCP，API key 也不能登入網頁。對外開放時請放在 HTTPS 反向代理後面，並設定 `web.secure_cookie: true`。
 
-worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選用）排程全量掃描（重讀所有檔案內容，抓出 mtime 沒變的內容變更；手動執行用 `fileatlas scan <target> --full`），並處理 `trigger_scan` 排入的掃描與已核准的 Plan。agent 可用 `trigger_scan(full=true)` 請求全量，但只是排程：worker 依各 target 的 `full_policy`（`min_interval_hours`、`window`）決定立即執行、延後到允許時段，或改做增量。同一時間只能有一個 worker。
+worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選用）排程全量掃描（重讀所有檔案內容，抓出 mtime 沒變的內容變更；手動執行用 `fileatlas scan <target> --full`），並處理 `trigger_scan` 排入的掃描與已核准的 Plan。agent 可用 `trigger_scan(full=true)` 請求全量，但只是排程：worker 依各 target 的 `full_policy`（`min_interval_hours`、`window`）決定立即執行、延後到允許時段，或改做增量。同一個資料庫只能有一個 worker：第二個 worker 啟動時會被拒絕（以資料庫中的租約判斷；前一個 worker 異常結束時，約 2 分鐘後才能接手）。
 
 **Docker（選用）**：見 `deploy/`（`Dockerfile`、`docker-compose.yml`、`fileatlas.docker.yaml`）。被管理目錄預設唯讀掛載，只有使用 organize / full 時才把 worker 的掛載改為可寫。已在 Linux（Docker 29）實測：映像建置、compose 啟動、migrate、worker 從佇列接手 `trigger_scan`、REST / masked / metrics。在容器中匯出腳本時，用 `--root` 換成主機上的實際路徑，例如 `fileatlas plan export 1 --format sh --root /srv/nas/photos`（Windows 主機用 `--format ps1 --root D:\photos`）；不加 `--root` 的話，腳本使用容器內路徑（如 `/targets/photos`）。
 

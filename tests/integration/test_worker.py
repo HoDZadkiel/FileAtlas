@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import update
 
 from fileatlas.metrics import register_db_collector
 from fileatlas.services import plan_admin
-from fileatlas.store.models import Plan, ScanRun
+from fileatlas.store.models import Plan, ScanRun, WorkerLease, utcnow
 from fileatlas.web import build_web_app
 from fileatlas.worker import Worker
 from tests.integration.test_executor import ws  # noqa: F401 — fixture
@@ -58,17 +60,19 @@ def test_full_scan_is_queued_behind_running_incremental(env):
 
 def test_scheduler_adds_full_scan_job_only_when_configured(env):
     atlas, svc, key = env
-    sched = Worker(atlas.sf, atlas.settings).start(poll_seconds=3600)
+    w = Worker(atlas.sf, atlas.settings)
+    sched = w.start(poll_seconds=3600)
     try:
         assert sched.get_job("cron-full:t") is None
     finally:
-        sched.shutdown(wait=False)
+        w.stop(sched)
     atlas.reconfigure(full_cron="0 4 * * 0")
-    sched = Worker(atlas.sf, atlas.settings).start(poll_seconds=3600)
+    w = Worker(atlas.sf, atlas.settings)
+    sched = w.start(poll_seconds=3600)
     try:
         assert sched.get_job("cron:t") is not None and sched.get_job("cron-full:t").kwargs == {"full": True}
     finally:
-        sched.shutdown(wait=False)
+        w.stop(sched)
 
 
 # ---- 全量掃描策略 ---------------------------------------------------------
@@ -201,3 +205,65 @@ def test_web_app_without_rest_still_has_health(env):
     with TestClient(build_web_app(svc, rest=False, mcp=False)) as c:
         assert c.get("/healthz").status_code == 200
         assert c.get("/targets").status_code == 404
+
+
+# ---- 單一 worker 租約 ---------------------------------------------------------
+
+
+def test_second_worker_is_refused_until_first_stops(env):
+    from fileatlas.surveyor.lease import LeaseHeld
+
+    atlas, svc, key = env
+    first = Worker(atlas.sf, atlas.settings)
+    sched = first.start(poll_seconds=3600)
+    try:
+        with pytest.raises(LeaseHeld, match="只能有一個 worker"):
+            Worker(atlas.sf, atlas.settings).start(poll_seconds=3600)
+    finally:
+        first.stop(sched)
+    second = Worker(atlas.sf, atlas.settings)  # 正常停止後立即可接手
+    second.stop(second.start(poll_seconds=3600))
+
+
+def test_stale_lease_can_be_taken_over_and_old_worker_stops_working(env):
+    from fileatlas.surveyor import lease
+
+    atlas, svc, key = env
+    old = Worker(atlas.sf, atlas.settings)
+    old_sched = old.start(poll_seconds=3600)
+    try:
+        with atlas.sf() as s:  # 模擬舊 worker 卡住：心跳停在很久以前
+            s.execute(update(WorkerLease).values(heartbeat_at=utcnow() - lease.LEASE_TTL * 2))
+            s.commit()
+        new = Worker(atlas.sf, atlas.settings)
+        new_sched = new.start(poll_seconds=3600)
+        try:
+            old._renew_lease()
+            assert old._lease_lost
+            queued = svc.invoke("trigger_scan", key("s", scan=True), "test", target="t")
+            old._safe_tick()  # 舊 worker 不再處理佇列
+            with atlas.sf() as s:
+                assert s.get(ScanRun, queued["run_id"]).status == "queued"
+            new._renew_lease()
+            assert not new._lease_lost
+        finally:
+            new.stop(new_sched)
+    finally:
+        old.stop(old_sched)  # 釋放時只放掉自己的租約，不影響別人
+
+
+def test_lease_acquire_is_conditional(env):
+    from fileatlas.surveyor import lease
+
+    atlas, svc, key = env
+    with atlas.sf() as s:
+        lease.acquire(s, "a")
+        lease.acquire(s, "a")  # 同一個持有者可以重新取得
+        with pytest.raises(lease.LeaseHeld):
+            lease.acquire(s, "b")
+        assert lease.renew(s, "a") and not lease.renew(s, "b")
+        lease.release(s, "b")  # 不是持有者：沒有作用
+        assert lease.info(s).holder == "a"
+        lease.release(s, "a")
+        lease.acquire(s, "b")
+        assert lease.info(s).holder == "b"

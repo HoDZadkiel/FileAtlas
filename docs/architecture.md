@@ -114,7 +114,7 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 - PG 專屬的優化只放在 PG adapter 與 PG 專用的 migration：GIN、`text_pattern_ops`、依月分割、LISTEN/NOTIFY。
 - SQLite：WAL 模式。檔名與內文搜尋用 FTS5（trigram）全文索引（D21）。
 - 全文索引（SQLite 的 `entry_fts` 虛擬表與觸發器、PG 的 `pg_trgm` GIN 索引）不寫在 migration 裡，而是由 `store/search.py` 的 `ensure_search_index()` 在每次 `db migrate` 結束時建立或補齊（冪等）：SQLite 的 batch migration 會重建資料表並丟掉觸發器。建不起來時（SQLite 沒有 FTS5 trigram、PG 沒有建立擴充的權限）搜尋退回 `LIKE`，結果相同只是比較慢。預設路徑為 `platformdirs.user_data_dir("fileatlas")/fileatlas.db`。
-- 互斥（M1 實作）：以 `scan_runs.status='running'` 判斷同一 target 是否有 run 在執行；超過 24 小時仍為 running 視為行程中斷，改標 failed 以釋放。前提是同一時間只有一個 worker（D1 的部署方式）；多 worker 時需再加 PG advisory lock 或檔案鎖。
+- 互斥（M1 實作）：以 `scan_runs.status='running'` 判斷同一 target 是否有 run 在執行；超過 24 小時仍為 running 視為行程中斷，改標 failed 以釋放。同一個資料庫只能有一個 worker，由 `worker_lease` 租約保證：worker 啟動時以條件更新取得租約（另一個 worker 的心跳在 2 分鐘內就拒絕啟動），執行中每 30 秒續約，正常停止時釋放；租約被接手（例如本行程停頓過久）的 worker 停止處理佇列。SQLite 與 PG 行為相同，不依賴 advisory lock。
 - M1 起兩個後端共用同一份 SQLAlchemy 實作（`store/models.py` 只用共通型別）；需要 PG 專屬優化時才拆出 adapter，不預先建立空殼抽象層。
 - Alembic：SQLite 使用 batch mode；兩個後端共用同一條 migration 線，方言差異在 migration 內分支處理。
 
@@ -146,6 +146,7 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 | `api_keys` | API key | name, key_prefix, key_hash, allowed_targets(JSON；NULL 代表全部), op_mode, display_mode, can_trigger_scan, revoked_at |
 | `web_users` | 網頁帳號（M8） | name, password_hash(scrypt), allowed_targets(JSON；NULL 代表全部), display_mode, failed_logins, locked_until, last_login_at, disabled_at |
 | `web_sessions` | 網頁登入 session | token_hash(SHA-256), user_id, created_at, last_seen_at, revoked_at |
+| `worker_lease` | 單一 worker 租約（只有一列） | holder（主機名:pid:隨機碼）, started_at, heartbeat_at |
 | `audit_log` | 稽核 | ts, api_key_id, caller, interface(rest/mcp-*/cli/web), tool, params(JSON), result_count, est_tokens, duration_ms, status |
 
 - 路徑一律存相對於 target 根目錄的相對路徑；時間一律存 UTC。
@@ -301,7 +302,7 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
 2. 連接 DB，檢查 migration 版本。版本落後時提示執行 `fileatlas db migrate`，不自動升級。
 3. 把 YAML 中的掃描目標同步進 `scan_targets`（新增或更新；YAML 已移除的目標設為 `enabled=false`，不刪除資料）。
 4. 檢查 mask_secret；若不存在就產生一組並存檔。
-5. 依 `--only`（預設 `worker,api,mcp`）啟動對應元件。api / mcp 共用同一個埠：REST 在 `/`、唯讀網頁在 `/ui`（隨 api 提供）、MCP 在 `/mcp`，另有 `/healthz` 與 `/metrics`。只啟動 worker 時，`/metrics` 改在 `--metrics-port`（預設 9108）。
+5. 依 `--only`（預設 `worker,api,mcp`）啟動對應元件。含 worker 時先取得 `worker_lease` 租約，已有其他 worker 在執行就結束（exit 2）。api / mcp 共用同一個埠：REST 在 `/`、唯讀網頁在 `/ui`（隨 api 提供）、MCP 在 `/mcp`，另有 `/healthz` 與 `/metrics`。只啟動 worker 時，`/metrics` 改在 `--metrics-port`（預設 9108）。
 6. worker 依各 target 的 cron 把掃描放進佇列（只寫 DB），並每 `--poll-seconds`（預設 10 秒）執行一次 tick：依序處理排隊中的掃描，再處理已核准的 Plan。所有實際工作都在同一個 tick 內依序執行。單一 target 出錯只記錄，不會讓 worker 停擺。target 正在掃描時，Plan 留到下次 tick。啟動後第一次 tick 與之後每 24 小時，依各 target 的 `history_days` 清除過期的變更歷史（D10）。
 
 ### 6.9 Metrics（Prometheus）

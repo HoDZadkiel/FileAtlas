@@ -213,6 +213,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>plan_ops</td><td>計畫中的每個操作：op、來源、目的地或改名樣板、前置條件、被取代檔案的前置條件（M7）、執行狀態（含中斷復原用的 running）</td></tr>
 <tr><td>quarantine_items</td><td>隔離中的檔案：原路徑、隔離路徑、到期日、還原或清除時間、移入時的 hash、原因（remove / replace）</td></tr>
 <tr><td>api_keys</td><td>key 的 hash、可存取的 target、操作模式、顯示模式、是否可觸發掃描、撤銷時間</td></tr>
+<tr><td>worker_lease</td><td>單一 worker 租約：啟動時取得、每 30 秒續約，另一個 worker 的心跳仍有效時拒絕啟動</td></tr>
 <tr><td>web_users／web_sessions</td><td>網頁帳號（scrypt 密碼、可看的 target、clear／masked、登入失敗計數與暫停）與登入 session（只存 token 的 SHA-256）</td></tr>
 <tr><td>audit_log</td><td>呼叫者、tool、參數、回傳筆數、token、耗時、狀態</td></tr>
 </table></div>
