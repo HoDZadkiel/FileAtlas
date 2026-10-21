@@ -243,6 +243,22 @@ def test_docx_title_author_pages(tmp_path):
     assert (d["title"], d["author"], d["pages"]) == ("專案計畫", "Alice", 7)
 
 
+@pytest.mark.parametrize("name", ["report.doc", "budget.xls", "deck.ppt", "legacy_no_ext"])
+def test_legacy_ole_office_title_author_pages(tmp_path, name):
+    p = doc_samples.ole_doc(tmp_path / name, "舊版報告", "王小明", 12)  # Big5（cp950）編碼
+    res, feats = extract(p)
+    assert feats["office"].error is None, feats["office"].error
+    d = feats["office"].data
+    assert (d["format"], d["title"], d["author"], d["pages"]) == ("ole", "舊版報告", "王小明", 12)
+    assert res.fields["hash_xx"]
+
+
+def test_legacy_ole_with_western_codepage(tmp_path):
+    p = doc_samples.ole_doc(tmp_path / "odd.doc", "Report", "Ann", 1, codepage=1252)
+    _, feats = extract(p)
+    assert (feats["office"].data["title"], feats["office"].data["author"]) == ("Report", "Ann")
+
+
 def test_corrupt_office_file_records_error_but_keeps_other_features(tmp_path):
     p = tmp_path / "broken.docx"
     p.write_bytes(b"not a zip at all")
