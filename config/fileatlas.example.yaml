@@ -8,6 +8,12 @@ batch_dirs: 50            # 每處理幾個目錄 commit 一次
 mtime_granularity_s: 2.0  # 檔案時間精度；掃描當下才剛改過的檔案，下一輪強制重新檢查
 extract_workers: 4        # 特徵擷取執行緒數；NAS 建議調低以免壓垮來源
 
+# serve / api / mcp 的日誌（寫到 stderr）。json = 一行一筆 JSON（UTF-8），給 Loki、ELK、docker logs 等收集用
+# 也可用環境變數：FILEATLAS_LOG__FORMAT=json、FILEATLAS_LOG__LEVEL=DEBUG
+log:
+  format: text              # text / json
+  level: INFO               # DEBUG / INFO / WARNING / ERROR
+
 # 唯讀網頁（serve 的 /ui）登入設定；帳號用 `fileatlas user add` 建立，密碼不寫在這裡
 web:
   idle_minutes: 30          # 閒置多久自動登出

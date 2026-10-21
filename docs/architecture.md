@@ -123,7 +123,7 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 | 部件 | 職責 |
 |------|------|
 | Config | pydantic-settings：預設值 < YAML < 環境變數（`FILEATLAS_*`）。DB 密碼、`FILEATLAS_MASK_SECRET` 等機密只能放環境變數（mask_secret 未設定時自動產生並存到使用者資料目錄） |
-| Observability | 每個服務都提供 `/healthz` 與 `/metrics`（prometheus-client：掃描耗時、檔案數、錯誤數、各 run 與 Plan 狀態數）；日誌為純文字（`logging` 標準格式），JSON 日誌尚未實作 |
+| Observability | 每個服務都提供 `/healthz` 與 `/metrics`（prometheus-client：掃描耗時、檔案數、錯誤數、各 run 與 Plan 狀態數）；日誌寫到 stderr，`log.format` 選純文字（預設）或 JSON（一行一筆、固定 UTF-8；uvicorn 與 FastMCP 的日誌也改成同一格式；log 的 `extra`（如 target、run_id、plan_id）成為獨立欄位，access log 拆出 client、method、path、status），`log.level` 預設 INFO。只用標準庫 `logging`（`fileatlas/logs.py`） |
 | Platform 適配 | Walker 實作、雲端佔位檔偵測、長路徑、大小寫是否敏感（依 target，預設自動偵測）、檔名 Unicode 一律正規化成 NFC 存放（原始位元組另存）、跨平台的安全 rename / move（同磁碟用 rename，跨磁碟一律拒絕） |
 
 ## 4. 資料表（核心 schema）

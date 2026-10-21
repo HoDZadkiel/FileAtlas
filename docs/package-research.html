@@ -158,7 +158,7 @@ ol.src li{font-size:.88rem;word-break:break-all}
 <tr><td>Metrics</td><td><code>prometheus-client</code></td><td>Apache-2.0</td><td><span class="tag ok">採用</span></td>
 <td>Surveyor 與 API 是不同 process，各自暴露 <code>/metrics</code></td></tr>
 <tr><td>HTTP 指標中介層</td><td><code>prometheus-fastapi-instrumentator</code></td><td>ISC</td><td><span class="tag alt">備選</span></td><td>自動產生請求延遲與狀態碼指標，可以不用</td></tr>
-<tr><td>結構化日誌</td><td><code>structlog</code></td><td>MIT / Apache-2.0</td><td><span class="tag alt">備選</span></td><td>標準庫 <code>logging</code> 加 JSON formatter 也夠用</td></tr>
+<tr><td>結構化日誌</td><td><code>structlog</code></td><td>MIT / Apache-2.0</td><td><span class="tag no">不採用</span></td><td>採用標準庫 <code>logging</code> 加自訂 JSON formatter（<code>fileatlas/logs.py</code>），不增加相依</td></tr>
 </table></div>
 
 <h3>6. 測試</h3>

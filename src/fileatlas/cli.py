@@ -800,8 +800,10 @@ def serve_api(
     import uvicorn
 
     from fileatlas.api.app import create_app
+    from fileatlas.logs import configure_logging, uvicorn_kwargs
 
-    uvicorn.run(create_app(_service(ctx.obj)), host=host, port=port)
+    configure_logging(ctx.obj.settings.log)
+    uvicorn.run(create_app(_service(ctx.obj)), host=host, port=port, **uvicorn_kwargs(ctx.obj.settings.log))
 
 
 @app.command("mcp")
@@ -812,13 +814,16 @@ def serve_mcp(
     port: int = 8766,
 ) -> None:
     """啟動 MCP server。stdio 從環境變數 FILEATLAS_API_KEY 取 key；http 從 Authorization 標頭取。"""
+    from fileatlas.logs import configure_logging, uvicorn_kwargs
     from fileatlas.mcp.server import create_mcp
 
+    configure_logging(ctx.obj.settings.log)
     mcp = create_mcp(_service(ctx.obj))
     if transport == "stdio":
         mcp.run(transport="stdio", show_banner=False)
     elif transport == "http":
-        mcp.run(transport="http", host=host, port=port, show_banner=False)
+        mcp.run(transport="http", host=host, port=port, show_banner=False,
+                uvicorn_config=uvicorn_kwargs(ctx.obj.settings.log))
     else:
         typer.echo("transport 需為 stdio 或 http", err=True)
         raise typer.Exit(1)
@@ -837,11 +842,12 @@ def serve(
     import logging
     import threading
 
+    from fileatlas.logs import configure_logging, uvicorn_kwargs
     from fileatlas.metrics import REGISTRY, register_db_collector
     from fileatlas.services.factory import build_sessions
 
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    logging.getLogger("apscheduler").setLevel(logging.WARNING)  # 每次 tick 都記 INFO 會淹沒其他訊息
+    configure_logging(ctx.obj.settings.log)
+    log = logging.getLogger("fileatlas.serve")  # 執行期訊息走 logging，JSON 模式下 stderr 才會每行都是 JSON
     parts = {p.strip() for p in only.split(",") if p.strip()}
     if not parts or parts - {"worker", "api", "mcp"}:
         typer.echo("--only 只能是 worker、api、mcp 的組合", err=True)
@@ -850,11 +856,11 @@ def serve(
     try:
         sf = build_sessions(settings)
     except DatabaseNotReady as exc:
-        typer.echo(str(exc), err=True)
+        log.error("%s", exc)
         raise typer.Exit(2) from exc
     with sf() as s:
         r = sync_targets(s, settings)
-    typer.echo(f"targets：新增 {r.created or '-'}｜更新 {r.updated or '-'}｜停用 {r.disabled or '-'}", err=True)
+    log.info("targets：新增 %s｜更新 %s｜停用 %s", r.created or "-", r.updated or "-", r.disabled or "-")
     register_db_collector(sf)
 
     sched = None
@@ -869,12 +875,12 @@ def serve(
             from fileatlas.web import build_web_app
 
             app = build_web_app(build_service(settings, sf), rest="api" in parts, mcp="mcp" in parts)
-            uvicorn.run(app, host=host, port=port)
+            uvicorn.run(app, host=host, port=port, **uvicorn_kwargs(settings.log))
         else:
             from prometheus_client import start_http_server
 
             start_http_server(metrics_port, addr=host, registry=REGISTRY)
-            typer.echo(f"worker 執行中；metrics：http://{host}:{metrics_port}/metrics（Ctrl+C 結束）", err=True)
+            log.info("worker 執行中；metrics：http://%s:%s/metrics（Ctrl+C 結束）", host, metrics_port)
             threading.Event().wait()
     except KeyboardInterrupt:
         pass
