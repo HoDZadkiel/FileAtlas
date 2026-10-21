@@ -29,7 +29,7 @@
 | D7 | 雲端佔位檔 | Windows 的 `RECALL_ON_DATA_ACCESS`、`RECALL_ON_OPEN`、`OFFLINE` 與 macOS 的 `SF_DATALESS` 只記 metadata，標 `is_placeholder`，不讀內容、不算 hash |
 | D8 | Hash | 預設 xxh3-128。超過 256 MiB（可設定）的檔案改算部分 hash：頭、中、尾各 4 MiB 再加上檔案大小，標 `hash_partial`。SHA-256 依 target 選擇開啟 |
 | D9 | 擷取並行 | 執行緒池，預設 4（可設定；NAS 建議調低） |
-| D10 | 歷史保留 | 規劃：`entry_history` 預設保留 365 天，可設定，0 代表永久。**尚未實作**：目前沒有對應設定，歷史永久保留 |
+| D10 | 歷史保留 | `entry_history` 依 target 的 `history_days` 保留（預設 365 天，0 代表永久）。worker 啟動後與之後每天一次清除超過期限的紀錄（分批刪除、逐批 commit）；`fileatlas history prune [target] [--dry-run]` 可手動執行。只動索引，不碰檔案；Plan 的 undo 依 `plan_ops`，不受影響 |
 | D11 | 文字摘要 | 預設關閉，依 target 開啟；上限 200 字元；敏感檔與雲端檔一律不擷取；masked 模式下一律不回傳 |
 | D12 | 權限模型 | API key 綁定：可存取的 target 清單、操作模式、顯示模式、`can_trigger_scan`。key 的模式不能超過 target 的上限（見 D16、D17） |
 | D13 | Windows owner | 不擷取，owner 欄位為 NULL |
@@ -48,7 +48,7 @@
 | D26 | 中斷復原（M7） | Executor 在每一步動檔案之前，先把該步標為 `running` 並 commit。行程中斷後，worker 啟動時與 `fileatlas plan recover <id>` 會檢查 `executing` 的 Plan：`running` 那一步依檔案系統判斷——來源不在、目的地在且大小與 hash 相符就視為已完成並補記索引；來源在、目的地不在就視為未執行；其他情況標為失敗、需要人工處理。之後 Plan 轉為 `partially_done` 或 `failed` 並解除鎖定，可以照常 undo |
 | D27 | 移除門檻（M7） | 移除與取代合計的項目數（資料夾以底下的檔案數計）不得超過 target 的 `max_remove_per_plan`（預設 200），超過時提出 Plan 就拒絕。核准畫面一律列出移除數量、總大小與最大的幾個項目；超過 `remove_confirm_files`（預設 20）或 `remove_confirm_bytes`（預設 1 GiB）時，必須輸入確認字串（例如 `REMOVE 37`）才能核准 |
 | D28 | hash 驗證與 purge 加強（M7） | Executor 對檔案做 move／rename／remove／取代之前，依 target 的 hash 設定重算 hash（大檔用部分 hash），與提出時記錄的 hash 不同就讓該步失敗；資料夾只檢查存在。移入隔離區時記錄 hash，purge 前重算比對，不同就拒絕刪除。purge 不再有 `--yes`，必須輸入要刪除的項目數 |
-| D29 | 操作紀錄與人工稽核（M7） | 人工 CLI 操作（核准、拒絕、匯出、執行、undo、recover、隔離區還原與 purge、runs approve／reject、apikey create／revoke、user 帳號管理）寫入 `audit_log`（interface=`cli`，caller=作業系統使用者）。新增 `fileatlas oplog`，依時間列出所有已執行的檔案操作；`fileatlas plan undo <id> --op <seq>` 可只還原單一步（與整份 undo 相同的前置檢查，不符合就拒絕） |
+| D29 | 操作紀錄與人工稽核（M7） | 人工 CLI 操作（核准、拒絕、匯出、執行、undo、recover、隔離區還原與 purge、runs approve／reject、history prune、apikey create／revoke、user 帳號管理）寫入 `audit_log`（interface=`cli`，caller=作業系統使用者）。新增 `fileatlas oplog`，依時間列出所有已執行的檔案操作；`fileatlas plan undo <id> --op <seq>` 可只還原單一步（與整份 undo 相同的前置檢查，不符合就拒絕） |
 | D30 | 唯讀網頁介面（M8） | `serve` 在 `/ui` 提供靜態網頁（不需建置工具、不載入外部 CDN，Windows／Linux 原生可用）。以**帳號密碼**登入：帳號只能用 CLI `fileatlas user` 建立，設定可看的 target 與 clear／masked，不分角色；密碼以 scrypt 雜湊，連續失敗會暫停登入；登入後發 HttpOnly、SameSite=Strict 的 session cookie（資料庫只存 token 的 SHA-256），閒置或超過最長時間就失效。網頁帳號只能登入網頁、不能呼叫 REST／MCP，API key 也不能登入網頁。所有資料都經 AtlasService（interface=`web`），一樣經過 masking 與 audit；service 只允許唯讀 tool。只讀：不提供提出 Plan、核准、還原、purge，也不提供檔案內容、下載或預覽 |
 
 ## 3. 分層與部件職責
@@ -70,7 +70,7 @@
 | MCP stdio | 給本機 Claude Desktop / Code 使用；key 讀環境變數 `FILEATLAS_API_KEY` | 繞過 Auth |
 | MCP HTTP | 給遠端 agent 使用；key 以 `Authorization: Bearer` 傳入 | 同上 |
 | 唯讀網頁（M8） | `/ui`：靜態頁面＋`/ui/api/*`（帳密登入、session cookie），轉給 AtlasService（interface=`web`） | 寫入任何東西、提出／核准 Plan、回傳檔案內容、接受 API key |
-| CLI (typer) | 使用者與管理指令：`serve`、`api`、`mcp`、`scan`、`runs`（list / show / approve / reject）、`plan`（list / show / approve / reject / export / execute / undo / recover）、`oplog`、`quarantine`（list / restore / purge）、`apikey`、`user`（網頁帳號）、`index rebuild`、`db migrate`、`targets`（sync / list） | 查詢指令同樣要走 Service 層 |
+| CLI (typer) | 使用者與管理指令：`serve`、`api`、`mcp`、`scan`、`runs`（list / show / approve / reject）、`plan`（list / show / approve / reject / export / execute / undo / recover）、`oplog`、`quarantine`（list / restore / purge）、`history prune`、`apikey`、`user`（網頁帳號）、`index rebuild`、`db migrate`、`targets`（sync / list） | 查詢指令同樣要走 Service 層 |
 
 ### 3.2 服務層
 
@@ -138,7 +138,7 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 | `entry_tags` | 標籤：規則產生（M6a）、LLM 產生（M6b） | entry_id, tag, source（`type`：依副檔名或 mime，masked 可回傳；`path`：依路徑，masked 不回傳；`llm`） |
 | `entry_text` | 內文純文字（D22），只供索引與 LLM 使用，任何 API／MCP 都不回傳 | entry_id, text, chars, truncated, extracted_at |
 | `entry_vectors` | embedding（D24）——**M6c 建立**；SQLite 為 vec0 虛擬表，PG 為 `vector` 欄位 | entry_id, chunk, model, embedding |
-| `entry_history` | 變動歷史 | entry_id, run_id, plan_id, change_type(added/modified/deleted/moved/meta_changed/quarantined/restored), old/new path、size、mtime、hash, move_method(inode/hash/parent/executor), via_parent_move |
+| `entry_history` | 變動歷史 | entry_id, run_id, plan_id, change_type(added/modified/deleted/moved/meta_changed/quarantined/restored), old/new path、size、mtime、hash, move_method(inode/hash/parent/executor), via_parent_move；依 target 的 `history_days` 清除（D10） |
 | `features` | extractor 產出 | entry_id, extractor, extractor_version, data(JSON), error |
 | `plans` | 變更計畫 | target_id, api_key_id, caller, mode_at_submit, display_at_submit, title, rationale, status(suggested/pending_approval/approved/rejected/executing/succeeded/failed/partially_done/undone), decided_at, decided_by, exported_at, executed_at, heartbeat_at, notes |
 | `plan_ops` | 計畫中的操作 | plan_id, seq, op(mkdir/move/rename/remove), entry_id, kind, src_rel_path, dst_rel_path, rename_template, expect_size, expect_mtime_ns, expect_hash, replace_entry_id, replace_size, replace_mtime_ns, replace_hash, status(pending/running/done/failed/skipped/undone), error, executed_at, undone_at |
@@ -302,7 +302,7 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
 3. 把 YAML 中的掃描目標同步進 `scan_targets`（新增或更新；YAML 已移除的目標設為 `enabled=false`，不刪除資料）。
 4. 檢查 mask_secret；若不存在就產生一組並存檔。
 5. 依 `--only`（預設 `worker,api,mcp`）啟動對應元件。api / mcp 共用同一個埠：REST 在 `/`、唯讀網頁在 `/ui`（隨 api 提供）、MCP 在 `/mcp`，另有 `/healthz` 與 `/metrics`。只啟動 worker 時，`/metrics` 改在 `--metrics-port`（預設 9108）。
-6. worker 依各 target 的 cron 把掃描放進佇列（只寫 DB），並每 `--poll-seconds`（預設 10 秒）執行一次 tick：依序處理排隊中的掃描，再處理已核准的 Plan。所有實際工作都在同一個 tick 內依序執行。單一 target 出錯只記錄，不會讓 worker 停擺。target 正在掃描時，Plan 留到下次 tick。
+6. worker 依各 target 的 cron 把掃描放進佇列（只寫 DB），並每 `--poll-seconds`（預設 10 秒）執行一次 tick：依序處理排隊中的掃描，再處理已核准的 Plan。所有實際工作都在同一個 tick 內依序執行。單一 target 出錯只記錄，不會讓 worker 停擺。target 正在掃描時，Plan 留到下次 tick。啟動後第一次 tick 與之後每 24 小時，依各 target 的 `history_days` 清除過期的變更歷史（D10）。
 
 ### 6.9 Metrics（Prometheus）
 
@@ -315,6 +315,7 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
 | `fileatlas_scan_duration_seconds{target}` | 掃描耗時（worker 行程） |
 | `fileatlas_tool_calls_total{tool,interface,status}` | API / MCP 呼叫次數（web 行程） |
 | `fileatlas_plan_executions_total{status}` | Executor 執行結果（worker 行程） |
+| `fileatlas_history_pruned_total{target}` | 依保留天數清除的變更歷史筆數（worker 行程） |
 
 狀態類的 metric 每次 scrape 時從 DB 讀取，所以拆分部署時每個行程的數字一致；事件類只在發生的行程累計。
 

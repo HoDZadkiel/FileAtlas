@@ -56,6 +56,7 @@ uv run fileatlas runs list           # 掃描紀錄
 uv run fileatlas runs show <id>      # 錯誤與待核准刪除
 uv run fileatlas runs approve <id>   # 核准被安全閥擋下的刪除（只影響索引，不動檔案）
 uv run fileatlas runs reject <id>    # 丟棄被安全閥擋下的刪除，索引維持原狀
+uv run fileatlas history prune [<target>] [--dry-run]   # 清除超過 history_days 的變更歷史（worker 每天也會自動執行）
 ```
 
 PostgreSQL：設定 `FILEATLAS_DATABASE_URL=postgresql+psycopg://user:pass@host/db`（機密只放環境變數）。

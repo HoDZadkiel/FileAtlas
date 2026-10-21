@@ -96,7 +96,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>雲端佔位檔</td><td>只記 metadata，不讀內容、不算 hash，因此不會觸發下載</td></tr>
 <tr><td>Hash</td><td>xxh3-128；超過 256 MiB 的檔案改算部分 hash（頭、中、尾各 4 MiB），重複檔結果標 partial；SHA-256 選用</td></tr>
 <tr><td>擷取並行</td><td>執行緒池，預設 4</td></tr>
-<tr><td>歷史保留</td><td>規劃為 365 天、可設定、0 代表永久；<strong>尚未實作</strong>，目前永久保留</td></tr>
+<tr><td>歷史保留</td><td>依 target 的 <code>history_days</code>（預設 365 天，0 代表永久）；worker 每天清除過期紀錄，<code>fileatlas history prune</code> 可手動執行</td></tr>
 <tr><td>文字摘要</td><td>預設關閉，依 target 開啟，上限 200 字元</td></tr>
 <tr><td>權限模型</td><td>API key 綁定 target 清單、操作模式、顯示模式、是否可觸發掃描；生效模式 = min(key, target 上限)</td></tr>
 <tr><td>操作模式</td><td>observe / organize / full（見下一節）；target 在 YAML 設定 <code>max_mode</code>，預設 observe</td></tr>
@@ -149,7 +149,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>唯讀網頁（M8）</td><td><code>/ui</code>：靜態頁面＋<code>/ui/api</code>，帳密登入後以 session cookie 呼叫 Service（interface=web），只允許唯讀查詢；不接受 API key</td></tr>
 <tr><td>MCP（stdio）</td><td>給本機 Claude Desktop / Code 使用，key 從 <code>FILEATLAS_API_KEY</code> 讀取</td></tr>
 <tr><td>MCP（HTTP）</td><td>給遠端 agent 使用，以 <code>Authorization: Bearer</code> 傳 key</td></tr>
-<tr><td>CLI</td><td><code>serve</code> <code>api</code> <code>mcp</code> <code>scan</code> <code>runs</code>（list / show / approve / reject）<code>plan</code>（list / show / approve / reject / export / execute / undo / recover）<code>oplog</code> <code>quarantine</code>（list / restore / purge）<code>apikey</code> <code>user</code>（網頁帳號）<code>index rebuild</code> <code>db migrate</code> <code>targets</code>。<strong>核准只能在這裡執行</strong></td></tr>
+<tr><td>CLI</td><td><code>serve</code> <code>api</code> <code>mcp</code> <code>scan</code> <code>runs</code>（list / show / approve / reject）<code>plan</code>（list / show / approve / reject / export / execute / undo / recover）<code>oplog</code> <code>quarantine</code>（list / restore / purge）<code>history prune</code> <code>apikey</code> <code>user</code>（網頁帳號）<code>index rebuild</code> <code>db migrate</code> <code>targets</code>。<strong>核准只能在這裡執行</strong></td></tr>
 </table></div></div>
 
 <div class="layer sv"><h3>服務層：所有查詢與操作的唯一入口</h3>
@@ -201,7 +201,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>entry_tags</td><td>標籤：<code>type</code>（依副檔名或 mime，masked 可回傳）、<code>path</code>（依路徑，masked 不回傳）、<code>llm</code>（M6b）</td></tr>
 <tr><td>entry_text</td><td>M6a：內文純文字，只供全文索引、LLM、embedding 使用，任何 API／MCP 都不回傳</td></tr>
 <tr><td>entry_vectors</td><td>M6c：embedding 向量（sqlite-vec／pgvector）</td></tr>
-<tr><td>entry_history</td><td>新增、修改、刪除、移動、只改 metadata、移入隔離區、還原的歷史，附 plan_id（保留期限尚未實作，目前永久保留）</td></tr>
+<tr><td>entry_history</td><td>新增、修改、刪除、移動、只改 metadata、移入隔離區、還原的歷史，附 plan_id（依 <code>history_days</code> 保留，預設 365 天）</td></tr>
 <tr><td>features</td><td>各 extractor 的輸出（JSON），附 extractor 版本</td></tr>
 <tr><td>plans</td><td>變更計畫：提交時的模式、標題、理由、狀態（suggested / pending_approval / approved / rejected / executing / succeeded / failed / partially_done / undone）</td></tr>
 <tr><td>plan_ops</td><td>計畫中的每個操作：op、來源、目的地或改名樣板、前置條件、被取代檔案的前置條件（M7）、執行狀態（含中斷復原用的 running）</td></tr>

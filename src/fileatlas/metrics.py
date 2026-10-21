@@ -24,6 +24,7 @@ SCAN_DURATION = Histogram(
     "fileatlas_scan_duration_seconds", "掃描耗時", ["target"],
     buckets=(1, 5, 15, 60, 300, 900, 3600, 10800, 43200), registry=REGISTRY,
 )
+HISTORY_PRUNED = Counter("fileatlas_history_pruned", "依保留天數清除的變更歷史筆數", ["target"], registry=REGISTRY)
 PLAN_EXECUTIONS = Counter("fileatlas_plan_executions", "Executor 執行結果", ["status"], registry=REGISTRY)
 
 
