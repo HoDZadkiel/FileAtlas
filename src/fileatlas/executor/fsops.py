@@ -5,14 +5,23 @@
 - 不跨磁碟：os.rename 跨裝置會失敗，不退回成「複製 + 刪除」
 - 真正的刪除只有 purge_path，且只能刪隔離區內的東西
 
-已知限制：POSIX 的 os.rename 會直接覆寫既有檔案，標準庫沒有「不覆寫的 rename」。
-這裡在 rename 前一刻檢查目的地，但檢查與 rename 之間仍有極短的競態窗口。
+不覆寫的 rename：POSIX 的 os.rename 會直接覆寫既有檔案，所以依平台改用原子操作：
+- Windows：os.rename 本身遇到既有目的地就失敗
+- Linux：renameat2(RENAME_NOREPLACE)；macOS：renamex_np(RENAME_EXCL)
+- 檔案系統不支援時（部分 SMB / NFS）：檔案改用 link + unlink（link 遇到既有目的地會失敗）；
+  資料夾或不支援硬連結時，才退回「先檢查再 rename」，這時仍有極短的競態窗口
 """
 
 from __future__ import annotations
 
+import ctypes
+import ctypes.util
+import errno
+import functools
 import os
 import shutil
+import sys
+from collections.abc import Callable
 
 
 class FsOpError(Exception):
@@ -48,11 +57,73 @@ def move(src: str, dst: str) -> None:
 
 def _rename(src: str, dst: str) -> None:
     try:
-        os.rename(src, dst)
+        rename_noreplace(src, dst)
     except OSError as exc:
-        if exc.errno == 18:  # EXDEV
+        if exc.errno == errno.EXDEV:
             raise FsOpError("來源與目的地不在同一個磁碟 / 掛載點，不支援跨裝置搬移") from exc
+        if exc.errno == errno.EEXIST:
+            raise FsOpError(f"目的地已存在：{dst}") from exc
         raise
+
+
+# 檔案系統不支援原子的不覆寫 rename 時的錯誤碼
+_UNSUPPORTED = {errno.EINVAL, errno.ENOSYS, errno.ENOTSUP, getattr(errno, "EOPNOTSUPP", errno.ENOTSUP)}
+_AT_FDCWD = -100
+_RENAME_NOREPLACE = 1  # Linux
+_RENAME_EXCL = 0x4  # macOS
+
+
+@functools.cache
+def _native_noreplace() -> Callable[[bytes, bytes], int] | None:
+    """回傳平台原生的不覆寫 rename（失敗回傳 -1 並設定 errno）；沒有就回傳 None。"""
+    if sys.platform.startswith("linux"):
+        libc = ctypes.CDLL(None, use_errno=True)
+        fn = getattr(libc, "renameat2", None)  # glibc 2.28+
+        if fn is None:
+            return None
+        fn.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+        fn.restype = ctypes.c_int
+        return lambda s, d: fn(_AT_FDCWD, s, _AT_FDCWD, d, _RENAME_NOREPLACE)
+    if sys.platform == "darwin":
+        libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
+        fn = getattr(libc, "renamex_np", None)  # macOS 10.12+
+        if fn is None:
+            return None
+        fn.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+        fn.restype = ctypes.c_int
+        return lambda s, d: fn(s, d, _RENAME_EXCL)
+    return None
+
+
+def rename_noreplace(src: str, dst: str) -> None:
+    """原子地 rename；目的地已存在時引發 errno=EEXIST 的 OSError，絕不覆寫。"""
+    if sys.platform == "win32":
+        os.rename(src, dst)  # Windows 不會覆寫既有目的地
+        return
+    fn = _native_noreplace()
+    if fn is not None:
+        if fn(os.fsencode(src), os.fsencode(dst)) == 0:
+            return
+        err = ctypes.get_errno()
+        if err not in _UNSUPPORTED:
+            raise OSError(err, os.strerror(err), src, None, dst)
+    _rename_fallback(src, dst)
+
+
+def _rename_fallback(src: str, dst: str) -> None:
+    if not os.path.isdir(src) or os.path.islink(src):
+        try:
+            os.link(src, dst, follow_symlinks=False)  # 目的地存在就失敗（EEXIST）
+        except OSError as exc:
+            if exc.errno in (errno.EEXIST, errno.EXDEV, errno.ENOENT):
+                raise
+            # 不支援硬連結（EPERM、ENOTSUP 等）：改用下面的檢查 + rename
+        else:
+            os.unlink(src)
+            return
+    if os.path.lexists(dst):
+        raise OSError(errno.EEXIST, os.strerror(errno.EEXIST), src, None, dst)
+    os.rename(src, dst)
 
 
 def purge_path(path: str, quarantine_root: str) -> None:

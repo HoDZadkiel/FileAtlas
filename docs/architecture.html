@@ -283,7 +283,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
   <div class="card"><b>啟動</b><span class="k">serve</span><br>載入設定 → 檢查 migration 版本（不自動升級）→ 同步 YAML 中的掃描目標（已移除的只停用）→ 確認 mask_secret → 依 <code>--only</code> 啟動元件</div>
 </div>
 
-<div class="callout warn"><strong>Executor 的已知限制：</strong>POSIX 的 rename 會覆寫既有檔案，執行前一刻雖會檢查目的地，仍有極短的競態窗口；不支援跨磁碟搬移；undo 不刪除 mkdir 建立的資料夾（真正刪除只能透過 <code>quarantine purge</code>）。</div>
+<div class="callout warn"><strong>Executor 的已知限制：</strong>rename 以原子的「不覆寫」方式執行（Linux <code>renameat2</code>、macOS <code>renamex_np</code>、Windows 原生），只有檔案系統不支援且無法用硬連結時（資料夾、部分 SMB／NFS）才退回「先檢查再 rename」，仍有極短的競態窗口；不支援跨磁碟搬移；undo 不刪除 mkdir 建立的資料夾（真正刪除只能透過 <code>quarantine purge</code>）。</div>
 
 <h2 id="milestones">十一、里程碑</h2>
 <div class="wrap"><table>

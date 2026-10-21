@@ -255,7 +255,7 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
 10. 復原：`fileatlas plan undo <id>` 以逆序反向執行已完成的操作（move 與 rename 移回原處，remove 與被取代的舊檔從隔離區還原並重新掃描），一樣會先檢查前置條件；`--op <序號>` 只還原單一步。`fileatlas oplog` 依時間列出所有執行過的檔案操作（D29）。
     中斷復原：行程在某一步 `running` 時中斷，worker 啟動後每次輪詢、或 `fileatlas plan recover`，會處理心跳超過 10 分鐘的 `executing` Plan——依檔案系統判斷那一步是否完成並補記索引（取代只做到一半時把舊檔放回原位），其餘未執行的步驟標為 `skipped`，再重新掃描該 target（D26）。**mkdir 建立的資料夾不會被刪除**（真正刪除只能透過 quarantine purge），標記為 skipped，由使用者自行處理。
 11. 已知限制：
-    - POSIX 的 `os.rename` 會直接覆寫既有檔案，標準庫沒有「不覆寫的 rename」。Executor 在 rename 前一刻檢查目的地，但兩者之間仍有極短的競態窗口。Windows 的 rename 本身不會覆寫。
+    - 不覆寫的 rename：POSIX 的 `os.rename` 會直接覆寫既有檔案，所以 Executor 在 Linux 用 `renameat2(RENAME_NOREPLACE)`、macOS 用 `renamex_np(RENAME_EXCL)`，Windows 的 rename 本身不會覆寫——目的地已存在時都是原子地失敗。檔案系統不支援時（部分 SMB／NFS），檔案改用 `link` + `unlink`；只有資料夾或不支援硬連結的檔案系統才退回「先檢查再 rename」，這時仍有極短的競態窗口（`executor/fsops.py`）。
     - 不支援跨磁碟 / 掛載點搬移（不會退回成「複製 + 刪除」）。
     - 隔離區內的路徑以 NFC 名稱建立；原始名稱為 NFD 的檔案（常見於 macOS / SMB）還原後名稱會變成 NFC。
 
