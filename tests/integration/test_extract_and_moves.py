@@ -237,3 +237,76 @@ def test_sensitive_file_moves_with_its_folder(tmp_path, make_atlas):
     run = atlas.scan()
     assert atlas.entry("config/.env").id == env_id  # 沒有 hash，靠父資料夾一起認出
     assert run.deleted == 0
+
+
+# ---- 搬移預配對：搬過去的檔案不再重讀 -----------------------------------------
+
+
+def text_of(atlas, rel: str) -> str | None:
+    from fileatlas.store.models import EntryText
+
+    with atlas.sf() as s:
+        t = s.get(EntryText, atlas.entry(rel).id)
+        return t.text if t else None
+
+
+def test_moved_files_are_not_reread_and_keep_features_and_text(tree, make_atlas, monkeypatch):
+    atlas = make_atlas(tree, content_index=True)
+    atlas.scan()
+    before = atlas.entry("docs/a.txt")
+    feats = {k: f.data for k, f in features(atlas, "docs/a.txt").items()}
+    (tree / "archive").mkdir()
+    shutil.move(str(tree / "docs"), str(tree / "archive" / "docs"))
+    os.rename(tree / "readme.txt", tree / "README-renamed.txt")
+    jobs = count_jobs(monkeypatch)
+    run = atlas.scan()
+    assert jobs == []  # 4 個被搬移的檔案一個都沒重讀
+    assert (run.moved, run.deleted) == (6, 0)  # docs、deep 兩個資料夾 + 4 個檔案
+    after = atlas.entry("archive/docs/a.txt")
+    assert after.id == before.id and (after.hash_xx, after.mime, after.extract_sig) == (
+        before.hash_xx, before.mime, before.extract_sig)
+    assert {k: f.data for k, f in features(atlas, "archive/docs/a.txt").items()} == feats
+    assert text_of(atlas, "archive/docs/a.txt") == "hello"
+    moved = {h.new_rel_path: h for h in history(atlas, run.id) if h.change_type == "moved"}
+    assert moved["README-renamed.txt"].move_method == "inode"
+    assert moved["README-renamed.txt"].new_hash == atlas.entry("README-renamed.txt").hash_xx
+    assert not [h for h in history(atlas, run.id) if h.change_type == "modified"]
+
+
+def test_hard_link_reuses_content_and_keeps_both_entries(tree, make_atlas, monkeypatch):
+    atlas = make_atlas(tree)
+    atlas.scan()
+    os.link(tree / "docs" / "a.txt", tree / "a-link.txt")
+    jobs = count_jobs(monkeypatch)
+    run = atlas.scan()
+    assert jobs == [] and (run.added, run.moved) == (1, 0)
+    assert atlas.entry("a-link.txt").hash_xx == atlas.entry("docs/a.txt").hash_xx
+    assert set(features(atlas, "a-link.txt")) == {"mime", "hash", "text"}
+    (h,) = [h for h in history(atlas, run.id) if h.change_type == "added"]
+    assert h.new_hash == atlas.entry("a-link.txt").hash_xx
+
+
+def test_reextracts_when_reuse_is_not_safe(tree, make_atlas, monkeypatch):
+    atlas = make_atlas(tree)
+    atlas.scan()
+    os.rename(tree / "docs" / "a.txt", tree / "docs" / "a.md")  # 副檔名改變：mime 等可能不同
+    write_file(tree / "photos" / "p1.jpg", "jpg1-changed")  # 先修改再搬移：大小與 mtime 都不同
+    os.rename(tree / "photos" / "p1.jpg", tree / "p1.jpg")
+    jobs = count_jobs(monkeypatch)
+    run = atlas.scan()
+    assert sorted(jobs) == ["docs/a.md", "p1.jpg"]
+    assert run.moved == 1  # a.md 仍認得出是搬移；p1.jpg 內容已變，照既有規則記成刪除 + 新增
+
+
+def test_full_scan_and_unstable_inodes_do_not_reuse(tree, make_atlas, monkeypatch):
+    atlas = make_atlas(tree)
+    atlas.scan()
+    os.rename(tree / "readme.txt", tree / "readme2.txt")
+    jobs = count_jobs(monkeypatch)
+    atlas.scan(full=True)
+    assert "readme2.txt" in jobs
+    atlas.reconfigure(inode_stable=False)
+    os.rename(tree / "readme2.txt", tree / "readme3.txt")
+    jobs.clear()
+    atlas.scan()
+    assert jobs == ["readme3.txt"]

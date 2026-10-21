@@ -140,6 +140,7 @@ class Entry(Base):
         Index("ix_entries_hash_size", "hash_xx", "size"),
         Index("ix_entries_target_ext", "target_id", "ext"),
         Index("ix_entries_target_mtime", "target_id", "mtime_ns"),
+        Index("ix_entries_target_inode", "target_id", "device", "inode"),  # 搬移預配對
     )
 
 

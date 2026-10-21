@@ -209,7 +209,7 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
    - DB 有但磁碟上沒有：**刪除候選**（先暫存）。
    - kind 改變：視為刪除加新增。
    - lstat 時檔案已消失：計入 vanished，不算錯誤。
-8. 新增與修改的檔案送進 Extractor Pipeline（MIME → hash → 依類型的 plugin）；全量掃描時所有檔案都送進去，hash 改變但大小與 mtime 沒變的記為 modified。敏感檔與雲端檔只記 metadata。
+8. 新增與修改的檔案送進 Extractor Pipeline（MIME → hash → 依類型的 plugin）。例外是**搬移預配對**：`inode_stable` 的 target 做增量掃描時，新出現的檔案若與索引中某個檔案的 (device, inode)、大小、mtime、副檔名都相同，就沿用它的 hash 與 features，不開檔（每個目錄一次查詢，用 `ix_entries_target_inode` 索引）；全量掃描時所有檔案都送進去，hash 改變但大小與 mtime 沒變的記為 modified。敏感檔與雲端檔只記 metadata。
 9. 每 N 個目錄批次寫入並 commit 一次（刪除留到最後）。
 10. mtime 落在「掃描開始時間減時間精度」之後的檔案，標記 `needs_recheck`，下一輪強制重新擷取。
 11. 全部目錄走完、待擷取的檔案都處理完後，進行移動配對（`surveyor/moves.py`，純邏輯）。配對在安全閥之前執行，所以「大規模整理資料夾」不會被誤判成大量刪除：
@@ -218,7 +218,7 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
     3. 目錄移動：新目錄底下已配對的檔案有 80% 以上指向同一個舊目錄，判定為目錄搬移。沒有 hash 又沒配到的檔案（敏感檔、雲端檔）不計入分母。
     4. 跟著父目錄：父目錄已配對，且舊父目錄下有同名、同 kind 的項目，一起判定為搬移（涵蓋空目錄、沒有 hash 的檔案、搬移同時被修改的檔案）。
     5. 配對成功時，新列併入舊列：沿用原本的 entry id 與 first_seen，features 一併轉移，本輪的 added 歷史改寫成 moved（記錄 move_method；父目錄同為搬移時標 `via_parent_move`）；內容也不同時，另記一筆 modified。
-    6. 已知限制：配對發生在擷取之後，所以被搬移的檔案這一輪仍會被重新讀取並計算 hash。待優化方向：先以 inode 預先配對，略過擷取。
+    6. 預配對（第 8 步）的檔案併入的正是來源那一列時，features 直接留在舊列上；沒有併入來源（硬連結，或以 hash 配到另一筆舊列）時，從來源複製 features 與內文。搬移同時被修改、改了副檔名、全量掃描、`inode_stable: false` 的 target，仍照常重新擷取。
 12. SafetyValve 先剔除 unknown 子樹下的刪除候選。刪除比例超過門檻時，run 標 `suspicious`，刪除暫存，等待 approve。
 13. 套用刪除並寫入 `entry_history`。
 14. 由下而上重算目錄的 subtree 彙總。

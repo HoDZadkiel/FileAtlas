@@ -232,7 +232,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
   <li>套用規則：exclude、敏感檔、雲端佔位檔、深度、symlink</li>
   <li>和 DB 中同一目錄的子項比對
     <ul><li>新路徑：新增</li><li>size 或 mtime 不同：修改</li><li>只有權限或屬性改變：只改 metadata</li><li>完全相同：不寫 DB</li><li>DB 有、磁碟上沒有：列為刪除候選</li></ul></li>
-  <li>新增與修改的檔案送進 Extractor Pipeline（全量掃描時所有檔案都送，hash 變了但 size／mtime 沒變的記為修改）；敏感檔與雲端檔只記 metadata</li>
+  <li>新增與修改的檔案送進 Extractor Pipeline（全量掃描時所有檔案都送，hash 變了但 size／mtime 沒變的記為修改）；敏感檔與雲端檔只記 metadata。增量掃描時，與索引中某個檔案 inode、大小、mtime、副檔名都相同的新檔案視為搬過來的，直接沿用特徵、不重讀</li>
   <li>批次寫入；掃描當下正在被修改的檔案，下一輪強制重新檢查</li>
   <li>移動配對（在安全閥之前，所以整理資料夾不會被誤判成大量刪除）：inode 必須搭配內容證據 → size＋hash 一對一 → 新目錄 80% 檔案來自同一個舊目錄 → 跟著已配對的父目錄；有疑義時不猜。配對成功就沿用原本的 entry id 與特徵</li>
   <li>安全閥：剔除 unknown 子樹下的刪除候選；超過門檻就把 run 標為 suspicious，等人工 approve</li>
