@@ -154,6 +154,18 @@ class WebConfig(BaseModel):
     secure_cookie: Literal["auto"] | bool = "auto"
 
 
+class LogConfig(BaseModel):
+    """serve / api / mcp 的日誌（寫到 stderr）。"""
+
+    format: Literal["text", "json"] = "text"  # json = 一行一筆 JSON，方便 Loki、ELK 等收集
+    level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+
+    @field_validator("level", mode="before")
+    @classmethod
+    def _upper(cls, v: object) -> object:
+        return v.upper() if isinstance(v, str) else v
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="FILEATLAS_",
@@ -170,6 +182,7 @@ class Settings(BaseSettings):
     # masked 模式的假名密鑰；只從環境變數 FILEATLAS_MASK_SECRET 設定，未設定時自動產生並存於使用者資料目錄
     mask_secret: SecretStr | None = None
     web: WebConfig = Field(default_factory=WebConfig)
+    log: LogConfig = Field(default_factory=LogConfig)
 
     @field_validator("targets")
     @classmethod

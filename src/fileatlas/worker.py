@@ -79,7 +79,7 @@ class Worker:
         """處理所有排隊中的掃描，再處理所有已核准的 Plan。回傳處理數量。"""
         done = {"scans": 0, "plans": 0}
         for report, target in self._executor.recover():  # 上次行程中斷而卡在 executing 的 Plan（D26）
-            log.warning("中斷復原：%s", report)
+            log.warning("中斷復原：%s", report, extra={"target": target})
             if target is not None:
                 self.enqueue_scan(target, trigger="executor")
         self.apply_full_policy(now)
@@ -97,7 +97,7 @@ class Worker:
             try:
                 self._scanner.run(name, trigger=trigger, queued_run_id=run_id)
             except Exception:  # noqa: BLE001 — 單一 target 出錯不能讓 worker 停擺
-                log.exception("掃描 %s（run %s）失敗", name, run_id)
+                log.exception("掃描 %s（run %s）失敗", name, run_id, extra={"target": name, "run_id": run_id})
             SCAN_DURATION.labels(name).observe(time.perf_counter() - t0)
             done["scans"] += 1
 
@@ -107,7 +107,7 @@ class Worker:
             try:
                 status = self._executor.execute(plan_id)
             except ExecutorError as exc:
-                log.info("plan %s 暫不執行：%s", plan_id, exc)  # 例如 target 正在掃描，下次 tick 再試
+                log.info("plan %s 暫不執行：%s", plan_id, exc, extra={"plan_id": plan_id})  # 例如 target 正在掃描，下次 tick 再試
                 continue
             PLAN_EXECUTIONS.labels(status).inc()
             done["plans"] += 1
@@ -130,10 +130,11 @@ class Worker:
                     n = prune_history(s, ids[cfg.name], cfg.history_days, now)
                 except Exception:  # noqa: BLE001 — 單一 target 出錯不影響其他 target
                     s.rollback()
-                    log.exception("清除 %s 的變更歷史失敗", cfg.name)
+                    log.exception("清除 %s 的變更歷史失敗", cfg.name, extra={"target": cfg.name})
                     continue
                 if n:
-                    log.info("%s：清除 %d 筆超過 %d 天的變更歷史", cfg.name, n, cfg.history_days)
+                    log.info("%s：清除 %d 筆超過 %d 天的變更歷史", cfg.name, n, cfg.history_days,
+                             extra={"target": cfg.name, "pruned": n})
                     HISTORY_PRUNED.labels(cfg.name).inc(n)
                 total += n
         self._pruned_at = now

@@ -173,12 +173,23 @@
 - 新增 `tests/integration/test_history_retention.py`（SQLite + PG）
 - 同步 `docs/architecture.md`／`.html`、`README.md`、`config/fileatlas.example.yaml`
 - `DEVLOG.md` 改為納入版控：從 `.gitignore` 移除，`CLAUDE.md` 的版控規則同步修改；併入使用者本機既有的 2026-10-04～10-20 紀錄
+- JSON 日誌：新增 `src/fileatlas/logs.py`（標準庫 `logging` + `JsonFormatter`，不加相依）；設定 `log.format`（text／json，預設 text）與 `log.level`（預設 INFO），可用 `FILEATLAS_LOG__FORMAT`／`FILEATLAS_LOG__LEVEL`
+- `serve`／`api`／`mcp` 都套用日誌設定；JSON 模式下 uvicorn 與 FastMCP 的日誌改交給 root（同一格式、同一層級），access log 拆出 client／method／path／status，`extra`（target、run_id、plan_id、pruned）成為欄位
+- `serve` 執行期訊息（targets 同步、DB 未就緒、worker metrics 埠）由 `typer.echo` 改為 logging，JSON 模式下 stderr 每行都是 JSON
+- 新增 `tests/unit/test_logs.py`、`tests/integration/test_json_logs.py`（啟動真實 serve 行程，檢查每行都是 JSON）
+- 同步 `docs/architecture.md`／`.html`（html 新增「橫切關注點」表）、`docs/package-research.html`（structlog 改為不採用）、`README.md`、`config/fileatlas.example.yaml`
 
 ### 問題與解法（Problems & Solutions）
 - 不需 migration：保留天數以 YAML 為準（與移除門檻相同），worker 直接讀設定
 - 本機 PG 測試需 `uv sync --extra pg`，否則缺 psycopg
+- uvicorn 預設自帶純文字 handler、FastMCP 的 logger 不往上傳且自訂層級 → JSON 模式清掉其 handler、層級設 NOTSET、改為 propagate；uvicorn 傳 `log_config=None`
+- uvicorn 的 access 紀錄附帶含 ANSI 色碼的 `color_message` → 排除
+- Windows 把 stderr 導向檔案時用系統編碼（cp950 等）→ JSON 模式把 stderr 改成 UTF-8（以 PYTHONIOENCODING=cp950 驗證）
+- 突變檢查：拿掉 serve 的 uvicorn 參數後整合測試立即抓到純文字行
 
 ### 待辦事項（TODO）
 - 已完成：10-20 待辦的「D10 歷史保留期限」（PR HoDZadkiel/FileAtlas#10）
-- 使用者檢查 D10 實作；之後可考慮 JSON 日誌、M6b／M6c 或 roadmap
+- 已完成：使用者檢查 D10 並合併（PR HoDZadkiel/FileAtlas#10）
+- 已完成：10-20 待辦的「JSON 日誌未實作」
+- 使用者檢查 JSON 日誌；之後可考慮在真實 NAS 驗收 M7／M8、M6b／M6c 或 roadmap
 - 本機 pull 前先把未追蹤的 `DEVLOG.md` 移開，否則 git 會拒絕覆寫

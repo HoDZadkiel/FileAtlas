@@ -127,6 +127,8 @@ uv run fileatlas serve --only worker              # 拆分部署：只跑排程 
 uv run fileatlas serve --only api,mcp             # 拆分部署：只跑 HTTP（可多個）
 ```
 
+日誌寫到 stderr，預設是純文字；要交給 Loki、ELK 等收集時，在 YAML 設定 `log.format: json`（或環境變數 `FILEATLAS_LOG__FORMAT=json`），每行一筆 JSON，含 `ts`、`level`、`logger`、`msg`，以及 `target`、`run_id`、HTTP 的 `method`／`path`／`status` 等欄位。
+
 **唯讀網頁**（給人看的瀏覽介面，隨 api 提供在 `/ui`）：
 
 ```powershell

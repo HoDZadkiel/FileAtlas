@@ -190,6 +190,12 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>搜尋索引（M6）</td><td>不使用 Elasticsearch：全文用 FTS5／pg_trgm，向量用 sqlite-vec／pgvector，都放在同一個 DB 內</td></tr>
 </table></div></div>
 
+<div class="layer"><h3>橫切關注點</h3>
+<div class="wrap"><table>
+<tr><th>部件</th><th>職責</th></tr>
+<tr><td>Observability</td><td><code>/healthz</code> 與 <code>/metrics</code>（Prometheus）；日誌寫到 stderr，<code>log.format</code> 選純文字（預設）或 JSON（一行一筆、UTF-8，uvicorn 與 FastMCP 也統一格式，target、run_id 等成為獨立欄位）</td></tr>
+</table></div></div>
+
 <h2 id="data">六、資料表</h2>
 <div class="wrap"><table>
 <tr><th>表</th><th>用途</th></tr>
