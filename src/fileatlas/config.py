@@ -122,6 +122,7 @@ class TargetConfig(BaseModel):
     min_display: DisplayMode = "clear"
     auto_approve_organize: bool = False
     quarantine_days: int = Field(default=30, ge=1)  # 隔離區保留天數；到期只提醒，不自動刪除
+    history_days: int = Field(default=365, ge=0)  # 變更歷史保留天數（D10）；0 = 永久保留
     # 移除門檻（D27）：移除與取代合計的項目數（資料夾以底下的檔案數計）
     max_remove_per_plan: int = Field(default=200, ge=1)  # 超過就拒絕提出
     remove_confirm_files: int = Field(default=20, ge=0)  # 超過就要在核准時輸入確認字串

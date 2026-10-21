@@ -46,6 +46,7 @@ targets:
     min_display: clear
     auto_approve_organize: false
     quarantine_days: 30            # remove 的項目在隔離區保留天數；到期只提醒，不會自動刪除
+    history_days: 365              # 變更歷史保留天數，worker 每天清掉更舊的紀錄；0 = 永久保留
     max_remove_per_plan: 200       # 每份 Plan 移除與取代合計的上限（資料夾以底下的檔案數計）
     remove_confirm_files: 20       # 超過這個數量或 remove_confirm_bytes，核准時要輸入「REMOVE <數量>」
     remove_confirm_bytes: 1073741824

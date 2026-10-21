@@ -37,7 +37,7 @@ FileAtlas/
 
 ## 版控
 
-本專案以 git 版控，託管於 GitHub（私人 repo）。可以 commit；push 前先做機密檢查，確認 `.gitignore` 涵蓋 `.env`、本機設定與 `DEVLOG.md`。不要 force push。
+本專案以 git 版控，託管於 GitHub（私人 repo）。可以 commit；push 前先做機密檢查，確認 `.gitignore` 涵蓋 `.env` 與本機設定；`DEVLOG.md` 納入版控，推送前確認其中沒有機密。不要 force push。
 
 ## 禁止事項
 

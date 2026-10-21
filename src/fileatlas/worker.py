@@ -1,7 +1,8 @@
 """Worker：Scheduler + Surveyor + Executor。
 
 - 依各 target 的 cron（增量）與 full_cron（全量）把掃描放進佇列（只寫 DB）
-- 定期 tick：先依 full_policy 決定全量掃描執行、延後或改做增量，再依序處理排隊中的掃描與已核准的 Plan
+- 定期 tick：先依 full_policy 決定全量掃描執行、延後或改做增量，再依序處理排隊中的掃描與已核准的 Plan；
+  每天一次依各 target 的 history_days 清除過期的變更歷史（D10）
 所有實際工作都在同一個 tick 內依序執行，同一時間只會有一個掃描或 Plan 在動檔案系統。
 """
 
@@ -9,7 +10,7 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime, tzinfo
+from datetime import datetime, timedelta, tzinfo
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -18,12 +19,15 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from fileatlas.config import Settings
 from fileatlas.executor.runner import Executor, ExecutorError
-from fileatlas.metrics import PLAN_EXECUTIONS, SCAN_DURATION
+from fileatlas.metrics import HISTORY_PRUNED, PLAN_EXECUTIONS, SCAN_DURATION
+from fileatlas.store.history import prune_history
 from fileatlas.store.models import Plan, ScanRun, ScanTarget, utcnow
 from fileatlas.surveyor.queue import decide_full, enqueue, last_full_finished
 from fileatlas.surveyor.runner import ScanRunner
 
 log = logging.getLogger("fileatlas.worker")
+
+HISTORY_PRUNE_INTERVAL = timedelta(days=1)
 
 
 class Worker:
@@ -33,6 +37,7 @@ class Worker:
         self._scanner = ScanRunner(sf, settings)
         self._executor = Executor(sf, settings)
         self.tz: tzinfo | None = None  # 全量時段的時區；None = worker 所在系統的時區
+        self._pruned_at: datetime | None = None  # 上次清除變更歷史的時間；None = 啟動後還沒做過
 
     def enqueue_scan(self, target_name: str, trigger: str = "cron", full: bool = False) -> int | None:
         """把掃描放進佇列；已有可涵蓋的排程就不重複放（規則見 surveyor/queue.py）。"""
@@ -106,7 +111,33 @@ class Worker:
                 continue
             PLAN_EXECUTIONS.labels(status).inc()
             done["plans"] += 1
+
+        now = now or utcnow()
+        if self._pruned_at is None or now - self._pruned_at >= HISTORY_PRUNE_INTERVAL:
+            done["history_pruned"] = self.prune_history(now)
         return done
+
+    def prune_history(self, now: datetime | None = None) -> int:
+        """依各 target 的 history_days 清除過期的變更歷史，回傳總刪除筆數。只動索引。"""
+        now = now or utcnow()
+        total = 0
+        with self._sf() as s:
+            ids = dict(s.execute(select(ScanTarget.name, ScanTarget.id)).all())
+            for cfg in self._settings.targets:
+                if cfg.name not in ids or cfg.history_days == 0:
+                    continue
+                try:
+                    n = prune_history(s, ids[cfg.name], cfg.history_days, now)
+                except Exception:  # noqa: BLE001 — 單一 target 出錯不影響其他 target
+                    s.rollback()
+                    log.exception("清除 %s 的變更歷史失敗", cfg.name)
+                    continue
+                if n:
+                    log.info("%s：清除 %d 筆超過 %d 天的變更歷史", cfg.name, n, cfg.history_days)
+                    HISTORY_PRUNED.labels(cfg.name).inc(n)
+                total += n
+        self._pruned_at = now
+        return total
 
     def _fail_run(self, run_id: int, note: str) -> None:
         with self._sf() as s:

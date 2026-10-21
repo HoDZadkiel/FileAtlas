@@ -1,4 +1,4 @@
-"""fileatlas 指令列：db、targets、scan、runs、apikey、user（網頁帳號）、api（REST）、mcp。"""
+"""fileatlas 指令列：db、targets、scan、runs、history、apikey、user（網頁帳號）、api（REST）、mcp。"""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from fileatlas.services import plan_admin, webauth
 from fileatlas.services.auth import DISPLAY_ORDER, OP_ORDER, create_key, revoke_key
 from fileatlas.services.errors import ServiceError
 from fileatlas.services.factory import DatabaseNotReady, build_service
+from fileatlas.store.history import count_prunable, prune_history
 from fileatlas.store.models import (
     ApiKey,
     AuditLog,
@@ -52,6 +53,8 @@ app.add_typer(targets_app, name="targets")
 index_app = typer.Typer(no_args_is_help=True, help="標籤與全文索引")
 app.add_typer(index_app, name="index")
 app.add_typer(runs_app, name="runs")
+history_app = typer.Typer(no_args_is_help=True, help="變更歷史保留（D10）")
+app.add_typer(history_app, name="history")
 app.add_typer(apikey_app, name="apikey")
 user_app = typer.Typer(no_args_is_help=True, help="唯讀網頁介面的帳號（只在本機 CLI 管理）")
 app.add_typer(user_app, name="user")
@@ -163,6 +166,37 @@ def index_rebuild(
         ok = rebuild_search_index(s.connection())
         s.commit()
     typer.echo("全文索引已重建" if ok else "全文索引無法建立（SQLite 不支援 FTS5 trigram 或 PG 無法建立 pg_trgm），搜尋將退回 LIKE")
+
+
+# ---- history -----------------------------------------------------------
+
+
+@history_app.command("prune")
+@_audit("history.prune")
+def history_prune(
+    ctx: typer.Context,
+    target: Annotated[str | None, typer.Argument(help="只處理這個 target；省略 = 全部")] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="只列出會清除的筆數，不刪除")] = False,
+) -> None:
+    """立即依 history_days 清除過期的變更歷史（worker 每天也會自動執行）。只動索引，不碰檔案。"""
+    try:
+        cfgs = [ctx.obj.settings.target(target)] if target else list(ctx.obj.settings.targets)
+    except KeyError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    with _sessions(ctx.obj)() as s:
+        ids = dict(s.execute(select(ScanTarget.name, ScanTarget.id)).all())
+        for cfg in cfgs:
+            if cfg.name not in ids:
+                typer.echo(f"{cfg.name}：尚未同步進資料庫，略過")
+            elif cfg.history_days == 0:
+                typer.echo(f"{cfg.name}：history_days = 0，永久保留")
+            elif dry_run:
+                n = count_prunable(s, ids[cfg.name], cfg.history_days)
+                typer.echo(f"{cfg.name}：會清除 {n} 筆超過 {cfg.history_days} 天的變更歷史")
+            else:
+                n = prune_history(s, ids[cfg.name], cfg.history_days)
+                typer.echo(f"{cfg.name}：已清除 {n} 筆超過 {cfg.history_days} 天的變更歷史")
 
 
 # ---- targets -----------------------------------------------------------
