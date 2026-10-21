@@ -88,7 +88,7 @@ class ScanError(Base):
     id: Mapped[int] = mapped_column(PK, primary_key=True)
     run_id: Mapped[int] = mapped_column(ForeignKey("scan_runs.id", ondelete="CASCADE"), index=True)
     rel_path: Mapped[str] = mapped_column(Text)
-    # permission / encoding / vanished / io / too_long / extractor
+    # permission / encoding / vanished / io / too_long / extractor / content_changed
     error_type: Mapped[str] = mapped_column(String(20))
     message: Mapped[str] = mapped_column(Text)
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -261,7 +261,7 @@ class AuditLog(Base):
     ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     api_key_id: Mapped[int | None] = mapped_column(BigInteger)
     caller: Mapped[str | None] = mapped_column(String(100))
-    interface: Mapped[str] = mapped_column(String(10))  # rest / mcp-stdio / mcp-http / cli
+    interface: Mapped[str] = mapped_column(String(10))  # rest / mcp-stdio / mcp-http / cli / web
     tool: Mapped[str] = mapped_column(String(50))
     params: Mapped[dict | None] = mapped_column(JSON)
     result_count: Mapped[int | None] = mapped_column(Integer)

@@ -210,3 +210,26 @@
 - Executor 仍不支援 POSIX 超長路徑（操作會以錯誤停止）
 - `_apply_move` 每筆搬移約 6 ms（多個 SQL 語句），大量搬移時是主要成本，可再批次化
 - 本機 pull 前先把未追蹤的 `DEVLOG.md` 移開，否則 git 會拒絕覆寫
+
+### 修改內容（Changes）— 本機同步
+- 本機 `main` 從 `115f02f` fast-forward 到 `origin/main` `0a516d6`（落後 40 個 commit）
+- 原本未 commit 的修改與未追蹤檔案存在 `git stash`：`local-before-sync-2026-10-21`
+
+### 問題與解法（Problems & Solutions）
+- 先逐行比對本機獨有的內容，確認都是 GitHub 版已改寫的舊寫法，才 stash 並更新
+
+### 待辦事項（TODO）
+- 確認不需要後執行 `git stash drop` 清掉備份
+- 本機尚未建立 FileAtlas 的 venv，更新後沒有跑測試
+
+### 修改內容（Changes）— 程式碼與文件一致性檢查
+- `docs/architecture.md`、`docs/architecture.html`：修正與程式不符的描述——D6（根目錄不存在／為空是 `failed`，不是 `suspicious`）、D8（部分 hash 的大檔不算 SHA-256）、D11（摘要預設 200 字元、`text_snippet_chars` 最多 2000）、D22（內文上限是 65,536 字元而非 64 KiB）、D26／§10.1（中斷復原在每次 tick 處理心跳逾 10 分鐘的 Plan，不只啟動時）、§3.2 ResponseShaper（cursor 種類、token 估算公式）、§6.2（無權限 target 回 404，不是 403）
+- `src/fileatlas/store/models.py`：註解補上 `content_changed` 錯誤類型與 `web` interface
+
+### 問題與解法（Problems & Solutions）
+- 逐項比對 CLI 指令、MCP tools、REST 端點、metrics、設定預設值、schema 欄位、常數（租約、心跳、埠號），其餘皆一致
+
+### 待辦事項（TODO）
+- `examples/` 目錄不存在（README、CLAUDE.md、architecture §7 都列出；只有 `make_sample_tree.py` 會產生 `examples/sample-tree/`）
+- drawio 圖未檢查（這次修正不涉及圖的內容）
+- 本機仍無 FileAtlas venv，這次只改文件與註解，未跑測試（models.py 已做語法檢查）

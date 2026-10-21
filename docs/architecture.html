@@ -92,12 +92,12 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>安裝</td><td><code>uv tool install</code> / <code>pipx install</code>；單一執行檔列入 roadmap</td></tr>
 <tr><td>設定來源</td><td>掃描目標與規則放 YAML，機密放環境變數；API key 由 CLI 發行，DB 只存 hash</td></tr>
 <tr><td>DB 後端</td><td>SQLite（預設，零安裝）＋ PostgreSQL（進階），兩者共用核心 schema</td></tr>
-<tr><td>刪除安全閥</td><td>刪除比例超過 30%（可依 target 覆寫）或根目錄異常時，run 標為 suspicious，需人工 approve</td></tr>
+<tr><td>刪除安全閥</td><td>刪除比例超過 30%（可依 target 覆寫）時，run 標為 suspicious，需人工 approve；根目錄不存在或為空時 run 直接標為 failed，不做任何刪除</td></tr>
 <tr><td>雲端佔位檔</td><td>只記 metadata，不讀內容、不算 hash，因此不會觸發下載</td></tr>
-<tr><td>Hash</td><td>xxh3-128；超過 256 MiB 的檔案改算部分 hash（頭、中、尾各 4 MiB），重複檔結果標 partial；SHA-256 選用</td></tr>
+<tr><td>Hash</td><td>xxh3-128；超過 256 MiB 的檔案改算部分 hash（頭、中、尾各 4 MiB），重複檔結果標 partial；SHA-256 選用（部分 hash 的大檔不算）</td></tr>
 <tr><td>擷取並行</td><td>執行緒池，預設 4</td></tr>
 <tr><td>歷史保留</td><td>依 target 的 <code>history_days</code>（預設 365 天，0 代表永久）；worker 每天清除過期紀錄，<code>fileatlas history prune</code> 可手動執行</td></tr>
-<tr><td>文字摘要</td><td>預設關閉，依 target 開啟，上限 200 字元</td></tr>
+<tr><td>文字摘要</td><td>預設關閉，依 target 開啟，預設 200 字元（最多 2000）</td></tr>
 <tr><td>權限模型</td><td>API key 綁定 target 清單、操作模式、顯示模式、是否可觸發掃描；生效模式 = min(key, target 上限)</td></tr>
 <tr><td>操作模式</td><td>observe / organize / full（見下一節）；target 在 YAML 設定 <code>max_mode</code>，預設 observe</td></tr>
 <tr><td>顯示模式</td><td>clear / masked；target 在 YAML 設定 <code>min_display</code>，預設 clear</td></tr>
@@ -107,7 +107,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>LLM（M6）</td><td>可插拔：本機或內網的 OpenAI 相容端點，或 Claude API；依 target 開啟，雲端 provider 需另外設定 <code>allow_cloud</code>；掃描後由 worker 排程，有每輪上限</td></tr>
 <tr><td>Embedding（M6）</td><td>OpenAI 相容的 embeddings 端點；向量存在 sqlite-vec／pgvector；新增 <code>semantic_search</code></td></tr>
 <tr><td>目的地取代（M7）</td><td>預設不覆寫；目的地已有檔案時，操作要明確帶 <code>replace</code>，且舊檔符合 <code>replaceable</code> 規則（或內容相同）才允許，否則提出 Plan 時就拒絕。舊檔先移入隔離區再放新檔，需 full 模式與人工核准，可 undo</td></tr>
-<tr><td>中斷復原（M7）</td><td>每一步動檔案前先記為 running；中斷後由 worker 啟動或 <code>plan recover</code> 依檔案系統判斷該步是否完成，補記索引並解除鎖定</td></tr>
+<tr><td>中斷復原（M7）</td><td>每一步動檔案前先記為 running；中斷後由 worker 每次 tick（心跳超過 10 分鐘）或 <code>plan recover</code> 依檔案系統判斷該步是否完成，補記索引並解除鎖定</td></tr>
 <tr><td>移除門檻（M7）</td><td>每份 Plan 移除數上限（預設 200）；超過 20 個或 1 GiB 時，核准要輸入確認字串</td></tr>
 <tr><td>hash 驗證（M7）</td><td>Executor 動檔案前、purge 刪除前都重算 hash 比對；purge 不再能用 <code>--yes</code> 跳過確認</td></tr>
 <tr><td>操作紀錄（M7）</td><td>人工 CLI 操作寫入 audit_log；<code>fileatlas oplog</code> 列出所有檔案操作；可以只 undo 單一步</td></tr>
@@ -247,7 +247,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <ol class="steps">
   <li>Agent 呼叫 MCP tool 或 REST endpoint</li>
   <li>驗證 API key：無效時回 401</li>
-  <li>檢查 target 是否在允許清單內：不在時回 403；以 key 與 target 上限計算生效模式</li>
+  <li>檢查 target 是否在允許清單內：不在時回 404（與不存在的 target 相同，避免被探測）；以 key 與 target 上限計算生效模式</li>
   <li>masked 模式下：用檔名字串搜尋回 400；否則把假名解析回 entry id</li>
   <li>Service 以 SQLAlchemy session 唯讀查詢</li>
   <li>masked 模式下：名稱換成假名，移除標題、作者、摘要、路徑標籤</li>
