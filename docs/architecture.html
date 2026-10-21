@@ -174,7 +174,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>Executor：Quarantine</td><td><code>remove</code> 時把檔案搬進隔離區；負責還原；清除只由 CLI 觸發，且只能刪除隔離區底下的路徑</td></tr>
 <tr><td>Executor → 索引</td><td>直接改寫索引而不重新掃描：搬移沿用原 entry id、整棵子樹改寫路徑，歷史記為 moved（executor）。檔案系統寫入集中在 <code>executor/fsops.py</code>，是專案中唯一會改動被管理目錄的模組</td></tr>
 <tr><td>Runner</td><td>管理 run 的生命週期：鎖、根目錄檢查、統計、收尾</td></tr>
-<tr><td>Walker</td><td>Posix 與 Windows 各一種實作，處理長路徑、深度、symlink 與 junction</td></tr>
+<tr><td>Walker</td><td>Posix 與 Windows 各一種實作，處理長路徑（Windows 用 <code>\\?\</code> 前綴；Posix 超過 PATH_MAX 時逐層以目錄 fd 開啟）、深度、symlink 與 junction</td></tr>
 <tr><td>Rules</td><td>include / exclude / 敏感檔規則（wcmatch）與雲端佔位檔偵測</td></tr>
 <tr><td>Reconciler</td><td>增量比對，判定新增、修改、只改 metadata、未變、刪除候選，並負責移動配對</td></tr>
 <tr><td>SafetyValve</td><td>擋下異常的大量刪除</td></tr>
