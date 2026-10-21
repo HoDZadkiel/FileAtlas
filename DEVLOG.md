@@ -178,6 +178,13 @@
 - `serve` 執行期訊息（targets 同步、DB 未就緒、worker metrics 埠）由 `typer.echo` 改為 logging，JSON 模式下 stderr 每行都是 JSON
 - 新增 `tests/unit/test_logs.py`、`tests/integration/test_json_logs.py`（啟動真實 serve 行程，檢查每行都是 JSON）
 - 同步 `docs/architecture.md`／`.html`（html 新增「橫切關注點」表）、`docs/package-research.html`（structlog 改為不採用）、`README.md`、`config/fileatlas.example.yaml`
+- 不覆寫的原子 rename（`executor/fsops.py`）：Linux `renameat2(RENAME_NOREPLACE)`、macOS `renamex_np(RENAME_EXCL)`；不支援時檔案用 link + unlink，資料夾才退回先檢查再 rename；新增 `tests/unit/test_fsops.py`
+- 單一 worker 租約：`worker_lease` 表（migration 0010）、`surveyor/lease.py`；啟動取得、每 30 秒續約、停止時釋放，心跳 2 分鐘內有別的 worker 就拒絕啟動；`serve` 把 SIGTERM 當成 Ctrl+C 處理以釋放租約
+- 搬移預配對：增量掃描時 inode、大小、mtime、副檔名都相同的新檔案沿用既有 hash 與 features，不重讀（migration 0011 加 `ix_entries_target_inode`）；300 個 4 MiB 檔案搬移後重掃 2.9 秒 → 1.2 秒（本機快取），NAS 上省下全部讀取
+- worker 立即喚醒：tick 改在獨立執行緒循環，自己排入掃描時喚醒；PG 上排入掃描或核准 Plan 時 `NOTIFY fileatlas_work`，worker 以獨立連線 LISTEN（`store/notify.py`）
+- POSIX 超長路徑（> PATH_MAX）：`list_dir`、`open_readonly` 改為逐層 openat、以目錄 fd 操作；新增 `tests/integration/test_long_paths.py`
+- 架構圖：全文／向量索引改為實線並標示 M6a 已實作、M6c 暫緩（drawio、SVG 內嵌 XML、文字與備援 PNG）；README 現況更新
+- 舊版 Office（OLE）測試：`tests/doc_samples.py` 新增最小 CFB v3 產生器（Big5 SummaryInformation），測 doc／xls／ppt／無副檔名
 
 ### 問題與解法（Problems & Solutions）
 - 不需 migration：保留天數以 YAML 為準（與移除門檻相同），worker 直接讀設定
@@ -186,10 +193,20 @@
 - uvicorn 的 access 紀錄附帶含 ANSI 色碼的 `color_message` → 排除
 - Windows 把 stderr 導向檔案時用系統編碼（cp950 等）→ JSON 模式把 stderr 改成 UTF-8（以 PYTHONIOENCODING=cp950 驗證）
 - 突變檢查：拿掉 serve 的 uvicorn 參數後整合測試立即抓到純文字行
+- libmagic 選用加速：實測 3,000 個檔頭，單執行緒 1.94 ms vs puremagic 0.54 ms，4 執行緒都約 0.52 ms → 沒有加速又會讓不同部署的 MIME 不一致，不做，記入 `docs/package-research.html`
+- `entry_history` 依月分割：保留天數依 target 各自設定，分區無法整個丟棄 → 不做，記入 `architecture.md`
+- 預配對的檔案若被移動配對併入來源，features 直接留在舊列；併入別筆或沒併入（硬連結）時才從來源複製
+- 長路徑的邊界情況：資料夾本身未超過上限、但子項完整路徑超過 → `DirEntry.stat()` 失敗，改為遇到時才開目錄 fd 重試
+- 背景啟動的行程會忽略 SIGINT，驗證租約釋放改用 SIGTERM；uvicorn 結束時會再送出 SIGTERM，所以要先註冊自己的 handler
+- 沒有 draw.io CLI（GitHub 下載被擋）→ 直接改 drawio 與 SVG 的對應節點，備援 PNG 用 Playwright + Chromium 重新渲染
+- 容器把暫存目錄權限改回，導致本機 PostgreSQL 中途關閉（測試出現 190 個連線錯誤）→ 重啟後全部通過
 
 ### 待辦事項（TODO）
 - 已完成：10-20 待辦的「D10 歷史保留期限」（PR HoDZadkiel/FileAtlas#10）
 - 已完成：使用者檢查 D10 並合併（PR HoDZadkiel/FileAtlas#10）
 - 已完成：10-20 待辦的「JSON 日誌未實作」
-- 使用者檢查 JSON 日誌；之後可考慮在真實 NAS 驗收 M7／M8、M6b／M6c 或 roadmap
+- 已完成：使用者檢查 JSON 日誌並合併（PR HoDZadkiel/FileAtlas#11）
+- 使用者檢查本批補強（rename、worker 租約、預配對、LISTEN/NOTIFY、長路徑、文件與 OLE 測試）
+- Executor 仍不支援 POSIX 超長路徑（操作會以錯誤停止）
+- `_apply_move` 每筆搬移約 6 ms（多個 SQL 語句），大量搬移時是主要成本，可再批次化
 - 本機 pull 前先把未追蹤的 `DEVLOG.md` 移開，否則 git 會拒絕覆寫
