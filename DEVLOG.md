@@ -233,3 +233,15 @@
 - `examples/` 目錄不存在（README、CLAUDE.md、architecture §7 都列出；只有 `make_sample_tree.py` 會產生 `examples/sample-tree/`）
 - drawio 圖未檢查（這次修正不涉及圖的內容）
 - 本機仍無 FileAtlas venv，這次只改文件與註解，未跑測試（models.py 已做語法檢查）
+
+## 2026-10-23
+
+### 修改內容（Changes）
+- `tests/integration/test_plans.py`：新增 `_run_ps1`，以主控台輸出字碼頁（`GetConsoleOutputCP`，沒有主控台時用 OEM 字碼頁）解碼 PowerShell 輸出；兩個執行 ps1 的測試改用它
+
+### 問題與解法（Problems & Solutions）
+- `test_powershell_script_stops_when_source_changed` 在繁中 Windows（cp950）失敗：輸出被導向時 PowerShell 5.1 以 cp950 編碼，測試卻以 UTF-8 解碼，「已變更」變亂碼；腳本行為本身正確
+- 修在測試端而非腳本：互動執行時主控台以 Unicode API 輸出，中文本來就正常；在腳本設定 `[Console]::OutputEncoding` 會在腳本結束後仍改掉使用者主控台的字碼頁
+
+### 待辦事項（TODO）
+- 無
