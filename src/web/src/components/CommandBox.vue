@@ -1,0 +1,28 @@
+<script setup lang="ts">
+// 顯示可複製的 CLI 指令（核准等寫入只能在主機的 CLI 執行，網頁只引導）。複製只用剪貼簿，不送出任何請求。
+import { ref } from 'vue'
+import Icon from './Icon.vue'
+
+const props = defineProps<{ command: string }>()
+const copied = ref(false)
+
+async function copy(): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(props.command)
+    copied.value = true
+    setTimeout(() => (copied.value = false), 1600)
+  } catch {
+    copied.value = false
+  }
+}
+</script>
+
+<template>
+  <div class="cmd">
+    <span class="prompt" aria-hidden="true">$</span>
+    <code>{{ command }}</code>
+    <button type="button" class="btn btn-sm" :aria-label="`複製指令：${command}`" @click="copy">
+      <Icon :name="copied ? 'check' : 'copy'" :size="14" />{{ copied ? '已複製' : '複製' }}
+    </button>
+  </div>
+</template>

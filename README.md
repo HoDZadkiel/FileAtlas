@@ -151,11 +151,21 @@ worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選�
 - Python 套件名 `fileatlas`，程式碼放 `src/fileatlas/`，設定範例放 `config/`，部署檔放 `deploy/`，migration 放 `migrations/`
 - 路徑一律存相對於掃描目標根目錄的相對路徑；時間一律 UTC `timestamptz`
 - 依里程碑推進，每完成一個里程碑先停下來讓使用者檢查
-- CI（`.github/workflows/ci.yml`）：每次 push 都在 Windows、Linux（Python 3.12、3.13）跑全部測試，Linux 另外連 PostgreSQL 16 跑一次；本機要跑 PG 測試請設定 `FILEATLAS_TEST_PG_URL`
+- CI（`.github/workflows/ci.yml`）：每次 push 都在 Windows、Linux（Python 3.12、3.13）跑全部測試，Linux 另外連 PostgreSQL 16 跑一次；另有前端 `web` job（lint、型別檢查、Vitest、建置後比對產物）與瀏覽器 `e2e` job（Playwright＋Chromium）；本機要跑 PG 測試請設定 `FILEATLAS_TEST_PG_URL`
+- 網頁前端（M9，D31）：原始碼在 `src/web/`（Vue 3＋Vite＋TypeScript），建置產物 commit 在 `src/fileatlas/ui/static/`，所以**安裝、執行、wheel、Docker 都不需要 Node**；只有修改前端時才需要 Node 22 LTS：
+  ```bash
+  cd src/web
+  npm ci                 # node_modules 不進 git；專案在 Nextcloud 時請在用戶端「忽略的檔案」加入 node_modules
+  npm run dev            # 開 http://localhost:5173/ui/，/ui/api 轉給本機的 `fileatlas serve`（預設 127.0.0.1:8765）
+  npm run lint && npm run typecheck && npm test
+  npm run build          # 輸出到 src/fileatlas/ui/static/；原始碼與產物放在同一個 commit
+  ```
+  介面設計依據：`docs/ui-guidelines.md`（改畫面前先讀，結尾有檢查清單）
+  瀏覽器 E2E：`uv run playwright install chromium` 後 `uv run pytest -m e2e tests/e2e`（沒有瀏覽器時自動略過）
 
 ## 現況與下一步
 
-**目前階段**：M8 之後的補強完成；M10 完成，等待檢查；M9（網頁前端改用 Vue 3）與 M11～M14 規劃中；M6b、M6c 暫緩（M6 規劃見 `docs/architecture.md` §9，M7／M8 見 §10，M9 見 §11，M10～M14 見 §12）
+**目前階段**：M8 之後的補強完成；M10 完成；M9（網頁前端改用 Vue 3）完成，等待檢查；M11～M14 規劃中；M6b、M6c 暫緩（M6 規劃見 `docs/architecture.md` §9，M7／M8 見 §10，M9 見 §11，M10～M14 見 §12）
 
 - [x] 架構設計定案（見 `docs/architecture.md`；DB 採 SQLite 預設 + PostgreSQL 進階）
 - [x] M1：專案骨架、設定檔、DB schema、基本 metadata 掃描與增量判斷、安全閥
@@ -167,7 +177,7 @@ worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選�
 - [x] M7：安全強化（目的地取代、中斷復原、移除門檻、hash 驗證、purge 加強、操作紀錄與人工稽核、單步 undo）
 - [x] M8：唯讀網頁瀏覽介面（帳密登入，`fileatlas user add` 建帳號，`serve` 的 `/ui`）
 - [x] M8 之後的補強：變更歷史保留（D10）、JSON 日誌、不覆寫的原子 rename、單一 worker 租約、搬移的檔案不重讀、PostgreSQL LISTEN/NOTIFY 立即喚醒、POSIX 超長路徑、舊版 Office（OLE）測試
-- [ ] M9：網頁前端改用 Vue 3 + Vite + TypeScript（功能不變，安裝與執行不需要 Node）——規劃中
+- [x] M9：網頁前端改用 Vue 3 + Vite + TypeScript（功能不變、全新介面設計，安裝與執行不需要 Node）
 - [x] M10：部署共通基礎（exec_root 讀寫分離、部署 profile、內建排除、大小寫實測、SQLite 不得放在網路磁碟、CI 加入 macOS）
 - [ ] M11：NAS 管理（Docker＋SMB，任何品牌）——規劃中
 - [ ] M12：共享儲存上的 Executor 安全——規劃中

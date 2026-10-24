@@ -1,0 +1,230 @@
+# FileAtlas 網頁介面設計準則
+
+> 最後更新：2026-10-24（M9）。對象：之後修改 `/ui` 的人與 AI agent。
+> 修改網頁介面前先讀本檔；本檔與 `CLAUDE.md` 的禁止事項、`docs/architecture.md` D30／D31 衝突時，以後兩者為準。
+
+本檔記錄 M9 介面採用的規則，讓之後新增或修改畫面時有一致的依據。實作在 `src/web/`：設計 token 與元件樣式在 `src/web/src/styles/app.css`，狀態詞彙在 `src/web/src/utils/labels.ts`，共用元件在 `src/web/src/components/`。
+
+## 1. 優先順序
+
+設計取捨依以下順序決定，前面的永遠優先：
+
+1. **安全與唯讀**：不能出現寫入入口、不能洩漏 masked 名稱、不能放寬 CSP（§2）
+2. **正確傳達狀態**：使用者要能一眼看出「這是什麼、處於什麼狀態、下一步要在哪裡做」
+3. **一致**：沿用既有 token、元件與用語，不另創一套
+4. **密度與效率**：管理員每週數次使用，資訊密度優先於裝飾
+5. **美觀**
+
+## 2. 硬性限制（不可違反）
+
+這些限制來自 `CLAUDE.md` 禁止事項與 D30／D31，設計稿與程式都不得出現違反的元件，**即使是「之後再做」的佔位也不行**。
+
+| 限制 | 對設計的意思 |
+|------|-------------|
+| 全站唯讀 | 除了登入、登出，沒有任何寫入按鈕或表單：不能提出／核准／拒絕／執行／還原 Plan、觸發掃描、purge |
+| 核准只在 CLI | 需要人處理的步驟以 `CommandBox` 顯示可複製的 CLI 指令，不做成按鈕；複製只用剪貼簿，不送出請求 |
+| 不提供檔案內容 | 沒有預覽、縮圖、下載、開啟；檔案詳情只有 metadata 與擷取的特徵 |
+| 帳號只能用 CLI 建立 | 沒有註冊、忘記密碼、改密碼、改權限、帳號管理頁 |
+| masked 模式 | 只顯示後端給的假名，前端不得「還原」或推測名稱；見 §9 |
+| 敏感檔 | 只顯示「存在」與「敏感檔」標記，沒有 hash 與任何內容特徵 |
+| 不載入外部資源 | CSP 只允許同源：不能用 Google Fonts、圖示 CDN、外部圖片、`data:` 內嵌字型或腳本；圖示寫在 `Icon.vue`，字型用系統字型 |
+| CSP 不放寬 | 不加 `unsafe-inline`／`unsafe-eval`；不寫 inline `<script>`、HTML 的 `style="…"` 屬性 |
+| 不得用 HTML 字串插入資料 | 禁止 `v-html`、`innerHTML`、`outerHTML`、`insertAdjacentHTML`、`eval`、`new Function`（ESLint 會擋）；伺服器資料一律以文字插值顯示。需要部分格式（例如反引號包住的指令）用 `RichText.vue` 這類「切字串再分段輸出」的方式 |
+| 只有繁體中文 | 不做多語系切換；但檔名、路徑可能是任何語言，版面要容納很長的英日文路徑與 emoji |
+| 網址不變 | 沿用 hash 路由（`#/browse?path=`、`#/file?id=`、`#/search?...`、`#/dups`、`#/changes?days=`、`#/stats`、`#/plans?status=`、`#/plan?id=`）；新增或合併頁面等於改變功能範圍，要先和專案擁有者確認 |
+| 資料來源固定 | 只用 `/ui/api/*` 的 GET 端點；畫面需要的欄位不在回傳裡時，先提出來討論後端，不要在前端拼湊或猜 |
+
+不在網頁範圍、維持只在 CLI 的功能：隔離區、操作紀錄（oplog）、稽核記錄、帳號管理、掃描觸發。
+
+## 3. 設計原則
+
+- **狀態先於裝飾**：每個列表與詳情頁的第一眼要回答「現在是什麼狀態」（KPI、狀態標籤、警示）。
+- **文字＋色調並列**：狀態永遠有文字，顏色只是輔助（色盲、黑白列印、螢幕閱讀器都要看得懂）。
+- **路徑是一等公民**：路徑與檔名用等寬字型、允許任意位置換行（`.path`、`.entry-title`），不截斷主要路徑；次要欄位（MIME 等）才用 `.clip` 截斷並以 `title` 提供全文。
+- **引導到 CLI，而不是假裝能做**：網頁做不到的事，以說明文字或 `CommandBox` 指引，不放停用中的按鈕。
+- **危險操作要顯眼**：Plan 中的 remove 一律使用 danger 色調＋警示圖示＋「移入隔離區」說明；取代、移除門檻等資訊同理。
+- **空、載入、錯誤三態都要設計**：每個資料區塊都要有 `LoadingBlock`（骨架）、`EmptyState`（含下一步提示）、`ErrorState`（可重試）。
+- **不新增功能**：純視覺或互動改善可以做；新增資料、彙總或頁面（例如容量 treemap）屬於新功能，要排入里程碑。
+
+## 4. 版型與導覽
+
+```
+┌────────────┬─────────────────────────────────────────────┐
+│ 品牌        │ 頂列：☰（手機）頁名 ……… masked｜唯讀｜使用者 登出 │
+│ Target 卡   ├─────────────────────────────────────────────┤
+│ 功能選單 ×6 │ .page（最大寬 1320px）                         │
+│            │   頁首（h1＋說明／麵包屑＋右側篩選）            │
+│ 唯讀說明    │   KPI 列 → 主要卡片 → 次要卡片                   │
+└────────────┴─────────────────────────────────────────────┘
+```
+
+- **側邊欄**（`AppShell`，寬 256px）：品牌 → `TargetPicker`（target 下拉、檔案數／資料夾數／容量、最近掃描狀態、根目錄；masked 不顯示根目錄）→ 6 個功能入口（瀏覽、搜尋、重複檔、變更歷史、統計與掃描、Plan）→ 底部固定說明「網頁只能查看…核准只能在主機的 CLI 執行」。帳號沒有 target 時不顯示選單。
+- **頂列**：頁名、masked 標示（`badge-masked`）、唯讀標示（`badge-readonly`）、使用者與登出。頂列不放頁面專屬的操作。
+- **詳情頁**（檔案、Plan）歸屬於來源選單項目（瀏覽、Plan），選單維持高亮；頁首提供「返回」。
+- **切換 target**：回到瀏覽頁；所有功能頁都作用在目前 target。
+- **新增選單項目**屬於功能範圍變更，需先確認。
+
+## 5. 設計 token
+
+所有顏色、字級、圓角、陰影都用 `app.css` 的 CSS 變數，**不在元件中寫死色碼或像素字級**。淺色與深色以 `prefers-color-scheme` 切換，兩套 token 名稱相同。
+
+### 5.1 色彩
+
+| token | 用途 | 淺色 | 深色 |
+|-------|------|------|------|
+| `--bg` | 頁面底色 | `#f5f6f8` | `#0c0e13` |
+| `--surface` | 卡片、輸入框 | `#ffffff` | `#14171e` |
+| `--surface-2`／`--surface-3` | 表頭、hover、次要底色／骨架 | `#f2f4f7`／`#e9ecf1` | `#1a1e27`／`#222734` |
+| `--border`／`--border-strong` | 分隔線／輸入框框線 | `#e3e6eb`／`#cfd4dc` | `#262b37`／`#353b4a` |
+| `--text` | 主要文字、標題 | `#111827` | `#e8eaf0` |
+| `--text-2` | 表格內容、次要文字 | `#3d4655` | `#c2c7d2` |
+| `--muted`／`--faint` | 說明文字／更弱的提示、圖示 | `#667085`／`#98a2b3` | `#8f97a8`／`#6b7385` |
+| `--accent` | 主要按鈕、連結、選中狀態 | `#4f46e5` | `#8b8ff8` |
+| `--accent-soft`／`--accent-ink` | 選中項目底色／其文字 | `#eef0ff`／`#3730a3` | `#23244a`／`#c7c9fd` |
+| `--focus` | 鍵盤焦點外框 | `#6366f1` | `#a5a8fb` |
+
+品牌色目前是 indigo（`--accent`）；品牌標誌是 indigo→violet 漸層方塊內的地圖線條圖示（`brand-mark`）。正式 logo 與主色尚未定案，定案後只改 token 與 `Icon.vue` 的 `logo`。
+
+### 5.2 語意色調（tone）
+
+狀態標籤、提示框、長條只能用以下 7 種色調，每種有 `-bg`、`-fg`、`-dot` 三個 token（`--tone-<名稱>-bg` 等），CSS class 為 `tone-<名稱>`：
+
+| tone | 意義 | 例 |
+|------|------|----|
+| `success` | 已完成、正常 | 掃描成功、Plan 已執行、新增 |
+| `info` | 進行中、一般資訊 | 執行中、已核准、修改、雲端佔位檔 |
+| `warning` | 需要人注意，但不是錯誤 | 待核准、部分完成、可疑掃描、hash 部分比對、masked 標示、待重新檢查 |
+| `danger` | 失敗、刪除、破壞性 | 失敗、刪除、remove 操作、敏感檔 |
+| `accent` | 搬移、強調但中性 | 搬移、全量掃描 |
+| `neutral` | 一般分類 | mkdir、一般標籤 |
+| `muted` | 不再需要處理、次要 | 已拒絕、已還原、建議（僅匯出）、屬性變更、略過 |
+
+規則：同一個狀態值在所有頁面都用同一個色調；新增狀態值時先決定它屬於哪個意義，再加進 `labels.ts`。
+
+### 5.3 字型與字級
+
+- 內文：`--font-sans`（系統字型，含 PingFang TC、Noto Sans TC、Microsoft JhengHei）。不得打包或載入中文字型檔。
+- 等寬：`--font-mono`，用於路徑、檔名、hash、時間、指令、副檔名。
+- 字級只用：`--fs-xs` 12px（輔助、表頭）、`--fs-sm` 13px（表格、說明）、`--fs-md` 14px（內文預設）、`--fs-lg` 16px（區塊標題）、`--fs-xl` 20px（頁面 h1）、`--fs-2xl` 26px（KPI 數字）。
+- 數字欄位使用 `tabular-nums` 並靠右（`.num`）。
+
+### 5.4 間距、圓角、陰影
+
+- 間距以 4px 為單位：常用 4／8／10／12／14／16／20／24。區塊之間 16px（`.stack`）、頁面主要區塊之間 20px（`.page`）、卡片內距 16–18px。
+- 圓角：`--radius-sm` 6px（標籤、小元件）、`--radius` 10px（輸入框、提示框、指令框）、`--radius-lg` 14px（卡片）；狀態標籤與 badge 用膠囊形（999px）。
+- 陰影：卡片 `--shadow-sm`；浮層（手機抽屜、登入卡）`--shadow-lg`。不要用陰影區分層級以外的東西。
+
+### 5.5 斷點
+
+| 寬度 | 行為 |
+|------|------|
+| > 960px | 詳情頁「主欄＋側欄」兩欄（`.grid-main-side`） |
+| ≤ 960px | 詳情頁改單欄 |
+| ≤ 860px | 側邊欄變抽屜（☰ 開啟、遮罩關閉）；頂列隱藏使用者名稱與唯讀文字（`.hide-mobile`） |
+| ≤ 640px | 表格轉卡片列（`.table.responsive`，以 `data-label` 顯示欄名）；KPI 固定兩欄 |
+| ≤ 520px | `dl` 鍵值清單改上下排列 |
+
+設計稿與驗收至少涵蓋 1440px 與 390px 兩種寬度。
+
+## 6. 元件
+
+新增畫面時優先組合既有元件；需要新元件時放在 `src/web/src/components/`，並把用法補進本節。
+
+| 元件 | 用途與規則 |
+|------|-----------|
+| `AppShell` | 共用框架；只有它決定版型、選單與頂列 |
+| `TargetPicker` | target 切換卡；只有一個 target 時下拉停用但仍顯示 |
+| `DataTable` | 所有表格。欄位以 `columns` 定義（`num` 靠右、`primary` 為手機卡片標題、`hideMobile`），儲存格內容用 `#cell-<key>` slot；危險列用 `rowClass`（例：`op-remove`） |
+| `Pager` | cursor 式分頁只有「載入更多」，不做總頁數與跳頁；全部載完且有總數時顯示「已顯示全部 N 筆」 |
+| `Breadcrumb` | 以 target 名稱為根，每段可點；最後一段 `aria-current="page"` |
+| `EntryLink` | 檔案→檔案詳情、資料夾→瀏覽；顯示後端給的名稱／路徑，不自行組字串 |
+| `StatusChip` | 所有狀態標籤；只吃 `labels.ts` 的 `Label`，不在頁面中自行決定文字與色調 |
+| `EmptyState` | 空狀態：圖示＋標題＋一句下一步（例「試著選擇更長的期間」） |
+| `LoadingBlock` | 骨架載入（`aria-busy`）；不用整頁轉圈 |
+| `ErrorState` | 錯誤訊息（`role="alert"`）＋重試按鈕 |
+| `CommandBox` | 可複製的 CLI 指令；網頁對寫入操作唯一的「行動呼籲」形式 |
+| `RichText` | 把反引號片段顯示為 `<code>`，取代 `v-html` |
+| `Icon` | 24×24 線條圖示（stroke 1.8、圓角端點），路徑寫在元件內；新增圖示請維持同樣風格，不引入圖示套件 |
+
+### 6.1 按鈕
+
+- `btn`（主要，一個區塊最多一個）、`btn-secondary`（次要）、`btn-ghost`（工具列、登出等低強調）、`btn-sm`、`btn-icon`（必須有 `aria-label`）。
+- 允許的按鈕只有：登入、登出、開關選單、搜尋、展開條件、清除條件、載入更多、重試、複製。新增按鈕前確認它不會寫入任何東西，並更新 `tests/e2e/test_ui_e2e.py` 的允許清單。
+
+### 6.2 表單
+
+- 唯一的表單是搜尋（`form role="search"`，送出只改網址）。欄位一律有 `<label>`（可用 `.sr-only` 隱藏）。
+- 不能用的欄位（masked 下的檔名／內文）以 `disabled`＋placeholder 說明原因，並在下方提示框解釋；不要直接隱藏，讓使用者知道功能存在但受限。
+
+### 6.3 提示框
+
+`alert-info`（操作說明，例：核准要在 CLI）、`alert-warning`（masked 限制）、`alert-danger`（敏感檔、remove）、`alert-neutral`（固定聲明，例：不提供內容、預覽或下載）。一個頁面最多兩個提示框，放在相關內容的正上方。
+
+## 7. 狀態詞彙
+
+`src/web/src/utils/labels.ts` 是**唯一來源**；頁面不得自行翻譯列舉值。目前對照：
+
+- **變更類型**：added 新增（success）、modified 修改（info）、moved 搬移（accent）、deleted 刪除（danger）、metadata 屬性（muted）
+- **搬移判定**：inode 依 inode 判定、hash 依 hash 判定、parent 隨上層資料夾搬移（皆 muted，顯示在路徑後的括號）
+- **Plan 狀態**：suggested 建議（僅匯出）、pending_approval 待核准、approved 已核准、rejected 已拒絕、executing 執行中、succeeded 已執行、failed 失敗、partially_done 部分完成、undone 已還原
+- **Plan 操作**：mkdir 建立資料夾、move 搬移、rename 改名、remove 移除（入隔離區）
+- **操作狀態**：pending 待執行、running 執行中、done 完成、failed 失敗、skipped 略過、undone 已還原
+- **Plan 模式**：observe（僅匯出腳本）、organize（mkdir／move／rename）、full（含 remove）
+- **掃描狀態**：queued 排隊中、deferred 延後、running 執行中、succeeded 成功、failed 失敗、suspicious 可疑（待確認）、skipped 略過
+- **掃描模式**：incremental 增量、full 全量；**觸發**：cron 排程、manual 手動、executor Plan 執行後
+- **檔案標記**：敏感檔（danger＋鎖頭）、雲端佔位檔（info＋雲）、待重新檢查（warning＋重新整理）、hash 部分（warning）
+
+未知的值以原文＋muted 顯示（`label()` 的預設），不要讓畫面壞掉。
+
+## 8. 文案
+
+- 繁體中文、台灣用語；全形標點（，。：；（）「」），中英文之間不強制加空格，但英文術語前後保留原本的空格（例：`masked 模式`）。
+- 產品術語保留英文：target、Plan、masked、clear、hash、MIME、observe／organize／full；指令與參數用 `code`。
+- 語氣直述、簡短，說明「為什麼不能」與「要去哪裡做」：例「核准、拒絕、執行、還原都要在主機上用 CLI」，不寫「抱歉」。
+- 錯誤訊息直接顯示後端的 `detail`（登入失敗不區分帳號或密碼錯誤，由後端保證）。
+- 數字：千分位（`formatNumber`）；容量用二進位單位 B／KB／MB／GB／TB（`formatBytes`，小於 10 保留一位小數）；時間 `YYYY-MM-DD HH:mm`（使用者本地時區，`formatTime`）；「多久以前」用 `formatRelative`（剛剛／N 分鐘前／N 小時前／N 天前，超過 30 天改顯示日期）。
+- 量詞：「N 檔」「N 夾」「N 筆」「N 份」「N 項」。
+
+## 9. masked 模式
+
+- 頂列固定顯示 `badge-masked`「masked：名稱皆為假名」（手機只顯示圖示，保留 `sr-only` 文字）。
+- 所有名稱、路徑、標題都直接顯示後端給的值（假名如 `d_XXXX`、`f_XXXX.pdf`）；前端不做任何對照、快取或推測。
+- 不可用的功能：依檔名／內文搜尋、依名稱／路徑排序 → 欄位停用並說明；Plan 標題與理由顯示後端的「(masked)」並以 muted 呈現；搬移紀錄只顯示目前的假名路徑；標籤只有依副檔名產生的。
+- target 卡不顯示根目錄路徑（後端也不回傳）。
+- 驗收：`tests/e2e/test_ui_e2e.py::test_masked_dom_has_no_real_names` 必須通過；新增頁面時把它加進該測試的頁面清單。
+
+## 10. 深色模式與響應式
+
+- 每個新元件都要在淺色與深色下檢查對比；只用 token，深色自然成立。
+- 不依賴 hover 才能看到的資訊（手機沒有 hover）；`title` 只能是補充。
+- 長路徑在 390px 寬度下必須可完整閱讀（換行而非溢出）；頁面不得產生水平捲動，寬表格只在 `.table-wrap` 內捲動或轉卡片。
+
+## 11. 無障礙（目標 WCAG 2.2 AA）
+
+- 文字對比至少 4.5:1（大字 3:1）。目前實測：7 種色調的 `-fg` 對 `-bg` 在淺色為 5.4～9.2:1、深色為 7.1～10.5:1；`--muted` 對頁面底色 4.6:1（淺）／6.1:1（深）；主要按鈕 6.3:1（淺）／6.8:1（深）。
+- `--faint` 對比只有 2.6:1（淺）／3.8:1（深），**只能用於圖示、裝飾與可省略的輔助資訊**，不能承載必要文字。已知例外待改善：重複檔列表的修改時間、「已顯示全部 N 筆」、側邊欄 target 卡的相對時間與根目錄。
+- 所有互動元素可用鍵盤操作，焦點以 `--focus` 外框顯示（`:focus-visible`），不要移除外框。
+- 「跳到主要內容」連結保留；主選單 `aria-label="主選單"`，目前頁面 `aria-current="page"`。
+- 錯誤訊息 `role="alert"`；載入中 `aria-busy="true"`＋`role="status"` 的隱藏文字。
+- 純圖示按鈕必須有 `aria-label`；裝飾圖示 `aria-hidden="true"`。
+- 表格有 `caption`（可 `sr-only`）與 `scope="col"` 的表頭。
+- 尊重 `prefers-reduced-motion`（已全域關閉動畫）。
+
+## 12. 新增或修改畫面的檢查清單
+
+- [ ] 沒有新增任何寫入入口；新按鈕已列入 E2E 允許清單且確實不寫入
+- [ ] 只用 `/ui/api/*` 既有回傳欄位；需要新欄位已先提出
+- [ ] 沒有 `v-html`／`innerHTML`／inline style 屬性／外部資源；`npm run lint` 通過
+- [ ] 顏色、字級、圓角都用 token；狀態用 `StatusChip`＋`labels.ts`
+- [ ] 有載入、空、錯誤三態
+- [ ] masked 帳號下檢查過，必要時更新 E2E 頁面清單
+- [ ] 1440px／390px × 淺色／深色 都看過；長路徑、emoji 檔名不破版
+- [ ] 鍵盤可操作、圖示按鈕有標籤
+- [ ] `npm run typecheck`、`npm test`、`npm run build` 通過，原始碼與 `src/fileatlas/ui/static/` 產物在同一個 commit
+- [ ] `uv run pytest tests/integration/test_web_ui.py` 與 `-m e2e tests/e2e` 通過
+
+## 13. 修改本準則
+
+- 準則跟著實作走：改了 token、元件或規則，同一個 commit 更新本檔，並在 `DEVLOG.md` 記錄。
+- 牽涉 §2 硬性限制的改動，必須先改 `CLAUDE.md`／`docs/architecture.md` 並經專案擁有者同意，本檔不能單獨放寬。
+- 尚待專案擁有者決定、決定後要回填本檔的事項：正式 logo 與主色、使用者分類與使用頻率、容量 treemap 等新視覺化是否排入里程碑。

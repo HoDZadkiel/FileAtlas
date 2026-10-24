@@ -3,7 +3,7 @@
 > 本檔是 FileAtlas 架構的**正式依據**，供 agent 實作時讀取。人看的版本是 `docs/architecture.html`（內容相同，另附圖）。
 > 圖檔：`docs/architecture.drawio`（四頁：系統架構 / 掃描流程 / 查詢流程 / 變更計畫流程），匯出於 `docs/images/*.svg`。
 > 套件選型與理由：`docs/package-research.html`。
-> 最後更新：2026-10-21。修改架構時，md、html、drawio 三者必須同步。
+> 最後更新：2026-10-24。修改架構時，md、html、drawio 三者必須同步。
 
 ## 1. 核心原則（不可違反）
 
@@ -75,7 +75,7 @@
 | REST API (FastAPI) | 把 HTTP 請求轉成 Service 呼叫；提供 `/healthz`、`/metrics` | 直接查 DB、含業務邏輯、提供核准端點 |
 | MCP stdio | 給本機 Claude Desktop / Code 使用；key 讀環境變數 `FILEATLAS_API_KEY` | 繞過 Auth |
 | MCP HTTP | 給遠端 agent 使用；key 以 `Authorization: Bearer` 傳入 | 同上 |
-| 唯讀網頁（M8；M9 改 Vue 3） | `/ui`：靜態頁面（M9 起為 Vue 3 建置產物，D31）＋`/ui/api/*`（帳密登入、session cookie），轉給 AtlasService（interface=`web`） | 寫入任何東西、提出／核准 Plan、回傳檔案內容、接受 API key |
+| 唯讀網頁（M8；M9 改 Vue 3） | `/ui`：靜態頁面（M9 起為 Vue 3 建置產物，D31；`/ui/assets/*` 檔名含 hash、長期快取）＋`/ui/api/*`（帳密登入、session cookie），轉給 AtlasService（interface=`web`） | 寫入任何東西、提出／核准 Plan、回傳檔案內容、接受 API key |
 | CLI (typer) | 使用者與管理指令：`serve`、`api`、`mcp`、`scan`、`runs`（list / show / approve / reject）、`plan`（list / show / approve / reject / export / execute / undo / recover）、`oplog`、`quarantine`（list / restore / purge）、`history prune`、`apikey`、`user`（網頁帳號）、`index rebuild`、`db migrate`、`targets`（sync / list） | 查詢指令同樣要走 Service 層 |
 
 ### 3.2 服務層
@@ -348,7 +348,7 @@ FileAtlas/
 │  ├─ store/             # db, models, search（FTS5／pg_trgm）, targets
 │  ├─ services/          # atlas（AtlasService 單一入口）, auth, masking, plans, plan_admin, shaping, webauth, factory, errors
 │  ├─ api/               # FastAPI
-│  ├─ ui/                # 唯讀網頁（M8）：app.py + static/（HTML／CSS／JS；M9 起為 Vite 建置產物）
+│  ├─ ui/                # 唯讀網頁（M8／M9）：app.py + static/（Vite 建置產物：index.html、assets/）
 │  └─ mcp/               # FastMCP
 ├─ migrations/           # Alembic
 ├─ config/               # fileatlas.example.yaml
@@ -372,7 +372,7 @@ FileAtlas/
 | M6c | Embedding 語意搜尋（sqlite-vec／pgvector）——**暫緩** |
 | M7 | 安全強化：目的地取代、中斷復原、移除門檻、hash 驗證、purge 加強、操作紀錄與人工稽核、單步 undo（D25～D29） |
 | M8 | 唯讀網頁瀏覽介面（D30）：帳密登入、瀏覽、搜尋、檔案詳情、重複檔、變更歷史、統計與掃描、Plan（唯讀） |
-| M9 | 網頁前端改用 Vue 3 + Vite + TypeScript（D31）：功能與 M8 相同、後端 API 不變；建置產物 commit、CI 檢查產物與原始碼一致、瀏覽器 E2E 測試 |
+| M9 | 網頁前端改用 Vue 3 + Vite + TypeScript（D31）：功能與 M8 相同、後端 API 不變；建置產物 commit、CI 檢查產物與原始碼一致、瀏覽器 E2E 測試——**已實作** |
 | M10 | 部署共通基礎（D33、D34）：`exec_root`、部署 profile、資料目錄與攜帶模式、預設排除、大小寫偵測、DB 位置檢查；CI 加入 macOS——**已實作** |
 | M11 | NAS 管理（D32、D35）：Docker CIFS compose 範本、網路檔案系統偵測與穩健性、Samba 整合測試、Dockerfile 在 amd64／arm64 主機自行建置的實測、NAS 帳號與權限指南、對外提供 MCP 的 HTTPS 文件 |
 | M12 | 共享儲存上的 Executor 安全：`min_idle_minutes`、兩個掛載的一致性檢查、隔離區可見性、斷線中止後的復原 |
@@ -380,7 +380,7 @@ FileAtlas/
 | M14 | macOS 原生（D32、D36）：D7 實機驗證、TCC 權限指南、launchd 常駐、打包成執行檔或 `.app` |
 | Roadmap | 內嵌 PG 啟動器（pixeltable-pgserver）、事件驅動掃描（watchdog）、Python SMB 用戶端（smbprotocol，不需掛載）、程式碼簽章與 Apple 公證、NAS 原生套件（Synology `.spk`、QNAP `.qpkg`） |
 
-每完成一個里程碑都要停下來讓使用者檢查（M6 的三個子階段各自算一個里程碑）。M7、M8 已實作；M9 規劃中（§11）；M10 已實作，M11～M14 規劃中（§12）；M6b、M6c 暫緩。
+每完成一個里程碑都要停下來讓使用者檢查（M6 的三個子階段各自算一個里程碑）。M7、M8 已實作；M9 已實作（§11）；M10 已實作，M11～M14 規劃中（§12）；M6b、M6c 暫緩。
 
 ## 9. M6 規劃
 
@@ -465,7 +465,7 @@ FileAtlas/
 - migration 0009：`web_users`、`web_sessions`。
 - 測試（`tests/integration/test_web_ui.py`，SQLite 與 PG 都跑）：靜態頁與安全標頭、未登入被拒、cookie 屬性、登入失敗訊息一致、暫停與解除、登出／閒置／逾時／改密碼／停用都會讓 session 失效、唯讀限制、憑證不能跨介面、target 限制、masked 不含真實名稱、Plan 可見範圍、CLI `user` 指令與 audit。
 
-## 11. M9 規劃：網頁前端改用 Vue 3（規劃中）
+## 11. M9：網頁前端改用 Vue 3（已實作）
 
 設計決策見 D31。只換前端的實作方式：頁面、功能、`/ui/api/*`、登入與 session、masking、audit、唯讀限制都與 M8 相同，不新增任何功能。
 
@@ -535,6 +535,19 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 - CSP 未放寬；E2E 無 CSP 違規；masked 檢查通過。
 - CI：Python（Windows、Linux、PG）與 `web` job 全部通過。
 
+### 11.8 實作紀錄（2026-10-24）
+
+- 版本：Node 22 LTS（`.nvmrc`、`engines.node >=22.12`）；vue 3.5、vue-router 5（hash 模式）、Vite 8、TypeScript 5.9（vue-tsc 3）、Vitest 5、ESLint 10＋eslint-plugin-vue，全部以 `package-lock.json` 精確鎖定。
+- `node_modules`：採 §11.1 的建議（`.gitignore` 排除；Nextcloud 用戶端需另外忽略），沒有改用 Yarn PnP。
+- 介面重新設計（功能不變）：左側選單＋頂列的版型保留；側邊欄內含 target 切換卡（檔案數、容量、最近一次掃描狀態），手機寬度改為抽屜選單、表格轉成卡片列。設計 token（色彩、字級、圓角、陰影）集中在 `src/web/src/styles/app.css`，淺色／深色依系統設定；只用系統字型。狀態一律「文字＋色調」並列，不只靠顏色區分。
+- 元件：`AppShell`、`TargetPicker`、`DataTable`（欄位＋scoped slot，手機轉卡片）、`Pager`（cursor 式「載入更多」）、`Breadcrumb`、`EntryLink`、`StatusChip`、`EmptyState`／`LoadingBlock`（骨架畫面）／`ErrorState`（可重試）、`CommandBox`（可複製的 CLI 指令，只用剪貼簿、不送出請求）、`Icon`（線條圖示寫在程式內）。狀態詞彙集中在 `utils/labels.ts`，並補上 M8 未翻譯的掃描狀態與觸發來源。
+- Plan 內容頁依狀態列出對應的 CLI 指令（`plan export`／`approve`／`reject`／`undo`）供複製；remove 操作以警示色與圖示區分，並顯示「會移入隔離區」提示。
+- 後端：`/ui/` 回傳 `static/index.html`；`StaticFiles` 掛在 `/ui/assets`（成功回應帶 `Cache-Control: public, max-age=31536000, immutable`，其餘維持 `no-store`）；移除 M8 的 `/ui/static` 與 `app.js`／`app.css`。CSP 等安全標頭不變。
+- 建置產物可重現（同樣的原始碼重建 hash 相同），CI 的 `web` job 以 `git diff --exit-code` 比對。
+- dev server 掛在 `/ui/`（與正式環境的 cookie Path 一致），`/ui/api` 轉給 `FILEATLAS_DEV_BACKEND`（預設 `http://127.0.0.1:8765`）。
+- 介面設計準則另存於 `docs/ui-guidelines.md`（優先順序、硬性限制對設計的意義、token、元件、狀態詞彙、文案、masked、響應式、無障礙、檢查清單），之後修改 `/ui` 以該檔為依據。
+- 測試：`test_web_ui.py` 改為檢查 `index.html` 引用的 assets、快取標頭、無 inline script、全部產物沒有外部網址；Vitest 15 項（格式化、API client）；`tests/e2e` 4 項（各頁顯示、舊書籤、masked DOM、無寫入控制項），未登入時探測 session 的 `/ui/api/me` 401 不算 console error。
+
 ## 12. 部署路線圖：M10～M14（M10 已實作，其餘規劃中）
 
 設計決策見 D32～D36。目標是讓同一套程式碼依用途有各自的預設部署方式，差別只在打包與預設設定，核心原則（讀寫分離、Plan、核准只在 CLI、audit）不變。
@@ -600,7 +613,7 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 
 ### 12.7 已確認
 
-- 里程碑順序：先做 M10（已完成），之後依序 M11～M14；M9 另行安排。
+- 里程碑順序：先做 M10（已完成），之後依序 M11～M14；M9 已另行完成。
 - 發行方式：Windows zip 與 macOS 執行檔放 GitHub Releases；**不發行 Docker 映像**，只提供 `deploy/Dockerfile` 讓使用者自行建置。
 
 ### 12.8 Windows 程式碼簽章成本評估（2026-10）

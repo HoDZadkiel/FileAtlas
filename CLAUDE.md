@@ -11,7 +11,7 @@
 ## 專案性質與技術棧
 
 - 類型：`software`（純軟體）
-- 技術棧：Python 3.12+ / FastAPI / FastMCP / SQLite + PostgreSQL 16 (SQLAlchemy 2 + Alembic) / APScheduler；Docker compose 為 NAS 與 Linux 的預設部署（不支援 Docker Swarm）；網頁前端 M9 起改用 Vue 3 + Vite + TypeScript（規劃中，D31：原始碼在 `src/web/`，建置產物 commit，安裝與執行不需要 Node）
+- 技術棧：Python 3.12+ / FastAPI / FastMCP / SQLite + PostgreSQL 16 (SQLAlchemy 2 + Alembic) / APScheduler；Docker compose 為 NAS 與 Linux 的預設部署（不支援 Docker Swarm）；網頁前端為 Vue 3 + Vite + TypeScript（M9，D31：原始碼在 `src/web/`，建置產物 commit 在 `src/fileatlas/ui/static/`，安裝與執行不需要 Node；改前端後要 `npm run build` 並把原始碼與產物放在同一個 commit；`node_modules` 不進 git，專案在 Nextcloud 時要在用戶端忽略 `node_modules`）
 - 平台：Windows、Linux 必須支援，且**整個專案都要能不靠 Docker 原生執行**；macOS 規劃於 M14，寫程式時不要做出只能在 Windows/Linux 跑的假設
 - 部署矩陣（D32，最終版本）：NAS 管理用 Docker compose＋SMB（CIFS volume，權限由 NAS 帳號決定）；Linux 本機用 Docker compose＋bind mount；macOS 原生執行；Windows 免安裝 exe。不做程式碼簽章與 Apple 公證；SMB 帳密不寫進 `config/`
 - 跨平台套件選型與理由見 `docs/package-research.html`；Windows 上不擷取檔案擁有者（owner 欄位為 NULL）
@@ -23,7 +23,7 @@
 FileAtlas/
 ├── README.md
 ├── CLAUDE.md
-├── src/         # 程式碼本體（套件 src/fileatlas/）
+├── src/         # 程式碼本體（套件 src/fileatlas/；網頁前端原始碼 src/web/）
 ├── tests/       # 測試
 ├── config/      # 設定檔範例（不放機密）
 ├── migrations/  # Alembic migration
@@ -50,7 +50,9 @@ FileAtlas/
 - 不得讓 API / MCP 回傳檔案內容或提供下載、預覽
 - 敏感檔（如 `.env`、`*.key`、`id_rsa`）只記錄存在，不擷取任何內容特徵（含 hash），也不能成為 Plan 的操作對象
 - 每個 API / MCP 查詢都必須經過 API key 驗證與 audit log，不得新增繞過 service layer 的查詢路徑
-- 不要把 `.venv` 建在專案目錄內（專案位於 Nextcloud 同步目錄）
+- 不要把 `.venv` 建在專案目錄內（專案位於 Nextcloud 同步目錄）；`src/web/node_modules` 同理，不要讓 Nextcloud 同步
+- 網頁前端禁止 `v-html`、`innerHTML`、`eval`、`new Function`，不得載入外部資源或放寬 CSP（ESLint 會擋）
+- **修改網頁介面前必讀 `docs/ui-guidelines.md`**（設計 token、元件、狀態詞彙、文案、masked、無障礙與檢查清單）；改了 token、元件或規則要在同一個 commit 更新該檔
 - 機密（DB 密碼、API key）走環境變數，不寫進 `config/` 的 YAML
 - 依里程碑推進，不要跨里程碑一次做完；每完成一個里程碑停下來讓使用者檢查
 

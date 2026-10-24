@@ -1,6 +1,7 @@
-"""唯讀網頁介面（M8，D30）：`serve` 掛在 /ui。
+"""唯讀網頁介面（M8／M9，D30、D31）：`serve` 掛在 /ui。
 
-- 靜態頁面（HTML / CSS / JS，不需建置工具、不載入外部 CDN）
+- 靜態頁面：Vue 3 + Vite 的建置產物（原始碼在 src/web/，產物 commit 在 static/，執行期不需要 Node、
+  不載入外部資源）。`/ui/` 回傳 index.html，`/ui/assets/*` 檔名含 hash，可長期快取
 - /ui/api/*：帳密登入發 HttpOnly cookie；其餘全是 GET，一律轉給 AtlasService（interface="web"），
   所以和 REST / MCP 一樣經過驗證、masking 與 audit。service 端只允許唯讀 tool（WEB_TOOLS）
 - 不提供提出 Plan、核准、還原、purge，也不提供檔案內容、下載或預覽
@@ -22,6 +23,8 @@ from fileatlas.services.errors import ServiceError
 COOKIE = "fa_session"
 CSRF_HEADER = "x-fileatlas"  # POST 必須帶這個標頭：跨站表單送不出自訂標頭，跨站 fetch 會被 CORS 預檢擋下
 STATIC = Path(__file__).parent / "static"
+ASSETS = STATIC / "assets"
+IMMUTABLE = "public, max-age=31536000, immutable"  # /ui/assets/* 檔名含內容 hash
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
@@ -34,6 +37,16 @@ SECURITY_HEADERS = {
 }
 
 Session = Annotated[str | None, Cookie(alias=COOKIE)]
+
+
+class _HashedAssets(StaticFiles):
+    """/ui/assets：檔名含內容 hash，成功回應可長期快取（其餘回應維持 no-store）。"""
+
+    async def get_response(self, path: str, scope) -> Response:  # noqa: ANN001
+        response = await super().get_response(path, scope)
+        if response.status_code == 200:
+            response.headers["Cache-Control"] = IMMUTABLE
+        return response
 
 
 class LoginIn(BaseModel):
@@ -140,5 +153,6 @@ def create_ui(svc: AtlasService) -> FastAPI:
     def plan(target: str, plan_id: int, fa_session: Session = None) -> dict:
         return run("get_plan", fa_session, target=target, plan_id=plan_id)
 
-    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    # check_dir=False：沒建置過前端（例如只裝 wheel 卻缺產物）時仍能啟動，/ui/assets 回 404
+    app.mount("/assets", _HashedAssets(directory=ASSETS, check_dir=False), name="assets")
     return app

@@ -47,3 +47,7 @@ desktop.ini
 
 # 測試用假資料（scripts/make_sample_tree.py 產生）
 examples/sample-tree/
+
+# 前端（M9）：依賴只在修改前端時安裝；Nextcloud 用戶端也請把 node_modules 加入「忽略的檔案」
+node_modules/
+src/web/dist/

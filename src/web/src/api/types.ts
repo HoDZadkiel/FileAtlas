@@ -1,0 +1,181 @@
+// /ui/api/* 的回傳型別（對應 services/atlas.py 的 tool 回傳）。masked 時部分欄位不存在。
+
+export type DisplayMode = 'clear' | 'masked'
+export type Kind = 'file' | 'dir'
+
+export interface Access {
+  target: string
+  op_mode: string
+  display: DisplayMode
+}
+
+export interface Me {
+  user: string
+  display: DisplayMode
+  op_mode: string | null
+}
+
+export interface TargetItem {
+  name: string
+  op_mode: string
+  display: DisplayMode
+  files: number
+  dirs: number
+  size: number
+  root?: string
+  last_scan: { status: string; finished: string | null } | null
+}
+
+export interface EntryView {
+  id: number
+  name: string
+  path: string
+  kind: Kind
+  size: number | null
+  modified: string | null
+  ext?: string | null
+  mime?: string | null
+  files?: number
+  dirs?: number
+}
+
+export interface TreeNode extends EntryView {
+  children?: TreeNode[]
+  more?: { count: number; size: number }
+}
+
+export interface TreeResponse {
+  access: Access
+  tree: TreeNode
+}
+
+export interface FilesResponse {
+  access: Access
+  items: EntryView[]
+  total: number
+  next_cursor: string | null
+}
+
+export interface RecentChange {
+  change: string
+  at: string | null
+  from?: string | null
+  to?: string | null
+}
+
+export interface FileEntry extends EntryView {
+  created: string | null
+  is_sensitive: boolean
+  is_placeholder: boolean
+  needs_recheck: boolean
+  tags?: string[]
+  hash?: { xxh3_128: string | null; sha256: string | null; partial: boolean | null }
+  features?: Record<string, Record<string, unknown> | null>
+  owner?: string | null
+  recent_changes: RecentChange[]
+}
+
+export interface FileResponse {
+  access: Access
+  entry: FileEntry
+}
+
+export interface DupGroup {
+  size: number
+  copies: number
+  wasted: number
+  confidence: 'exact' | 'partial'
+  files: EntryView[]
+}
+
+export interface DupsResponse {
+  access: Access
+  items: DupGroup[]
+  total_groups: number
+  total_wasted: number
+  next_cursor: string | null
+}
+
+export interface ChangeItem {
+  change: string
+  kind: Kind
+  at: string | null
+  size: number | null
+  path: string
+  old_path?: string | null
+  method?: string | null
+  children_moved?: number
+}
+
+export interface ChangesResponse {
+  access: Access
+  since: string
+  until: string
+  summary: Record<string, number>
+  items: ChangeItem[]
+  next_cursor: string | null
+}
+
+export interface StatsResponse {
+  access: Access
+  summary: EntryView
+  by_type: { ext: string; files: number; size: number }[]
+  largest: EntryView[]
+  stale: { older_than_days: number; files: number; size: number; largest: EntryView[] }
+}
+
+export interface ScanRun {
+  id: number
+  status: string
+  trigger: string
+  mode: string
+  started: string | null
+  finished: string | null
+  scanned: number
+  added: number
+  modified: number
+  moved: number
+  deleted: number
+  pending_deletions: number
+  errors: number
+  notes?: string | null
+}
+
+export interface ScanStatusResponse {
+  access: Access
+  runs: ScanRun[]
+  latest_errors: { type: string; path: string | null; message?: string | null }[]
+}
+
+export interface PlanSummary {
+  plan_id: number
+  status: string
+  title: string
+  created: string | null
+  ops: Record<string, number>
+}
+
+export interface PlansResponse {
+  access: Access
+  items: PlanSummary[]
+}
+
+export interface PlanOpView {
+  seq: number
+  op: string
+  status: string
+  source?: string
+  dest?: string
+  error?: string
+}
+
+export interface PlanDetail {
+  plan_id: number
+  status: string
+  title: string
+  rationale: string | null
+  mode: string
+  created: string
+  next_step: string
+  ops: PlanOpView[]
+}

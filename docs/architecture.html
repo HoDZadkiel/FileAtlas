@@ -152,7 +152,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <div class="wrap"><table>
 <tr><th>部件</th><th>職責</th></tr>
 <tr><td>REST API</td><td>FastAPI，把 HTTP 請求轉成 Service 呼叫；提供 <code>/healthz</code>、<code>/metrics</code></td></tr>
-<tr><td>唯讀網頁（M8；M9 改 Vue 3）</td><td><code>/ui</code>：靜態頁面（M9 起為 Vue 3 建置產物）＋<code>/ui/api</code>，帳密登入後以 session cookie 呼叫 Service（interface=web），只允許唯讀查詢；不接受 API key</td></tr>
+<tr><td>唯讀網頁（M8；M9 改 Vue 3）</td><td><code>/ui</code>：靜態頁面（M9 起為 Vue 3 建置產物，<code>/ui/assets</code> 長期快取）＋<code>/ui/api</code>，帳密登入後以 session cookie 呼叫 Service（interface=web），只允許唯讀查詢；不接受 API key</td></tr>
 <tr><td>MCP（stdio）</td><td>給本機 Claude Desktop / Code 使用，key 從 <code>FILEATLAS_API_KEY</code> 讀取</td></tr>
 <tr><td>MCP（HTTP）</td><td>給遠端 agent 使用，以 <code>Authorization: Bearer</code> 傳 key</td></tr>
 <tr><td>CLI</td><td><code>serve</code> <code>api</code> <code>mcp</code> <code>scan</code> <code>runs</code>（list / show / approve / reject）<code>plan</code>（list / show / approve / reject / export / execute / undo / recover）<code>oplog</code> <code>quarantine</code>（list / restore / purge）<code>history prune</code> <code>apikey</code> <code>user</code>（網頁帳號）<code>index rebuild</code> <code>db migrate</code> <code>targets</code>。<strong>核准只能在這裡執行</strong></td></tr>
@@ -305,7 +305,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>M6c</td><td>Embedding 語意搜尋（sqlite-vec／pgvector）——暫緩</td></tr>
 <tr><td>M7</td><td>安全強化：目的地取代、中斷復原、移除門檻、hash 驗證、purge 加強、操作紀錄與人工稽核、單步 undo——已實作</td></tr>
 <tr><td>M8</td><td>唯讀網頁瀏覽介面：帳密登入、瀏覽、搜尋、檔案詳情、重複檔、變更歷史、統計與掃描、Plan（唯讀）——已實作</td></tr>
-<tr><td>M9</td><td>網頁前端改用 Vue 3＋Vite＋TypeScript：功能與 M8 相同、後端 API 不變；建置產物 commit、CI 檢查產物一致、瀏覽器 E2E 測試——規劃中</td></tr>
+<tr><td>M9</td><td>網頁前端改用 Vue 3＋Vite＋TypeScript：功能與 M8 相同、後端 API 不變；建置產物 commit、CI 檢查產物一致、瀏覽器 E2E 測試——已實作</td></tr>
 <tr><td>M10</td><td>部署共通基礎：exec_root、部署 profile、資料目錄與攜帶模式、內建排除、大小寫實測、DB 位置檢查；CI 加入 macOS——已實作</td></tr>
 <tr><td>M11</td><td>NAS 管理：Docker CIFS compose、網路穩健性、Samba 整合測試、Dockerfile 在 amd64／arm64 自行建置的實測、NAS 帳號指南、對外 MCP 的 HTTPS 文件——規劃中</td></tr>
 <tr><td>M12</td><td>共享儲存上的 Executor 安全：min_idle_minutes、兩個掛載一致性檢查、隔離區可見性、斷線復原——規劃中</td></tr>
@@ -316,7 +316,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 
 <p>M6 共通規則：masked 模式不能依內文或語意搜尋、不回傳摘要，標籤只回傳與搜尋依副檔名或 mime 產生的；敏感檔不擷取內文、不送 LLM、不建 embedding，雲端佔位檔不讀取；搜尋只回傳命中的項目，不回傳內文片段。細節見 <code>architecture.md</code> §9。</p>
 
-<p>M9 重點：Vite 輸出相對路徑、資源檔名含 hash 並長期快取，<code>index.html</code> 與 API 維持 no-store；路由用 hash 模式並沿用 M8 的網址；CI 新增 web job（lint、型別檢查、單元測試、建置後比對產物）；Playwright E2E 檢查各頁、無 CSP 違規、masked 不出現真實名稱。開工前要先決定 <code>node_modules</code> 如何避開 Nextcloud 同步。細節見 <code>architecture.md</code> §11。</p>
+<p>M9 重點：Vite 輸出相對路徑、資源檔名含 hash 並長期快取，<code>index.html</code> 與 API 維持 no-store；路由用 hash 模式並沿用 M8 的網址；CI 新增 web job（lint、型別檢查、單元測試、建置後比對產物）；Playwright E2E 檢查各頁、無 CSP 違規、masked 不出現真實名稱。<code>node_modules</code> 不進 git，Nextcloud 用戶端另外忽略。介面重新設計（側邊欄 target 卡、手機抽屜選單與卡片式表格、骨架載入、Plan 頁可複製的 CLI 指令），功能與 M8 相同。已實作，細節見 <code>architecture.md</code> §11（§11.8 為實作紀錄）。</p>
 
 <p>M10～M14 重點：同一套程式碼依用途有不同的預設部署方式（NAS：Docker＋SMB；Linux：Docker＋bind mount；macOS：原生；Windows：免安裝 exe），差別只在打包與預設設定，讀寫分離、Plan、CLI 核准、audit 等原則不變。發行：Windows zip 與 macOS 執行檔放 GitHub Releases；不發行 Docker 映像，只提供 Dockerfile 讓使用者自行建置。細節見 <code>architecture.md</code> §12。</p>
 
