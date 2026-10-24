@@ -212,11 +212,18 @@ def targets_sync(ctx: typer.Context) -> None:
 
 @targets_app.command("list")
 def targets_list(ctx: typer.Context) -> None:
-    """列出資料庫中的掃描目標。"""
+    """列出資料庫中的掃描目標，以及生效的部署相關設定與來源（D33、D34）。"""
+    sources = {"target": "設定", "profile": "profile", "detected": "實測", "platform": "平台推定", None: "平台推定"}
+    typer.echo(f"profile：{ctx.obj.settings.effective_profile or '（未套用）'}")
     with _sessions(ctx.obj)() as s:
         for t in s.scalars(select(ScanTarget).order_by(ScanTarget.name)):
             flag = "" if t.enabled else "（停用）"
             typer.echo(f"{t.name}{flag}\t{t.root_path}\tcron={t.cron}\tmode≤{t.max_mode}\tdisplay≥{t.min_display}")
+            cfg = target_config(t)
+            case = "區分" if t.case_sensitive else "不分"
+            typer.echo(f"  大小寫={case}（{sources.get(t.case_source, t.case_source)}）"
+                       f"\texec_root={cfg.exec_root or '（同 root）'}"
+                       f"\t內建排除={'開' if cfg.builtin_exclude else '關'}")
 
 
 # ---- scan --------------------------------------------------------------

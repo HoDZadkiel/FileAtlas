@@ -14,6 +14,7 @@ import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from itertools import islice
 from datetime import timedelta
 from pathlib import Path
 
@@ -25,7 +26,7 @@ from fileatlas.extractors.base import ENTRY_FIELDS, ExtractOptions, FileMeta
 from fileatlas.extractors.pipeline import Job, JobResult, run_job
 from fileatlas.extractors.plugins.mime import guess_by_extension
 from fileatlas.extractors.registry import active_extractors, load_extractors, signature
-from fileatlas.platform.fs import FsEntry, classify_os_error, list_dir, to_os_path
+from fileatlas.platform.fs import FsEntry, classify_os_error, list_dir, probe_case_sensitive, to_os_path
 from fileatlas.platform.names import split_ext
 from fileatlas.store.models import (
     Entry,
@@ -40,6 +41,7 @@ from fileatlas.store.models import (
     ScanTarget,
     utcnow,
 )
+from fileatlas.store.targets import resolve_case
 from fileatlas.surveyor.moves import Match, Rec, match_moves
 from fileatlas.surveyor.reconcile import Known, Observed, diff_dir
 from fileatlas.surveyor.rules import Rules
@@ -188,7 +190,7 @@ class _Scan:
         self.cfg = cfg
         self.target = target
         self.run = run
-        self.rules = Rules(cfg)
+        self.rules = Rules(cfg, target.case_sensitive)
         self.full = run.mode == "full"
         self.racy_cutoff_ns = time.time_ns() - int(settings.mtime_granularity_s * 1_000_000_000)
         self.unknown: list[str] = []
@@ -207,7 +209,28 @@ class _Scan:
 
     # ---- 主流程 -------------------------------------------------------
 
+    def _detect_case(self, os_root: str) -> None:
+        """設定與 profile 都沒指定大小寫時，以唯讀方式實測並記入 scan_targets（D34）。
+        根目錄無法判斷就再試前幾個子資料夾；都無法判斷時維持原值。"""
+        case, source = resolve_case(self.cfg, self.settings.effective_profile, self.target)
+        if source not in ("detected", "platform"):
+            return
+        found, dirs = None, [os_root]
+        try:
+            with os.scandir(os_root) as it:
+                dirs += [de.path for de in islice((d for d in it if d.is_dir(follow_symlinks=False)), 20)]
+            for d in dirs:
+                found = probe_case_sensitive(d)
+                if found is not None:
+                    break
+        except OSError:
+            return
+        if found is not None and (found, "detected") != (case, source):
+            self.target.case_sensitive, self.target.case_source = found, "detected"
+            self.rules = Rules(self.cfg, found)
+
     def execute(self) -> None:
+        self._detect_case(to_os_path(str(Path(self.cfg.root))))
         root = self._root_entry()
         total_before = self.s.scalar(
             select(func.count()).select_from(Entry).where(Entry.target_id == self.target.id, Entry.rel_path != "")

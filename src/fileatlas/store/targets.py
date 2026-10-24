@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from fileatlas.config import Settings, TargetConfig
+from fileatlas.config import PROFILE_DEFAULTS, Settings, TargetConfig, default_case_sensitive
 from fileatlas.store.models import ScanTarget, utcnow
 
 
@@ -18,12 +18,26 @@ class SyncResult:
     disabled: list[str]
 
 
-def _values(t: TargetConfig) -> dict:
+def resolve_case(t: TargetConfig, profile: str | None, row: ScanTarget | None) -> tuple[bool, str]:
+    """大小寫的生效值與來源：target 設定 > profile > 掃描實測（保留在 DB）> 平台推定。"""
+    if t.case_sensitive is not None:
+        return t.case_sensitive, "target"
+    by_profile = PROFILE_DEFAULTS.get(profile or "", {}).get("case_sensitive")
+    if by_profile is not None:
+        return by_profile, "profile"
+    if row is not None and row.case_source == "detected":
+        return row.case_sensitive, "detected"
+    return default_case_sensitive(), "platform"
+
+
+def _values(t: TargetConfig, profile: str | None, row: ScanTarget | None) -> dict:
+    case, source = resolve_case(t, profile, row)
     return {
         "root_path": str(t.root),
         "cron": t.cron,
         "config": t.model_dump(mode="json"),
-        "case_sensitive": t.effective_case_sensitive,
+        "case_sensitive": case,
+        "case_source": source,
         "inode_stable": t.inode_stable,
         "max_mode": t.max_mode,
         "min_display": t.min_display,
@@ -41,8 +55,8 @@ def sync_targets(session: Session, settings: Settings) -> SyncResult:
     existing = {t.name: t for t in session.scalars(select(ScanTarget))}
     created, updated, disabled = [], [], []
     for cfg in settings.targets:
-        values = _values(cfg)
         row = existing.pop(cfg.name, None)
+        values = _values(cfg, settings.effective_profile, row)
         if row is None:
             session.add(ScanTarget(name=cfg.name, **values))
             created.append(cfg.name)

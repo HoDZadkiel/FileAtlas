@@ -1,9 +1,11 @@
 # 容器內使用的設定範例：root 是「容器內」的路徑，對應 docker-compose.yml 的 volume 掛載點。
 # 資料庫連線與 mask secret 由環境變數提供，不寫在這裡。
+profile: linux-docker
 targets:
   - name: photos
-    root: /targets/photos
+    root: /targets/photos  # 唯讀掛載，只給掃描用
+    # exec_root: /exec/photos  # 使用 organize / full 時才設定：同一個資料夾的可寫掛載（見 compose 說明）
     cron: "0 3 * * *"
-    exclude: ["**/@eaDir", "**/.DS_Store", "**/Thumbs.db"]
-    max_mode: observe      # 改成 organize / full 前，請先把 worker 的掛載改為可寫（見 compose 說明）
+    # 回收桶、快照、@eaDir、.DS_Store、Thumbs.db 等已由內建排除處理（builtin_exclude）
+    max_mode: observe      # 改成 organize / full 前，請先加上可寫掛載並設定 exec_root
     min_display: clear

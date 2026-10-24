@@ -44,7 +44,8 @@ class ScanTarget(Base):
     root_path: Mapped[str] = mapped_column(Text)
     cron: Mapped[str] = mapped_column(String(100))
     config: Mapped[dict] = mapped_column(JSON)
-    case_sensitive: Mapped[bool] = mapped_column(Boolean)
+    case_sensitive: Mapped[bool] = mapped_column(Boolean)  # 生效值：設定 > profile > 掃描實測 > 平台推定
+    case_source: Mapped[str | None] = mapped_column(String(10))  # target / profile / detected / platform
     inode_stable: Mapped[bool] = mapped_column(Boolean)
     max_mode: Mapped[str] = mapped_column(String(10))
     min_display: Mapped[str] = mapped_column(String(10))

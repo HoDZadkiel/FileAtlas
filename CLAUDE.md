@@ -11,10 +11,11 @@
 ## 專案性質與技術棧
 
 - 類型：`software`（純軟體）
-- 技術棧：Python 3.12+ / FastAPI / FastMCP / SQLite + PostgreSQL 16 (SQLAlchemy 2 + Alembic) / APScheduler；Docker compose 為選用部署（不支援 Docker Swarm）
-- 平台：Windows、Linux 必須支援，且**整個專案都要能不靠 Docker 原生執行**（Docker compose 只是部署選項之一）；macOS 列入 roadmap，但寫程式時不要做出只能在 Windows/Linux 跑的假設
+- 技術棧：Python 3.12+ / FastAPI / FastMCP / SQLite + PostgreSQL 16 (SQLAlchemy 2 + Alembic) / APScheduler；Docker compose 為 NAS 與 Linux 的預設部署（不支援 Docker Swarm）；網頁前端 M9 起改用 Vue 3 + Vite + TypeScript（規劃中，D31：原始碼在 `src/web/`，建置產物 commit，安裝與執行不需要 Node）
+- 平台：Windows、Linux 必須支援，且**整個專案都要能不靠 Docker 原生執行**；macOS 規劃於 M14，寫程式時不要做出只能在 Windows/Linux 跑的假設
+- 部署矩陣（D32，最終版本）：NAS 管理用 Docker compose＋SMB（CIFS volume，權限由 NAS 帳號決定）；Linux 本機用 Docker compose＋bind mount；macOS 原生執行；Windows 免安裝 exe。不做程式碼簽章與 Apple 公證；SMB 帳密不寫進 `config/`
 - 跨平台套件選型與理由見 `docs/package-research.html`；Windows 上不擷取檔案擁有者（owner 欄位為 NULL）
-- **動手實作前必讀 `docs/architecture.md`**：它是架構、部件職責、設計決策（D1~D30）與工作流程的正式依據。修改架構時，`architecture.md`、`architecture.html`、`architecture.drawio` 三者必須同步
+- **動手實作前必讀 `docs/architecture.md`**：它是架構、部件職責、設計決策（D1~D36）與工作流程的正式依據。修改架構時，`architecture.md`、`architecture.html`、`architecture.drawio` 三者必須同步
 
 ## 資料夾用途
 

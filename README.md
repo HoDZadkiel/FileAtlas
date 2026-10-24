@@ -7,8 +7,8 @@
 | 項目 | 內容 |
 |------|------|
 | 類型 | `software`（純軟體） |
-| 技術棧 | Python 3.12+ / FastAPI / FastMCP / SQLite（預設）+ PostgreSQL 16（進階）(SQLAlchemy 2 + Alembic) / APScheduler；Docker compose 為選用部署 |
-| 支援平台 | Windows、Linux（全部元件皆可原生執行，不依賴 Docker）；macOS 列入 roadmap |
+| 技術棧 | Python 3.12+ / FastAPI / FastMCP / SQLite（預設）+ PostgreSQL 16（進階）(SQLAlchemy 2 + Alembic) / APScheduler；預設部署方式依用途而定（NAS、Linux：Docker compose；Windows：免安裝 exe；macOS：原生），任何用途都能不靠 Docker 原生執行 |
+| 支援平台 | Windows、Linux（全部元件皆可原生執行，不依賴 Docker）；macOS 規劃於 M14；NAS（任何品牌，經 SMB）規劃於 M11 |
 | 建立日期 | 2026-10-04 |
 | 版控 | git，託管於 GitHub |
 | 授權 | [Apache-2.0](LICENSE) |
@@ -141,7 +141,9 @@ uv run fileatlas user passwd alice                # 重設密碼（會登出所�
 
 worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選用）排程全量掃描（重讀所有檔案內容，抓出 mtime 沒變的內容變更；手動執行用 `fileatlas scan <target> --full`），並處理 `trigger_scan` 排入的掃描與已核准的 Plan。agent 可用 `trigger_scan(full=true)` 請求全量，但只是排程：worker 依各 target 的 `full_policy`（`min_interval_hours`、`window`）決定立即執行、延後到允許時段，或改做增量。同一個資料庫只能有一個 worker：第二個 worker 啟動時會被拒絕（以資料庫中的租約判斷；前一個 worker 異常結束時，約 2 分鐘後才能接手）。
 
-**Docker（選用）**：見 `deploy/`（`Dockerfile`、`docker-compose.yml`、`fileatlas.docker.yaml`）。被管理目錄預設唯讀掛載，只有使用 organize / full 時才把 worker 的掛載改為可寫。已在 Linux（Docker 29）實測：映像建置、compose 啟動、migrate、worker 從佇列接手 `trigger_scan`、REST / masked / metrics。在容器中匯出腳本時，用 `--root` 換成主機上的實際路徑，例如 `fileatlas plan export 1 --format sh --root /srv/nas/photos`（Windows 主機用 `--format ps1 --root D:\photos`）；不加 `--root` 的話，腳本使用容器內路徑（如 `/targets/photos`）。
+**部署 profile 與讀寫分離**（M10）：設定檔頂層的 `profile`（`nas`／`linux-docker`／`macos`／`windows-portable`）提供預設值；target 的 `exec_root` 讓 Executor 走另一個可寫掛載；回收桶、快照、`@eaDir`、`._*`、`Thumbs.db`、`~$*` 等預設排除（`builtin_exclude: false` 可關閉）；大小寫未設定時於掃描時實測。`fileatlas targets list` 會列出生效值與來源。SQLite 資料庫不能放在網路磁碟上（會拒絕啟動）。
+
+**Docker（選用）**：見 `deploy/`（`Dockerfile`、`docker-compose.yml`、`fileatlas.docker.yaml`）。Docker 映像不另外發行，請用 `deploy/Dockerfile` 自行建置（amd64／arm64 主機皆可）。被管理目錄一律唯讀掛載給掃描使用；使用 organize / full 時，另外加上同一個資料夾的可寫掛載並在 target 設定 `exec_root`，Executor 只會經由它寫入（D33）。可用 `PUID`／`PGID` 指定容器以哪個主機使用者的身分執行。已在 Linux（Docker 29）實測：映像建置、compose 啟動、migrate、worker 從佇列接手 `trigger_scan`、REST / masked / metrics。在容器中匯出腳本時，用 `--root` 換成主機上的實際路徑，例如 `fileatlas plan export 1 --format sh --root /srv/nas/photos`（Windows 主機用 `--format ps1 --root D:\photos`）；不加 `--root` 的話，腳本使用容器內路徑（如 `/targets/photos`）。
 
 ## 開發約定
 
@@ -153,10 +155,9 @@ worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選�
 
 ## 現況與下一步
 
-**目前階段**：M8 之後的補強完成，等待檢查；M6b、M6c 最後再做（M6 規劃見 `docs/architecture.md` §9，M7／M8 見 §10）
+**目前階段**：M8 之後的補強完成；M10 完成，等待檢查；M9（網頁前端改用 Vue 3）與 M11～M14 規劃中；M6b、M6c 暫緩（M6 規劃見 `docs/architecture.md` §9，M7／M8 見 §10，M9 見 §11，M10～M14 見 §12）
 
 - [x] 架構設計定案（見 `docs/architecture.md`；DB 採 SQLite 預設 + PostgreSQL 進階）
-- [ ] macOS 支援（roadmap）
 - [x] M1：專案骨架、設定檔、DB schema、基本 metadata 掃描與增量判斷、安全閥
 - [x] M2：Extractor plugin 架構與 MVP 特徵、變更歷史、移動偵測
 - [x] M3：REST API 與 MCP server、Masking（masked 顯示）、分頁與結果摘要化、audit log
@@ -166,8 +167,14 @@ worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選�
 - [x] M7：安全強化（目的地取代、中斷復原、移除門檻、hash 驗證、purge 加強、操作紀錄與人工稽核、單步 undo）
 - [x] M8：唯讀網頁瀏覽介面（帳密登入，`fileatlas user add` 建帳號，`serve` 的 `/ui`）
 - [x] M8 之後的補強：變更歷史保留（D10）、JSON 日誌、不覆寫的原子 rename、單一 worker 租約、搬移的檔案不重讀、PostgreSQL LISTEN/NOTIFY 立即喚醒、POSIX 超長路徑、舊版 Office（OLE）測試
-- [ ] M6b：LLM 摘要與標籤——最後再做
-- [ ] M6c：Embedding 語意搜尋——最後再做
+- [ ] M9：網頁前端改用 Vue 3 + Vite + TypeScript（功能不變，安裝與執行不需要 Node）——規劃中
+- [x] M10：部署共通基礎（exec_root 讀寫分離、部署 profile、內建排除、大小寫實測、SQLite 不得放在網路磁碟、CI 加入 macOS）
+- [ ] M11：NAS 管理（Docker＋SMB，任何品牌）——規劃中
+- [ ] M12：共享儲存上的 Executor 安全——規劃中
+- [ ] M13：Windows 免安裝 exe——規劃中
+- [ ] M14：macOS 原生——規劃中
+- [ ] M6b：LLM 摘要與標籤——暫緩
+- [ ] M6c：Embedding 語意搜尋——暫緩
 
 ## 相關文件
 
