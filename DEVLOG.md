@@ -353,3 +353,27 @@
 
 ### 待辦事項（TODO）
 - `uvx ruff`（0.17.2）對既有程式碼報 2 項：`_cli` 的 PLW1510、`_console` 的 RUF100，非本次新增，待確認專案鎖定的 ruff 版本是否也會報
+
+## 2026-10-25
+
+### 修改內容（Changes）
+- 建立分支 `claude/m9-vue-ui`，commit `5c30eb1`（M9 Vue 介面＋補齊欄位＋E2E），推到 origin（新分支）
+
+### 問題與解法（Problems & Solutions）
+- safe-push 機密掃描的 ❌ 為誤報（文件中的「設計 token」、「改密碼」規則文字），逐行核對後確認無機密
+
+### 待辦事項（TODO）
+- 開 PR；`.github/workflows/ci.yml` 的 `web`／`e2e` job 仍待加入
+- 本筆 DEVLOG 尚未 commit
+
+## 2026-10-28
+
+### 修改內容（Changes）
+- `README.md`：依 project-init 的 readme-style 重寫成 GitHub 風格（badge、架構圖、特色、Mermaid 流程、精簡快速開始、Roadmap、文件表）
+- 新增 `docs/usage.md`：承接原 README 的完整指令、MCP 接入、Plan／隔離區／排程／網頁帳號／Docker／profile／開發與 CI 說明（內容搬移，未刪減）
+
+### 問題與解法（Problems & Solutions）
+- 原 README 過長且混入 agent 用的開發約定 → 詳細用法移到 `docs/usage.md`，開發約定留在 `CLAUDE.md`
+
+### 待辦事項（TODO）
+- 無
