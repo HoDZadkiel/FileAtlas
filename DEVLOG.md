@@ -377,3 +377,19 @@
 
 ### 待辦事項（TODO）
 - 無
+
+## 2026-12-12
+
+### 修改內容（Changes）
+- 審核專案進度：分支 `claude/m9-vue-ui`，M9 已 commit（`5c30eb1`），README 重寫與 `docs/usage.md` 已在遠端 `0ef2e77`
+- `.github/workflows/ci.yml`：依 `docs/architecture.md` §11.5 補上 `web` job（npm ci → lint → typecheck → Vitest → build → `git diff --exit-code` 比對 `src/fileatlas/ui/static`，含未追蹤檔）與 `e2e` job（Playwright＋Chromium；瀏覽器啟動失敗時測試會 skip，CI 把 skip 視為失敗）；更新檔頭說明
+- `docs/usage.md`：CI 平台描述補上 macOS（M10 已加入矩陣）
+
+### 問題與解法（Problems & Solutions）
+- 文件（README／usage.md、architecture.md M9「已實作」）宣稱 CI 有 web／e2e job，實際 `ci.yml` 沒有 → 補上 job 而非改文件，與設計一致
+- 核對 `docs/usage.md` 與舊 README：內容完整搬移；文件中的 CLI 指令、選項與 12 個 MCP tool 名稱皆與程式一致
+- 驗證：Python 全部測試（含 E2E）358 通過、0 失敗（排除已知的 cp950 PowerShell 測試，由 `claude/ps1-test-console-encoding` 處理）；新 CI job 尚未在 GitHub 上實跑
+
+### 待辦事項（TODO）
+- push 後確認 `web`、`e2e` job 在 GitHub Actions 通過
+- push 時遠端已有 `0ef2e77`（同內容的 README／usage.md），本機 commit 已 rebase 到其上

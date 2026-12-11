@@ -141,7 +141,7 @@ uv sync --python 3.12          # 要用 PostgreSQL 再加 --extra pg
 uv run pytest                  # PG 測試需設定 FILEATLAS_TEST_PG_URL，否則略過
 ```
 
-**CI**（`.github/workflows/ci.yml`）：每次 push 都在 Windows、Linux（Python 3.12、3.13）跑全部測試，Linux 另外連 PostgreSQL 16 跑一次；另有前端 `web` job（lint、型別檢查、Vitest、建置後比對產物）與瀏覽器 `e2e` job（Playwright＋Chromium）。
+**CI**（`.github/workflows/ci.yml`）：每次 push 都在 Windows、Linux、macOS（Python 3.12、3.13）跑全部測試，Linux 另外連 PostgreSQL 16 跑一次；另有前端 `web` job（lint、型別檢查、Vitest、建置後比對產物）與瀏覽器 `e2e` job（Playwright＋Chromium）。
 
 **網頁前端**（M9，D31）：原始碼在 `src/web/`（Vue 3＋Vite＋TypeScript），建置產物 commit 在 `src/fileatlas/ui/static/`，所以安裝、執行、wheel、Docker 都不需要 Node；只有修改前端時才需要 Node 22 LTS：
 
