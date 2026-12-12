@@ -1,4 +1,5 @@
-# 每次 push（任何分支）：Windows、Linux、macOS 原生跑全部測試（SQLite），Linux 另外連 PostgreSQL 16 跑一次。
+# 每次 push（任何分支）：Windows、Linux、macOS 原生跑全部測試（SQLite），Linux 另外連 PostgreSQL 16 跑一次；
+# 另有前端 web job（lint、型別檢查、Vitest、建置後比對產物）與瀏覽器 e2e job（Playwright＋Chromium）。
 # 私人 repo 沒有 fork PR，PR 上顯示的就是 head commit 的這組結果，所以不另外掛 pull_request 以免重複執行。
 name: CI
 
@@ -62,3 +63,46 @@ jobs:
         run: uv sync --locked --extra pg
       - name: Test (SQLite + PostgreSQL)
         run: uv run pytest -q
+
+  # 網頁前端（D31，architecture.md §11.5）：建置產物必須與原始碼一致
+  web:
+    name: web (lint, typecheck, Vitest, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: src/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: src/web/.nvmrc
+          cache: npm
+          cache-dependency-path: src/web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Build output matches committed static files
+        run: git diff --exit-code -- ../fileatlas/ui/static && test -z "$(git status --porcelain -- ../fileatlas/ui/static)"
+
+  e2e:
+    name: e2e (Playwright + Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Install
+        run: |
+          uv sync --locked
+          uv run playwright install --with-deps chromium
+      - name: E2E（瀏覽器無法啟動時測試會 skip，這裡把 skip 視為失敗）
+        shell: bash
+        run: |
+          uv run pytest -m e2e src/tests/e2e -q -rs | tee e2e.log
+          ! grep -q SKIPPED e2e.log

@@ -1,9 +1,11 @@
-"""M8 唯讀網頁介面（D30）：帳密登入、session、唯讀限制、masking、audit。"""
+"""M8／M9 唯讀網頁介面（D30、D31）：帳密登入、session、唯讀限制、masking、audit。"""
 
 from __future__ import annotations
 
 import json
+import re
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,6 +16,7 @@ from fileatlas.cli import app as cli_app
 from fileatlas.config import WebConfig
 from fileatlas.services import webauth
 from fileatlas.services.atlas import AtlasService
+from fileatlas.ui import app as ui_app
 from fileatlas.services.errors import BadRequest, Forbidden, Unauthorized
 from fileatlas.services.masking import Masker
 from fileatlas.store.models import WebSession, WebUser, utcnow
@@ -50,6 +53,17 @@ def token_of(c: TestClient) -> str:
 # ---- 靜態頁面與安全標頭 ----------------------------------------------------
 
 
+# 產物中允許出現的網址：SVG / MathML 命名空間與 Vue 錯誤訊息的說明連結（字串，不會被載入）
+ALLOWED_URLS = {
+    "http://www.w3.org/2000/svg", "http://www.w3.org/1999/xlink", "http://www.w3.org/1998/Math/MathML",
+    "https://vuejs.org/error-reference/",
+}
+
+
+def _asset_refs(html: str) -> list[str]:
+    return re.findall(r'(?:src|href)="\./(assets/[^"]+)"', html)
+
+
 def test_static_pages_are_served_with_security_headers(web):
     *_, client = web
     c = client()
@@ -59,10 +73,33 @@ def test_static_pages_are_served_with_security_headers(web):
     assert page.status_code == 200 and "FileAtlas" in page.text
     csp = page.headers["content-security-policy"]
     assert "default-src 'self'" in csp and "frame-ancestors 'none'" in csp
+    assert "unsafe-inline" not in csp and "unsafe-eval" not in csp
     assert page.headers["x-content-type-options"] == "nosniff"
-    for asset in ("app.js", "app.css"):
-        assert c.get(f"/ui/static/{asset}").status_code == 200
-    assert "http" not in c.get("/ui/static/app.js").text.replace("http://www.w3.org/2000/svg", "")  # 不載入外部資源
+    assert page.headers["cache-control"] == "no-store"
+
+
+def test_built_assets_are_served_and_cacheable(web):
+    """M9（D31）：index.html 引用的 assets 都存在、可長期快取，且沒有 inline script 與外部資源。"""
+    *_, client = web
+    c = client()
+    html = c.get("/ui/").text
+    refs = _asset_refs(html)
+    assert any(r.endswith(".js") for r in refs) and any(r.endswith(".css") for r in refs)
+    assert not re.search(r"<script(?![^>]*\bsrc=)[^>]*>", html)  # 沒有 inline script（CSP 不放寬）
+    assert "style=" not in html
+    for ref in refs:
+        r = c.get(f"/ui/{ref}")
+        assert r.status_code == 200, ref
+        assert r.headers["cache-control"] == "public, max-age=31536000, immutable"
+        assert r.headers["x-content-type-options"] == "nosniff"
+    assert c.get("/ui/assets/nope.js").headers["cache-control"] == "no-store"
+    # 所有產物（含延遲載入的 chunk）都不引用外部網址
+    static = Path(ui_app.__file__).parent / "static"
+    found = set()
+    for f in list((static / "assets").iterdir()) + [static / "index.html"]:
+        found |= set(re.findall(r"https?://[\w.-]+(?:/[\w./-]*)?", f.read_text(encoding="utf-8")))
+    assert found <= ALLOWED_URLS, found - ALLOWED_URLS
+    assert not (static / "app.js").exists() and not (static / "app.css").exists()  # M8 檔案已由建置產物取代
 
 
 def test_api_requires_login(web):

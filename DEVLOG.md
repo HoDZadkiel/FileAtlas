@@ -233,3 +233,222 @@
 - `examples/` 目錄不存在（README、CLAUDE.md、architecture §7 都列出；只有 `make_sample_tree.py` 會產生 `examples/sample-tree/`）
 - drawio 圖未檢查（這次修正不涉及圖的內容）
 - 本機仍無 FileAtlas venv，這次只改文件與註解，未跑測試（models.py 已做語法檢查）
+
+## 2026-10-23
+
+### 修改內容（Changes）
+- 重跑 PR HoDZadkiel/FileAtlas#13 的 CI（先前被手動取消），5 個 job 全過後以 merge commit 合併（`1437379`）
+- 本機 `main` 從 `7bd13dd` 以 `git reset --mixed` 移到 `origin/main`（`1437379`），未改動任何檔案
+
+### 問題與解法（Problems & Solutions）
+- 本機 main 指標落後 15 個 commit，但檔案已是最新（推測為 Nextcloud 從另一台機器同步檔案、`.git` 指標未跟上）→ 先確認本機沒有領先的 commit、未追蹤檔都已在 origin/main、被追蹤的檔案沒有差異，才移動指標
+- reset 後 3 個 SVG 顯示 M，但經換行轉換後 hash 與索引一致（autocrlf 假性修改）→ `git add` 刷新 stat，沒有任何暫存變更
+- 10-21 的 stash `local-before-sync-2026-10-21` 已不存在，`git stash drop` 待辦不需再做；venv `~/.venvs/fileatlas` 已存在
+
+### 待辦事項（TODO）
+- 已完成：分支 `claude/upbeat-wright-5szj5f` rebase 並開 PR（見下方）
+- 這筆 DEVLOG 紀錄尚未 commit
+
+### 修改內容（Changes）— M10 rebase 與 PR
+- `claude/upbeat-wright-5szj5f` 的 4 個 commit（M9 規劃、D32～D36 路線圖、M10 實作、macOS 大小寫改名修正）rebase 到 main `1437379`，推到新分支 `claude/m10-deploy-groundwork`，開 PR HoDZadkiel/FileAtlas#14（原分支未動，未 force push）
+- migration `0010_case_source.py` 與 main 的 `0010_worker_lease.py` 撞號 → 改為 `0012_case_source.py`（`down_revision = "0011"`）
+- 衝突處理：README 目前階段／里程碑合併兩邊；architecture.md 的 D8／D10／D11 用 main、D9 用分支，D29 與 CLI 清單保留 `history prune`；architecture.svg 用 main 版再套分支的兩處文字；fsops.py 合併 import
+
+### 問題與解法（Problems & Solutions）
+- 在 Nextcloud 外的 git worktree（scratchpad）做 rebase，避免大量檔案改動同步到 Nextcloud、也不動工作目錄未 commit 的 DEVLOG
+- 既有 venv 是 editable 安裝、指向 Nextcloud 的原始碼 → 另建 `~/.venvs/fileatlas-m10` 給 worktree 跑測試
+- worktree 以 `-b` 建立時上游預設為 upbeat-wright → 推送時明確 `--set-upstream origin claude/m10-deploy-groundwork`
+- 本機測試 351 通過、1 失敗：`test_powershell_script_stops_when_source_changed` 在 main 上同樣失敗，原因是本機 PowerShell 以 cp950 輸出、測試以 UTF-8 解碼（腳本行為正確），與 M10 無關
+- safe-push 的 ❌ 是誤報：§12.8 程式碼簽章成本表的「OV 憑證」
+
+### 待辦事項（TODO）
+- 使用者檢查 M10（PR HoDZadkiel/FileAtlas#14），CI 結果待確認（含新加的 macOS）
+- 合併後決定是否刪除舊分支 `claude/upbeat-wright-5szj5f`、移除 scratchpad 的 worktree 與 `~/.venvs/fileatlas-m10`
+- 本機 PowerShell 測試的編碼問題（cp950 環境下失敗）可另外修正
+
+## 2026-10-24
+
+### 修改內容（Changes）
+- PR HoDZadkiel/FileAtlas#14（M10 部署共通基礎）CI 7 個 job 全過，以 merge commit 合併（`b9e5e6b`）
+- 本機 `main` 以 `git pull --ff-only` 更新到 `b9e5e6b`
+- 建立 Claude Docs 文件「FileAtlas 網頁介面 UI/UX 設計交接」（https://claude.ai/artifact/WZAdYzrC8K4rSFnG1AQkiD）：產品與使用者、硬性限制、頁面地圖、逐頁規格、狀態詞彙、技術條件、參考資料與待確認問題；內容取自 M8 `src/fileatlas/ui/` 與 architecture.md §10.2、§11
+
+### 問題與解法（Problems & Solutions）
+- 合併前確認 PR 未改動 `DEVLOG.md`，本機未 commit 的 DEVLOG 不會擋住 fast-forward
+
+### 待辦事項（TODO）
+- 已完成：刪除分支 `claude/upbeat-wright-5szj5f`（僅遠端存在）與 `claude/m10-deploy-groundwork`（本機與遠端），移除 scratchpad 的 m10 worktree 與 `~/.venvs/fileatlas-m10`；刪除前以 range-diff 確認 upbeat-wright 的 4 個 commit 都已以 rebase 版本併入 main
+- 本機資料庫需執行 migration 升到 `0012`
+- 10-23 與本日的 DEVLOG 紀錄尚未 commit
+- 交接文件中的使用者分類與使用頻率是推測，待確認；目前沒有任何 UI 設計稿
+
+### 修改內容（Changes）— M9 網頁前端改用 Vue 3（D31）
+- 依交接文件「FileAtlas 網頁介面 UI/UX 設計交接」與 architecture.md §11 實作 M9；功能與 M8 相同、`/ui/api/*` 不變
+- 新增 `src/web/`：Vue 3.5＋vue-router 5（hash 模式，沿用 M8 網址）＋Vite 8＋TypeScript 5.9；ESLint（`vue/no-v-html`、禁止 innerHTML／eval／new Function）、vue-tsc、Vitest；`package-lock.json` 精確鎖定、`.nvmrc` = 22
+- 介面重新設計：側邊欄（品牌、target 切換卡含檔案數／容量／最近掃描、選單、唯讀說明）＋頂列（頁名、masked 標示、唯讀、使用者、登出）；手機寬度為抽屜選單、表格轉卡片列；淺色／深色 token；骨架載入、空狀態、可重試的錯誤狀態
+- 各頁：瀏覽（KPI＋占比長條）、檔案詳情（敏感檔／雲端佔位檔／待重新檢查標記、hash 部分標示、特徵分組）、搜尋（主搜尋列＋可展開條件、大小可選單位、masked 停用欄位與排序）、重複檔（總群組與可省空間、完整／部分比對標示）、變更歷史（期間、各類型統計）、統計與掃描（KPI、副檔名長條、最大檔案、掃描紀錄與錯誤）、Plan 列表與內容（依狀態列出可複製的 CLI 指令、remove 警示）
+- 狀態詞彙集中在 `utils/labels.ts`，補上 M8 未翻譯的掃描狀態（排隊中、延後、可疑、略過…）與觸發來源
+- `src/fileatlas/ui/app.py`：`/ui/assets` 以 StaticFiles 子類別提供，成功回應 `Cache-Control: public, max-age=31536000, immutable`；移除 `/ui/static` 與 M8 的 `app.js`／`app.css`；建置產物（`static/index.html`、`static/assets/*`）commit
+- 測試：`test_web_ui.py` 改為檢查 assets、快取標頭、無 inline script、產物無外部網址；新增 Vitest 15 項；新增 `tests/e2e/test_ui_e2e.py`（Playwright，marker `e2e`，沒有瀏覽器時略過）4 項
+- `pyproject.toml`：dev 群組加 `playwright`、marker `e2e`；`uv.lock` 更新（playwright、greenlet、pyee）
+- CI：新增 `web` job（lint → typecheck → test → build → 比對產物）與 `e2e` job（安裝 Chromium 後跑 tests/e2e）
+- `.gitignore` 加 `node_modules/`、`src/web/dist/`；新增 `.gitattributes`（產物 linguist-generated、LF）；`deploy/Dockerfile.dockerignore` 排除 `src/web` 與 `node_modules`
+- 文件：README（開發約定、前端開發流程、現況）、CLAUDE.md（技術棧、禁止事項）、architecture.md（M9 已實作、§11.8 實作紀錄）、architecture.html 同步；drawio／SVG 已標示「M9 改 Vue 3」，結構未變不需重繪
+
+### 問題與解法（Problems & Solutions）
+- node_modules 不能進 Nextcloud → 依使用者決定在雲端工作區安裝依賴與建置，只把原始碼與產物寫回專案資料夾
+- 本機（Linux VM）看到的 git 狀態有大量 CRLF 假性修改、且 VM 內無 GitHub 憑證 → 這次不在 VM 內 commit／push，交給使用者在 Windows 上建立分支與 PR
+- 在掛載的子 app 裡用 middleware 判斷 `/assets/` 路徑失敗（內層 mount 會改寫共用的 scope.root_path）→ 改用 StaticFiles 子類別設定快取標頭
+- Vite 的 dev server 若用 `base: './'`，API 會打到 `/api` 而非 `/ui/api` → dev 時 base 改為 `/ui/`，建置仍為相對路徑
+- E2E 一開始在資料載入前就檢查 DOM（可能誤判 masked 沒有外洩）→ 等骨架畫面消失再檢查，並要求頁面上確實出現假名
+- 未登入時探測 `/ui/api/me` 的 401 會被瀏覽器記為 console error → E2E 只排除這一筆
+- 驗證：Python 全部測試通過（SQLite）；web lint／typecheck／Vitest 通過；E2E 4 項通過；以 Playwright 截圖檢查淺色／深色、1440／390 寬度、clear／masked／無 target 帳號
+
+### 待辦事項（TODO）
+- `.github/workflows/ci.yml` 是受保護檔案，遠端工具無法寫入：新的 `web`／`e2e` job 由使用者手動覆蓋（檔案已附在對話中）
+- 使用者檢查 M9：在 Windows 建分支（例如 `claude/m9-vue-ui`）commit 並開 PR，確認 CI 的 `web` 與 `e2e` job（第一次執行）
+- 手動驗收：Windows、Linux 以 `uv run fileatlas serve` 原生執行（不裝 Node）開 `/ui`
+- Nextcloud 用戶端的「忽略的檔案」加入 `node_modules`（之後在本機改前端時才需要）
+- 交接文件的待確認問題仍未決定：使用者分類與頻率、正式 logo 與主色、容量 treemap（屬新功能，列入之後的里程碑）
+- PostgreSQL 版的 web 測試這次沒有在本機跑（CI 會跑）
+
+### 修改內容（Changes）— 網頁介面設計準則
+- 新增 `docs/ui-guidelines.md`：優先順序、硬性限制（對應 CLAUDE.md 禁止事項與 D30／D31）、版型、設計 token（色彩、7 種語意色調、字級、間距、圓角、陰影、斷點）、元件用法、狀態詞彙、文案與格式、masked、深色／響應式、無障礙、新增畫面檢查清單、準則的修改流程
+- `CLAUDE.md` 禁止事項加入「修改網頁介面前必讀 `docs/ui-guidelines.md`」；README 前端開發段落、architecture.md §11.8 加上連結
+
+### 問題與解法（Problems & Solutions）
+- 寫準則時實測對比：色調文字 5.4～10.5:1、`--muted` 4.6:1 以上皆符合 AA；`--faint` 只有 2.6:1（淺）／3.8:1（深）→ 準則規定只用於圖示與可省略資訊，並列出目前違反的位置
+
+### 待辦事項（TODO）
+- 修正 `--faint` 承載文字的地方（重複檔修改時間、「已顯示全部」、target 卡相對時間與根目錄），或調深 `--faint`；改完要重新建置產物
+- 正式 logo 與主色定案後回填 `docs/ui-guidelines.md` §5.1
+
+
+### 修改內容（Changes）— 補齊新 UI 未顯示的欄位
+- 盤點：`/ui/api` 的 11 個唯讀端點（WEB_TOOLS）都已接到 Vue 介面；寫入功能（提出／核准 Plan、觸發掃描、purge）依 D30 不在網頁範圍
+- 補上後端已回傳、畫面未顯示的 4 個欄位：
+  - `StatsView.vue`：新增「超過 N 天未修改的最大檔案」卡（`stats.stale.largest`）；掃描列表顯示 `notes`（masked 時後端不回傳）與「待確認刪除 N」（`pending_deletions`）；最新一筆 run 為 suspicious 時顯示 `fileatlas runs show／approve／reject` 的 CommandBox
+  - `ChangesView.vue`：搬移紀錄顯示判定方式（`method`）
+  - `utils/labels.ts`：新增 `MOVE_METHOD`；`docs/ui-guidelines.md` §7 同步
+- 重新建置 `src/fileatlas/ui/static/`（index.html＋assets）
+
+### 問題與解法（Problems & Solutions）
+- `~/.venvs/fileatlas` 的 editable 安裝指向 worktree `claude/ps1-test-console-encoding`，不能直接測 main → 另建 `~/.venvs/fileatlas-main`（`UV_PROJECT_ENVIRONMENT`），並安裝 Playwright Chromium
+- node_modules 不放 Nextcloud → 前端複製到 scratchpad 安裝、lint／typecheck／test／build，產物複製回專案，並以 diff 確認原始碼與產物一致
+- 狀態標籤放進 flex column 會被撐滿整欄 → 改為一般區塊排列
+- 驗證：Python 全部測試 356 通過、1 失敗（已知的 cp950 PowerShell 測試，與本次無關）；web lint／typecheck／Vitest 15 項通過；E2E 4 項通過；以 demo 資料（含 suspicious run、搬移、2019 年的舊檔）在 1440／390 × 淺色／深色截圖檢查，無水平捲動、無 page error
+
+### 待辦事項（TODO）
+- 已完成：E2E 補上 suspicious run 指令區塊與久未修改卡片（見下方）
+- 這次的變更與 M9 的未 commit 內容一起，尚未 commit
+
+### 修改內容（Changes）— E2E 補測
+- `tests/e2e/test_ui_e2e.py`：fixture 加第二個 target `t2`（一個 mtime 為 2000-01-01 的檔案；第二次掃描刪除 8 / 10 項，觸發安全閥成為 suspicious run）；新增 `Session.use_target()`
+- 新增 `test_suspicious_run_guides_to_cli_and_stale_files_are_listed`：沒有 suspicious run 的 target 不出現指令區塊；`t2` 的 show／approve／reject 指令指向同一筆 run、刪除數正確、只有允許的按鈕；久未修改卡片只列舊檔
+- 新增 `test_masked_stale_and_suspicious_cards_use_pseudonyms`：masked 帳號在久未修改卡片只看到假名
+
+### 問題與解法（Problems & Solutions）
+- 為不影響既有測試（預設 target、`file?id=3`、Plan 來源路徑），suspicious 與舊檔資料放在獨立的 `t2`
+- 驗證：E2E 6 項通過；`_cli` 在 cp950 環境的 UnicodeDecodeError 警告是既有問題
+
+### 待辦事項（TODO）
+- `uvx ruff`（0.17.2）對既有程式碼報 2 項：`_cli` 的 PLW1510、`_console` 的 RUF100，非本次新增，待確認專案鎖定的 ruff 版本是否也會報
+
+## 2026-10-25
+
+### 修改內容（Changes）
+- 建立分支 `claude/m9-vue-ui`，commit `5c30eb1`（M9 Vue 介面＋補齊欄位＋E2E），推到 origin（新分支）
+
+### 問題與解法（Problems & Solutions）
+- safe-push 機密掃描的 ❌ 為誤報（文件中的「設計 token」、「改密碼」規則文字），逐行核對後確認無機密
+
+### 待辦事項（TODO）
+- 開 PR；`.github/workflows/ci.yml` 的 `web`／`e2e` job 仍待加入
+- 本筆 DEVLOG 尚未 commit
+
+## 2026-10-28
+
+### 修改內容（Changes）
+- `README.md`：依 project-init 的 readme-style 重寫成 GitHub 風格（badge、架構圖、特色、Mermaid 流程、精簡快速開始、Roadmap、文件表）
+- 新增 `docs/usage.md`：承接原 README 的完整指令、MCP 接入、Plan／隔離區／排程／網頁帳號／Docker／profile／開發與 CI 說明（內容搬移，未刪減）
+
+### 問題與解法（Problems & Solutions）
+- 原 README 過長且混入 agent 用的開發約定 → 詳細用法移到 `docs/usage.md`，開發約定留在 `CLAUDE.md`
+
+### 待辦事項（TODO）
+- 無
+
+## 2026-12-12
+
+### 修改內容（Changes）
+- 審核專案進度：分支 `claude/m9-vue-ui`，M9 已 commit（`5c30eb1`），README 重寫與 `docs/usage.md` 已在遠端 `0ef2e77`
+- `.github/workflows/ci.yml`：依 `docs/architecture.md` §11.5 補上 `web` job（npm ci → lint → typecheck → Vitest → build → `git diff --exit-code` 比對 `src/fileatlas/ui/static`，含未追蹤檔）與 `e2e` job（Playwright＋Chromium；瀏覽器啟動失敗時測試會 skip，CI 把 skip 視為失敗）；更新檔頭說明
+- `docs/usage.md`：CI 平台描述補上 macOS（M10 已加入矩陣）
+
+### 問題與解法（Problems & Solutions）
+- 文件（README／usage.md、architecture.md M9「已實作」）宣稱 CI 有 web／e2e job，實際 `ci.yml` 沒有 → 補上 job 而非改文件，與設計一致
+- 核對 `docs/usage.md` 與舊 README：內容完整搬移；文件中的 CLI 指令、選項與 12 個 MCP tool 名稱皆與程式一致
+- 驗證：Python 全部測試（含 E2E）358 通過、0 失敗（排除已知的 cp950 PowerShell 測試，由 `claude/ps1-test-console-encoding` 處理）；新 CI job 尚未在 GitHub 上實跑
+
+### 待辦事項（TODO）
+- push 後確認 `web`、`e2e` job 在 GitHub Actions 通過
+- push 時遠端已有 `0ef2e77`（同內容的 README／usage.md），本機 commit 已 rebase 到其上
+
+### 修改內容（Changes）— 待辦清單
+- 新增 `todo.md`（給 agent）：從 DEVLOG 各筆待辦挑出仍未完成者，加上 architecture.md §8 的 M11～M14、M6b／M6c 與長期 Roadmap，依分類整理並標來源
+- 新增 `scripts/todo_to_html.py`：只用標準庫，把 todo.md 轉成單檔 `todo.html`（給人看；進度條、分類計數、深色模式、CSP 不載入外部資源）；分類內出現無法辨識的行會報錯，不會默默略過
+- 新增 `tests/unit/test_todo_to_html.py`（6 項）：進度只算勾選框、來源拆出、HTML／javascript: 連結注入被擋、無外部資源、未知語法報錯、實際 todo.md 可轉換
+- 產生 `todo.html`
+
+### 問題與解法（Problems & Solutions）
+- push 時遠端已有 `0ef2e77`（README／usage.md 同內容）→ rebase 後只推 CI 與 DEVLOG（`e9afb57`），未 force push
+- 驗證：新測試 6 項通過、ruff 通過；瀏覽器開 todo.html 確認排版
+
+### 待辦事項（TODO）
+- todo.md、todo.html、轉換工具與測試尚未 commit
+- 改 todo.md 後要重跑 `uv run python scripts/todo_to_html.py`
+
+### 修改內容（Changes）— CI 失敗修正
+- `tests/unit/test_extractors.py`：「判斷不出內容」的兩個 MIME 測試改用固定位元組 `UNRECOGNISED = bytes(range(1, 65))`，不再用 `os.urandom(64)`；commit `042d2d8` 已推送
+
+### 問題與解法（Problems & Solutions）
+- PR #16 的 CI（`e9afb57`）只有 `test (ubuntu-latest, py3.12, SQLite)` 失敗；新加的 `web`、`e2e` job 第一次執行就通過
+- 原因：隨機 64 位元組約 0.5% 會被 puremagic 低信心比中（開頭 `{` → `application/json` 信心 0.1），而 `mime.py` 在沒有副檔名時刻意接受低信心結果 → 測試不穩定，程式行為符合設計，所以只改測試
+- 既有問題未處理：`uvx ruff` 對 `test_extractors.py` 報未使用的 `io`、`HashExtractor` 與 SIM117（原本就有，CI 不跑 ruff）
+
+### 待辦事項（TODO）
+- 確認 `042d2d8` 的 CI 全部通過
+- todo 相關檔案與本筆 DEVLOG 仍未 commit
+
+### 修改內容（Changes）— 依 project-init 整理專案結構
+- `tests/` → `src/tests/`、`scripts/` → `src/scripts/`（git mv，保留歷史），對齊 project-init `software` 類型「測試與開發腳本在 src/」
+- `pyproject.toml`：`testpaths = ["src/tests"]`、`pythonpath = ["src"]`（測試的 `from tests.…` 匯入不用改）
+- 路徑修正：`test_config.py`、`test_todo_to_html.py` 的 `parents[3]`；`todo_to_html.py` 的 ROOT；`make_sample_tree.py` 預設輸出改為 `src/examples/sample-tree`
+- `.github/workflows/ci.yml`：e2e 路徑改為 `src/tests/e2e`
+- `.gitignore`：`src/examples/sample-tree/`、新增 `src/sandbox/`；`deploy/Dockerfile.dockerignore`：排除 `src/tests`、`src/scripts`、`src/examples`、`src/sandbox`（Dockerfile 會 `COPY src`）
+- 新增 `src/sandbox/`（不入版控）、`.github/FUNDING.yml`（`ko_fi: hodzadkiel`）
+- 文件：CLAUDE.md 資料夾樹改寫並註明 `config/`、`migrations/`、`deploy/` 為本專案額外頂層目錄；README、`docs/usage.md`、`docs/architecture.md`（§7、測試路徑、`bench_scan.py`）、`docs/ui-guidelines.md`、todo.md 的路徑同步；todo.md 勾選 `examples/` 與 CI 首次執行兩項，重新產生 todo.html
+
+### 問題與解法（Problems & Solutions）
+- `examples/`：使用者選擇不建空目錄，改在文件說明它是範例資料產生器的輸出位置（`src/examples/`）
+- 驗證：`uv build --wheel` 的 wheel 不含 tests／scripts，含 migrations 與 ui/static；DEVLOG 舊條目中的舊路徑保持原樣（只追加）
+
+### 待辦事項（TODO）
+- Docker 映像未在本機實際建置驗證 `.dockerignore`（本機無 Docker）
+- 結構整理尚未 commit
+
+### 修改內容（Changes）— 試玩環境與 M15 設計
+- 新增 `src/scripts/playground.py`：在 `src/sandbox/playground/`（不入版控）建立假資料、設定檔（target `sample`，max_mode full）、SQLite、兩把測試 API key（clear＋full＋可觸發掃描、masked＋observe）、網頁帳號 `demo`（隨機密碼）、`mcp.json`，憑證寫入 `credentials.env`；`--serve` 啟動服務、`--reset` 重建
+- `docs/architecture.md`：新增 D37～D43（臨時模式、權限細分、目錄白名單、agent 紀錄、`.fileatlasdelete`、永久移除、本機設定 App）、里程碑 M15（M15a 核心／M15b App）與 §13；`architecture.html` 里程碑表與 M15 重點同步
+- `CLAUDE.md`：決策範圍改為 D1~D43；remove 禁止事項註明 M15 將依 D42 放寬、實作前照舊
+- README（Roadmap 加 M15、試玩環境）、`docs/usage.md`（試玩環境）、todo.md（M15a／M15b 與待確認事項），重新產生 todo.html
+
+### 問題與解法（Problems & Solutions）
+- 使用者決定：設定介面做成本機設定 App（`/ui` 維持唯讀）、永久移除允許但每份 Plan 人工核准、`.fileatlasdelete/<plan_id>/<原路徑>`、測試目錄做成一鍵試玩環境
+- `fileatlas.cli` 沒有 `__main__`，`python -m fileatlas.cli` 會靜默不執行 → 改用 `-c "from fileatlas.cli import app; app()"`（同 E2E）
+- 實測：playground 從零建立成功；以測試埠啟動 serve，無 key 回 401、clear key 看到 65 個檔案與重複檔、masked key 只看到假名；測試完已停止該行程
+- drawio 圖描述目前實作，D41 尚未實作，暫不更新（M15 實作時同步）
+
+### 待辦事項（TODO）
+- 使用者確認 M15 設計（§13.4：里程碑順序、改名權限範圍、App 技術選型）後才實作；M9（PR #16）仍待合併
+- 本批變更尚未 commit

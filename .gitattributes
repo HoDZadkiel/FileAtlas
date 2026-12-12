@@ -1,0 +1,4 @@
+# M9（D31）：前端建置產物 commit 在這裡；固定 LF，CI 比對產物時不受 autocrlf 影響
+src/fileatlas/ui/static/** linguist-generated=true text eol=lf
+src/fileatlas/ui/static/**/*.svg linguist-generated=true text eol=lf
+src/web/package-lock.json linguist-generated=true text eol=lf

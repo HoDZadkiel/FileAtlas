@@ -28,7 +28,7 @@ def test_yaml_is_loaded_and_env_overrides_it(tmp_path, monkeypatch):
 def test_example_config_is_valid():
     from pathlib import Path
 
-    example = Path(__file__).resolve().parents[2] / "config" / "fileatlas.example.yaml"
+    example = Path(__file__).resolve().parents[3] / "config" / "fileatlas.example.yaml"
     s = load_settings(example)
     assert {t.name for t in s.targets} == {"nas-photos", "projects"}
     assert s.target("projects").min_display == "masked"

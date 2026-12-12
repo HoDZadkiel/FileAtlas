@@ -3,7 +3,7 @@
 > 本檔是 FileAtlas 架構的**正式依據**，供 agent 實作時讀取。人看的版本是 `docs/architecture.html`（內容相同，另附圖）。
 > 圖檔：`docs/architecture.drawio`（四頁：系統架構 / 掃描流程 / 查詢流程 / 變更計畫流程），匯出於 `docs/images/*.svg`。
 > 套件選型與理由：`docs/package-research.html`。
-> 最後更新：2026-10-21。修改架構時，md、html、drawio 三者必須同步。
+> 最後更新：2026-10-24。修改架構時，md、html、drawio 三者必須同步。
 
 ## 1. 核心原則（不可違反）
 
@@ -56,6 +56,13 @@
 | D34 | 部署 profile | 設定新增頂層 `profile`：`nas`、`linux-docker`、`macos`、`windows-portable`。未設定時：攜帶模式 → `windows-portable`；macOS → `macos`；其他不套用 profile。profile 只提供預設值，設定明確寫出時以設定為準：`nas` 大小寫一律不分（NAS 使用者經由 SMB 存取）、`extract_workers` 預設 2；其餘 profile 目前沒有額外預設值（M11 起 `nas` 加上網路檔案系統的預設）。**大小寫**的生效值依序為：target 設定 > profile > 掃描時唯讀實測（把子項名稱的 ASCII 大小寫反轉後 lstat）> 平台推定；生效值與來源存在 `scan_targets.case_sensitive`／`case_source`，重新同步 YAML 時保留實測值。**內建排除**（`builtin_exclude`，預設開啟，所有 profile 相同）：回收桶、快照目錄、NAS 縮圖與中繼資料、macOS／Windows 暫存檔、Office 鎖定檔（清單見 `config.BUILTIN_EXCLUDE`），再加上 target 的 `exclude`。**攜帶模式**：打包後的執行檔旁有 `portable` 標記檔時，設定檔在執行檔旁、DB 與 `mask_secret` 在 `data/`，否則照 platformdirs |
 | D35 | 網路檔案系統 | 每次 run 偵測並記錄 target 的檔案系統類型（Linux 讀 mountinfo、macOS 用 statfs、Windows 判斷網路磁碟）。是網路檔案系統（cifs／smb）時：錯誤分類新增 `network`，網路錯誤連續超過門檻就中止 run 且不做刪除；單一目錄列舉逾時視為網路錯誤；`needs_recheck` 的時間窗口加上可設定的 `clock_skew_seconds`；擷取可設定讀取節流（MiB/s）；Windows 上不逐檔 lstat 取 inode（`inode_stable: false` 時）。**DB（SQLite）放在網路檔案系統上就拒絕啟動**。SMB 帳密不由 FileAtlas 管理：Docker 走 `.env` 帶入 CIFS volume 參數（`docker volume inspect` 看得到，因此必須使用權限受限的專用帳號），原生執行時交給作業系統的掛載機制 |
 | D36 | 背景常駐與打包 | 新增 `fileatlas service install／uninstall／status`，讓原生執行的 `serve` 常駐：Windows 用工作排程器（登入時啟動，不需系統管理員）、macOS 用 launchd LaunchAgent、原生 Linux 用 systemd `--user`。Windows 與 macOS 用 PyInstaller **onedir** 打包（不用 onefile：啟動慢且容易被防毒誤判），Windows 為 zip 免安裝、macOS 為執行檔或 `.app`。**不做程式碼簽章與 Apple 公證**：文件說明如何手動放行（Windows SmartScreen「仍要執行」、macOS「系統設定 → 隱私權與安全性 → 強制打開」或移除 quarantine 屬性）。macOS 的「完整磁碟取用權限」等 TCC 授權綁定在程式身分上，未簽章或以 uv 安裝時，升級後可能需要重新授權 |
+| D37 | 執行模式：常駐／臨時（M15，規劃中） | `serve --run-mode resident`／`ephemeral`（設定 `run_mode`）。**常駐**＝現行行為，配合 D36 常駐。**臨時**：由本機設定 App（D43）或指令開啟，`ephemeral_idle_minutes`（預設 5）內沒有任何通過 API key 驗證的 REST／MCP 呼叫就自行結束；有掃描或 Executor 正在執行時不結束，等它完成再重新計時。臨時模式不跑 `cron` 排程（只處理 agent 觸發的掃描與已核准的 Plan）。stdio MCP 由 agent 啟動、隨 agent 結束，本來就是臨時的，同樣套用閒置逾時 |
+| D38 | 權限細分（M15，規劃中） | API key 的操作模式（D16）拆成可分別開關的權限：`rename`（mkdir、move、rename）、`remove`：`none`／`safe`（移入 `.fileatlasdelete`，D41）／`permanent`（真正刪除，D42）、顯示 `clear`／`masked`（D17 不變）。`observe`／`organize`／`full` 保留為預設組合（observe＝全關、organize＝rename、full＝rename＋remove safe）；既有 key 依原模式換算，行為不變。每項權限都不能超過 target 上限（`max_rename`、`max_remove`），observe 仍代表「只能提出建議」 |
+| D39 | 目錄白名單（M15，規劃中） | API key 可設定 `scope`：target 內允許的相對目錄清單（勾選的目錄含其底下全部）。白名單外的項目對該 key **完全不存在**：tree、搜尋、檔案資訊、重複檔、變更歷史、統計都只計算白名單內，查詢白名單外的 id 或路徑一律回 not_found（不回 forbidden，避免洩漏存在）；Plan 的來源或目的地在白名單外整份拒絕。重複檔只列白名單內的副本，數量也只算白名單內。未設定 `scope`＝整個 target（現行行為） |
+| D40 | Agent 行為紀錄（M15，規劃中） | 沿用 `audit_log`（SQLite 預設；用 PostgreSQL 時在 PG）。補齊：驗證失敗也記（無 key／錯 key，記來源介面，不記 key 明文）、Plan 的提出與 Executor 每一步連到提出的 key、臨時模式的啟動與閒置結束。`params` 依 key 的顯示模式記錄（masked key 的紀錄不含真實路徑）。新增 `fileatlas audit list`（依時間、key、tool、狀態篩選）與保留天數 `audit_days`（預設 365，0＝永久）；本機設定 App 提供檢視 |
+| D41 | 安全移除目錄 `.fileatlasdelete`（M15，規劃中；取代 D19 的目錄名） | 安全移除改為移到 `<root>/.fileatlasdelete/<plan_id>/<原相對路徑>`，目錄結構與原位置相同；有 `exec_root` 時建在 `exec_root` 下。保留天數、還原、purge 規則不變（D19、D28）。既有 `.fileatlas-quarantine` 的項目照舊記錄路徑、照舊可還原與 purge，不搬移；兩個目錄名都永遠排除在掃描之外 |
+| D42 | 永久移除（M15，規劃中；放寬 D19「刪除只有 purge」） | 使用者 2026-12-12 決定：允許 agent 提出真正刪除。條件全部成立才可執行：key 有 `remove: permanent`、target 設 `allow_permanent_remove: true`（預設 false）、**每份 Plan 一律人工 CLI 核准**（不受 `auto_approve_organize` 影響），核准時顯示「無法復原」並要求輸入 `DELETE <數量>`。Executor 刪除前依 D28 重算 hash，不符就停止；資料夾只能在底下沒有未列入 Plan 的檔案時刪除；敏感檔（D14）仍不可操作；`max_remove_per_plan` 照算；每一步寫入操作紀錄，undo 對這類步驟回報「不可還原」。observe 模式匯出的腳本仍只產生安全移除 |
+| D43 | 本機設定 App（M15b，規劃中） | 只在本機使用的設定介面，隨 M13／M14 的免安裝版提供（系統匣圖示＋設定視窗）：切換常駐／臨時與開關服務（D37）、建立與編輯 API key 的權限（D38）、以目錄樹勾選白名單（D39）、檢視 agent 紀錄（D40）。只綁 127.0.0.1、以啟動時產生的一次性 token 驗證，網頁 `/ui` 仍唯讀（D30），REST／MCP 不能呼叫它。**Plan 核准仍只在 CLI**。技術選型待定（候選：pywebview 包現有 Vue 前端＋本機管理端點） |
 
 ## 3. 分層與部件職責
 
@@ -75,7 +82,7 @@
 | REST API (FastAPI) | 把 HTTP 請求轉成 Service 呼叫；提供 `/healthz`、`/metrics` | 直接查 DB、含業務邏輯、提供核准端點 |
 | MCP stdio | 給本機 Claude Desktop / Code 使用；key 讀環境變數 `FILEATLAS_API_KEY` | 繞過 Auth |
 | MCP HTTP | 給遠端 agent 使用；key 以 `Authorization: Bearer` 傳入 | 同上 |
-| 唯讀網頁（M8；M9 改 Vue 3） | `/ui`：靜態頁面（M9 起為 Vue 3 建置產物，D31）＋`/ui/api/*`（帳密登入、session cookie），轉給 AtlasService（interface=`web`） | 寫入任何東西、提出／核准 Plan、回傳檔案內容、接受 API key |
+| 唯讀網頁（M8；M9 改 Vue 3） | `/ui`：靜態頁面（M9 起為 Vue 3 建置產物，D31；`/ui/assets/*` 檔名含 hash、長期快取）＋`/ui/api/*`（帳密登入、session cookie），轉給 AtlasService（interface=`web`） | 寫入任何東西、提出／核准 Plan、回傳檔案內容、接受 API key |
 | CLI (typer) | 使用者與管理指令：`serve`、`api`、`mcp`、`scan`、`runs`（list / show / approve / reject）、`plan`（list / show / approve / reject / export / execute / undo / recover）、`oplog`、`quarantine`（list / restore / purge）、`history prune`、`apikey`、`user`（網頁帳號）、`index rebuild`、`db migrate`、`targets`（sync / list） | 查詢指令同樣要走 Service 層 |
 
 ### 3.2 服務層
@@ -348,12 +355,13 @@ FileAtlas/
 │  ├─ store/             # db, models, search（FTS5／pg_trgm）, targets
 │  ├─ services/          # atlas（AtlasService 單一入口）, auth, masking, plans, plan_admin, shaping, webauth, factory, errors
 │  ├─ api/               # FastAPI
-│  ├─ ui/                # 唯讀網頁（M8）：app.py + static/（HTML／CSS／JS；M9 起為 Vite 建置產物）
+│  ├─ ui/                # 唯讀網頁（M8／M9）：app.py + static/（Vite 建置產物：index.html、assets/）
 │  └─ mcp/               # FastMCP
 ├─ migrations/           # Alembic
 ├─ config/               # fileatlas.example.yaml
 ├─ deploy/               # Dockerfile, docker-compose
-├─ tests/  docs/  scripts/  examples/
+├─ src/tests/  src/scripts/  src/examples/（產生的範例資料）  src/sandbox/（不入版控）
+├─ docs/
 ```
 
 §3 的部件是概念劃分，與模組的對應：QueryService／AdminService 的查詢與觸發掃描在 `services/atlas.py`，PlanService 在 `services/plans.py`，人工核准在 `services/plan_admin.py`，ResponseShaper 在 `services/shaping.py`，AuditService 在 `AtlasService.invoke` 內；Executor 的 Validator／Runner／Journal 都在 `executor/runner.py`。
@@ -372,15 +380,16 @@ FileAtlas/
 | M6c | Embedding 語意搜尋（sqlite-vec／pgvector）——**暫緩** |
 | M7 | 安全強化：目的地取代、中斷復原、移除門檻、hash 驗證、purge 加強、操作紀錄與人工稽核、單步 undo（D25～D29） |
 | M8 | 唯讀網頁瀏覽介面（D30）：帳密登入、瀏覽、搜尋、檔案詳情、重複檔、變更歷史、統計與掃描、Plan（唯讀） |
-| M9 | 網頁前端改用 Vue 3 + Vite + TypeScript（D31）：功能與 M8 相同、後端 API 不變；建置產物 commit、CI 檢查產物與原始碼一致、瀏覽器 E2E 測試 |
+| M9 | 網頁前端改用 Vue 3 + Vite + TypeScript（D31）：功能與 M8 相同、後端 API 不變；建置產物 commit、CI 檢查產物與原始碼一致、瀏覽器 E2E 測試——**已實作** |
 | M10 | 部署共通基礎（D33、D34）：`exec_root`、部署 profile、資料目錄與攜帶模式、預設排除、大小寫偵測、DB 位置檢查；CI 加入 macOS——**已實作** |
 | M11 | NAS 管理（D32、D35）：Docker CIFS compose 範本、網路檔案系統偵測與穩健性、Samba 整合測試、Dockerfile 在 amd64／arm64 主機自行建置的實測、NAS 帳號與權限指南、對外提供 MCP 的 HTTPS 文件 |
 | M12 | 共享儲存上的 Executor 安全：`min_idle_minutes`、兩個掛載的一致性檢查、隔離區可見性、斷線中止後的復原 |
 | M13 | Windows 免安裝 exe（D36）：PyInstaller onedir、攜帶模式、工作排程器常駐、CI 建置與冒煙測試 |
 | M14 | macOS 原生（D32、D36）：D7 實機驗證、TCC 權限指南、launchd 常駐、打包成執行檔或 `.app` |
+| M15 | Agent 權限與本機設定（D37～D43）——**規劃中，待使用者確認**。M15a：權限細分、目錄白名單、`.fileatlasdelete`、永久移除、agent 紀錄補齊與 `audit list`、臨時模式（CLI）。M15b：本機設定 App（依賴 M13／M14 打包） |
 | Roadmap | 內嵌 PG 啟動器（pixeltable-pgserver）、事件驅動掃描（watchdog）、Python SMB 用戶端（smbprotocol，不需掛載）、程式碼簽章與 Apple 公證、NAS 原生套件（Synology `.spk`、QNAP `.qpkg`） |
 
-每完成一個里程碑都要停下來讓使用者檢查（M6 的三個子階段各自算一個里程碑）。M7、M8 已實作；M9 規劃中（§11）；M10 已實作，M11～M14 規劃中（§12）；M6b、M6c 暫緩。
+每完成一個里程碑都要停下來讓使用者檢查（M6 的三個子階段各自算一個里程碑）。M7、M8 已實作；M9 已實作（§11）；M10 已實作，M11～M14 規劃中（§12）；M15 規劃中（§13）；M6b、M6c 暫緩。
 
 ## 9. M6 規劃
 
@@ -463,9 +472,9 @@ FileAtlas/
 - masked 帳號：所有回傳都是假名，不能依檔名／內文搜尋、不能依名稱／路徑排序，只看得到依副檔名產生的標籤。
 - 不提供任何寫入操作；隔離區與操作紀錄屬於管理功能，維持只在 CLI。
 - migration 0009：`web_users`、`web_sessions`。
-- 測試（`tests/integration/test_web_ui.py`，SQLite 與 PG 都跑）：靜態頁與安全標頭、未登入被拒、cookie 屬性、登入失敗訊息一致、暫停與解除、登出／閒置／逾時／改密碼／停用都會讓 session 失效、唯讀限制、憑證不能跨介面、target 限制、masked 不含真實名稱、Plan 可見範圍、CLI `user` 指令與 audit。
+- 測試（`src/tests/integration/test_web_ui.py`，SQLite 與 PG 都跑）：靜態頁與安全標頭、未登入被拒、cookie 屬性、登入失敗訊息一致、暫停與解除、登出／閒置／逾時／改密碼／停用都會讓 session 失效、唯讀限制、憑證不能跨介面、target 限制、masked 不含真實名稱、Plan 可見範圍、CLI `user` 指令與 audit。
 
-## 11. M9 規劃：網頁前端改用 Vue 3（規劃中）
+## 11. M9：網頁前端改用 Vue 3（已實作）
 
 設計決策見 D31。只換前端的實作方式：頁面、功能、`/ui/api/*`、登入與 session、masking、audit、唯讀限制都與 M8 相同，不新增任何功能。
 
@@ -513,9 +522,9 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 ### 11.5 CI 與測試
 
 - CI 新增 `web` job（ubuntu）：`npm ci` → `lint` → `typecheck` → `test` → `build` → `git diff --exit-code src/fileatlas/ui/static`（產物必須與原始碼一致）。Python 的 job 不需要 Node，維持不變。
-- `tests/integration/test_web_ui.py`：改為檢查 `index.html` 引用的 `assets/*` 都能取得、安全標頭與快取標頭正確、產物中沒有外部網址；其餘既有測試（登入、session、唯讀、masked、target 限制、audit）照舊。
+- `src/tests/integration/test_web_ui.py`：改為檢查 `index.html` 引用的 `assets/*` 都能取得、安全標頭與快取標頭正確、產物中沒有外部網址；其餘既有測試（登入、session、唯讀、masked、target 限制、audit）照舊。
 - Vitest：格式化工具（大小、時間）、API client（401 處理、POST 帶 `X-FileAtlas`）。
-- 瀏覽器 E2E（新增 `tests/e2e/`，Playwright＋Chromium，dev 相依，CI 在 Linux 執行；pytest marker `e2e`，未安裝瀏覽器時略過）：
+- 瀏覽器 E2E（新增 `src/tests/e2e/`，Playwright＋Chromium，dev 相依，CI 在 Linux 執行；pytest marker `e2e`，未安裝瀏覽器時略過）：
   - 登入、瀏覽、搜尋、檔案詳情、重複檔、變更歷史、統計、Plan 各頁可正常顯示
   - 整個操作過程沒有任何 CSP 違規與 console error
   - masked 帳號的 DOM 中不出現任何真實檔名或路徑
@@ -534,6 +543,19 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 - 不裝 Node 也能安裝、執行、打包 wheel 與建置 Docker 映像。
 - CSP 未放寬；E2E 無 CSP 違規；masked 檢查通過。
 - CI：Python（Windows、Linux、PG）與 `web` job 全部通過。
+
+### 11.8 實作紀錄（2026-10-24）
+
+- 版本：Node 22 LTS（`.nvmrc`、`engines.node >=22.12`）；vue 3.5、vue-router 5（hash 模式）、Vite 8、TypeScript 5.9（vue-tsc 3）、Vitest 5、ESLint 10＋eslint-plugin-vue，全部以 `package-lock.json` 精確鎖定。
+- `node_modules`：採 §11.1 的建議（`.gitignore` 排除；Nextcloud 用戶端需另外忽略），沒有改用 Yarn PnP。
+- 介面重新設計（功能不變）：左側選單＋頂列的版型保留；側邊欄內含 target 切換卡（檔案數、容量、最近一次掃描狀態），手機寬度改為抽屜選單、表格轉成卡片列。設計 token（色彩、字級、圓角、陰影）集中在 `src/web/src/styles/app.css`，淺色／深色依系統設定；只用系統字型。狀態一律「文字＋色調」並列，不只靠顏色區分。
+- 元件：`AppShell`、`TargetPicker`、`DataTable`（欄位＋scoped slot，手機轉卡片）、`Pager`（cursor 式「載入更多」）、`Breadcrumb`、`EntryLink`、`StatusChip`、`EmptyState`／`LoadingBlock`（骨架畫面）／`ErrorState`（可重試）、`CommandBox`（可複製的 CLI 指令，只用剪貼簿、不送出請求）、`Icon`（線條圖示寫在程式內）。狀態詞彙集中在 `utils/labels.ts`，並補上 M8 未翻譯的掃描狀態與觸發來源。
+- Plan 內容頁依狀態列出對應的 CLI 指令（`plan export`／`approve`／`reject`／`undo`）供複製；remove 操作以警示色與圖示區分，並顯示「會移入隔離區」提示。
+- 後端：`/ui/` 回傳 `static/index.html`；`StaticFiles` 掛在 `/ui/assets`（成功回應帶 `Cache-Control: public, max-age=31536000, immutable`，其餘維持 `no-store`）；移除 M8 的 `/ui/static` 與 `app.js`／`app.css`。CSP 等安全標頭不變。
+- 建置產物可重現（同樣的原始碼重建 hash 相同），CI 的 `web` job 以 `git diff --exit-code` 比對。
+- dev server 掛在 `/ui/`（與正式環境的 cookie Path 一致），`/ui/api` 轉給 `FILEATLAS_DEV_BACKEND`（預設 `http://127.0.0.1:8765`）。
+- 介面設計準則另存於 `docs/ui-guidelines.md`（優先順序、硬性限制對設計的意義、token、元件、狀態詞彙、文案、masked、響應式、無障礙、檢查清單），之後修改 `/ui` 以該檔為依據。
+- 測試：`test_web_ui.py` 改為檢查 `index.html` 引用的 assets、快取標頭、無 inline script、全部產物沒有外部網址；Vitest 15 項（格式化、API client）；`src/tests/e2e` 4 項（各頁顯示、舊書籤、masked DOM、無寫入控制項），未登入時探測 session 的 `/ui/api/me` 401 不算 console error。
 
 ## 12. 部署路線圖：M10～M14（M10 已實作，其餘規劃中）
 
@@ -561,7 +583,7 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 - Linux Docker：`deploy/docker-compose.yml` 加上 `user: ${PUID}:${PGID}`，被管理目錄維持唯讀掛載，可寫掛載與 `exec_root` 以註解提供；`deploy/fileatlas.docker.yaml` 設 `profile: linux-docker`。
 - CI：測試矩陣加入 `macos-latest`。
 - migration 0010：`scan_targets.case_source`。
-- 測試：`tests/unit/test_deploy_config.py`（profile、攜帶模式、內建排除、大小寫實測、mountinfo 解析、SQLite 位置）、`tests/integration/test_deploy.py`（實測與來源、profile 優先、內建排除生效、經 `exec_root` 執行與 undo、掛載不一致時 execute／undo／隔離區都拒絕且不改狀態、`targets list`）。
+- 測試：`src/tests/unit/test_deploy_config.py`（profile、攜帶模式、內建排除、大小寫實測、mountinfo 解析、SQLite 位置）、`src/tests/integration/test_deploy.py`（實測與來源、profile 優先、內建排除生效、經 `exec_root` 執行與 undo、掛載不一致時 execute／undo／隔離區都拒絕且不改狀態、`targets list`）。
 
 ### 12.3 M11：NAS 管理
 
@@ -570,7 +592,7 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 - 掃描前確認掛載仍在且根目錄可列舉（已有「根目錄為空就中止」，再加上掛載類型與容量檢查）。
 - 映像：不發行映像，使用者以 `deploy/Dockerfile` 自行建置（基底映像支援 amd64／arm64，在 ARM NAS 上直接建置即可）；M11 實測兩種架構。
 - 文件：各品牌通用的「建立 NAS 專用帳號與共享權限」指南（唯讀帳號、可寫帳號）、HTTPS 反向代理與對外提供 MCP、建議開啟 NAS 的定期快照。
-- 測試：單元測試以假的檔案系統層注入 `ETIMEDOUT`、`ENOTCONN`、`EHOSTDOWN`、WinError 53／64 等；CI（Linux）起 Samba 容器並以 cifs 掛載跑整合測試（掃描、斷線中止、不做刪除）；`scripts/bench_scan.py` 量測網路掃描耗時。實機驗收由使用者依檢查清單執行。
+- 測試：單元測試以假的檔案系統層注入 `ETIMEDOUT`、`ENOTCONN`、`EHOSTDOWN`、WinError 53／64 等；CI（Linux）起 Samba 容器並以 cifs 掛載跑整合測試（掃描、斷線中止、不做刪除）；`src/scripts/bench_scan.py` 量測網路掃描耗時。實機驗收由使用者依檢查清單執行。
 
 ### 12.4 M12：共享儲存上的 Executor 安全
 
@@ -600,7 +622,7 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 
 ### 12.7 已確認
 
-- 里程碑順序：先做 M10（已完成），之後依序 M11～M14；M9 另行安排。
+- 里程碑順序：先做 M10（已完成），之後依序 M11～M14；M9 已另行完成。
 - 發行方式：Windows zip 與 macOS 執行檔放 GitHub Releases；**不發行 Docker 映像**，只提供 `deploy/Dockerfile` 讓使用者自行建置。
 
 ### 12.8 Windows 程式碼簽章成本評估（2026-10）
@@ -619,3 +641,38 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 不論 OV 或 Azure Artifact Signing，新發行的檔案一開始仍可能出現 SmartScreen 警告，信譽要隨下載量累積；個人自用、下載量極少時，簽章幾乎無法累積信譽。若日後要公開發行：所在地符合時選 Azure Artifact Signing；否則選含雲端簽章的 OV 憑證（每年約 US$250～600，含金鑰或雲端簽章費）；若改為公開的開源專案，可申請 SignPath Foundation。
 
 資料來源：Microsoft Learn〈Code signing options for Windows app developers〉（2026-08 更新）、各 CA 公開價格（2026）。
+
+## 13. M15：Agent 權限與本機設定（規劃中，待使用者確認）
+
+需求來源：使用者 2026-12-12 提出（執行模式、權限、目錄白名單、agent 紀錄、`.fileatlasdelete`）。設計決策見 D37～D43；核心原則（agent 只碰索引、變更只能提 Plan、核准只在 CLI、每次查詢都經驗證與 audit）不變，**唯一放寬的是 D42：允許經人工核准的永久移除**。
+
+### 13.1 與現有功能的對照
+
+| 需求 | 現有 | M15 要補的 |
+|------|------|-----------|
+| 常駐／臨時模式 | 只有常駐（`serve`、D36） | D37 臨時模式與閒置結束 |
+| 可否重新命名 | 綁在 organize 模式 | D38 拆成 `rename` 權限 |
+| 可否真的移除 | 只能移入隔離區，刪除只有人工 purge | D41 安全移除改名、D42 永久移除（人工核准） |
+| 可否看到真實檔名 | 已有（D17 `clear`／`masked`） | 只需設定介面（D43） |
+| 目錄白名單 | 只能限定 target（`--targets`） | D39 target 內的目錄白名單 |
+| agent 行為都進 log | 已有 `audit_log`（每次 REST／MCP 呼叫） | D40 補齊驗證失敗、Plan 與 Executor 關聯、查詢指令與保留天數 |
+
+### 13.2 M15a：核心（不需 GUI）
+
+- 設定與 migration：`api_keys` 新增 `can_rename`、`remove_level`、`scope`（JSON 相對路徑清單）；既有 key 依原 `op_mode` 換算。target 新增 `max_rename`、`max_remove`（none／safe／permanent）、`allow_permanent_remove`。`run_mode`、`ephemeral_idle_minutes`、`audit_days`。
+- CLI：`apikey create／edit` 加 `--rename`、`--remove none|safe|permanent`、`--scope a/b,c`；`audit list`；`serve --run-mode`。
+- Service layer：白名單過濾放在單一入口（`AtlasService`），所有查詢與 Plan 驗證共用，不在各端點各自實作。
+- Executor：安全移除改用 `.fileatlasdelete`；新增永久刪除步驟（hash 驗證後刪除、不可 undo）。
+- 測試：白名單外的項目在每個查詢都不可見且回 not_found；重複檔與統計只算白名單內；跨白名單的 Plan 被拒；三種 remove 權限與 target 上限的組合；永久刪除需要核准與輸入確認、hash 不符時停止、undo 回報不可還原；臨時模式閒置後結束、掃描中不結束；驗證失敗有 audit 紀錄；masked key 的 audit 不含真實路徑。
+
+### 13.3 M15b：本機設定 App
+
+- 依 D43；在 M13（Windows exe）之後進行，M14 共用。
+- 畫面：服務狀態與模式切換、API key 清單與權限編輯、目錄樹勾選白名單（讀索引，不直接走訪檔案系統）、agent 紀錄（篩選與匯出 CSV）。
+- 安全：只綁 127.0.0.1、一次性 token、CSP 與前端規範同 `docs/ui-guidelines.md`；不提供 Plan 核准、purge、檔案內容。
+
+### 13.4 待使用者確認
+
+- 里程碑順序：M15a 放在 M11 之前或 M14 之後。
+- 「重新命名」權限是否同時涵蓋 move 與 mkdir（目前設計：是）。
+- 本機設定 App 的技術選型。

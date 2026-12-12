@@ -1,8 +1,8 @@
 """產生測試用的假資料夾結構（圖片、影音、文件、重複檔、敏感檔、特殊檔名）。
 
 用法（在專案根目錄）：
-    uv run python scripts/make_sample_tree.py                 # 輸出到 examples/sample-tree
-    uv run python scripts/make_sample_tree.py D:/tmp/atlas --seed 7 --force
+    uv run python src/scripts/make_sample_tree.py             # 輸出到 src/examples/sample-tree
+    uv run python src/scripts/make_sample_tree.py D:/tmp/atlas --seed 7 --force
 
 同一個 seed 會產生內容完全相同的檔案（含 mtime），方便比對掃描結果。
 影音檔只有正確的檔頭（讓 mime 偵測得到），內容是亂數，播放器打不開。
@@ -25,7 +25,7 @@ from pathlib import Path
 from PIL import Image
 from pypdf import PdfWriter
 
-DEFAULT_OUT = Path(__file__).resolve().parent.parent / "examples" / "sample-tree"
+DEFAULT_OUT = Path(__file__).resolve().parents[1] / "examples" / "sample-tree"  # src/examples/sample-tree
 MARKER = ".fileatlas-sample"  # 只允許覆寫有這個標記的目錄，避免 --force 誤刪真實資料
 
 PLACES = ["台北", "京都", "Lisbon", "Reykjavík", "花蓮"]
