@@ -13,7 +13,7 @@
 - **特徵擷取與搜尋**：mime、hash、重複檔、規則標籤，以及 txt／md／PDF／Office 內文的全文搜尋（內文只留在索引，不會回傳）
 - **變更只能提 Plan**：agent 提出計畫，由你匯出腳本自行執行，或經 CLI 核准後由 Executor 執行；每步可 undo，`remove` 只移入隔離區
 - **REST、MCP 與唯讀網頁**：同一套 service layer，每次查詢都經 API key 驗證並寫入 audit log；masked 模式下不外洩真實檔名與路徑
-- **跨平台**：Windows、Linux 可原生執行，不依賴 Docker；NAS 與 Linux 另有 Docker compose
+- **跨平台**：Windows、Linux 可原生執行，不依賴 Docker；Linux 另有 Docker compose；NAS 共享由使用者自行掛載到電腦後掃描
 
 ```mermaid
 flowchart LR
@@ -73,7 +73,7 @@ FileAtlas/
 
 ## Roadmap
 
-目前階段：M9 完成，等待檢查；M11～M14 規劃中。
+目前階段：M9 完成，等待檢查；M12～M14 規劃中（M11 已取消）。
 
 - [x] M1–M5：骨架、Extractor、REST／MCP、Plan、Executor 與隔離區、serve／metrics／部署檔
 - [x] M6a：標籤與全文搜尋
@@ -81,8 +81,7 @@ FileAtlas/
 - [x] M8：唯讀網頁介面
 - [x] M9：網頁前端改用 Vue 3 + Vite + TypeScript
 - [x] M10：部署共通基礎（`exec_root` 讀寫分離、部署 profile、內建排除）
-- [ ] M11：NAS 管理（Docker＋SMB，任何品牌）
-- [ ] M12：共享儲存上的 Executor 安全
+- [ ] M12：共享儲存的穩健性與 Executor 安全
 - [ ] M13：Windows 免安裝 exe
 - [ ] M14：macOS 原生
 - [ ] M15：Agent 權限與本機設定（常駐／臨時模式、權限細分、目錄白名單、agent 紀錄、本機設定 App）

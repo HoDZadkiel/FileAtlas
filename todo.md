@@ -4,12 +4,12 @@
 > 格式：`## 分類`、`- [ ]` 未完成、`- [x]` 已完成；行尾 `（來源：…）` 標出處。完成的項目勾選後保留一個里程碑，之後再刪除。
 > 里程碑細節以 `docs/architecture.md` §8、§12 為準；工作紀錄見 `DEVLOG.md`。
 
-更新日期：2026-12-12
+更新日期：2026-12-13
 
 ## M9 收尾（目前分支 `claude/m9-vue-ui`）
 
 - [x] 確認 CI 新增的 `web`、`e2e` job 第一次執行通過（來源：DEVLOG 2026-12-12）
-- [ ] 使用者檢查 M9 並合併 PR HoDZadkiel/FileAtlas#16（來源：DEVLOG 2026-10-24）
+- [x] 使用者檢查 M9 並合併 PR HoDZadkiel/FileAtlas#16（來源：DEVLOG 2026-10-24）
 - [ ] 手動驗收：Windows、Linux 以 `uv run fileatlas serve` 原生執行（不裝 Node）開 `/ui`，含深色模式與手機寬度（來源：architecture.md §11.5）
 - [ ] Nextcloud 用戶端的「忽略的檔案」加入 `node_modules`（來源：DEVLOG 2026-10-24）
 - [x] CI 補上 `web`、`e2e` job（來源：DEVLOG 2026-12-12）
@@ -35,12 +35,11 @@
 
 - [ ] 交接文件中的使用者分類與使用頻率是推測，待確認（來源：DEVLOG 2026-10-24）
 - [ ] 容量 treemap 屬新功能，決定列入哪個里程碑（來源：DEVLOG 2026-10-24）
-- [ ] M15 設計確認：里程碑順序（M11 前或 M14 後）、「改名」權限是否含 move／mkdir、本機設定 App 技術選型（來源：architecture.md §13.4）
+- [ ] M15 設計確認：里程碑順序（M12 前或 M14 後）、「改名」權限是否含 move／mkdir、本機設定 App 技術選型（來源：architecture.md §13.4）
 
 ## 里程碑規劃
 
-- [ ] M11：NAS 管理（Docker＋SMB，任何品牌）：CIFS compose 範本、網路檔案系統偵測、Samba 整合測試、amd64／arm64 建置實測、帳號權限指南、MCP 對外 HTTPS 文件（來源：architecture.md §8）
-- [ ] M12：共享儲存上的 Executor 安全：`min_idle_minutes`、兩個掛載的一致性檢查、隔離區可見性、斷線中止後的復原（來源：architecture.md §8）
+- [ ] M12：共享儲存的穩健性與 Executor 安全：網路檔案系統偵測與穩健性、Samba 整合測試、掛載指南、`min_idle_minutes`、兩個掛載的一致性檢查、隔離區可見性、斷線中止後的復原（來源：architecture.md §8）
 - [ ] M13：Windows 免安裝 exe：PyInstaller onedir、攜帶模式、工作排程器常駐、CI 建置與冒煙測試（來源：architecture.md §8）
 - [ ] M14：macOS 原生：D7 實機驗證、TCC 權限指南、launchd 常駐、打包成執行檔或 `.app`（來源：architecture.md §8）
 - [ ] M15a：權限細分、目錄白名單、`.fileatlasdelete`、永久移除（人工核准）、agent 紀錄補齊與 `audit list`、臨時模式（來源：architecture.md §13）
@@ -52,6 +51,4 @@
 
 - [ ] 內嵌 PG 啟動器（pixeltable-pgserver）
 - [ ] 事件驅動掃描（watchdog）
-- [ ] Python SMB 用戶端（smbprotocol，不需掛載）
 - [ ] 程式碼簽章與 Apple 公證
-- [ ] NAS 原生套件（Synology `.spk`、QNAP `.qpkg`）
