@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import json
 import shutil
 import subprocess
@@ -247,6 +248,14 @@ def _export(atlas, plan_id, fmt, path):
     return path
 
 
+def _run_ps1(script):
+    # 輸出被導向時，PowerShell 5.1 以主控台輸出字碼頁編碼（繁中 Windows 為 cp950），不一定是 UTF-8
+    kernel32 = ctypes.windll.kernel32
+    cp = kernel32.GetConsoleOutputCP() or kernel32.GetOEMCP()  # 沒有主控台時 PowerShell 會開一個新的，用 OEM 字碼頁
+    return subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
+                          capture_output=True, text=True, encoding=f"cp{cp}", errors="replace")
+
+
 def _expected_after(root, plan_id):
     assert (root / "已整理" / "it's $(calc) `x`.txt").read_text() == "quote"
     assert (root / "inbox" / "2020_photo.jpg").exists() and not (root / "inbox" / "photo.jpg").exists()
@@ -259,8 +268,7 @@ def test_powershell_script_applies_plan_and_index_follows(messy, tmp_path):
     atlas, root, plan_id = messy
     ids_before = {p: atlas.entry(p).id for p in ("inbox/photo.jpg", "inbox/it's $(calc) `x`.txt")}
     script = _export(atlas, plan_id, "ps1", tmp_path / "plan.ps1")
-    r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
-                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    r = _run_ps1(script)
     assert r.returncode == 0, r.stderr
     _expected_after(root, plan_id)
     run = atlas.scan()
@@ -275,8 +283,7 @@ def test_powershell_script_stops_when_source_changed(messy, tmp_path):
     atlas, root, plan_id = messy
     script = _export(atlas, plan_id, "ps1", tmp_path / "plan.ps1")
     write_file(root / "inbox" / "it's $(calc) `x`.txt", "changed by user", mtime_ns=OLD_NS + 5 * 10**9)
-    r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
-                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    r = _run_ps1(script)
     assert r.returncode != 0 and "已變更" in r.stderr + r.stdout
     # 第 1 步（mkdir）已完成，第 2 步偵測到變更後停止；後面的改名與移除都沒有發生
     assert (root / "inbox" / "photo.jpg").exists() and (root / "inbox" / "junk.tmp").exists()

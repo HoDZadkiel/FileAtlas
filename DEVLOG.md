@@ -467,3 +467,13 @@
 ### 待辦事項（TODO）
 - 變更 commit 在 `claude/cancel-m11-nas`（從 M9 分支開出）；PR #16 合併後再把這個分支的基底改成 main
 - 上一項已完成：PR #16 已合併（`02b890f`），#17 基底已改為 main，`todo.md` 已勾選
+
+### 修改內容（Changes）— PR #15 合併 main
+- `src/tests/integration/test_plans.py`：新增 `_run_ps1`，以主控台輸出字碼頁（`GetConsoleOutputCP`，沒有主控台時用 OEM 字碼頁）解碼 PowerShell 輸出；兩個執行 ps1 的測試改用它（原為 2026-10-23 的 `db653c3`，合併 main 後路徑隨結構整理改到 `src/tests/`）
+
+### 問題與解法（Problems & Solutions）
+- 原因：輸出被導向時 PowerShell 5.1 以 cp950 編碼，測試卻以 UTF-8 解碼，「已變更」變亂碼；腳本行為正確，所以修在測試端（在腳本設定 `[Console]::OutputEncoding` 會在結束後改掉使用者主控台的字碼頁）
+- 改用合併 main 而非 rebase：rebase 後要 force push，專案規定不 force push
+- 合併時 DEVLOG 衝突：捨棄原 PR 的 2026-10-23 條目（接在檔尾會破壞時間順序），改寫成本條
+- 本機驗證（cp950 主控台）：兩個 PowerShell 測試 SQLite 版通過，PG 版因無 `FILEATLAS_TEST_PG_URL` 跳過
+- 操作失誤：在主工作目錄下 `git checkout` 因分支被 worktree 占用而失敗，後續 `git rebase origin/main` 改作用在本機 `claude/cancel-m11-nas`，只是快轉到 main（該分支已合併，無遺失）
