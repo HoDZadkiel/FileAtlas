@@ -62,6 +62,10 @@ def test_open_readonly_does_not_block_user_from_renaming(tmp_path):
 
 # ---- MIME ----------------------------------------------------------------
 
+# 不符合任何 magic 簽章的固定內容。不能用 os.urandom：隨機位元組約 0.5% 會被 puremagic 以低信心
+# 判成某種格式（例如開頭是 `{` → application/json），讓「判斷不出內容」的測試偶爾失敗。
+UNRECOGNISED = bytes(range(1, 65))
+
 
 def test_magic_bytes_win_over_misleading_extension(tmp_path):
     p = tmp_path / "photo.dat"
@@ -72,7 +76,7 @@ def test_magic_bytes_win_over_misleading_extension(tmp_path):
 
 def test_unknown_content_falls_back_to_extension_then_octet_stream(tmp_path):
     (tmp_path / "notes.txt").write_text("hello")
-    (tmp_path / "blob.zzz").write_bytes(os.urandom(64))
+    (tmp_path / "blob.zzz").write_bytes(UNRECOGNISED)
     assert extract(tmp_path / "notes.txt")[0].fields["mime"] == "text/plain"
     assert extract(tmp_path / "blob.zzz")[0].fields["mime"] == "application/octet-stream"
 
@@ -118,7 +122,7 @@ def test_office_detected_by_content_without_extension(tmp_path):
 def test_extension_still_used_when_content_is_unrecognised(tmp_path):
     # 內容判斷不出型別時才退回副檔名：壞掉的 .jpg 仍會嘗試圖片擷取並記錄錯誤
     p = tmp_path / "broken.jpg"
-    p.write_bytes(os.urandom(64))
+    p.write_bytes(UNRECOGNISED)
     _, feats = extract(p)
     assert feats["image"].error is not None
 
