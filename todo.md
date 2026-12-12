@@ -1,6 +1,6 @@
 # FileAtlas 待辦清單
 
-> 給 agent 讀的正式版本；人看的 `todo.html` 由 `uv run python scripts/todo_to_html.py` 產生，不要手改 HTML。
+> 給 agent 讀的正式版本；人看的 `todo.html` 由 `uv run python src/scripts/todo_to_html.py` 產生，不要手改 HTML。
 > 格式：`## 分類`、`- [ ]` 未完成、`- [x]` 已完成；行尾 `（來源：…）` 標出處。完成的項目勾選後保留一個里程碑，之後再刪除。
 > 里程碑細節以 `docs/architecture.md` §8、§12 為準；工作紀錄見 `DEVLOG.md`。
 
@@ -8,7 +8,7 @@
 
 ## M9 收尾（目前分支 `claude/m9-vue-ui`）
 
-- [ ] 確認 CI 新增的 `web`、`e2e` job 第一次執行通過（來源：DEVLOG 2026-12-12）
+- [x] 確認 CI 新增的 `web`、`e2e` job 第一次執行通過（來源：DEVLOG 2026-12-12）
 - [ ] 使用者檢查 M9 並合併 PR HoDZadkiel/FileAtlas#16（來源：DEVLOG 2026-10-24）
 - [ ] 手動驗收：Windows、Linux 以 `uv run fileatlas serve` 原生執行（不裝 Node）開 `/ui`，含深色模式與手機寬度（來源：architecture.md §11.5）
 - [ ] Nextcloud 用戶端的「忽略的檔案」加入 `node_modules`（來源：DEVLOG 2026-10-24）
@@ -23,7 +23,7 @@
 
 - [ ] cp950 主控台下 PowerShell 腳本測試失敗，修正在 PR HoDZadkiel/FileAtlas#15 待合併（來源：DEVLOG 2026-10-23）
 - [ ] `uvx ruff` 0.17.2 對既有程式碼報 `_cli` 的 PLW1510、`_console` 的 RUF100，確認專案鎖定的 ruff 版本是否也會報（來源：DEVLOG 2026-10-24）
-- [ ] `examples/` 目錄不存在，但 README、CLAUDE.md、architecture §7 都列出：決定建立範例或從文件移除（來源：DEVLOG 2026-10-21）
+- [x] `examples/` 目錄不存在卻列在文件中：改為 `src/examples/`（範例資料產生器的輸出位置），文件已說明（來源：DEVLOG 2026-10-21）
 
 ## 效能與技術債
 

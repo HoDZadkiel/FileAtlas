@@ -1,8 +1,8 @@
 """把給 agent 讀的 todo.md 轉成給人看的 todo.html（單一檔案、不載入外部資源）。
 
 用法（在專案根目錄）：
-    uv run python scripts/todo_to_html.py                  # todo.md → todo.html
-    uv run python scripts/todo_to_html.py in.md out.html
+    uv run python src/scripts/todo_to_html.py              # todo.md → todo.html
+    uv run python src/scripts/todo_to_html.py in.md out.html
 
 只支援 todo.md 用到的語法：`#` 標題、`## 分類`、`> 說明`、一般段落、
 `- [ ]`／`- [x]`／`- ` 清單、行內 `code`、**粗體**、[連結](url)，以及行尾的「（來源：…）」。
@@ -16,7 +16,7 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]  # src/scripts/ → 專案根目錄
 _INLINE = re.compile(r"`([^`]+)`|\*\*(.+?)\*\*|\[([^\]]+)\]\(([^)\s]+)\)")
 _SOURCE = re.compile(r"（來源：([^（）]+)）\s*$")
 _ITEM = re.compile(r"^- (?:\[( |x|X)\] )?(.*)$")

@@ -1,4 +1,4 @@
-"""scripts/todo_to_html.py：todo.md（給 agent）轉成 todo.html（給人看）。"""
+"""src/scripts/todo_to_html.py：todo.md（給 agent）轉成 todo.html（給人看）。"""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[2]
-_spec = importlib.util.spec_from_file_location("todo_to_html", ROOT / "scripts" / "todo_to_html.py")
+ROOT = Path(__file__).resolve().parents[3]
+_spec = importlib.util.spec_from_file_location("todo_to_html", ROOT / "src" / "scripts" / "todo_to_html.py")
 todo = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(todo)
 

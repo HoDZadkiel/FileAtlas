@@ -45,8 +45,10 @@ desktop.ini
 .vscode/
 .idea/
 
-# 測試用假資料（scripts/make_sample_tree.py 產生）
-examples/sample-tree/
+# 測試用假資料（src/scripts/make_sample_tree.py 產生）
+src/examples/sample-tree/
+# 臨時部署與瀏覽器驗收（project-init 慣例），不入版控
+src/sandbox/
 
 # 前端（M9）：依賴只在修改前端時安裝；Nextcloud 用戶端也請把 node_modules 加入「忽略的檔案」
 node_modules/

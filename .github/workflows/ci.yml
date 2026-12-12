@@ -104,5 +104,5 @@ jobs:
       - name: E2E（瀏覽器無法啟動時測試會 skip，這裡把 skip 視為失敗）
         shell: bash
         run: |
-          uv run pytest -m e2e tests/e2e -q -rs | tee e2e.log
+          uv run pytest -m e2e src/tests/e2e -q -rs | tee e2e.log
           ! grep -q SKIPPED e2e.log

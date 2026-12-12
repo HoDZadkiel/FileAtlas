@@ -49,7 +49,7 @@ uv run fileatlas apikey create --name claude-desktop --targets <target> --displa
 uv run fileatlas serve      # REST + MCP + 唯讀網頁，http://127.0.0.1:8765（/ui 為網頁、/mcp 為 MCP）
 ```
 
-沒有現成資料可試？`uv run python scripts/make_sample_tree.py` 會產生假資料目錄 `examples/sample-tree/`，可直接當 target 掃描。
+沒有現成資料可試？`uv run python src/scripts/make_sample_tree.py` 會產生假資料目錄 `src/examples/sample-tree/`，可直接當 target 掃描。
 
 > [!WARNING]
 > `fileatlas quarantine purge` 是 FileAtlas 唯一會真正刪檔的動作，無法復原，只能由人工執行。
@@ -60,14 +60,15 @@ uv run fileatlas serve      # REST + MCP + 唯讀網頁，http://127.0.0.1:8765�
 
 ```
 FileAtlas/
-├── src/         # 程式碼本體（套件 src/fileatlas/；網頁前端原始碼 src/web/）
-├── tests/       # 測試
-├── config/      # 設定檔範例（不放機密）
-├── migrations/  # Alembic migration
-├── deploy/      # Dockerfile、docker compose
-├── docs/        # 設計文件、使用手冊
-├── scripts/     # 開發輔助腳本
-└── examples/    # 可執行的使用範例
+├── src/
+│   ├── fileatlas/   # Python 套件本體
+│   ├── web/         # 網頁前端原始碼（Vue 3）
+│   ├── tests/       # 測試
+│   └── scripts/     # 開發輔助腳本
+├── config/          # 設定檔範例（不放機密）
+├── migrations/      # Alembic migration
+├── deploy/          # Dockerfile、docker compose
+└── docs/            # 設計文件、使用手冊
 ```
 
 ## Roadmap

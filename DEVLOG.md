@@ -419,3 +419,20 @@
 ### 待辦事項（TODO）
 - 確認 `042d2d8` 的 CI 全部通過
 - todo 相關檔案與本筆 DEVLOG 仍未 commit
+
+### 修改內容（Changes）— 依 project-init 整理專案結構
+- `tests/` → `src/tests/`、`scripts/` → `src/scripts/`（git mv，保留歷史），對齊 project-init `software` 類型「測試與開發腳本在 src/」
+- `pyproject.toml`：`testpaths = ["src/tests"]`、`pythonpath = ["src"]`（測試的 `from tests.…` 匯入不用改）
+- 路徑修正：`test_config.py`、`test_todo_to_html.py` 的 `parents[3]`；`todo_to_html.py` 的 ROOT；`make_sample_tree.py` 預設輸出改為 `src/examples/sample-tree`
+- `.github/workflows/ci.yml`：e2e 路徑改為 `src/tests/e2e`
+- `.gitignore`：`src/examples/sample-tree/`、新增 `src/sandbox/`；`deploy/Dockerfile.dockerignore`：排除 `src/tests`、`src/scripts`、`src/examples`、`src/sandbox`（Dockerfile 會 `COPY src`）
+- 新增 `src/sandbox/`（不入版控）、`.github/FUNDING.yml`（`ko_fi: hodzadkiel`）
+- 文件：CLAUDE.md 資料夾樹改寫並註明 `config/`、`migrations/`、`deploy/` 為本專案額外頂層目錄；README、`docs/usage.md`、`docs/architecture.md`（§7、測試路徑、`bench_scan.py`）、`docs/ui-guidelines.md`、todo.md 的路徑同步；todo.md 勾選 `examples/` 與 CI 首次執行兩項，重新產生 todo.html
+
+### 問題與解法（Problems & Solutions）
+- `examples/`：使用者選擇不建空目錄，改在文件說明它是範例資料產生器的輸出位置（`src/examples/`）
+- 驗證：`uv build --wheel` 的 wheel 不含 tests／scripts，含 migrations 與 ui/static；DEVLOG 舊條目中的舊路徑保持原樣（只追加）
+
+### 待辦事項（TODO）
+- Docker 映像未在本機實際建置驗證 `.dockerignore`（本機無 Docker）
+- 結構整理尚未 commit

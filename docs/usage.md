@@ -31,7 +31,7 @@ uv run fileatlas history prune [<target>] [--dry-run]   # 清除超過 history_d
 
 PostgreSQL：設定 `FILEATLAS_DATABASE_URL=postgresql+psycopg://user:pass@host/db`（機密只放環境變數）。
 
-**測試用假資料**：`uv run python scripts/make_sample_tree.py` 會在 `examples/sample-tree/`（已列入 `.gitignore`）產生假的照片、影音、PDF / Office、重複檔、敏感檔與特殊檔名，可直接當 target 的 root 掃描。同一個 `--seed` 產生的內容完全相同；`--force` 重新產生（只會刪除本腳本產生過的目錄）。
+**測試用假資料**：`uv run python src/scripts/make_sample_tree.py` 會在 `src/examples/sample-tree/`（已列入 `.gitignore`）產生假的照片、影音、PDF / Office、重複檔、敏感檔與特殊檔名，可直接當 target 的 root 掃描。同一個 `--seed` 產生的內容完全相同；`--force` 重新產生（只會刪除本腳本產生過的目錄）。
 
 ## API key、REST 與 MCP
 
@@ -153,4 +153,4 @@ npm run lint && npm run typecheck && npm test
 npm run build          # 輸出到 src/fileatlas/ui/static/；原始碼與產物放在同一個 commit
 ```
 
-介面設計依據：[ui-guidelines.md](ui-guidelines.md)（改畫面前先讀）。瀏覽器 E2E：`uv run playwright install chromium` 後 `uv run pytest -m e2e tests/e2e`（沒有瀏覽器時自動略過）。
+介面設計依據：[ui-guidelines.md](ui-guidelines.md)（改畫面前先讀）。瀏覽器 E2E：`uv run playwright install chromium` 後 `uv run pytest -m e2e src/tests/e2e`（沒有瀏覽器時自動略過）。

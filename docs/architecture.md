@@ -353,7 +353,8 @@ FileAtlas/
 ├─ migrations/           # Alembic
 ├─ config/               # fileatlas.example.yaml
 ├─ deploy/               # Dockerfile, docker-compose
-├─ tests/  docs/  scripts/  examples/
+├─ src/tests/  src/scripts/  src/examples/（產生的範例資料）  src/sandbox/（不入版控）
+├─ docs/
 ```
 
 §3 的部件是概念劃分，與模組的對應：QueryService／AdminService 的查詢與觸發掃描在 `services/atlas.py`，PlanService 在 `services/plans.py`，人工核准在 `services/plan_admin.py`，ResponseShaper 在 `services/shaping.py`，AuditService 在 `AtlasService.invoke` 內；Executor 的 Validator／Runner／Journal 都在 `executor/runner.py`。
@@ -463,7 +464,7 @@ FileAtlas/
 - masked 帳號：所有回傳都是假名，不能依檔名／內文搜尋、不能依名稱／路徑排序，只看得到依副檔名產生的標籤。
 - 不提供任何寫入操作；隔離區與操作紀錄屬於管理功能，維持只在 CLI。
 - migration 0009：`web_users`、`web_sessions`。
-- 測試（`tests/integration/test_web_ui.py`，SQLite 與 PG 都跑）：靜態頁與安全標頭、未登入被拒、cookie 屬性、登入失敗訊息一致、暫停與解除、登出／閒置／逾時／改密碼／停用都會讓 session 失效、唯讀限制、憑證不能跨介面、target 限制、masked 不含真實名稱、Plan 可見範圍、CLI `user` 指令與 audit。
+- 測試（`src/tests/integration/test_web_ui.py`，SQLite 與 PG 都跑）：靜態頁與安全標頭、未登入被拒、cookie 屬性、登入失敗訊息一致、暫停與解除、登出／閒置／逾時／改密碼／停用都會讓 session 失效、唯讀限制、憑證不能跨介面、target 限制、masked 不含真實名稱、Plan 可見範圍、CLI `user` 指令與 audit。
 
 ## 11. M9：網頁前端改用 Vue 3（已實作）
 
@@ -513,9 +514,9 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 ### 11.5 CI 與測試
 
 - CI 新增 `web` job（ubuntu）：`npm ci` → `lint` → `typecheck` → `test` → `build` → `git diff --exit-code src/fileatlas/ui/static`（產物必須與原始碼一致）。Python 的 job 不需要 Node，維持不變。
-- `tests/integration/test_web_ui.py`：改為檢查 `index.html` 引用的 `assets/*` 都能取得、安全標頭與快取標頭正確、產物中沒有外部網址；其餘既有測試（登入、session、唯讀、masked、target 限制、audit）照舊。
+- `src/tests/integration/test_web_ui.py`：改為檢查 `index.html` 引用的 `assets/*` 都能取得、安全標頭與快取標頭正確、產物中沒有外部網址；其餘既有測試（登入、session、唯讀、masked、target 限制、audit）照舊。
 - Vitest：格式化工具（大小、時間）、API client（401 處理、POST 帶 `X-FileAtlas`）。
-- 瀏覽器 E2E（新增 `tests/e2e/`，Playwright＋Chromium，dev 相依，CI 在 Linux 執行；pytest marker `e2e`，未安裝瀏覽器時略過）：
+- 瀏覽器 E2E（新增 `src/tests/e2e/`，Playwright＋Chromium，dev 相依，CI 在 Linux 執行；pytest marker `e2e`，未安裝瀏覽器時略過）：
   - 登入、瀏覽、搜尋、檔案詳情、重複檔、變更歷史、統計、Plan 各頁可正常顯示
   - 整個操作過程沒有任何 CSP 違規與 console error
   - masked 帳號的 DOM 中不出現任何真實檔名或路徑
@@ -546,7 +547,7 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 - 建置產物可重現（同樣的原始碼重建 hash 相同），CI 的 `web` job 以 `git diff --exit-code` 比對。
 - dev server 掛在 `/ui/`（與正式環境的 cookie Path 一致），`/ui/api` 轉給 `FILEATLAS_DEV_BACKEND`（預設 `http://127.0.0.1:8765`）。
 - 介面設計準則另存於 `docs/ui-guidelines.md`（優先順序、硬性限制對設計的意義、token、元件、狀態詞彙、文案、masked、響應式、無障礙、檢查清單），之後修改 `/ui` 以該檔為依據。
-- 測試：`test_web_ui.py` 改為檢查 `index.html` 引用的 assets、快取標頭、無 inline script、全部產物沒有外部網址；Vitest 15 項（格式化、API client）；`tests/e2e` 4 項（各頁顯示、舊書籤、masked DOM、無寫入控制項），未登入時探測 session 的 `/ui/api/me` 401 不算 console error。
+- 測試：`test_web_ui.py` 改為檢查 `index.html` 引用的 assets、快取標頭、無 inline script、全部產物沒有外部網址；Vitest 15 項（格式化、API client）；`src/tests/e2e` 4 項（各頁顯示、舊書籤、masked DOM、無寫入控制項），未登入時探測 session 的 `/ui/api/me` 401 不算 console error。
 
 ## 12. 部署路線圖：M10～M14（M10 已實作，其餘規劃中）
 
@@ -574,7 +575,7 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 - Linux Docker：`deploy/docker-compose.yml` 加上 `user: ${PUID}:${PGID}`，被管理目錄維持唯讀掛載，可寫掛載與 `exec_root` 以註解提供；`deploy/fileatlas.docker.yaml` 設 `profile: linux-docker`。
 - CI：測試矩陣加入 `macos-latest`。
 - migration 0010：`scan_targets.case_source`。
-- 測試：`tests/unit/test_deploy_config.py`（profile、攜帶模式、內建排除、大小寫實測、mountinfo 解析、SQLite 位置）、`tests/integration/test_deploy.py`（實測與來源、profile 優先、內建排除生效、經 `exec_root` 執行與 undo、掛載不一致時 execute／undo／隔離區都拒絕且不改狀態、`targets list`）。
+- 測試：`src/tests/unit/test_deploy_config.py`（profile、攜帶模式、內建排除、大小寫實測、mountinfo 解析、SQLite 位置）、`src/tests/integration/test_deploy.py`（實測與來源、profile 優先、內建排除生效、經 `exec_root` 執行與 undo、掛載不一致時 execute／undo／隔離區都拒絕且不改狀態、`targets list`）。
 
 ### 12.3 M11：NAS 管理
 
@@ -583,7 +584,7 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 - 掃描前確認掛載仍在且根目錄可列舉（已有「根目錄為空就中止」，再加上掛載類型與容量檢查）。
 - 映像：不發行映像，使用者以 `deploy/Dockerfile` 自行建置（基底映像支援 amd64／arm64，在 ARM NAS 上直接建置即可）；M11 實測兩種架構。
 - 文件：各品牌通用的「建立 NAS 專用帳號與共享權限」指南（唯讀帳號、可寫帳號）、HTTPS 反向代理與對外提供 MCP、建議開啟 NAS 的定期快照。
-- 測試：單元測試以假的檔案系統層注入 `ETIMEDOUT`、`ENOTCONN`、`EHOSTDOWN`、WinError 53／64 等；CI（Linux）起 Samba 容器並以 cifs 掛載跑整合測試（掃描、斷線中止、不做刪除）；`scripts/bench_scan.py` 量測網路掃描耗時。實機驗收由使用者依檢查清單執行。
+- 測試：單元測試以假的檔案系統層注入 `ETIMEDOUT`、`ENOTCONN`、`EHOSTDOWN`、WinError 53／64 等；CI（Linux）起 Samba 容器並以 cifs 掛載跑整合測試（掃描、斷線中止、不做刪除）；`src/scripts/bench_scan.py` 量測網路掃描耗時。實機驗收由使用者依檢查清單執行。
 
 ### 12.4 M12：共享儲存上的 Executor 安全
 

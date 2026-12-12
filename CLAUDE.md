@@ -23,16 +23,23 @@
 FileAtlas/
 ├── README.md
 ├── CLAUDE.md
-├── src/         # 程式碼本體（套件 src/fileatlas/；網頁前端原始碼 src/web/）
-├── tests/       # 測試
-├── config/      # 設定檔範例（不放機密）
-├── migrations/  # Alembic migration
-├── deploy/      # Dockerfile、docker compose（選用）
-├── docs/        # 設計文件、API 說明
-│   └── images/  # 文件用圖
-├── scripts/     # 開發輔助腳本（build / release / 資料處理）
-└── examples/    # 可執行的使用範例
+├── src/             # 應用根目錄：程式碼、測試與開發指令都在這裡
+│   ├── fileatlas/   # Python 套件本體（唯一進 wheel 的部分）
+│   ├── web/         # 網頁前端原始碼（Vue 3 + Vite + TypeScript）
+│   ├── tests/       # 測試（unit / integration / e2e）
+│   ├── scripts/     # 開發輔助腳本（假資料產生、todo.md → todo.html 等）
+│   ├── examples/    # 範例資料：`src/scripts/make_sample_tree.py` 產生 sample-tree/，不入版控，平時不存在
+│   └── sandbox/     # 臨時部署與瀏覽器驗收，不入版控
+├── config/          # 設定檔範例（不放機密）
+├── migrations/      # Alembic migration
+├── deploy/          # Dockerfile、docker compose（選用）
+├── docs/            # 設計文件、使用手冊
+│   └── images/      # 文件用圖
+├── todo.md          # 待辦清單（給 agent 讀；todo.html 由 src/scripts/todo_to_html.py 產生）
+└── .github/         # CI（workflows/）、贊助連結（FUNDING.yml）
 ```
+
+結構依 project-init 的 `software` 類型：測試與開發腳本放在 `src/` 底下，不要放回根目錄。`config/`、`migrations/`、`deploy/` 是本專案額外的頂層目錄（M1 時確認；Alembic 與 Docker 的慣例位置）。
 
 寫東西前先確認要寫進哪個目錄。不確定就問，不要自己開新的頂層目錄。
 

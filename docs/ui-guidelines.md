@@ -149,7 +149,7 @@
 ### 6.1 按鈕
 
 - `btn`（主要，一個區塊最多一個）、`btn-secondary`（次要）、`btn-ghost`（工具列、登出等低強調）、`btn-sm`、`btn-icon`（必須有 `aria-label`）。
-- 允許的按鈕只有：登入、登出、開關選單、搜尋、展開條件、清除條件、載入更多、重試、複製。新增按鈕前確認它不會寫入任何東西，並更新 `tests/e2e/test_ui_e2e.py` 的允許清單。
+- 允許的按鈕只有：登入、登出、開關選單、搜尋、展開條件、清除條件、載入更多、重試、複製。新增按鈕前確認它不會寫入任何東西，並更新 `src/tests/e2e/test_ui_e2e.py` 的允許清單。
 
 ### 6.2 表單
 
@@ -191,7 +191,7 @@
 - 所有名稱、路徑、標題都直接顯示後端給的值（假名如 `d_XXXX`、`f_XXXX.pdf`）；前端不做任何對照、快取或推測。
 - 不可用的功能：依檔名／內文搜尋、依名稱／路徑排序 → 欄位停用並說明；Plan 標題與理由顯示後端的「(masked)」並以 muted 呈現；搬移紀錄只顯示目前的假名路徑；標籤只有依副檔名產生的。
 - target 卡不顯示根目錄路徑（後端也不回傳）。
-- 驗收：`tests/e2e/test_ui_e2e.py::test_masked_dom_has_no_real_names` 必須通過；新增頁面時把它加進該測試的頁面清單。
+- 驗收：`src/tests/e2e/test_ui_e2e.py::test_masked_dom_has_no_real_names` 必須通過；新增頁面時把它加進該測試的頁面清單。
 
 ## 10. 深色模式與響應式
 
@@ -221,7 +221,7 @@
 - [ ] 1440px／390px × 淺色／深色 都看過；長路徑、emoji 檔名不破版
 - [ ] 鍵盤可操作、圖示按鈕有標籤
 - [ ] `npm run typecheck`、`npm test`、`npm run build` 通過，原始碼與 `src/fileatlas/ui/static/` 產物在同一個 commit
-- [ ] `uv run pytest tests/integration/test_web_ui.py` 與 `-m e2e tests/e2e` 通過
+- [ ] `uv run pytest src/tests/integration/test_web_ui.py` 與 `-m e2e src/tests/e2e` 通過
 
 ## 13. 修改本準則
 

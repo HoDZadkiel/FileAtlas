@@ -6,9 +6,10 @@
 .env
 *.db
 docs
-tests
-examples
-scripts
+src/tests
+src/examples
+src/scripts
+src/sandbox
 DEVLOG.md
 **/node_modules
 src/web
