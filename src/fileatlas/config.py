@@ -165,6 +165,11 @@ class TargetConfig(BaseModel):
     case_sensitive: bool | None = None  # None = 依 profile，否則掃描時實測，尚未實測前依平台推定
     inode_stable: bool = True
     delete_threshold: float = Field(default=0.30, gt=0, le=1)
+    # 網路檔案系統（D35）
+    network_error_limit: int = Field(default=20, ge=1)  # 網路錯誤連續達此次數就中止 run，不做刪除
+    list_timeout_seconds: float = Field(default=120, gt=0)  # 單一目錄列舉逾時；只在網路檔案系統上生效
+    clock_skew_seconds: float = Field(default=0, ge=0)  # 伺服器與本機的時鐘誤差，加進 needs_recheck 的時間窗口
+    read_limit_mib_s: float | None = Field(default=None, gt=0)  # 擷取特徵的讀取速度上限；None = 不限
     # 特徵擷取（敏感檔與雲端佔位檔一律不讀內容）
     hash_sha256: bool = False
     partial_hash_threshold_mib: int = Field(default=256, ge=1)  # 超過此大小改算部分 hash

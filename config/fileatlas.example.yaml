@@ -40,9 +40,14 @@ targets:
     exclude: []                    # 額外排除的樣式
     max_depth: null                # null = 不限深度
     follow_symlinks: false
-    inode_stable: true             # SMB 掛載若 inode 不穩定請設 false
+    inode_stable: true             # SMB 掛載若 inode 不穩定請設 false（Windows 上也省掉逐檔 lstat）
     # case_sensitive: false        # 省略 = 依 profile，否則掃描時實測
     delete_threshold: 0.30         # 單次刪除比例超過 30% 視為異常，需人工 runs approve
+    # 網路檔案系統（掛載的 NAS 共享等）
+    network_error_limit: 20        # 網路錯誤連續達此次數就中止掃描，不做刪除
+    list_timeout_seconds: 120      # 單一目錄列舉逾時就中止掃描；只在網路檔案系統上生效
+    clock_skew_seconds: 0          # NAS 時鐘比本機慢時設定，避免把剛寫入的檔案當成穩定
+    # read_limit_mib_s: 20         # 擷取特徵的讀取速度上限（MiB/s），避免占滿 NAS 頻寬；省略 = 不限
     hash_sha256: false             # 預設只算 xxh3-128
     partial_hash_threshold_mib: 256  # 超過此大小只 hash 頭 / 中 / 尾，重複檔結果會標 partial
     text_snippet: false            # 文字檔摘要預設關閉

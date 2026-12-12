@@ -477,3 +477,28 @@
 - 合併時 DEVLOG 衝突：捨棄原 PR 的 2026-10-23 條目（接在檔尾會破壞時間順序），改寫成本條
 - 本機驗證（cp950 主控台）：兩個 PowerShell 測試 SQLite 版通過，PG 版因無 `FILEATLAS_TEST_PG_URL` 跳過
 - 操作失誤：在主工作目錄下 `git checkout` 因分支被 worktree 占用而失敗，後續 `git rebase origin/main` 改作用在本機 `claude/cancel-m11-nas`，只是快轉到 main（該分支已合併，無遺失）
+
+### 修改內容（Changes）— 合併 PR #15、開 M12 分支
+- PR #15 CI 9 個 job 全部通過後合併（`84d4b6d`）
+- 從 main 開 `claude/m12-shared-storage`；`todo.md` 勾選 #15，重產 `todo.html`（尚未 commit，併入 M12 第一個 commit）
+
+### 待辦事項（TODO）
+- M12 分 A（掃描端網路檔案系統）／B（Executor 安全）／C（測試、Samba CI）／D（文件）四段；目錄列舉逾時與「容量檢查」的解讀待使用者確認後動工
+### 修改內容（Changes）— M12 A 段：掃描端的網路檔案系統穩健性
+- `platform/fs.py`：`classify_os_error` 新增 `network`（連線類 errno 與 WinError）；`list_dir(need_inode=)`（Windows 在 `inode_stable: false` 時不逐檔 lstat）；`list_dir_timeout`（daemon 執行緒＋`ListTimeout`）；`filesystem_type`；`disk_total_bytes`；macOS statfs 改為 `_darwin_statfs` 共用
+- `extractors/reader.py`：`Throttle`（多執行緒共用的讀取速度上限），`BoundedReader`／`run_job` 多一個選用參數
+- `surveyor/runner.py`：掃描前 `_check_mount`（容量為 0、掛載類型由網路變本機就中止）；記錄 `fs_type`／`fs_network`；網路檔案系統上用 `list_dir_timeout`，逾時中止；`_error` 累計連續網路錯誤，達門檻中止；`needs_recheck` 窗口加 `clock_skew_seconds`
+- `config.py`：target 新增 `network_error_limit`、`list_timeout_seconds`、`clock_skew_seconds`、`read_limit_mib_s`；`config/fileatlas.example.yaml` 同步
+- `store/models.py`＋`migrations/versions/0013_run_filesystem.py`：`scan_runs.fs_type`、`fs_network`
+- 測試：新增 `src/tests/unit/test_network_errors.py`、`src/tests/integration/test_network_fs.py`；既有 4 個替換 `list_dir`／`run_job` 的測試替身改為接受額外參數
+- 文件：`architecture.md` §8、§12.4 記錄已實作內容；`architecture.html` 里程碑表
+
+### 問題與解法（Problems & Solutions）
+- 與 D35 字面的差異：`network` 分類與連續中止不限網路檔案系統（這些 errno 只會來自網路）；`clock_skew_seconds` 也不限；逾時只在網路檔案系統上（避免本機每個目錄多開執行緒）
+- 中途中止時已 commit 的批次會保留、不做刪除與移動配對；被搬移的檔案下一次可能記為刪除＋新增
+- 單元與整合測試檔同名（`test_network_fs.py`）造成 pytest 匯入衝突 → 單元測試改名 `test_network_errors.py`
+- 用 PowerShell `Replace` 改測試時一處因換行符號不符沒改到，跑全套才發現，改用 Edit
+- 驗證：全套 unit＋integration 通過（PG 測試因無 `FILEATLAS_TEST_PG_URL` 跳過）；`uvx ruff` 新增 1 項 FURB188，與相鄰既有寫法一致，未改
+
+### 待辦事項（TODO）
+- M12 B（Executor 安全）、C（Samba CI、bench_scan）、D（文件）

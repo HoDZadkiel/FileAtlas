@@ -79,6 +79,9 @@ class ScanRun(Base):
     vanished: Mapped[int] = mapped_column(Integer, default=0)
     pending_deletions: Mapped[int] = mapped_column(Integer, default=0)
     notes: Mapped[str | None] = mapped_column(Text)
+    # 掃描開始時偵測的檔案系統（D35）；None = 無法判斷
+    fs_type: Mapped[str | None] = mapped_column(String(32))
+    fs_network: Mapped[bool | None] = mapped_column(Boolean)
 
     __table_args__ = (Index("ix_scan_runs_target_status", "target_id", "status"),)
 

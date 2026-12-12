@@ -21,7 +21,7 @@
 
 ## 測試與工具
 
-- [ ] cp950 主控台下 PowerShell 腳本測試失敗，修正在 PR HoDZadkiel/FileAtlas#15 待合併（來源：DEVLOG 2026-10-23）
+- [x] cp950 主控台下 PowerShell 腳本測試失敗，已由 PR HoDZadkiel/FileAtlas#15 修正並合併（來源：DEVLOG 2026-10-23）
 - [ ] `uvx ruff` 0.17.2 對既有程式碼報 `_cli` 的 PLW1510、`_console` 的 RUF100，確認專案鎖定的 ruff 版本是否也會報（來源：DEVLOG 2026-10-24）
 - [x] `examples/` 目錄不存在卻列在文件中：改為 `src/examples/`（範例資料產生器的輸出位置），文件已說明（來源：DEVLOG 2026-10-21）
 
