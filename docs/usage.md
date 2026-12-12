@@ -33,6 +33,8 @@ PostgreSQL：設定 `FILEATLAS_DATABASE_URL=postgresql+psycopg://user:pass@host/
 
 **測試用假資料**：`uv run python src/scripts/make_sample_tree.py` 會在 `src/examples/sample-tree/`（已列入 `.gitignore`）產生假的照片、影音、PDF / Office、重複檔、敏感檔與特殊檔名，可直接當 target 的 root 掃描。同一個 `--seed` 產生的內容完全相同；`--force` 重新產生（只會刪除本腳本產生過的目錄）。
 
+**一鍵試玩環境**：`uv run python src/scripts/playground.py` 會在 `src/sandbox/playground/`（不入版控）建好假資料、設定檔、SQLite、兩把測試 API key（clear／full 與 masked／observe）、網頁帳號 `demo` 與 `mcp.json`，憑證寫在 `credentials.env`。加 `--serve` 直接啟動服務（網頁 http://127.0.0.1:8765/ui），`--reset` 整個重建。
+
 ## API key、REST 與 MCP
 
 ```powershell

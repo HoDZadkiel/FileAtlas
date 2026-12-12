@@ -49,7 +49,7 @@ uv run fileatlas apikey create --name claude-desktop --targets <target> --displa
 uv run fileatlas serve      # REST + MCP + 唯讀網頁，http://127.0.0.1:8765（/ui 為網頁、/mcp 為 MCP）
 ```
 
-沒有現成資料可試？`uv run python src/scripts/make_sample_tree.py` 會產生假資料目錄 `src/examples/sample-tree/`，可直接當 target 掃描。
+沒有現成資料可試？`uv run python src/scripts/playground.py --serve` 會在 `src/sandbox/playground/` 建好假資料、設定檔、API key 與網頁帳號並啟動服務，憑證寫在該目錄的 `credentials.env`。
 
 > [!WARNING]
 > `fileatlas quarantine purge` 是 FileAtlas 唯一會真正刪檔的動作，無法復原，只能由人工執行。
@@ -85,6 +85,7 @@ FileAtlas/
 - [ ] M12：共享儲存上的 Executor 安全
 - [ ] M13：Windows 免安裝 exe
 - [ ] M14：macOS 原生
+- [ ] M15：Agent 權限與本機設定（常駐／臨時模式、權限細分、目錄白名單、agent 紀錄、本機設定 App）
 - [ ] M6b／M6c：LLM 摘要與標籤、embedding 語意搜尋（暫緩）
 
 各里程碑細節見 [docs/architecture.md](docs/architecture.md)。
@@ -95,7 +96,7 @@ FileAtlas/
 |------|------|
 | [docs/usage.md](docs/usage.md) | 使用手冊與開發指南 |
 | [docs/architecture.html](docs/architecture.html) | 架構與工作流程（含圖，給人看） |
-| [docs/architecture.md](docs/architecture.md) | 架構、設計決策 D1~D36（正式依據） |
+| [docs/architecture.md](docs/architecture.md) | 架構、設計決策 D1~D43（正式依據） |
 | [docs/ui-guidelines.md](docs/ui-guidelines.md) | 網頁介面設計規範 |
 | [docs/package-research.html](docs/package-research.html) | 套件調研與跨平台選型 |
 | [CLAUDE.md](CLAUDE.md) | 給 AI agent 的專案級指示 |

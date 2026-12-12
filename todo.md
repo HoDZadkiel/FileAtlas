@@ -35,6 +35,7 @@
 
 - [ ] 交接文件中的使用者分類與使用頻率是推測，待確認（來源：DEVLOG 2026-10-24）
 - [ ] 容量 treemap 屬新功能，決定列入哪個里程碑（來源：DEVLOG 2026-10-24）
+- [ ] M15 設計確認：里程碑順序（M11 前或 M14 後）、「改名」權限是否含 move／mkdir、本機設定 App 技術選型（來源：architecture.md §13.4）
 
 ## 里程碑規劃
 
@@ -42,6 +43,8 @@
 - [ ] M12：共享儲存上的 Executor 安全：`min_idle_minutes`、兩個掛載的一致性檢查、隔離區可見性、斷線中止後的復原（來源：architecture.md §8）
 - [ ] M13：Windows 免安裝 exe：PyInstaller onedir、攜帶模式、工作排程器常駐、CI 建置與冒煙測試（來源：architecture.md §8）
 - [ ] M14：macOS 原生：D7 實機驗證、TCC 權限指南、launchd 常駐、打包成執行檔或 `.app`（來源：architecture.md §8）
+- [ ] M15a：權限細分、目錄白名單、`.fileatlasdelete`、永久移除（人工核准）、agent 紀錄補齊與 `audit list`、臨時模式（來源：architecture.md §13）
+- [ ] M15b：本機設定 App（模式切換、key 權限、白名單勾選、紀錄檢視；依賴 M13／M14）（來源：architecture.md §13）
 - [ ] M6b：LLM 摘要與標籤（暫緩）（來源：architecture.md §8）
 - [ ] M6c：Embedding 語意搜尋（暫緩）（來源：architecture.md §8）
 

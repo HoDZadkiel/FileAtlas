@@ -436,3 +436,19 @@
 ### 待辦事項（TODO）
 - Docker 映像未在本機實際建置驗證 `.dockerignore`（本機無 Docker）
 - 結構整理尚未 commit
+
+### 修改內容（Changes）— 試玩環境與 M15 設計
+- 新增 `src/scripts/playground.py`：在 `src/sandbox/playground/`（不入版控）建立假資料、設定檔（target `sample`，max_mode full）、SQLite、兩把測試 API key（clear＋full＋可觸發掃描、masked＋observe）、網頁帳號 `demo`（隨機密碼）、`mcp.json`，憑證寫入 `credentials.env`；`--serve` 啟動服務、`--reset` 重建
+- `docs/architecture.md`：新增 D37～D43（臨時模式、權限細分、目錄白名單、agent 紀錄、`.fileatlasdelete`、永久移除、本機設定 App）、里程碑 M15（M15a 核心／M15b App）與 §13；`architecture.html` 里程碑表與 M15 重點同步
+- `CLAUDE.md`：決策範圍改為 D1~D43；remove 禁止事項註明 M15 將依 D42 放寬、實作前照舊
+- README（Roadmap 加 M15、試玩環境）、`docs/usage.md`（試玩環境）、todo.md（M15a／M15b 與待確認事項），重新產生 todo.html
+
+### 問題與解法（Problems & Solutions）
+- 使用者決定：設定介面做成本機設定 App（`/ui` 維持唯讀）、永久移除允許但每份 Plan 人工核准、`.fileatlasdelete/<plan_id>/<原路徑>`、測試目錄做成一鍵試玩環境
+- `fileatlas.cli` 沒有 `__main__`，`python -m fileatlas.cli` 會靜默不執行 → 改用 `-c "from fileatlas.cli import app; app()"`（同 E2E）
+- 實測：playground 從零建立成功；以測試埠啟動 serve，無 key 回 401、clear key 看到 65 個檔案與重複檔、masked key 只看到假名；測試完已停止該行程
+- drawio 圖描述目前實作，D41 尚未實作，暫不更新（M15 實作時同步）
+
+### 待辦事項（TODO）
+- 使用者確認 M15 設計（§13.4：里程碑順序、改名權限範圍、App 技術選型）後才實作；M9（PR #16）仍待合併
+- 本批變更尚未 commit

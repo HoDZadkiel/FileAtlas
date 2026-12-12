@@ -15,7 +15,7 @@
 - 平台：Windows、Linux 必須支援，且**整個專案都要能不靠 Docker 原生執行**；macOS 規劃於 M14，寫程式時不要做出只能在 Windows/Linux 跑的假設
 - 部署矩陣（D32，最終版本）：NAS 管理用 Docker compose＋SMB（CIFS volume，權限由 NAS 帳號決定）；Linux 本機用 Docker compose＋bind mount；macOS 原生執行；Windows 免安裝 exe。不做程式碼簽章與 Apple 公證；SMB 帳密不寫進 `config/`
 - 跨平台套件選型與理由見 `docs/package-research.html`；Windows 上不擷取檔案擁有者（owner 欄位為 NULL）
-- **動手實作前必讀 `docs/architecture.md`**：它是架構、部件職責、設計決策（D1~D36）與工作流程的正式依據。修改架構時，`architecture.md`、`architecture.html`、`architecture.drawio` 三者必須同步
+- **動手實作前必讀 `docs/architecture.md`**：它是架構、部件職責、設計決策（D1~D43；D37～D43 為 M15 規劃中）與工作流程的正式依據。修改架構時，`architecture.md`、`architecture.html`、`architecture.drawio` 三者必須同步
 
 ## 資料夾用途
 
@@ -52,7 +52,7 @@ FileAtlas/
 - Surveyor / Extractor 只能唯讀開檔；**對被管理目錄的寫入只能由 Executor 執行**，且只能執行已通過模式檢查與核准的 Plan（見 `docs/architecture.md` D16~D19）
 - 不得新增任何讓 agent 繞過 Plan 直接改動檔案的路徑；不得新增讓 API key 核准 Plan 的端點（核准只能在 CLI）
 - 網頁介面（`/ui`）只能唯讀：不得新增提出／核准／還原 Plan、觸發掃描、purge 或任何寫入功能；網頁帳號只能用 CLI 建立，網頁上不得有註冊或改權限的功能
-- `remove` 只能移入隔離區；真正刪除只有人工 `quarantine purge` 一條路徑，不得新增其他刪除方式
+- `remove` 只能移入隔離區；真正刪除只有人工 `quarantine purge` 一條路徑，不得新增其他刪除方式（使用者 2026-12-12 決定 M15 依 D42 放寬為「target 開啟＋每份 Plan 人工 CLI 核准」的永久移除；M15 實作前此規則照舊，實作時同步改寫本條）
 - masked 顯示模式下，任何回傳都不得出現真實檔名、路徑、標題、作者、摘要
 - 不得讓 API / MCP 回傳檔案內容或提供下載、預覽
 - 敏感檔（如 `.env`、`*.key`、`id_rsa`）只記錄存在，不擷取任何內容特徵（含 hash），也不能成為 Plan 的操作對象
