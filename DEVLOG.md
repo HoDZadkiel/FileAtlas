@@ -466,3 +466,4 @@
 
 ### 待辦事項（TODO）
 - 變更 commit 在 `claude/cancel-m11-nas`（從 M9 分支開出）；PR #16 合併後再把這個分支的基底改成 main
+- 上一項已完成：PR #16 已合併（`02b890f`），#17 基底已改為 main，`todo.md` 已勾選

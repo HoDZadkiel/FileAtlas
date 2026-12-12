@@ -17,16 +17,16 @@ a{color:var(--accent)}details{color:var(--muted);font-size:13px;margin:0 0 20px}
 </style></head><body><main>
 <h1>FileAtlas 待辦清單</h1>
 <p class="meta">更新日期：2026-12-13</p>
-<p class="meta">完成 3 / 26（12%）</p>
-<div class="bar" role="progressbar" aria-valuenow="12" aria-valuemin="0" aria-valuemax="100"><span style="width:12%"></span></div>
+<p class="meta">完成 4 / 26（15%）</p>
+<div class="bar" role="progressbar" aria-valuenow="15" aria-valuemin="0" aria-valuemax="100"><span style="width:15%"></span></div>
 <details><summary>給 agent 的格式說明</summary>
 <p>給 agent 讀的正式版本；人看的 <code>todo.html</code> 由 <code>uv run python src/scripts/todo_to_html.py</code> 產生，不要手改 HTML。</p>
 <p>格式：<code>## 分類</code>、<code>- [ ]</code> 未完成、<code>- [x]</code> 已完成；行尾 <code>（來源：…）</code> 標出處。完成的項目勾選後保留一個里程碑，之後再刪除。</p>
 <p>里程碑細節以 <code>docs/architecture.md</code> §8、§12 為準；工作紀錄見 <code>DEVLOG.md</code>。</p>
 </details>
-<section><h2><span>M9 收尾（目前分支 <code>claude/m9-vue-ui</code>）</span><small>2 / 5</small></h2><ul>
+<section><h2><span>M9 收尾（目前分支 <code>claude/m9-vue-ui</code>）</span><small>3 / 5</small></h2><ul>
 <li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">確認 CI 新增的 <code>web</code>、<code>e2e</code> job 第一次執行通過</span><span class="src">來源：DEVLOG 2026-12-12</span></span></li>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">使用者檢查 M9 並合併 PR HoDZadkiel/FileAtlas#16</span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
+<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">使用者檢查 M9 並合併 PR HoDZadkiel/FileAtlas#16</span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
 <li><span class="box" aria-hidden="true">☐</span><span><span class="t">手動驗收：Windows、Linux 以 <code>uv run fileatlas serve</code> 原生執行（不裝 Node）開 <code>/ui</code>，含深色模式與手機寬度</span><span class="src">來源：architecture.md §11.5</span></span></li>
 <li><span class="box" aria-hidden="true">☐</span><span><span class="t">Nextcloud 用戶端的「忽略的檔案」加入 <code>node_modules</code></span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
 <li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">CI 補上 <code>web</code>、<code>e2e</code> job</span><span class="src">來源：DEVLOG 2026-12-12</span></span></li>
