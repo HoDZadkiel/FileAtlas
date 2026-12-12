@@ -16,9 +16,9 @@ ul{list-style:none;margin:0;padding:0}li{display:flex;gap:10px;padding:6px 0;bor
 a{color:var(--accent)}details{color:var(--muted);font-size:13px;margin:0 0 20px}
 </style></head><body><main>
 <h1>FileAtlas 待辦清單</h1>
-<p class="meta">更新日期：2026-12-12</p>
-<p class="meta">完成 3 / 29（10%）</p>
-<div class="bar" role="progressbar" aria-valuenow="10" aria-valuemin="0" aria-valuemax="100"><span style="width:10%"></span></div>
+<p class="meta">更新日期：2026-12-13</p>
+<p class="meta">完成 3 / 26（12%）</p>
+<div class="bar" role="progressbar" aria-valuenow="12" aria-valuemin="0" aria-valuemax="100"><span style="width:12%"></span></div>
 <details><summary>給 agent 的格式說明</summary>
 <p>給 agent 讀的正式版本；人看的 <code>todo.html</code> 由 <code>uv run python src/scripts/todo_to_html.py</code> 產生，不要手改 HTML。</p>
 <p>格式：<code>## 分類</code>、<code>- [ ]</code> 未完成、<code>- [x]</code> 已完成；行尾 <code>（來源：…）</code> 標出處。完成的項目勾選後保留一個里程碑，之後再刪除。</p>
@@ -48,11 +48,10 @@ a{color:var(--accent)}details{color:var(--muted);font-size:13px;margin:0 0 20px}
 <section><h2><span>待使用者決定</span><small>0 / 3</small></h2><ul>
 <li><span class="box" aria-hidden="true">☐</span><span><span class="t">交接文件中的使用者分類與使用頻率是推測，待確認</span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
 <li><span class="box" aria-hidden="true">☐</span><span><span class="t">容量 treemap 屬新功能，決定列入哪個里程碑</span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">M15 設計確認：里程碑順序（M11 前或 M14 後）、「改名」權限是否含 move／mkdir、本機設定 App 技術選型</span><span class="src">來源：architecture.md §13.4</span></span></li>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t">M15 設計確認：里程碑順序（M12 前或 M14 後）、「改名」權限是否含 move／mkdir、本機設定 App 技術選型</span><span class="src">來源：architecture.md §13.4</span></span></li>
 </ul></section>
-<section><h2><span>里程碑規劃</span><small>0 / 8</small></h2><ul>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">M11：NAS 管理（Docker＋SMB，任何品牌）：CIFS compose 範本、網路檔案系統偵測、Samba 整合測試、amd64／arm64 建置實測、帳號權限指南、MCP 對外 HTTPS 文件</span><span class="src">來源：architecture.md §8</span></span></li>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">M12：共享儲存上的 Executor 安全：<code>min_idle_minutes</code>、兩個掛載的一致性檢查、隔離區可見性、斷線中止後的復原</span><span class="src">來源：architecture.md §8</span></span></li>
+<section><h2><span>里程碑規劃</span><small>0 / 7</small></h2><ul>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t">M12：共享儲存的穩健性與 Executor 安全：網路檔案系統偵測與穩健性、Samba 整合測試、掛載指南、<code>min_idle_minutes</code>、兩個掛載的一致性檢查、隔離區可見性、斷線中止後的復原</span><span class="src">來源：architecture.md §8</span></span></li>
 <li><span class="box" aria-hidden="true">☐</span><span><span class="t">M13：Windows 免安裝 exe：PyInstaller onedir、攜帶模式、工作排程器常駐、CI 建置與冒煙測試</span><span class="src">來源：architecture.md §8</span></span></li>
 <li><span class="box" aria-hidden="true">☐</span><span><span class="t">M14：macOS 原生：D7 實機驗證、TCC 權限指南、launchd 常駐、打包成執行檔或 <code>.app</code></span><span class="src">來源：architecture.md §8</span></span></li>
 <li><span class="box" aria-hidden="true">☐</span><span><span class="t">M15a：權限細分、目錄白名單、<code>.fileatlasdelete</code>、永久移除（人工核准）、agent 紀錄補齊與 <code>audit list</code>、臨時模式</span><span class="src">來源：architecture.md §13</span></span></li>
@@ -60,11 +59,9 @@ a{color:var(--accent)}details{color:var(--muted);font-size:13px;margin:0 0 20px}
 <li><span class="box" aria-hidden="true">☐</span><span><span class="t">M6b：LLM 摘要與標籤（暫緩）</span><span class="src">來源：architecture.md §8</span></span></li>
 <li><span class="box" aria-hidden="true">☐</span><span><span class="t">M6c：Embedding 語意搜尋（暫緩）</span><span class="src">來源：architecture.md §8</span></span></li>
 </ul></section>
-<section><h2><span>長期 Roadmap（未排里程碑）</span><small>0 / 5</small></h2><ul>
+<section><h2><span>長期 Roadmap（未排里程碑）</span><small>0 / 3</small></h2><ul>
 <li><span class="box" aria-hidden="true">☐</span><span><span class="t">內嵌 PG 啟動器（pixeltable-pgserver）</span></span></li>
 <li><span class="box" aria-hidden="true">☐</span><span><span class="t">事件驅動掃描（watchdog）</span></span></li>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">Python SMB 用戶端（smbprotocol，不需掛載）</span></span></li>
 <li><span class="box" aria-hidden="true">☐</span><span><span class="t">程式碼簽章與 Apple 公證</span></span></li>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">NAS 原生套件（Synology <code>.spk</code>、QNAP <code>.qpkg</code>）</span></span></li>
 </ul></section>
 </main></body></html>

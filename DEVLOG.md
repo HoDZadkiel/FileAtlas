@@ -452,3 +452,17 @@
 ### 待辦事項（TODO）
 - 使用者確認 M15 設計（§13.4：里程碑順序、改名權限範圍、App 技術選型）後才實作；M9（PR #16）仍待合併
 - 本批變更尚未 commit
+
+## 2026-12-13
+
+### 修改內容（Changes）
+- 取消 M11（NAS 管理）：使用者決定改由使用者自行把 NAS 共享掛載到個人電腦，權限相對可控
+- `docs/architecture.md`：D32 部署矩陣改為「NAS 共享＝使用者自行掛載」、不採用清單加入 Docker CIFS 直連；D33／D34／D35 移除 Docker CIFS 相關敘述；§8 M11 標為已取消、M12 改為「共享儲存的穩健性與 Executor 安全」並併入網路檔案系統穩健性、Samba 測試與掛載指南；§12.1、§12.3、§12.7、§13.4 同步；Roadmap 移除 Python SMB 用戶端與 NAS 原生套件
+- `docs/architecture.html`、`README.md`、`CLAUDE.md`、`todo.md`（重產 `todo.html`）同步；`architecture.drawio` 只寫「本機 / NAS / 雲端同步」，不需改
+- `nas` profile 程式保留，說明改為「掃描掛載到本機的 NAS 共享時使用」
+
+### 問題與解法（Problems & Solutions）
+- `uv run` 在專案內建立了 `.venv`（違反專案規則），已刪除；之後執行前要設定 `UV_PROJECT_ENVIRONMENT` 指向專案外
+
+### 待辦事項（TODO）
+- 變更 commit 在 `claude/cancel-m11-nas`（從 M9 分支開出）；PR #16 合併後再把這個分支的基底改成 main
