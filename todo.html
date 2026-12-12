@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>FileAtlas 待辦清單</title><style>
+:root{--bg:#f7f8fa;--card:#fff;--text:#1d2433;--muted:#5b6475;--line:#e3e6ec;--accent:#2f6fde;--done:#2e8b57}
+@media (prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1d2128;--text:#e6e9ef;--muted:#a3abb9;--line:#2c323c;--accent:#7aa7ff;--done:#5cc28a}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 system-ui,"Microsoft JhengHei","PingFang TC",sans-serif}
+main{max-width:860px;margin:0 auto;padding:32px 20px 64px}h1{margin:0 0 4px;font-size:26px}
+.meta{color:var(--muted);margin:0 0 20px}.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin:6px 0 24px}
+.bar>span{display:block;height:100%;background:var(--done)}section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 20px;margin:0 0 16px}
+h2{font-size:17px;margin:0 0 10px;display:flex;justify-content:space-between;gap:12px}h2 small{color:var(--muted);font-weight:normal;white-space:nowrap}
+ul{list-style:none;margin:0;padding:0}li{display:flex;gap:10px;padding:6px 0;border-top:1px solid var(--line)}li:first-child{border-top:0}
+.box{flex:none;width:18px;text-align:center;color:var(--muted)}li.done .box{color:var(--done)}li.done .t{color:var(--muted);text-decoration:line-through}
+.src{display:block;color:var(--muted);font-size:12px}code{font:13px ui-monospace,Consolas,monospace;background:var(--line);padding:1px 4px;border-radius:4px}
+a{color:var(--accent)}details{color:var(--muted);font-size:13px;margin:0 0 20px}
+</style></head><body><main>
+<h1>FileAtlas 待辦清單</h1>
+<p class="meta">更新日期：2026-12-12</p>
+<p class="meta">完成 1 / 26（4%）</p>
+<div class="bar" role="progressbar" aria-valuenow="4" aria-valuemin="0" aria-valuemax="100"><span style="width:4%"></span></div>
+<details><summary>給 agent 的格式說明</summary>
+<p>給 agent 讀的正式版本；人看的 <code>todo.html</code> 由 <code>uv run python scripts/todo_to_html.py</code> 產生，不要手改 HTML。</p>
+<p>格式：<code>## 分類</code>、<code>- [ ]</code> 未完成、<code>- [x]</code> 已完成；行尾 <code>（來源：…）</code> 標出處。完成的項目勾選後保留一個里程碑，之後再刪除。</p>
+<p>里程碑細節以 <code>docs/architecture.md</code> §8、§12 為準；工作紀錄見 <code>DEVLOG.md</code>。</p>
+</details>
+<section><h2><span>M9 收尾（目前分支 <code>claude/m9-vue-ui</code>）</span><small>1 / 5</small></h2><ul>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t">確認 CI 新增的 <code>web</code>、<code>e2e</code> job 第一次執行通過</span><span class="src">來源：DEVLOG 2026-12-12</span></span></li>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t">使用者檢查 M9 並合併 PR HoDZadkiel/FileAtlas#16</span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t">手動驗收：Windows、Linux 以 <code>uv run fileatlas serve</code> 原生執行（不裝 Node）開 <code>/ui</code>，含深色模式與手機寬度</span><span class="src">來源：architecture.md §11.5</span></span></li>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t">Nextcloud 用戶端的「忽略的檔案」加入 <code>node_modules</code></span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
+<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">CI 補上 <code>web</code>、<code>e2e</code> job</span><span class="src">來源：DEVLOG 2026-12-12</span></span></li>
+</ul></section>
+<section><h2><span>網頁介面</span><small>0 / 2</small></h2><ul>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t"><code>--faint</code> 色只有 2.6:1（淺）／3.8:1（深），不符 AA；仍用於文字的地方：<code>Pager.vue</code>「已顯示全部」、<code>TargetPicker.vue</code> 相對時間等。改用 <code>--muted</code> 或調深 <code>--faint</code>，改完重新建置產物</span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t">正式 logo 與主色定案後回填 <code>docs/ui-guidelines.md</code> §5.1</span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
+</ul></section>
+<section><h2><span>測試與工具</span><small>0 / 3</small></h2><ul>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t">cp950 主控台下 PowerShell 腳本測試失敗，修正在 PR HoDZadkiel/FileAtlas#15 待合併</span><span class="src">來源：DEVLOG 2026-10-23</span></span></li>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t"><code>uvx ruff</code> 0.17.2 對既有程式碼報 <code>_cli</code> 的 PLW1510、<code>_console</code> 的 RUF100，確認專案鎖定的 ruff 版本是否也會報</span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t"><code>examples/</code> 目錄不存在，但 README、CLAUDE.md、architecture §7 都列出：決定建立範例或從文件移除</span><span class="src">來源：DEVLOG 2026-10-21</span></span></li>
+</ul></section>
+<section><h2><span>效能與技術債</span><small>0 / 3</small></h2><ul>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t"><code>_apply_move</code> 每筆搬移約 6 ms（多個 SQL 語句），大量搬移時可批次化</span><span class="src">來源：DEVLOG 2026-10-21</span></span></li>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t">首次掃描受 puremagic 純 Python 成本限制，大量檔案太慢時可考慮 python-magic（需 libmagic）作為選用加速</span><span class="src">來源：DEVLOG 2026-10-04</span></span></li>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t">確認 Executor 是否已支援 POSIX 超長路徑（10-21 記錄為不支援，操作會以錯誤停止）</span><span class="src">來源：DEVLOG 2026-10-21</span></span></li>
+</ul></section>
+<section><h2><span>待使用者決定</span><small>0 / 2</small></h2><ul>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t">交接文件中的使用者分類與使用頻率是推測，待確認</span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t">容量 treemap 屬新功能，決定列入哪個里程碑</span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
+</ul></section>
+<section><h2><span>里程碑規劃</span><small>0 / 6</small></h2><ul>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t">M11：NAS 管理（Docker＋SMB，任何品牌）：CIFS compose 範本、網路檔案系統偵測、Samba 整合測試、amd64／arm64 建置實測、帳號權限指南、MCP 對外 HTTPS 文件</span><span class="src">來源：architecture.md §8</span></span></li>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t">M12：共享儲存上的 Executor 安全：<code>min_idle_minutes</code>、兩個掛載的一致性檢查、隔離區可見性、斷線中止後的復原</span><span class="src">來源：architecture.md §8</span></span></li>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t">M13：Windows 免安裝 exe：PyInstaller onedir、攜帶模式、工作排程器常駐、CI 建置與冒煙測試</span><span class="src">來源：architecture.md §8</span></span></li>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t">M14：macOS 原生：D7 實機驗證、TCC 權限指南、launchd 常駐、打包成執行檔或 <code>.app</code></span><span class="src">來源：architecture.md §8</span></span></li>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t">M6b：LLM 摘要與標籤（暫緩）</span><span class="src">來源：architecture.md §8</span></span></li>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t">M6c：Embedding 語意搜尋（暫緩）</span><span class="src">來源：architecture.md §8</span></span></li>
+</ul></section>
+<section><h2><span>長期 Roadmap（未排里程碑）</span><small>0 / 5</small></h2><ul>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t">內嵌 PG 啟動器（pixeltable-pgserver）</span></span></li>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t">事件驅動掃描（watchdog）</span></span></li>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t">Python SMB 用戶端（smbprotocol，不需掛載）</span></span></li>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t">程式碼簽章與 Apple 公證</span></span></li>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t">NAS 原生套件（Synology <code>.spk</code>、QNAP <code>.qpkg</code>）</span></span></li>
+</ul></section>
+</main></body></html>

@@ -393,3 +393,29 @@
 ### 待辦事項（TODO）
 - push 後確認 `web`、`e2e` job 在 GitHub Actions 通過
 - push 時遠端已有 `0ef2e77`（同內容的 README／usage.md），本機 commit 已 rebase 到其上
+
+### 修改內容（Changes）— 待辦清單
+- 新增 `todo.md`（給 agent）：從 DEVLOG 各筆待辦挑出仍未完成者，加上 architecture.md §8 的 M11～M14、M6b／M6c 與長期 Roadmap，依分類整理並標來源
+- 新增 `scripts/todo_to_html.py`：只用標準庫，把 todo.md 轉成單檔 `todo.html`（給人看；進度條、分類計數、深色模式、CSP 不載入外部資源）；分類內出現無法辨識的行會報錯，不會默默略過
+- 新增 `tests/unit/test_todo_to_html.py`（6 項）：進度只算勾選框、來源拆出、HTML／javascript: 連結注入被擋、無外部資源、未知語法報錯、實際 todo.md 可轉換
+- 產生 `todo.html`
+
+### 問題與解法（Problems & Solutions）
+- push 時遠端已有 `0ef2e77`（README／usage.md 同內容）→ rebase 後只推 CI 與 DEVLOG（`e9afb57`），未 force push
+- 驗證：新測試 6 項通過、ruff 通過；瀏覽器開 todo.html 確認排版
+
+### 待辦事項（TODO）
+- todo.md、todo.html、轉換工具與測試尚未 commit
+- 改 todo.md 後要重跑 `uv run python scripts/todo_to_html.py`
+
+### 修改內容（Changes）— CI 失敗修正
+- `tests/unit/test_extractors.py`：「判斷不出內容」的兩個 MIME 測試改用固定位元組 `UNRECOGNISED = bytes(range(1, 65))`，不再用 `os.urandom(64)`；commit `042d2d8` 已推送
+
+### 問題與解法（Problems & Solutions）
+- PR #16 的 CI（`e9afb57`）只有 `test (ubuntu-latest, py3.12, SQLite)` 失敗；新加的 `web`、`e2e` job 第一次執行就通過
+- 原因：隨機 64 位元組約 0.5% 會被 puremagic 低信心比中（開頭 `{` → `application/json` 信心 0.1），而 `mime.py` 在沒有副檔名時刻意接受低信心結果 → 測試不穩定，程式行為符合設計，所以只改測試
+- 既有問題未處理：`uvx ruff` 對 `test_extractors.py` 報未使用的 `io`、`HashExtractor` 與 SIM117（原本就有，CI 不跑 ruff）
+
+### 待辦事項（TODO）
+- 確認 `042d2d8` 的 CI 全部通過
+- todo 相關檔案與本筆 DEVLOG 仍未 commit

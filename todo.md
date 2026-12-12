@@ -1,0 +1,54 @@
+# FileAtlas 待辦清單
+
+> 給 agent 讀的正式版本；人看的 `todo.html` 由 `uv run python scripts/todo_to_html.py` 產生，不要手改 HTML。
+> 格式：`## 分類`、`- [ ]` 未完成、`- [x]` 已完成；行尾 `（來源：…）` 標出處。完成的項目勾選後保留一個里程碑，之後再刪除。
+> 里程碑細節以 `docs/architecture.md` §8、§12 為準；工作紀錄見 `DEVLOG.md`。
+
+更新日期：2026-12-12
+
+## M9 收尾（目前分支 `claude/m9-vue-ui`）
+
+- [ ] 確認 CI 新增的 `web`、`e2e` job 第一次執行通過（來源：DEVLOG 2026-12-12）
+- [ ] 使用者檢查 M9 並合併 PR HoDZadkiel/FileAtlas#16（來源：DEVLOG 2026-10-24）
+- [ ] 手動驗收：Windows、Linux 以 `uv run fileatlas serve` 原生執行（不裝 Node）開 `/ui`，含深色模式與手機寬度（來源：architecture.md §11.5）
+- [ ] Nextcloud 用戶端的「忽略的檔案」加入 `node_modules`（來源：DEVLOG 2026-10-24）
+- [x] CI 補上 `web`、`e2e` job（來源：DEVLOG 2026-12-12）
+
+## 網頁介面
+
+- [ ] `--faint` 色只有 2.6:1（淺）／3.8:1（深），不符 AA；仍用於文字的地方：`Pager.vue`「已顯示全部」、`TargetPicker.vue` 相對時間等。改用 `--muted` 或調深 `--faint`，改完重新建置產物（來源：DEVLOG 2026-10-24）
+- [ ] 正式 logo 與主色定案後回填 `docs/ui-guidelines.md` §5.1（來源：DEVLOG 2026-10-24）
+
+## 測試與工具
+
+- [ ] cp950 主控台下 PowerShell 腳本測試失敗，修正在 PR HoDZadkiel/FileAtlas#15 待合併（來源：DEVLOG 2026-10-23）
+- [ ] `uvx ruff` 0.17.2 對既有程式碼報 `_cli` 的 PLW1510、`_console` 的 RUF100，確認專案鎖定的 ruff 版本是否也會報（來源：DEVLOG 2026-10-24）
+- [ ] `examples/` 目錄不存在，但 README、CLAUDE.md、architecture §7 都列出：決定建立範例或從文件移除（來源：DEVLOG 2026-10-21）
+
+## 效能與技術債
+
+- [ ] `_apply_move` 每筆搬移約 6 ms（多個 SQL 語句），大量搬移時可批次化（來源：DEVLOG 2026-10-21）
+- [ ] 首次掃描受 puremagic 純 Python 成本限制，大量檔案太慢時可考慮 python-magic（需 libmagic）作為選用加速（來源：DEVLOG 2026-10-04）
+- [ ] 確認 Executor 是否已支援 POSIX 超長路徑（10-21 記錄為不支援，操作會以錯誤停止）（來源：DEVLOG 2026-10-21）
+
+## 待使用者決定
+
+- [ ] 交接文件中的使用者分類與使用頻率是推測，待確認（來源：DEVLOG 2026-10-24）
+- [ ] 容量 treemap 屬新功能，決定列入哪個里程碑（來源：DEVLOG 2026-10-24）
+
+## 里程碑規劃
+
+- [ ] M11：NAS 管理（Docker＋SMB，任何品牌）：CIFS compose 範本、網路檔案系統偵測、Samba 整合測試、amd64／arm64 建置實測、帳號權限指南、MCP 對外 HTTPS 文件（來源：architecture.md §8）
+- [ ] M12：共享儲存上的 Executor 安全：`min_idle_minutes`、兩個掛載的一致性檢查、隔離區可見性、斷線中止後的復原（來源：architecture.md §8）
+- [ ] M13：Windows 免安裝 exe：PyInstaller onedir、攜帶模式、工作排程器常駐、CI 建置與冒煙測試（來源：architecture.md §8）
+- [ ] M14：macOS 原生：D7 實機驗證、TCC 權限指南、launchd 常駐、打包成執行檔或 `.app`（來源：architecture.md §8）
+- [ ] M6b：LLM 摘要與標籤（暫緩）（來源：architecture.md §8）
+- [ ] M6c：Embedding 語意搜尋（暫緩）（來源：architecture.md §8）
+
+## 長期 Roadmap（未排里程碑）
+
+- [ ] 內嵌 PG 啟動器（pixeltable-pgserver）
+- [ ] 事件驅動掃描（watchdog）
+- [ ] Python SMB 用戶端（smbprotocol，不需掛載）
+- [ ] 程式碼簽章與 Apple 公證
+- [ ] NAS 原生套件（Synology `.spk`、QNAP `.qpkg`）
