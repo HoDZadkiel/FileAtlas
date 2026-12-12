@@ -11,11 +11,9 @@ import hashlib
 import hmac
 import os
 import secrets
-from pathlib import Path
 
-from platformdirs import user_data_dir
 
-from fileatlas.config import APP_NAME
+from fileatlas.config import data_dir
 
 # masked 模式下允許回傳的特徵欄位（白名單；未列出的 extractor 整個不回傳）
 FEATURE_WHITELIST: dict[str, set[str]] = {
@@ -61,7 +59,7 @@ def load_mask_secret(explicit: str | None) -> bytes:
     """
     if explicit:
         return explicit.encode()
-    path = Path(user_data_dir(APP_NAME, appauthor=False)) / "mask_secret"
+    path = data_dir() / "mask_secret"
     if path.exists():
         return bytes.fromhex(path.read_text().strip())
     path.parent.mkdir(parents=True, exist_ok=True)

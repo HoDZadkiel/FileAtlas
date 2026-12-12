@@ -14,7 +14,7 @@ from sqlalchemy import bindparam, delete, insert, select
 from sqlalchemy.orm import Session
 
 from fileatlas.config import FileMatch, TargetConfig
-from fileatlas.store.models import Entry, EntryTag
+from fileatlas.store.models import Entry, EntryTag, ScanTarget
 from fileatlas.surveyor.rules import Rules
 
 RULE_SOURCES = ("type", "path")
@@ -31,7 +31,7 @@ def match_rule(rule: FileMatch, rules: Rules, rel_path: str, ext: str, mime: str
 
 def recompute_rule_tags(s: Session, target_id: int, cfg: TargetConfig) -> int:
     """依目前的規則重算規則標籤（不動 LLM 標籤），回傳變動筆數。呼叫端負責 commit。"""
-    rules = Rules(cfg)
+    rules = Rules(cfg, s.get(ScanTarget, target_id).case_sensitive)
     want: set[tuple[int, str, str]] = set()
     if cfg.tag_rules:
         files = s.execute(select(Entry.id, Entry.rel_path, Entry.ext, Entry.mime)

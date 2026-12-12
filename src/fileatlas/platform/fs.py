@@ -8,6 +8,7 @@ import os
 import stat as st_mod
 import sys
 from dataclasses import dataclass
+from itertools import islice
 from typing import BinaryIO
 
 from fileatlas.platform.names import normalize_name
@@ -276,3 +277,129 @@ def list_dir(os_dir: str, follow_symlinks: bool = False) -> tuple[list[FsEntry],
         if dir_fd is not None:
             os.close(dir_fd)  # scandir(fd) 不會替我們關閉
     return entries, errors
+
+
+# ---- 大小寫實測與網路檔案系統（D34、D35）-----------------------------------
+
+
+def _ascii_swapcase(name: str) -> str:
+    # 只換 ASCII 字母：ß、土耳其 i 等字元的大小寫對應在各檔案系統不一致
+    return "".join(c.swapcase() if c.isascii() else c for c in name)
+
+
+def probe_case_sensitive(os_dir: str, limit: int = 200) -> bool | None:
+    """以唯讀方式實測目錄所在的檔案系統是否區分大小寫：把某個子項名稱的大小寫反轉後 lstat，
+    找得到就是不區分。名稱反轉後與另一個子項相同時不能判斷，換下一個；都無法判斷時回傳 None。"""
+    with os.scandir(os_dir) as it:
+        names = [de.name for de in islice(it, limit)]
+    present = set(names)
+    for name in names:
+        swapped = _ascii_swapcase(name)
+        if swapped == name or swapped in present:
+            continue
+        try:
+            os.stat(os.path.join(os_dir, swapped), follow_symlinks=False)
+        except FileNotFoundError:
+            return True
+        except OSError:
+            continue
+        return False
+    return None
+
+
+# 視為網路檔案系統的 Linux fstype（/proc/self/mountinfo）
+NETWORK_FSTYPES = frozenset({
+    "cifs", "smb3", "smbfs", "nfs", "nfs4", "afs", "ceph", "glusterfs", "fuse.glusterfs",
+    "fuse.sshfs", "fuse.rclone", "davfs", "fuse.davfs2", "lustre", "gpfs",
+})
+
+
+def _existing_ancestor(path: str) -> str:
+    p = os.path.abspath(path)
+    while not os.path.exists(p):
+        parent = os.path.dirname(p)
+        if parent == p:
+            break
+        p = parent
+    return os.path.realpath(p)
+
+
+def _unescape_mountinfo(s: str) -> str:
+    # mountinfo 以 \\ooo（八進位）表示空白、tab、換行與反斜線
+    out, i = [], 0
+    while i < len(s):
+        if s[i] == "\\" and len(s[i + 1:i + 4]) == 3 and s[i + 1:i + 4].isdigit():
+            out.append(chr(int(s[i + 1:i + 4], 8)))
+            i += 4
+        else:
+            out.append(s[i])
+            i += 1
+    return "".join(out)
+
+
+def fstype_from_mountinfo(path: str, mountinfo: str) -> str | None:
+    """依 mountinfo 內容找出 path 所在掛載點的 fstype（取最長的掛載點前綴）。"""
+    best, best_type = "", None
+    for line in mountinfo.splitlines():
+        left, sep, right = line.partition(" - ")
+        fields = left.split()
+        if not sep or len(fields) < 5 or not right.split():
+            continue
+        mnt = _unescape_mountinfo(fields[4])
+        inside = path == mnt or path.startswith(mnt.rstrip("/") + "/")
+        if inside and len(mnt) >= len(best):
+            best, best_type = mnt, right.split()[0]
+    return best_type
+
+
+def _darwin_is_local(path: str) -> bool | None:
+    import ctypes
+    import ctypes.util
+
+    class _Statfs(ctypes.Structure):  # <sys/mount.h>，64 位元 inode 版本
+        _fields_ = [
+            ("f_bsize", ctypes.c_uint32), ("f_iosize", ctypes.c_int32),
+            ("f_blocks", ctypes.c_uint64), ("f_bfree", ctypes.c_uint64), ("f_bavail", ctypes.c_uint64),
+            ("f_files", ctypes.c_uint64), ("f_ffree", ctypes.c_uint64), ("f_fsid", ctypes.c_int32 * 2),
+            ("f_owner", ctypes.c_uint32), ("f_type", ctypes.c_uint32), ("f_flags", ctypes.c_uint32),
+            ("f_fssubtype", ctypes.c_uint32), ("f_fstypename", ctypes.c_char * 16),
+            ("f_mntonname", ctypes.c_char * 1024), ("f_mntfromname", ctypes.c_char * 1024),
+            ("f_flags_ext", ctypes.c_uint32), ("f_reserved", ctypes.c_uint32 * 7),
+        ]
+
+    mnt_local = 0x00001000
+    libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
+    for symbol in ("statfs$INODE64", "statfs"):  # x86_64 需要 $INODE64 版本；arm64 只有 statfs
+        try:
+            fn = libc[symbol]
+        except AttributeError:
+            continue
+        buf = _Statfs()
+        if fn(os.fsencode(path), ctypes.byref(buf)) != 0:
+            return None
+        return bool(buf.f_flags & mnt_local)
+    return None
+
+
+def is_network_path(path: str) -> bool | None:
+    """path（不存在時取最近的既有上層）是否位於網路檔案系統。無法判斷時回傳 None。"""
+    p = _existing_ancestor(path)
+    try:
+        if IS_WINDOWS:
+            import ctypes
+
+            plain = p[8:] if p.startswith("\\\\?\\UNC\\") else p[4:] if p.startswith("\\\\?\\") else p
+            if plain.startswith("\\\\"):
+                return True
+            drive = os.path.splitdrive(plain)[0]
+            if not drive:
+                return None
+            return ctypes.windll.kernel32.GetDriveTypeW(drive + "\\") == 4  # DRIVE_REMOTE
+        if sys.platform == "darwin":
+            local = _darwin_is_local(p)
+            return None if local is None else not local
+        with open("/proc/self/mountinfo", encoding="utf-8", errors="surrogateescape") as f:
+            fstype = fstype_from_mountinfo(p, f.read())
+        return None if fstype is None else fstype in NETWORK_FSTYPES
+    except OSError:
+        return None

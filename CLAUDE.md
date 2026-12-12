@@ -11,10 +11,11 @@
 ## 專案性質與技術棧
 
 - 類型：`software`（純軟體）
-- 技術棧：Python 3.12+ / FastAPI / FastMCP / SQLite + PostgreSQL 16 (SQLAlchemy 2 + Alembic) / APScheduler；Docker compose 為選用部署（不支援 Docker Swarm）
-- 平台：Windows、Linux 必須支援，且**整個專案都要能不靠 Docker 原生執行**（Docker compose 只是部署選項之一）；macOS 列入 roadmap，但寫程式時不要做出只能在 Windows/Linux 跑的假設
+- 技術棧：Python 3.12+ / FastAPI / FastMCP / SQLite + PostgreSQL 16 (SQLAlchemy 2 + Alembic) / APScheduler；Docker compose 為 Linux 的預設部署（不支援 Docker Swarm）；網頁前端為 Vue 3 + Vite + TypeScript（M9，D31：原始碼在 `src/web/`，建置產物 commit 在 `src/fileatlas/ui/static/`，安裝與執行不需要 Node；改前端後要 `npm run build` 並把原始碼與產物放在同一個 commit；`node_modules` 不進 git，專案在 Nextcloud 時要在用戶端忽略 `node_modules`）
+- 平台：Windows、Linux 必須支援，且**整個專案都要能不靠 Docker 原生執行**；macOS 規劃於 M14，寫程式時不要做出只能在 Windows/Linux 跑的假設
+- 部署矩陣（D32，最終版本）：NAS 共享由使用者自行掛載到個人電腦（權限由掛載用的 NAS 帳號決定；Docker CIFS 直連與 M11 已於 2026-12-13 取消）；Linux 本機用 Docker compose＋bind mount；macOS 原生執行；Windows 免安裝 exe。不做程式碼簽章與 Apple 公證；SMB 帳密不寫進 `config/`
 - 跨平台套件選型與理由見 `docs/package-research.html`；Windows 上不擷取檔案擁有者（owner 欄位為 NULL）
-- **動手實作前必讀 `docs/architecture.md`**：它是架構、部件職責、設計決策（D1~D30）與工作流程的正式依據。修改架構時，`architecture.md`、`architecture.html`、`architecture.drawio` 三者必須同步
+- **動手實作前必讀 `docs/architecture.md`**：它是架構、部件職責、設計決策（D1~D43；D37～D43 為 M15 規劃中）與工作流程的正式依據。修改架構時，`architecture.md`、`architecture.html`、`architecture.drawio` 三者必須同步
 
 ## 資料夾用途
 
@@ -22,16 +23,23 @@
 FileAtlas/
 ├── README.md
 ├── CLAUDE.md
-├── src/         # 程式碼本體（套件 src/fileatlas/）
-├── tests/       # 測試
-├── config/      # 設定檔範例（不放機密）
-├── migrations/  # Alembic migration
-├── deploy/      # Dockerfile、docker compose（選用）
-├── docs/        # 設計文件、API 說明
-│   └── images/  # 文件用圖
-├── scripts/     # 開發輔助腳本（build / release / 資料處理）
-└── examples/    # 可執行的使用範例
+├── src/             # 應用根目錄：程式碼、測試與開發指令都在這裡
+│   ├── fileatlas/   # Python 套件本體（唯一進 wheel 的部分）
+│   ├── web/         # 網頁前端原始碼（Vue 3 + Vite + TypeScript）
+│   ├── tests/       # 測試（unit / integration / e2e）
+│   ├── scripts/     # 開發輔助腳本（假資料產生、todo.md → todo.html 等）
+│   ├── examples/    # 範例資料：`src/scripts/make_sample_tree.py` 產生 sample-tree/，不入版控，平時不存在
+│   └── sandbox/     # 臨時部署與瀏覽器驗收，不入版控
+├── config/          # 設定檔範例（不放機密）
+├── migrations/      # Alembic migration
+├── deploy/          # Dockerfile、docker compose（選用）
+├── docs/            # 設計文件、使用手冊
+│   └── images/      # 文件用圖
+├── todo.md          # 待辦清單（給 agent 讀；todo.html 由 src/scripts/todo_to_html.py 產生）
+└── .github/         # CI（workflows/）、贊助連結（FUNDING.yml）
 ```
+
+結構依 project-init 的 `software` 類型：測試與開發腳本放在 `src/` 底下，不要放回根目錄。`config/`、`migrations/`、`deploy/` 是本專案額外的頂層目錄（M1 時確認；Alembic 與 Docker 的慣例位置）。
 
 寫東西前先確認要寫進哪個目錄。不確定就問，不要自己開新的頂層目錄。
 
@@ -44,12 +52,14 @@ FileAtlas/
 - Surveyor / Extractor 只能唯讀開檔；**對被管理目錄的寫入只能由 Executor 執行**，且只能執行已通過模式檢查與核准的 Plan（見 `docs/architecture.md` D16~D19）
 - 不得新增任何讓 agent 繞過 Plan 直接改動檔案的路徑；不得新增讓 API key 核准 Plan 的端點（核准只能在 CLI）
 - 網頁介面（`/ui`）只能唯讀：不得新增提出／核准／還原 Plan、觸發掃描、purge 或任何寫入功能；網頁帳號只能用 CLI 建立，網頁上不得有註冊或改權限的功能
-- `remove` 只能移入隔離區；真正刪除只有人工 `quarantine purge` 一條路徑，不得新增其他刪除方式
+- `remove` 只能移入隔離區；真正刪除只有人工 `quarantine purge` 一條路徑，不得新增其他刪除方式（使用者 2026-12-12 決定 M15 依 D42 放寬為「target 開啟＋每份 Plan 人工 CLI 核准」的永久移除；M15 實作前此規則照舊，實作時同步改寫本條）
 - masked 顯示模式下，任何回傳都不得出現真實檔名、路徑、標題、作者、摘要
 - 不得讓 API / MCP 回傳檔案內容或提供下載、預覽
 - 敏感檔（如 `.env`、`*.key`、`id_rsa`）只記錄存在，不擷取任何內容特徵（含 hash），也不能成為 Plan 的操作對象
 - 每個 API / MCP 查詢都必須經過 API key 驗證與 audit log，不得新增繞過 service layer 的查詢路徑
-- 不要把 `.venv` 建在專案目錄內（專案位於 Nextcloud 同步目錄）
+- 不要把 `.venv` 建在專案目錄內（專案位於 Nextcloud 同步目錄）；`src/web/node_modules` 同理，不要讓 Nextcloud 同步
+- 網頁前端禁止 `v-html`、`innerHTML`、`eval`、`new Function`，不得載入外部資源或放寬 CSP（ESLint 會擋）
+- **修改網頁介面前必讀 `docs/ui-guidelines.md`**（設計 token、元件、狀態詞彙、文案、masked、無障礙與檢查清單）；改了 token、元件或規則要在同一個 commit 更新該檔
 - 機密（DB 密碼、API key）走環境變數，不寫進 `config/` 的 YAML
 - 依里程碑推進，不要跨里程碑一次做完；每完成一個里程碑停下來讓使用者檢查
 

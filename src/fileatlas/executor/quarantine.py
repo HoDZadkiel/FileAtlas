@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from fileatlas.config import QUARANTINE_DIR, Settings
 from fileatlas.executor import fsops
-from fileatlas.executor.runner import OpFailed, _Context, restore_item
+from fileatlas.executor.runner import ExecutorError, OpFailed, _Context, restore_item
 from fileatlas.store.models import Plan, QuarantineItem, ScanTarget, utcnow
 
 
@@ -30,7 +30,12 @@ def is_expired(item: QuarantineItem) -> bool:
 
 
 def _ctx(s: Session, settings: Settings, item: QuarantineItem) -> _Context:
-    return _Context(s, settings, s.get(ScanTarget, item.target_id), s.get(Plan, item.plan_id))
+    ctx = _Context(s, settings, s.get(ScanTarget, item.target_id), s.get(Plan, item.plan_id))
+    try:
+        ctx.check_mounts()
+    except ExecutorError as exc:
+        raise OpFailed(str(exc)) from exc
+    return ctx
 
 
 def restore(sf: sessionmaker[Session], settings: Settings, item_id: int) -> str:

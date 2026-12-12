@@ -1,0 +1,82 @@
+// 登入狀態、可看的 target 與目前 target（不用 Pinia，D31）。
+import { computed, reactive, readonly } from 'vue'
+import { api, HttpError, onUnauthorized } from '@/api/client'
+import type { Me, TargetItem } from '@/api/types'
+
+type Phase = 'booting' | 'login' | 'ready'
+
+const state = reactive({
+  phase: 'booting' as Phase,
+  me: null as Me | null,
+  targets: [] as TargetItem[],
+  target: null as string | null,
+  loginMessage: null as string | null,
+})
+
+const STORE_KEY = 'fa.target'
+
+function storeGet(): string | null {
+  try {
+    return sessionStorage.getItem(STORE_KEY)
+  } catch {
+    return null
+  }
+}
+
+function storeSet(v: string): void {
+  try {
+    sessionStorage.setItem(STORE_KEY, v)
+  } catch {
+    /* 私密模式等情況：忽略 */
+  }
+}
+
+function toLogin(message: string | null): void {
+  state.phase = 'login'
+  state.me = null
+  state.targets = []
+  state.loginMessage = message
+}
+
+onUnauthorized((message) => toLogin(message))
+
+async function load(): Promise<void> {
+  try {
+    state.me = await api.get<Me>('/me')
+  } catch (err) {
+    if (err instanceof HttpError && err.status === 401) return // 已切到登入畫面
+    throw err
+  }
+  const res = await api.get<{ items: TargetItem[] }>('/targets')
+  state.targets = res.items
+  const wanted = storeGet()
+  state.target = (res.items.find((t) => t.name === wanted) ?? res.items[0])?.name ?? null
+  state.loginMessage = null
+  state.phase = 'ready'
+}
+
+async function login(username: string, password: string): Promise<void> {
+  await api.login(username, password)
+  await load()
+}
+
+async function logout(): Promise<void> {
+  try {
+    await api.logout()
+  } catch {
+    /* 已失效也沒關係 */
+  }
+  toLogin('已登出')
+}
+
+function selectTarget(name: string): void {
+  state.target = name
+  storeSet(name)
+}
+
+const current = computed(() => state.targets.find((t) => t.name === state.target) ?? null)
+const masked = computed(() => current.value?.display === 'masked')
+
+export function useSession() {
+  return { state: readonly(state), current, masked, load, login, logout, selectTarget }
+}

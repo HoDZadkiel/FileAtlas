@@ -114,7 +114,7 @@ class PlanBuilder:
                  resolve: Callable[[str | None, int | None], Entry], cfg: TargetConfig) -> None:
         self.s, self.acc, self.masker = s, acc, masker
         self.case_sensitive = case_sensitive
-        self.cfg, self.rules = cfg, Rules(cfg)
+        self.cfg, self.rules = cfg, Rules(cfg, case_sensitive)
         self.removal = 0  # 會移入隔離區的檔案數（移除 + 取代；資料夾以底下的檔案數計）
         self.resolve = resolve  # (path, entry_id) → 既有 Entry（masked 時 path 為假名）
         self.created: set[str] = set()  # 這份 Plan 會佔用的路徑（正規化後）

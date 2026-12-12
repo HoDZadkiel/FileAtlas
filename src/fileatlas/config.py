@@ -23,6 +23,7 @@ from pydantic_settings import (
 
 APP_NAME = "fileatlas"
 QUARANTINE_DIR = ".fileatlas-quarantine"
+PORTABLE_MARKER = "portable"  # 打包版（M13）執行檔旁有這個檔案時，設定與資料放在執行檔旁（D34）
 
 DEFAULT_SENSITIVE = [
     ".env*",
@@ -35,13 +36,66 @@ DEFAULT_SENSITIVE = [
     "*.p12",
 ]
 
+# 內建排除（D34）：NAS 的回收桶、快照、縮圖，以及作業系統與 Office 產生的暫存檔。
+# 快照目錄若沒排除，同一批檔案會被索引好幾次。target 設 builtin_exclude: false 可關閉
+BUILTIN_EXCLUDE = [
+    # 回收桶
+    "#recycle", "@Recycle", ".recycle", "$RECYCLE.BIN", ".Trashes",
+    # 快照
+    "#snapshot", "@Recently-Snapshot", ".snapshot", ".zfs",
+    # NAS 縮圖與中繼資料
+    "@eaDir", ".@__thumb", "@SynoResource", "@SynoEAStream",
+    # macOS
+    "._*", ".AppleDouble", ".DS_Store", ".Spotlight-V100", ".fseventsd", ".TemporaryItems",
+    # Windows
+    "Thumbs.db", "desktop.ini", "System Volume Information",
+    # Office 開檔時的鎖定檔
+    "~$*",
+]
+
 OpMode = Literal["observe", "organize", "full"]
 DisplayMode = Literal["clear", "masked"]
+Profile = Literal["nas", "linux-docker", "macos", "windows-portable"]
+# 各 profile 的預設值（D34）；未列出的項目沿用一般預設。target 或頂層設定明確寫出時以設定為準
+PROFILE_DEFAULTS: dict[str, dict] = {
+    "nas": {"case_sensitive": False, "extract_workers": 2},  # NAS 使用者經 SMB 存取，一律不分大小寫
+    "linux-docker": {},
+    "macos": {},
+    "windows-portable": {},
+}
 
 
 def default_case_sensitive() -> bool:
-    """依平台推定檔案系統是否區分大小寫（Windows / macOS 預設不分）。"""
+    """依平台推定檔案系統是否區分大小寫（Windows / macOS 預設不分）。實際值由掃描時實測（D34）。"""
     return not (sys.platform == "win32" or sys.platform == "darwin")
+
+
+def portable_dir() -> Path | None:
+    """攜帶模式：打包後的執行檔旁有 portable 標記檔時，回傳執行檔所在的資料夾。"""
+    if not getattr(sys, "frozen", False):
+        return None
+    d = Path(sys.executable).resolve().parent
+    return d if (d / PORTABLE_MARKER).is_file() else None
+
+
+def data_dir() -> Path:
+    """DB、mask_secret 的預設位置：攜帶模式為執行檔旁的 data/，否則為使用者資料目錄。"""
+    p = portable_dir()
+    return p / "data" if p else Path(user_data_dir(APP_NAME, appauthor=False))
+
+
+def config_dir() -> Path:
+    p = portable_dir()
+    return p if p else Path(user_config_dir(APP_NAME, appauthor=False))
+
+
+def default_profile() -> str | None:
+    """未設定 profile 時：攜帶模式 → windows-portable；macOS → macos；其他不套用 profile。"""
+    if portable_dir():
+        return "windows-portable"
+    if sys.platform == "darwin":
+        return "macos"
+    return None
 
 
 class FullScanPolicy(BaseModel):
@@ -95,16 +149,20 @@ class TargetConfig(BaseModel):
 
     name: str = Field(pattern=r"^[A-Za-z0-9_.-]+$")
     root: Path
+    # 讀寫分離（D33）：Executor 只用 exec_root 讀寫（未設定時等於 root）。Docker 部署時 root 為唯讀掛載、
+    # exec_root 是同一份資料的可寫掛載；Surveyor 永遠只用 root
+    exec_root: Path | None = None
     cron: str = "0 3 * * *"  # 增量掃描
     full_cron: str | None = None  # 全量掃描（重讀所有檔案內容）；None = 不排程
     full_policy: FullScanPolicy = Field(default_factory=FullScanPolicy)
     include: list[str] = Field(default_factory=lambda: ["**"])
     exclude: list[str] = Field(default_factory=list)
+    builtin_exclude: bool = True  # 套用 BUILTIN_EXCLUDE（回收桶、快照、縮圖、暫存檔），再加上 exclude
     # 給定時取代預設清單；要沿用預設再加項目，請把預設值一併列出
     sensitive: list[str] = Field(default_factory=lambda: list(DEFAULT_SENSITIVE))
     max_depth: int | None = Field(default=None, ge=0)
     follow_symlinks: bool = False
-    case_sensitive: bool | None = None  # None = 依平台推定
+    case_sensitive: bool | None = None  # None = 依 profile，否則掃描時實測，尚未實測前依平台推定
     inode_stable: bool = True
     delete_threshold: float = Field(default=0.30, gt=0, le=1)
     # 特徵擷取（敏感檔與雲端佔位檔一律不讀內容）
@@ -131,16 +189,22 @@ class TargetConfig(BaseModel):
 
     @property
     def effective_case_sensitive(self) -> bool:
+        """不經 DB 時的推定值（設定或平台）；實際生效的值在 scan_targets.case_sensitive（含 profile 與實測）。"""
         return default_case_sensitive() if self.case_sensitive is None else self.case_sensitive
+
+    @property
+    def write_root(self) -> str:
+        """Executor 讀寫用的根目錄（D33）。"""
+        return str(self.exec_root if self.exec_root is not None else self.root)
 
 
 def default_database_url() -> str:
-    path = Path(user_data_dir(APP_NAME, appauthor=False)) / "fileatlas.db"
+    path = data_dir() / "fileatlas.db"
     return f"sqlite:///{path.as_posix()}"
 
 
 def default_config_path() -> Path:
-    return Path(user_config_dir(APP_NAME, appauthor=False)) / "fileatlas.yaml"
+    return config_dir() / "fileatlas.yaml"
 
 
 class WebConfig(BaseModel):
@@ -174,10 +238,11 @@ class Settings(BaseSettings):
     )
 
     database_url: str = Field(default_factory=default_database_url)
+    profile: Profile | None = None  # 部署 profile（D34）；None = 依平台推定（default_profile）
     targets: list[TargetConfig] = Field(default_factory=list)
     batch_dirs: int = Field(default=50, ge=1)
     mtime_granularity_s: float = Field(default=2.0, ge=0)
-    extract_workers: int = Field(default=4, ge=1)  # 特徵擷取執行緒數；NAS 建議調低
+    extract_workers: int = Field(default=4, ge=1)  # 特徵擷取執行緒數；nas profile 預設 2
     extract_batch: int = Field(default=64, ge=1)  # 累積多少個待擷取檔案送一次執行緒池
     # masked 模式的假名密鑰；只從環境變數 FILEATLAS_MASK_SECRET 設定，未設定時自動產生並存於使用者資料目錄
     mask_secret: SecretStr | None = None
@@ -192,6 +257,17 @@ class Settings(BaseSettings):
         if dup:
             raise ValueError(f"target 名稱重複：{sorted(dup)}")
         return v
+
+    @model_validator(mode="after")
+    def _apply_profile(self) -> Settings:
+        defaults = PROFILE_DEFAULTS.get(self.effective_profile or "", {})
+        if "extract_workers" in defaults and "extract_workers" not in self.model_fields_set:
+            self.extract_workers = defaults["extract_workers"]
+        return self
+
+    @property
+    def effective_profile(self) -> str | None:
+        return self.profile if self.profile is not None else default_profile()
 
     @classmethod
     def settings_customise_sources(

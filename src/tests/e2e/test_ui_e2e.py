@@ -1,0 +1,303 @@
+"""M9 網頁介面的瀏覽器端對端測試（D31，architecture.md §11.5）。
+
+以真實的 `fileatlas serve` 子行程 + Playwright（Chromium）操作 /ui：
+- 登入後各頁都能正常顯示
+- 整個操作過程沒有 CSP 違規、沒有 console error（未登入時 /ui/api/me 的 401 除外）
+- masked 帳號的 DOM 中不出現任何真實檔名或路徑
+- 頁面上沒有任何寫入操作的按鈕或表單（登入、登出除外）
+
+需要 `playwright` 套件與 Chromium（`uv run playwright install chromium`）；沒有時整個模組略過。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.e2e
+
+sync_api = pytest.importorskip("playwright.sync_api", reason="未安裝 playwright")
+
+PW = "e2e-password-1"
+# 真實名稱：masked 帳號的畫面中一個都不能出現
+SECRET_NAMES = ["機密專案", "薪資-王小明-2026.xlsx", "Q3-merger-plan.pdf", "客戶名單", "notes-alpha.txt"]
+# 允許出現的按鈕文字（全部是瀏覽或登入相關，沒有寫入操作）
+ALLOWED_BUTTONS = re.compile(r"^(登入|登入中…|登出|開啟選單|關閉選單|條件\d*|搜尋|清除條件|載入更多|載入中…|重試|複製|已複製)$")
+STALE_NAME = "old-report-2000.pdf"  # t2 中唯一超過 365 天未修改的檔案
+SUSPICIOUS_DELETES = 8  # t2 第二次掃描刪除 8 / 10 項，超過預設門檻 30%
+PAGES = ["browse", "browse?path=機密專案", "search?run=1&sort=size&order=desc", "dups", "changes?days=30", "stats",
+         "plans", "plan?id=1"]
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _cli(cfg: Path, *args: str, stdin: str | None = None) -> str:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("FILEATLAS_")}
+    r = subprocess.run([sys.executable, "-c", "from fileatlas.cli import app; app()", "-c", str(cfg), *args],
+                       input=stdin, capture_output=True, text=True, encoding="utf-8", env=env, timeout=120)
+    assert r.returncode == 0, r.stdout + r.stderr
+    return r.stdout
+
+
+def _http(method: str, url: str, body: dict | None = None, key: str | None = None) -> tuple[int, dict]:
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method)
+    req.add_header("Content-Type", "application/json")
+    if key:
+        req.add_header("Authorization", f"Bearer {key}")
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.status, json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as exc:
+        return exc.code, {}
+
+
+@pytest.fixture(scope="module")
+def browser() -> Iterator[object]:
+    with sync_api.sync_playwright() as p:
+        try:
+            b = p.chromium.launch()
+        except Exception as exc:  # noqa: BLE001 — 沒裝瀏覽器
+            pytest.skip(f"無法啟動 Chromium：{exc}")
+        yield b
+        b.close()
+
+
+@pytest.fixture(scope="module")
+def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+    tmp = tmp_path_factory.mktemp("e2e")
+    root = tmp / "root"
+    (root / "機密專案" / "客戶名單").mkdir(parents=True)
+    (root / "機密專案" / "薪資-王小明-2026.xlsx").write_bytes(b"x" * 2048)
+    (root / "機密專案" / "Q3-merger-plan.pdf").write_bytes(b"%PDF-1.4\n" + b"y" * 4000)
+    (root / "機密專案" / "客戶名單" / "notes-alpha.txt").write_bytes(b"hello\n")
+    (root / "機密專案" / "客戶名單" / "copy.txt").write_bytes(b"hello\n")  # 與 notes-alpha 重複
+    (root / ".env").write_bytes(b"TOKEN=abc\n")
+    # 第二個 target：一個久未修改的檔案，以及一次超過安全閥門檻、被擋下的刪除（suspicious run）
+    arch = tmp / "archive"
+    (arch / "batch").mkdir(parents=True)
+    for i in range(SUSPICIOUS_DELETES):
+        (arch / "batch" / f"part-{i}.bin").write_bytes(b"z" * (100 + i))
+    (arch / STALE_NAME).write_bytes(b"o" * 5000)
+    os.utime(arch / STALE_NAME, (946684800, 946684800))  # 2000-01-01
+    db = f"sqlite:///{(tmp / 'atlas.db').as_posix()}"
+    cfg = tmp / "fa.yaml"
+    cfg.write_text(f"database_url: {db}\ntargets:\n  - name: t\n    root: {root.as_posix()}\n    max_mode: full\n"
+                   f"  - name: t2\n    root: {arch.as_posix()}\n    max_mode: full\n", encoding="utf-8")
+    _cli(cfg, "db", "migrate")
+    _cli(cfg, "scan", "t")
+    _cli(cfg, "scan", "t2")
+    for i in range(SUSPICIOUS_DELETES):
+        (arch / "batch" / f"part-{i}.bin").unlink()
+    _cli(cfg, "scan", "t2")
+    _cli(cfg, "user", "add", "clear", "--password-stdin", stdin=PW + "\n")
+    _cli(cfg, "user", "add", "masked", "--display", "masked", "--password-stdin", stdin=PW + "\n")
+    key = _cli(cfg, "apikey", "create", "--name", "agent", "--mode", "full").strip().splitlines()[-1].strip()
+
+    port = _free_port()
+    env = {k: v for k, v in os.environ.items() if not k.startswith("FILEATLAS_")}
+    log = (tmp / "serve.log").open("wb")
+    proc = subprocess.Popen(
+        [sys.executable, "-c", "from fileatlas.cli import app; app()", "-c", str(cfg), "serve", "--only", "api",
+         "--port", str(port)], stdout=log, stderr=subprocess.STDOUT, env=env,
+    )
+    base = f"http://127.0.0.1:{port}"
+    try:
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                if _http("GET", f"{base}/healthz")[0] == 200:
+                    break
+            except OSError:
+                pass
+            assert proc.poll() is None, (tmp / "serve.log").read_text(encoding="utf-8")
+            assert time.monotonic() < deadline, "serve 沒有在 30 秒內啟動"
+            time.sleep(0.2)
+        status, plan = _http("POST", f"{base}/targets/t/plans", key=key, body={
+            "title": "整理機密專案", "rationale": "把薪資-王小明-2026.xlsx 移入客戶名單",
+            "ops": [{"op": "move", "source": "機密專案/薪資-王小明-2026.xlsx", "dest_dir": "機密專案/客戶名單"},
+                    {"op": "remove", "source": "機密專案/Q3-merger-plan.pdf"}],
+        })
+        assert status == 201 and plan["plan_id"] == 1, plan
+        yield base
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        log.close()
+
+
+class Session:
+    def __init__(self, browser: object, base: str, user: str) -> None:
+        self.base = base
+        self.ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+        self.page = self.ctx.new_page()
+        self.problems: list[str] = []
+        self.page.on("console", self._console)
+        self.page.on("pageerror", lambda e: self.problems.append(f"pageerror: {e}"))
+        self.page.goto(f"{base}/ui/")
+        self.page.fill("#username", user)
+        self.page.fill("#password", PW)
+        self.page.click("button[type=submit]")
+        self.page.wait_for_selector(".topbar")
+
+    def _console(self, msg) -> None:  # noqa: ANN001
+        text = msg.text
+        if msg.type == "error" and "401" in text and msg.location.get("url", "").endswith("/ui/api/me"):
+            return  # 未登入時探測 session 的 401 是預期的
+        if msg.type == "error" or "Content Security Policy" in text or "Refused to" in text:
+            self.problems.append(f"{msg.type}: {text} @ {msg.location.get('url')}")
+
+    def goto(self, route: str) -> None:
+        """切換路由並等資料載入完（骨架畫面消失）。"""
+        self.page.goto(f"{self.base}/ui/#/{route}")
+        self.page.wait_for_selector(".page h1, .page .crumbs")
+        self.page.wait_for_selector(".page [aria-busy=true]", state="detached")
+        self.page.wait_for_load_state("networkidle")
+
+    def visit(self, route: str) -> None:
+        self.goto(route)
+        assert not self.page.query_selector(".page [role=alert]"), f"{route}: {self.page.inner_text('.page')}"
+
+    def use_target(self, name: str) -> None:
+        self.page.select_option("#target-select", name)
+        self.page.wait_for_selector(".page [aria-busy=true]", state="detached")
+
+    def close(self) -> None:
+        self.ctx.close()
+
+
+def test_all_pages_render_without_csp_or_console_errors(browser, server):
+    s = Session(browser, server, "clear")
+    try:
+        for route in PAGES:
+            s.visit(route)
+        s.visit("browse?path=機密專案")
+        s.page.click("text=薪資-王小明-2026.xlsx")
+        s.page.wait_for_selector("h1.entry-title")
+        assert "薪資-王小明-2026.xlsx" in s.page.inner_text("h1")
+        s.visit("plan?id=1")
+        assert "fileatlas plan approve 1" in s.page.inner_text(".page")
+        assert "移除（入隔離區）" in s.page.inner_text(".page")
+        s.visit("search")
+        s.page.fill("#q-name_contains", "merger")
+        s.page.click("form[role=search] button[type=submit]")
+        s.page.wait_for_selector("text=共 1 筆")
+        assert "Q3-merger-plan.pdf" in s.page.inner_text(".page")
+        assert s.problems == []
+    finally:
+        s.close()
+
+
+def test_old_m8_bookmarks_still_work(browser, server):
+    s = Session(browser, server, "clear")
+    try:
+        s.visit("changes?days=1")
+        assert s.page.input_value("#days") == "1"
+        s.visit("plans?status=pending_approval")
+        assert s.page.input_value("#plan-status") == "pending_approval"
+        assert "整理機密專案" in s.page.inner_text(".page")
+        assert s.problems == []
+    finally:
+        s.close()
+
+
+def test_masked_dom_has_no_real_names(browser, server):
+    s = Session(browser, server, "masked")
+    try:
+        assert s.page.is_visible(".badge-masked")
+        for route in [p for p in PAGES if "path=" not in p] + ["file?id=3"]:
+            s.goto(route)
+            html = s.page.content()
+            leaked = [n for n in SECRET_NAMES if n in html]
+            assert not leaked, f"{route} 出現真實名稱：{leaked}"
+            if route.startswith(("search", "browse", "dups")):
+                assert re.search(r"[df]_[A-Z0-9]{6,}", html), f"{route} 沒有顯示假名（頁面可能沒載入完）"
+        s.visit("search")
+        assert s.page.is_disabled("#q-name_contains")
+        s.page.click("text=條件")
+        assert s.page.is_disabled("#q-text")
+        sorts = s.page.eval_on_selector_all("#q-sort option", "els => els.map(e => e.value)")
+        assert "name" not in sorts and "path" not in sorts
+        assert s.problems == []
+    finally:
+        s.close()
+
+
+def test_no_write_controls_on_any_page(browser, server):
+    s = Session(browser, server, "clear")
+    try:
+        for route in PAGES + ["file?id=3"]:
+            s.goto(route)
+            labels = s.page.eval_on_selector_all(
+                "button", "els => els.map(e => (e.getAttribute('aria-label') || e.innerText).trim())")
+            bad = [x for x in labels if not ALLOWED_BUTTONS.match(re.sub(r"^複製指令：.*$", "複製", x))]
+            assert not bad, f"{route} 有不在允許清單的按鈕：{bad}"
+            # 唯一的表單是搜尋（GET，只改網址）；不得有 POST 表單或檔案上傳欄位
+            forms = s.page.eval_on_selector_all("form", "els => els.map(e => e.getAttribute('role'))")
+            assert all(f == "search" for f in forms), f"{route} 有非搜尋的表單：{forms}"
+            assert not s.page.query_selector("input[type=file]")
+            assert not s.page.query_selector("[contenteditable=true]")
+    finally:
+        s.close()
+
+
+def test_suspicious_run_guides_to_cli_and_stale_files_are_listed(browser, server):
+    """被安全閥擋下的刪除只能在 CLI 核准：網頁要指出是哪一筆 run 並給出指令，但不能有核准按鈕。"""
+    s = Session(browser, server, "clear")
+    try:
+        s.visit("stats")
+        assert "待人工確認" not in s.page.inner_text(".page"), "t 沒有 suspicious run，不應出現指令區塊"
+
+        s.use_target("t2")
+        s.visit("stats")
+        card = s.page.inner_text("section[aria-labelledby=h-suspicious]")
+        run_id = re.search(r"掃描 #(\d+) 待人工確認", card).group(1)
+        # 指令必須針對這筆 run（approve 只接受最新一筆 suspicious run）
+        for verb in ["show", "approve", "reject"]:
+            assert f"fileatlas runs {verb} {run_id}" in card
+        assert f"發現 {SUSPICIOUS_DELETES} 項刪除" in card
+        runs = s.page.inner_text("section[aria-labelledby=h-runs]")
+        assert f"#{run_id}" in runs and f"待確認刪除 {SUSPICIOUS_DELETES}" in runs
+        labels = s.page.eval_on_selector_all(
+            "button", "els => els.map(e => (e.getAttribute('aria-label') || e.innerText).trim())")
+        assert not [x for x in labels if not ALLOWED_BUTTONS.match(re.sub(r"^複製指令：.*$", "複製", x))]
+
+        stale = s.page.inner_text("section[aria-labelledby=h-stale]")
+        assert STALE_NAME in stale and "2000-01-01" in stale
+        assert "part-0.bin" not in stale, "剛建立的檔案不算久未修改"
+        assert s.problems == []
+    finally:
+        s.close()
+
+
+def test_masked_stale_and_suspicious_cards_use_pseudonyms(browser, server):
+    s = Session(browser, server, "masked")
+    try:
+        s.use_target("t2")
+        s.visit("stats")
+        html = s.page.content()
+        assert STALE_NAME not in html
+        stale = s.page.inner_text("section[aria-labelledby=h-stale]")
+        assert re.search(r"f_[A-Z0-9]{6,}", stale), "久未修改卡片應顯示假名"
+        assert "fileatlas runs approve" in s.page.inner_text("section[aria-labelledby=h-suspicious]")
+        assert s.problems == []
+    finally:
+        s.close()

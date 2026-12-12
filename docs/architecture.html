@@ -81,7 +81,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
   <div class="card"><b>移除先進隔離區</b>真正刪除只能由人執行 <code>quarantine purge</code></div>
   <div class="card"><b>全面 audit</b>所有請求都要驗證 API key 並寫入 audit_log，連本機 stdio 也不例外</div>
   <div class="card"><b>不提供內容</b>不提供檔案下載與預覽</div>
-  <div class="card"><b>三平台原生</b>Windows、Linux 不靠 Docker 就能執行全部元件；macOS 列入 roadmap</div>
+  <div class="card"><b>三平台原生</b>Windows、Linux 不靠 Docker 就能執行全部元件；macOS 規劃於 M14（原生執行）。各用途的預設部署方式見部署矩陣</div>
 </div>
 
 <h2 id="decisions">二、已確定的設計決策</h2>
@@ -89,7 +89,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><th>主題</th><th>決策</th></tr>
 <tr><td>執行型態</td><td><code>fileatlas serve</code> 一個行程跑全部元件；<code>--only worker|api|mcp</code> 可以拆分部署（worker 包含 Scheduler、Surveyor、Executor）</td></tr>
 <tr><td>MCP 傳輸</td><td>stdio（本機 client 以子行程啟動）＋ streamable HTTP（遠端）</td></tr>
-<tr><td>安裝</td><td><code>uv tool install</code> / <code>pipx install</code>；單一執行檔列入 roadmap</td></tr>
+<tr><td>安裝</td><td><code>uv tool install</code> / <code>pipx install</code>；Windows 免安裝 exe、macOS 打包見「背景常駐與打包」</td></tr>
 <tr><td>設定來源</td><td>掃描目標與規則放 YAML，機密放環境變數；API key 由 CLI 發行，DB 只存 hash</td></tr>
 <tr><td>DB 後端</td><td>SQLite（預設，零安裝）＋ PostgreSQL（進階），兩者共用核心 schema</td></tr>
 <tr><td>刪除安全閥</td><td>刪除比例超過 30%（可依 target 覆寫）時，run 標為 suspicious，需人工 approve；根目錄不存在或為空時 run 直接標為 failed，不做任何刪除</td></tr>
@@ -112,6 +112,12 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>hash 驗證（M7）</td><td>Executor 動檔案前、purge 刪除前都重算 hash 比對；purge 不再能用 <code>--yes</code> 跳過確認</td></tr>
 <tr><td>操作紀錄（M7）</td><td>人工 CLI 操作寫入 audit_log；<code>fileatlas oplog</code> 列出所有檔案操作；可以只 undo 單一步</td></tr>
 <tr><td>唯讀網頁（M8）</td><td><code>serve</code> 在 <code>/ui</code> 提供網頁，以 CLI 建立的帳號密碼登入（不分角色；連續失敗會暫停；HttpOnly／SameSite=Strict cookie，閒置或逾時失效）；資料一律經 Service（同樣經過 masking 與 audit），只允許唯讀查詢；不提供任何寫入、內容或下載。網頁帳號不能呼叫 REST／MCP，API key 也不能登入網頁</td></tr>
+<tr><td>部署矩陣（M10～M14）</td><td>NAS 共享：使用者自行把 SMB 共享掛載到個人電腦，權限由掛載時使用的 NAS 帳號決定（2026-12-13 起取代 Docker CIFS 直連）；Linux 本機：Docker compose＋bind mount；macOS：原生執行（Docker 看不到 macOS metadata）；Windows：免安裝 exe。任何用途都仍能不靠 Docker 原生執行。不採用 NFS、WebDAV／SFTP、容器內自行掛載、Docker CIFS volume 直連</td></tr>
+<tr><td>讀寫分離掛載</td><td>target 可設 <code>exec_root</code>：Surveyor 只用唯讀的 <code>root</code>，Executor 只用可寫的 <code>exec_root</code>；NAS 共享可用唯讀帳號與可寫帳號分兩次掛載，讓「掃描只能讀」由 NAS 權限保證；動檔案前比對兩個根目錄的內容，不一致就拒絕（M10 已實作）</td></tr>
+<tr><td>部署 profile</td><td><code>nas</code>／<code>linux-docker</code>／<code>macos</code>／<code>windows-portable</code>，提供預設值（<code>nas</code>：掃描掛載到本機的 NAS 共享時用，大小寫不分、擷取並行數 2）。大小寫依序取設定 &gt; profile &gt; 掃描時唯讀實測 &gt; 平台推定；內建排除回收桶、快照、NAS 縮圖、OS 與 Office 暫存檔（<code>builtin_exclude</code>）；Windows 免安裝版有 <code>portable</code> 標記檔時把資料放在 exe 旁（M10 已實作）</td></tr>
+<tr><td>網路檔案系統</td><td>偵測 cifs／smb；網路錯誤連續發生就中止 run 且不刪除；時鐘偏差容許值、讀取節流；SQLite 放在網路磁碟上就拒絕啟動；SMB 帳密由使用者在作業系統掛載時提供，不由 FileAtlas 管理</td></tr>
+<tr><td>背景常駐與打包</td><td><code>fileatlas service install</code>：Windows 工作排程器、macOS launchd、Linux systemd --user。PyInstaller onedir；<strong>不做程式碼簽章與 Apple 公證</strong>，文件說明手動放行方式</td></tr>
+<tr><td>網頁前端框架（M9）</td><td>前端改用 Vue 3＋Vite＋TypeScript：原始碼在 <code>src/web/</code>，建置產物 commit 到 <code>src/fileatlas/ui/static/</code>，安裝與執行都不需要 Node（只有改前端時需要）。只用 vue 與 vue-router，不用元件庫；不載入外部資源、CSP 不放寬、禁止 <code>v-html</code>。登入、session、唯讀限制與 <code>/ui/api</code> 不變</td></tr>
 <tr><td>移除語意</td><td>搬到 <code>&lt;root&gt;/.fileatlas-quarantine/</code>，保留 30 天可還原；真正刪除只能由人執行 <code>quarantine purge</code></td></tr>
 <tr><td>掃描模式</td><td>增量＋全量混合：增量（<code>cron</code>）只重讀有變的檔案；全量（<code>full_cron</code> 或 <code>scan --full</code>）重讀所有內容，抓出 mtime 沒變的內容變更或位元損壞。agent 也能請求全量，但只是排程：worker 依 <code>full_policy</code> 決定執行、延後到允許時段（deferred），或因距上次全量太近改做增量；人工 <code>scan --full</code> 不受限</td></tr>
 <tr><td>Windows owner</td><td>不擷取（NULL）</td></tr>
@@ -146,7 +152,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <div class="wrap"><table>
 <tr><th>部件</th><th>職責</th></tr>
 <tr><td>REST API</td><td>FastAPI，把 HTTP 請求轉成 Service 呼叫；提供 <code>/healthz</code>、<code>/metrics</code></td></tr>
-<tr><td>唯讀網頁（M8）</td><td><code>/ui</code>：靜態頁面＋<code>/ui/api</code>，帳密登入後以 session cookie 呼叫 Service（interface=web），只允許唯讀查詢；不接受 API key</td></tr>
+<tr><td>唯讀網頁（M8；M9 改 Vue 3）</td><td><code>/ui</code>：靜態頁面（M9 起為 Vue 3 建置產物，<code>/ui/assets</code> 長期快取）＋<code>/ui/api</code>，帳密登入後以 session cookie 呼叫 Service（interface=web），只允許唯讀查詢；不接受 API key</td></tr>
 <tr><td>MCP（stdio）</td><td>給本機 Claude Desktop / Code 使用，key 從 <code>FILEATLAS_API_KEY</code> 讀取</td></tr>
 <tr><td>MCP（HTTP）</td><td>給遠端 agent 使用，以 <code>Authorization: Bearer</code> 傳 key</td></tr>
 <tr><td>CLI</td><td><code>serve</code> <code>api</code> <code>mcp</code> <code>scan</code> <code>runs</code>（list / show / approve / reject）<code>plan</code>（list / show / approve / reject / export / execute / undo / recover）<code>oplog</code> <code>quarantine</code>（list / restore / purge）<code>history prune</code> <code>apikey</code> <code>user</code>（網頁帳號）<code>index rebuild</code> <code>db migrate</code> <code>targets</code>。<strong>核准只能在這裡執行</strong></td></tr>
@@ -299,10 +305,25 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>M6c</td><td>Embedding 語意搜尋（sqlite-vec／pgvector）——暫緩</td></tr>
 <tr><td>M7</td><td>安全強化：目的地取代、中斷復原、移除門檻、hash 驗證、purge 加強、操作紀錄與人工稽核、單步 undo——已實作</td></tr>
 <tr><td>M8</td><td>唯讀網頁瀏覽介面：帳密登入、瀏覽、搜尋、檔案詳情、重複檔、變更歷史、統計與掃描、Plan（唯讀）——已實作</td></tr>
-<tr><td>Roadmap</td><td>macOS、單一執行檔、內嵌 PG 啟動器、事件驅動掃描</td></tr>
+<tr><td>M9</td><td>網頁前端改用 Vue 3＋Vite＋TypeScript：功能與 M8 相同、後端 API 不變；建置產物 commit、CI 檢查產物一致、瀏覽器 E2E 測試——已實作</td></tr>
+<tr><td>M10</td><td>部署共通基礎：exec_root、部署 profile、資料目錄與攜帶模式、內建排除、大小寫實測、DB 位置檢查；CI 加入 macOS——已實作</td></tr>
+<tr><td>M11</td><td><s>NAS 管理</s>——已取消（2026-12-13）：改由使用者自行把 NAS 掛載到個人電腦；網路穩健性併入 M12</td></tr>
+<tr><td>M12</td><td>共享儲存的穩健性與 Executor 安全：網路檔案系統穩健性、Samba 整合測試、min_idle_minutes、兩個掛載一致性檢查、隔離區可見性、斷線復原——規劃中</td></tr>
+<tr><td>M13</td><td>Windows 免安裝 exe：PyInstaller onedir、攜帶模式、工作排程器常駐、CI 冒煙測試——規劃中</td></tr>
+<tr><td>M14</td><td>macOS 原生：D7 實機驗證、TCC 權限指南、launchd 常駐、打包——規劃中</td></tr>
+<tr><td>M15</td><td>Agent 權限與本機設定：常駐／臨時模式、權限細分（改名、安全移除、永久移除、真實檔名）、目錄白名單、agent 紀錄補齊、<code>.fileatlasdelete</code>；本機設定 App——規劃中，待確認</td></tr>
+<tr><td>Roadmap</td><td>內嵌 PG 啟動器、事件驅動掃描、程式碼簽章與公證</td></tr>
 </table></div>
 
 <p>M6 共通規則：masked 模式不能依內文或語意搜尋、不回傳摘要，標籤只回傳與搜尋依副檔名或 mime 產生的；敏感檔不擷取內文、不送 LLM、不建 embedding，雲端佔位檔不讀取；搜尋只回傳命中的項目，不回傳內文片段。細節見 <code>architecture.md</code> §9。</p>
+
+<p>M9 重點：Vite 輸出相對路徑、資源檔名含 hash 並長期快取，<code>index.html</code> 與 API 維持 no-store；路由用 hash 模式並沿用 M8 的網址；CI 新增 web job（lint、型別檢查、單元測試、建置後比對產物）；Playwright E2E 檢查各頁、無 CSP 違規、masked 不出現真實名稱。<code>node_modules</code> 不進 git，Nextcloud 用戶端另外忽略。介面重新設計（側邊欄 target 卡、手機抽屜選單與卡片式表格、骨架載入、Plan 頁可複製的 CLI 指令），功能與 M8 相同。已實作，細節見 <code>architecture.md</code> §11（§11.8 為實作紀錄）。</p>
+
+<p>M10～M14 重點：同一套程式碼依用途有不同的預設部署方式（NAS：使用者自行掛載到個人電腦；Linux：Docker＋bind mount；macOS：原生；Windows：免安裝 exe），差別只在打包與預設設定，讀寫分離、Plan、CLI 核准、audit 等原則不變。發行：Windows zip 與 macOS 執行檔放 GitHub Releases；不發行 Docker 映像，只提供 Dockerfile 讓使用者自行建置。細節見 <code>architecture.md</code> §12。</p>
+
+<p>M15 重點（規劃中，D37～D43）：臨時模式 5 分鐘內沒有 agent 呼叫就自行結束；API key 權限拆成「改名」「移除：不可／安全／永久」「顯示：真實／假名」；可勾選 target 內的目錄白名單，白名單外對該 key 完全不存在；安全移除改到 <code>&lt;root&gt;/.fileatlasdelete/&lt;plan_id&gt;/&lt;原路徑&gt;</code>；永久移除需 target 開啟且每份 Plan 都在 CLI 人工核准、輸入 <code>DELETE &lt;數量&gt;</code>。設定集中在只綁本機的設定 App，網頁 <code>/ui</code> 仍唯讀、核准仍只在 CLI。細節見 <code>architecture.md</code> §13。</p>
+
+<div class="callout"><strong>Windows 程式碼簽章（評估，2026-10）：</strong>Azure Artifact Signing 約 US$9.99／月，但個人只限美國、加拿大；OV 憑證約 US$130～400／年，另需硬體金鑰或雲端 HSM；EV 自 2024 起不再能略過 SmartScreen；SignPath Foundation 只給公開的開源專案。任何簽章方式的 SmartScreen 信譽都要靠下載量累積，個人自用效果有限，因此維持不簽章，首次執行用「仍要執行」或 <code>Unblock-File</code>。細節見 <code>architecture.md</code> §12.8。</div>
 
 <div class="callout warn"><strong>維護規則：</strong>修改架構時，<code>architecture.md</code>、<code>architecture.html</code>、<code>architecture.drawio</code> 三者必須同步；兩者不一致時，以 md 為準。</div>
 

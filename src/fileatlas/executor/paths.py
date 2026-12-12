@@ -43,6 +43,30 @@ def _plain(path: str) -> str:
     return path
 
 
+def _top_level(root: str) -> dict[str, tuple]:
+    out = {}
+    with os.scandir(to_os_path(root)) as it:
+        for de in it:
+            st = de.stat(follow_symlinks=False)
+            out[de.name] = ("dir",) if de.is_dir(follow_symlinks=False) else ("other", st.st_size, st.st_mtime_ns)
+    return out
+
+
+def mount_mismatch(root: str, exec_root: str) -> str | None:
+    """確認 root（唯讀掛載）與 exec_root（可寫掛載）指向同一份資料（D33）：比對根目錄的子項名稱、
+    類型，檔案再比對大小與修改時間。一致時回傳 None，否則回傳原因。只讀不寫。"""
+    try:
+        a, b = _top_level(root), _top_level(exec_root)
+    except OSError as exc:
+        return f"無法列舉根目錄：{exc}"
+    if not a and not b:
+        return "根目錄為空，無法確認 root 與 exec_root 指向同一份資料"
+    if a != b:
+        diff = sorted(set(a) ^ set(b)) or sorted(k for k in a if a[k] != b[k])
+        return f"root 與 exec_root 的內容不一致（例如：{', '.join(diff[:3])}），請確認兩個掛載指向同一個共享資料夾"
+    return None
+
+
 def is_within(root: str, path: str) -> bool:
     """path 解析 symlink / junction 後是否仍在 root 底下，防止經由連結把檔案搬出被管理的目錄。"""
     r = os.path.normcase(_plain(os.path.realpath(_plain(root))))

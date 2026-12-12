@@ -36,6 +36,7 @@ fileatlas = "fileatlas.cli:app"
 dev = [
     "pytest>=8.0",
     "hypothesis>=6.100",
+    "playwright>=1.48",  # 網頁 E2E（src/tests/e2e，marker e2e）；瀏覽器需另外 `playwright install chromium`
 ]
 
 [build-system]
@@ -49,9 +50,10 @@ packages = ["src/fileatlas"]
 "migrations" = "fileatlas/migrations"
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["."]
+testpaths = ["src/tests"]
+pythonpath = ["src"]  # 讓測試以 `tests.` 匯入共用 fixture（tests 在 src/ 底下）
 addopts = "-ra"
 markers = [
     "pg: 需要 PostgreSQL（設定 FILEATLAS_TEST_PG_URL 才會執行）",
+    "e2e: 瀏覽器端對端測試（Playwright + Chromium；沒有瀏覽器時略過）",
 ]
