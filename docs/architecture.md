@@ -605,6 +605,7 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
   - 中途中止時，已 commit 的批次（新增、修改）會保留，刪除與移動配對不做；下一次正常掃描會補齊（被搬移的檔案此時可能記為刪除＋新增，而非移動）。
 - 文件：使用者自行掛載 NAS 共享的指南（Windows／macOS／Linux；建議唯讀、可寫分兩個帳號搭配 `exec_root`，並開啟 NAS 的定期快照）。
 - 測試：單元測試以假的檔案系統層注入 `ETIMEDOUT`、`ENOTCONN`、`EHOSTDOWN`、WinError 53／64 等；CI（Linux）起 Samba 容器並以 cifs 掛載跑整合測試（掃描、斷線中止、不做刪除）；`src/scripts/bench_scan.py` 量測網路掃描耗時。實機驗收由使用者依檢查清單執行。
+  - **已實作（2026-12-13）**：CI 的 `samba` job 不用容器，直接在 runner 上裝 smbd（以 `systemctl stop／start smbd` 控制斷線與恢復的時間點），同一個共享掛兩次：唯讀（`root`）與可寫（`exec_root`），掛載參數 `soft`（斷線時回傳錯誤而非無限等待）、`actimeo=0`。`src/tests/integration/test_cifs.py`（marker `cifs`，設定 `FILEATLAS_TEST_CIFS_*` 才執行）涵蓋：記錄 cifs、掃描前共享消失與掃描中途斷線都中止且不記刪除、兩個掛載的逐項比對（含 inode）通過、執行中斷線後等共享恢復才復原。`bench_scan.py` 跑首次、無變更增量、全量三次掃描並印出耗時，CI 只記錄不設門檻。
 - Validator 新增 `min_idle_minutes`（target 設定）：最近 N 分鐘內被修改的檔案不動，避免搬走其他使用者正在上傳或編輯的檔案。
 - 兩個掛載的一致性檢查（D33）：執行前比對 Plan 涉及項目在 `root` 與 `exec_root` 的 size、mtime、inode。
 - **Executor 安全已實作（2026-12-13）**：

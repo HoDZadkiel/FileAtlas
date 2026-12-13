@@ -522,3 +522,19 @@
 ### 待辦事項（TODO）
 - M12 C（Samba 容器 CI：掃描斷線中止、Executor 斷線復原；`bench_scan.py`）、D（掛載指南，含隔離區可見性與 `min_idle_minutes` 建議值）
 - 執行中斷線目前只處理 execute；undo 中途斷線仍當一般失敗（狀態 partially_done，可再 undo）
+
+### 修改內容（Changes）— M12 C 段：Samba CI、bench_scan
+- `.github/workflows/ci.yml`：新增 `samba` job（runner 上裝 smbd，同一共享掛成唯讀 `/mnt/fa-ro` 與可寫 `/mnt/fa-rw`，`soft,actimeo=0`；密碼於 job 內以 openssl 產生；skip 視為失敗；最後跑 bench_scan）
+- `src/tests/integration/test_cifs.py`：5 個測試（記錄 cifs、掃描前共享消失／掃描中途斷線都中止且不記刪除、兩掛載逐項比對含 inode、執行中斷線等恢復才復原）；`pyproject.toml` 新增 marker `cifs`
+- `src/scripts/bench_scan.py`：暫存 SQLite 上跑首次／無變更增量／全量掃描並印耗時；`--generate N` 只寫空資料夾
+- `docs/architecture.md` §12.4 記錄實作方式
+
+### 問題與解法（Problems & Solutions）
+- 本機沒有 Docker／Samba → 測試以 `FILEATLAS_TEST_CIFS_*` 控制，只在 CI 執行；推送後驗證
+- 規格寫「Samba 容器」，改為 runner 上直接裝 smbd：以 systemctl 控制斷線時間點較單純，不依賴外部映像
+- 分支 upstream 被設為 `origin/main`，`git push` 會推進 main → 明確推到 `origin/claude/m12-shared-storage` 並改正 upstream
+- 再次誤在專案內建立 `.venv`（`uv run` 沒帶 `UV_PROJECT_ENVIRONMENT`），已刪除
+- 驗證：CI run 49072226591 全部 10 個 job 通過；samba job 5 passed（未 skip），掛載顯示 `serverino`；bench（3030 項、cifs on localhost）：首次 7.3 秒、增量 1.3 秒、全量 7.5 秒
+
+### 待辦事項（TODO）
+- M12 D：使用者自行掛載 NAS 的指南（Windows／macOS／Linux；唯讀＋可寫兩帳號搭配 `exec_root`、`soft` 等掛載參數、隔離區對其他人可見、`min_idle_minutes` 建議值、NAS 快照）與實機驗收檢查清單
