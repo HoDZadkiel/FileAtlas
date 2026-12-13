@@ -579,7 +579,9 @@
 - 強制結束的 worker 不釋放租約，第二個完整 serve 會被拒：冒煙測試主控台版只啟動 api，無視窗版才跑完整 serve
 - 以 DEVNULL 啟動時無視窗版的 stderr 不是 None，測不到日誌導向：改以 DETACHED_PROCESS、不導向的方式啟動，模擬工作排程器
 - build 環境另建於 `~/.venvs/fileatlas-build`（`uv sync --no-dev --group build --extra pg`），不動開發用 venv
-- 本機建置 zip 77 MB，本機冒煙測試全部通過；沒有在本機註冊真的排程工作（留給 CI 與使用者驗收）
+- CI 第一輪：Windows 路徑在 Linux／macOS 上解析成 `.`（改用 PureWindowsPath）、CLI 測試在 macOS 被「尚未支援」擋下（固定走 Linux 分支）、exe job 在 cp1252 runner 印中文出錯——打包版改以 Python UTF-8 模式執行（PyInstaller 選項是 `X utf8=1`，`X utf8_mode=1` 會被忽略）
+- 文件誤併入修正 commit `bc4b573`（已推送，不改寫歷史）
+- 本機建置 zip 77 MB，本機冒煙測試全部通過（含以 cp1252 的父行程執行）；沒有在本機註冊真的排程工作（留給 CI 與使用者驗收）
 
 ### 待辦事項（TODO）
 - 使用者檢查 M13；實機驗收（登出再登入自動啟動、Claude Desktop 連線）
