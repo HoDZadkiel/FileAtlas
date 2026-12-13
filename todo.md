@@ -39,7 +39,10 @@
 
 ## 里程碑規劃
 
-- [ ] M12：共享儲存的穩健性與 Executor 安全：網路檔案系統偵測與穩健性、Samba 整合測試、掛載指南、`min_idle_minutes`、兩個掛載的一致性檢查、隔離區可見性、斷線中止後的復原（來源：architecture.md §8）
+- [x] M12：共享儲存的穩健性與 Executor 安全：網路檔案系統偵測與穩健性、Samba 整合測試、掛載指南、`min_idle_minutes`、兩個掛載的一致性檢查、隔離區可見性、斷線中止後的復原（來源：architecture.md §8）
+- [ ] 使用者檢查 M12 並合併分支 `claude/m12-shared-storage`（來源：DEVLOG 2026-12-13）
+- [ ] M12 實機驗收：依 `docs/nas-mount.md` §7 在 Windows、Linux 各跑一次（macOS 併入 M14）（來源：architecture.md §12.4）
+- [ ] undo 中途共享斷線目前當一般失敗（partially_done，可再 undo）；是否比照 execute 停下待復原（來源：DEVLOG 2026-12-13）
 - [ ] M13：Windows 免安裝 exe：PyInstaller onedir、攜帶模式、工作排程器常駐、CI 建置與冒煙測試（來源：architecture.md §8）
 - [ ] M14：macOS 原生：D7 實機驗證、TCC 權限指南、launchd 常駐、打包成執行檔或 `.app`（來源：architecture.md §8）
 - [ ] M15a：權限細分、目錄白名單、`.fileatlasdelete`、永久移除（人工核准）、agent 紀錄補齊與 `audit list`、臨時模式（來源：architecture.md §13）

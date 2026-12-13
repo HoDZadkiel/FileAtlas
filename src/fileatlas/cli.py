@@ -285,6 +285,9 @@ def runs_show(ctx: typer.Context, run_id: int, limit: int = 20) -> None:
             typer.echo(f"找不到 run {run_id}", err=True)
             raise typer.Exit(1)
         _print_run(r)
+        if r.fs_network is not None or r.fs_type:
+            net = {True: "網路", False: "本機", None: "無法判斷"}[r.fs_network]
+            typer.echo(f"檔案系統：{r.fs_type or '未知'}（{net}）")
         n_err = s.scalar(select(func.count()).select_from(ScanError).where(ScanError.run_id == run_id))
         if n_err:
             typer.echo(f"錯誤（前 {limit} 筆，共 {n_err}）：")

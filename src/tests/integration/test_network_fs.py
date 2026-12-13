@@ -156,3 +156,19 @@ def test_clock_skew_widens_the_recheck_window(tree, make_atlas):
     atlas = make_atlas(tree, clock_skew_seconds=10)
     atlas.scan()
     assert atlas.entry("fresh.txt").needs_recheck
+
+
+def test_runs_show_tells_whether_the_scan_saw_a_network_share(tree, make_atlas, monkeypatch, tmp_path):
+    # 使用者驗收掛載時，要能從 CLI 確認 FileAtlas 看到的是共享而不是底下的本機資料夾
+    from typer.testing import CliRunner
+
+    from fileatlas.cli import app
+
+    _as_network(monkeypatch)
+    atlas = make_atlas(tree)
+    run = atlas.scan()
+    cfg = tmp_path / "fa.yaml"
+    cfg.write_text(f"database_url: {atlas.db_url}\ntargets:\n  - name: t\n    root: {tree.as_posix()}\n", encoding="utf-8")
+    monkeypatch.delenv("FILEATLAS_DATABASE_URL", raising=False)
+    out = CliRunner().invoke(app, ["-c", str(cfg), "runs", "show", str(run.id)]).output
+    assert "檔案系統：cifs（網路）" in out

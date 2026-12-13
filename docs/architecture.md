@@ -383,13 +383,13 @@ FileAtlas/
 | M9 | 網頁前端改用 Vue 3 + Vite + TypeScript（D31）：功能與 M8 相同、後端 API 不變；建置產物 commit、CI 檢查產物與原始碼一致、瀏覽器 E2E 測試——**已實作** |
 | M10 | 部署共通基礎（D33、D34）：`exec_root`、部署 profile、資料目錄與攜帶模式、預設排除、大小寫偵測、DB 位置檢查；CI 加入 macOS——**已實作** |
 | M11 | ~~NAS 管理~~——**已取消**（2026-12-13）：改由使用者自行把 NAS 掛載到個人電腦（D32）；網路檔案系統穩健性併入 M12 |
-| M12 | 共享儲存的穩健性與 Executor 安全（D35）：網路檔案系統偵測與穩健性、Samba 整合測試、`min_idle_minutes`、兩個掛載的一致性檢查、隔離區可見性、斷線中止後的復原——實作中（掃描端與 Executor 安全已完成，§12.4） |
+| M12 | 共享儲存的穩健性與 Executor 安全（D35）：網路檔案系統偵測與穩健性、Samba 整合測試、`min_idle_minutes`、兩個掛載的一致性檢查、隔離區可見性、斷線中止後的復原——已實作，待使用者檢查與實機驗收（§12.4） |
 | M13 | Windows 免安裝 exe（D36）：PyInstaller onedir、攜帶模式、工作排程器常駐、CI 建置與冒煙測試 |
 | M14 | macOS 原生（D32、D36）：D7 實機驗證、TCC 權限指南、launchd 常駐、打包成執行檔或 `.app` |
 | M15 | Agent 權限與本機設定（D37～D43）——**規劃中，待使用者確認**。M15a：權限細分、目錄白名單、`.fileatlasdelete`、永久移除、agent 紀錄補齊與 `audit list`、臨時模式（CLI）。M15b：本機設定 App（依賴 M13／M14 打包） |
 | Roadmap | 內嵌 PG 啟動器（pixeltable-pgserver）、事件驅動掃描（watchdog）、程式碼簽章與 Apple 公證 |
 
-每完成一個里程碑都要停下來讓使用者檢查（M6 的三個子階段各自算一個里程碑）。M7、M8 已實作；M9 已實作（§11）；M10 已實作，M11 已取消，M12～M14 規劃中（§12）；M15 規劃中（§13）；M6b、M6c 暫緩。
+每完成一個里程碑都要停下來讓使用者檢查（M6 的三個子階段各自算一個里程碑）。M7、M8 已實作；M9 已實作（§11）；M10 已實作，M11 已取消，M12 已實作（待檢查），M13、M14 規劃中（§12）；M15 規劃中（§13）；M6b、M6c 暫緩。
 
 ## 9. M6 規劃
 
@@ -604,6 +604,7 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
   - 掃描前檢查：根目錄所在磁碟總容量讀不到或為 0 就中止；上一次有偵測結果的 run 是網路檔案系統、這次是本機時（共享沒掛上，看到的是底下的資料夾）也中止。
   - 中途中止時，已 commit 的批次（新增、修改）會保留，刪除與移動配對不做；下一次正常掃描會補齊（被搬移的檔案此時可能記為刪除＋新增，而非移動）。
 - 文件：使用者自行掛載 NAS 共享的指南（Windows／macOS／Linux；建議唯讀、可寫分兩個帳號搭配 `exec_root`，並開啟 NAS 的定期快照）。
+  - **已撰寫（2026-12-13）**：`docs/nas-mount.md`，含實機驗收檢查清單。Windows 與 macOS 不允許同一使用者以兩組帳號連同一個伺服器名稱，兩個掛載改以主機名稱與 IP 區分。`fileatlas runs show` 新增顯示掃描時偵測到的檔案系統類型，供驗收使用。
 - 測試：單元測試以假的檔案系統層注入 `ETIMEDOUT`、`ENOTCONN`、`EHOSTDOWN`、WinError 53／64 等；CI（Linux）起 Samba 容器並以 cifs 掛載跑整合測試（掃描、斷線中止、不做刪除）；`src/scripts/bench_scan.py` 量測網路掃描耗時。實機驗收由使用者依檢查清單執行。
   - **已實作（2026-12-13）**：CI 的 `samba` job 不用容器，直接在 runner 上裝 smbd（以 `systemctl stop／start smbd` 控制斷線與恢復的時間點），同一個共享掛兩次：唯讀（`root`）與可寫（`exec_root`），掛載參數 `soft`（斷線時回傳錯誤而非無限等待）、`actimeo=0`。`src/tests/integration/test_cifs.py`（marker `cifs`，設定 `FILEATLAS_TEST_CIFS_*` 才執行）涵蓋：記錄 cifs、掃描前共享消失與掃描中途斷線都中止且不記刪除、兩個掛載的逐項比對（含 inode）通過、執行中斷線後等共享恢復才復原。`bench_scan.py` 跑首次、無變更增量、全量三次掃描並印出耗時，CI 只記錄不設門檻。
 - Validator 新增 `min_idle_minutes`（target 設定）：最近 N 分鐘內被修改的檔案不動，避免搬走其他使用者正在上傳或編輯的檔案。

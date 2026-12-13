@@ -538,3 +538,18 @@
 
 ### 待辦事項（TODO）
 - M12 D：使用者自行掛載 NAS 的指南（Windows／macOS／Linux；唯讀＋可寫兩帳號搭配 `exec_root`、`soft` 等掛載參數、隔離區對其他人可見、`min_idle_minutes` 建議值、NAS 快照）與實機驗收檢查清單
+
+### 修改內容（Changes）— M12 D 段：掛載指南與驗收清單
+- 新增 `docs/nas-mount.md`：NAS 帳號（ro／rw）、Windows（cmdkey＋UNC）、Linux（fstab、credentials 檔、`soft`／`ro`／`serverino`／`actimeo`）、Docker、macOS（`mount_smbfs`）、設定檔範例、隔離區可見性、實機驗收檢查清單（掛載與掃描、斷線、Executor、效能）
+- `src/fileatlas/cli.py`：`runs show` 顯示掃描時偵測到的檔案系統（例：`檔案系統：cifs（網路）`），驗收用；`src/tests/integration/test_network_fs.py` 新增對應測試
+- 連結與狀態：`README.md` 文件表、`docs/usage.md`（部署與隔離區兩節）、`architecture.md` §8／§12.4、`architecture.html` 里程碑表、`todo.md`（M12 勾選，新增檢查合併、實機驗收、undo 斷線三項）、重產 `todo.html`
+
+### 問題與解法（Problems & Solutions）
+- Windows／macOS 同一使用者不能以兩組帳號連同一伺服器名稱（Windows 錯誤 1219）→ 指南改以主機名稱與 IP 分開兩個掛載
+- 驗收需要確認 FileAtlas 看到的是共享而非本機資料夾，但 CLI 原本不顯示 `fs_type` → 加到 `runs show`
+- 指南中各平台指令（cmdkey、mount_smbfs `rdonly`、fstab）未在實機上跑過，由使用者驗收時確認
+- `cli.py` 的 ruff I001 是既有問題，未處理
+
+### 待辦事項（TODO）
+- 使用者檢查 M12、合併分支；依 `docs/nas-mount.md` §7 在 Windows、Linux 實機驗收
+- 決定 undo 中途斷線是否比照 execute 停下待復原

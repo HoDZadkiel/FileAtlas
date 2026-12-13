@@ -90,7 +90,7 @@ uv run fileatlas oplog [--target t] [--plan id]    # 依時間列出 Executor �
 
 ## 隔離區
 
-`remove` 只會搬進 `<root>/.fileatlas-quarantine/<plan_id>/`，到期也不會自動刪除：
+`remove` 只會搬進 `<root>/<quarantine_dir>/<plan_id>/`（`quarantine_dir` 預設 `.fileatlas-quarantine`，必須在同一個共享內），到期也不會自動刪除。隔離區對其他能存取共享的人是看得到的，見 [nas-mount.md](nas-mount.md#隔離區看得到嗎)：
 
 ```powershell
 uv run fileatlas quarantine list
@@ -126,6 +126,8 @@ uv run fileatlas user passwd alice                # 重設密碼（會登出所�
 ## 部署 profile 與讀寫分離
 
 設定檔頂層的 `profile`（`nas`／`linux-docker`／`macos`／`windows-portable`）提供預設值；target 的 `exec_root` 讓 Executor 走另一個可寫掛載；回收桶、快照、`@eaDir`、`._*`、`Thumbs.db`、`~$*` 等預設排除（`builtin_exclude: false` 可關閉）；大小寫未設定時於掃描時實測。`fileatlas targets list` 會列出生效值與來源。SQLite 資料庫不能放在網路磁碟上（會拒絕啟動）。
+
+管理 NAS 共享時的掛載方式（唯讀／可寫兩個帳號、`soft` 等掛載參數、隔離區可見性、`min_idle_minutes`）與實機驗收清單，見 [nas-mount.md](nas-mount.md)。
 
 ## Docker
 
