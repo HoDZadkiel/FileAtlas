@@ -1,5 +1,5 @@
 # 每次 push（任何分支）：Windows、Linux、macOS 原生跑全部測試（SQLite），Linux 另外連 PostgreSQL 16 跑一次；
-# 另有 samba job（真正的 cifs 掛載與斷線，M12）、exe job（Windows 免安裝版建置與冒煙測試，M13）、systemd job（M13）、前端 web job（lint、型別檢查、Vitest、建置後比對產物）與瀏覽器 e2e job（Playwright＋Chromium）。
+# 另有 samba job（真正的 cifs 掛載與斷線，M12）、exe job（Windows 免安裝版建置與冒煙測試，M13）、macos-exe job（macOS 打包版與 launchd，M14）、systemd job（M13）、前端 web job（lint、型別檢查、Vitest、建置後比對產物）與瀏覽器 e2e job（Playwright＋Chromium）。
 # 私人 repo 沒有 fork PR，PR 上顯示的就是 head commit 的這組結果，所以不另外掛 pull_request 以免重複執行。
 name: CI
 
@@ -135,6 +135,38 @@ jobs:
         with:
           name: fileatlas-windows-x64
           path: dist/*.zip
+          retention-days: 14
+
+  # macOS 打包版（M14，D36）：Apple Silicon；smoke 會真的由 launchd 啟動打包後的 serve
+  macos-exe:
+    name: exe (macos-latest, PyInstaller)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Install
+        run: uv sync --locked --group build --extra pg
+      - name: Build
+        run: uv run python src/scripts/build_exe.py --out dist
+      - name: Smoke test（含 launchd）
+        run: |
+          # 用 tar.gz 解出來的副本測，確認執行權限與符號連結都有保留
+          mkdir unpacked && tar -xzf dist/*.tar.gz -C unpacked
+          uv run python src/scripts/smoke_exe.py unpacked/fileatlas --service
+      - name: LaunchAgent 註冊測試（skip 視為失敗）
+        env:
+          FILEATLAS_TEST_SERVICE: "1"
+        run: |
+          uv run pytest -m service src/tests/integration/test_service_register.py -k launch -q -rs | tee service.log
+          ! grep -q SKIPPED service.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fileatlas-macos-arm64
+          path: dist/*.tar.gz
           retention-days: 14
 
   # systemd 使用者服務（M13，D36）：runner 預設沒有使用者的 systemd，開啟 linger 讓它常駐

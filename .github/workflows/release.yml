@@ -1,5 +1,6 @@
-# 推送 v* tag（例如 v0.2.0）時：建置 Windows 免安裝版、冒煙測試，通過後把 zip 放進一個「草稿」Release。
-# 草稿只有 repo 的協作者看得到；由使用者在 GitHub 上確認內容後再按 Publish（M13，D36）。
+# 推送 v* tag（例如 v0.2.0）時：建置 Windows 免安裝版（zip）與 macOS Apple Silicon 版（tar.gz）並各自冒煙測試，
+# 兩個都通過後一起放進一個「草稿」Release。草稿只有 repo 的協作者看得到；由使用者在 GitHub 上確認內容後
+# 再按 Publish（M13／M14，D36）。
 name: Release
 
 on:
@@ -7,13 +8,16 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  windows:
-    name: Windows 免安裝版 → 草稿 Release
-    runs-on: windows-latest
+  build:
+    name: 建置 (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    strategy:
+      matrix:
+        os: [windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -31,8 +35,31 @@ jobs:
         run: uv run python src/scripts/build_exe.py --out dist
       - name: Smoke test
         run: uv run python src/scripts/smoke_exe.py dist/fileatlas
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.os }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    name: 草稿 Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
       - name: 建立草稿 Release
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.zip --draft --verify-tag --title "FileAtlas $GITHUB_REF_NAME" --generate-notes
+        run: |
+          ls -l dist
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --title "FileAtlas $GITHUB_REF_NAME" --generate-notes
