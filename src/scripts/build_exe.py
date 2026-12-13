@@ -58,6 +58,7 @@ def build(out: Path) -> Path:
 
 
 def main() -> None:
+    sys.stdout.reconfigure(errors="replace")  # CI 的 Windows runner 是 cp1252
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, default=ROOT / "dist", help="輸出資料夾（預設 <專案>/dist，已在 .gitignore）")
     zpath = build(ap.parse_args().out)

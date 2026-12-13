@@ -14,7 +14,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from xml.sax.saxutils import escape
 
 from fileatlas.config import data_dir
@@ -99,7 +99,7 @@ def windows_task_xml(cmd: Command, user: str) -> str:
     <Exec>
       <Command>{escape(cmd.program)}</Command>
       <Arguments>{escape(args)}</Arguments>
-      <WorkingDirectory>{escape(str(Path(cmd.program).parent))}</WorkingDirectory>
+      <WorkingDirectory>{escape(str(PureWindowsPath(cmd.program).parent))}</WorkingDirectory>
     </Exec>
   </Actions>
 </Task>

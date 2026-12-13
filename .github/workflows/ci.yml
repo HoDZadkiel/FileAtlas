@@ -129,7 +129,7 @@ jobs:
         env:
           FILEATLAS_TEST_SERVICE: "1"
         run: |
-          uv run pytest -m service src/tests/integration/test_service_register.py -q -rs | tee service.log
+          uv run pytest -m service src/tests/integration/test_service_register.py -k windows -q -rs | tee service.log
           ! grep -q SKIPPED service.log
       - uses: actions/upload-artifact@v4
         with:
@@ -165,7 +165,7 @@ jobs:
         env:
           FILEATLAS_TEST_SERVICE: "1"
         run: |
-          uv run pytest -m service src/tests/integration/test_service_register.py -q -rs | tee service.log
+          uv run pytest -m service src/tests/integration/test_service_register.py -k systemd -q -rs | tee service.log
           ! grep -q SKIPPED service.log
 
   # 網頁前端（D31，architecture.md §11.5）：建置產物必須與原始碼一致

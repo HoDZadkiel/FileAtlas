@@ -83,7 +83,7 @@
 | MCP stdio | 給本機 Claude Desktop / Code 使用；key 讀環境變數 `FILEATLAS_API_KEY` | 繞過 Auth |
 | MCP HTTP | 給遠端 agent 使用；key 以 `Authorization: Bearer` 傳入 | 同上 |
 | 唯讀網頁（M8；M9 改 Vue 3） | `/ui`：靜態頁面（M9 起為 Vue 3 建置產物，D31；`/ui/assets/*` 檔名含 hash、長期快取）＋`/ui/api/*`（帳密登入、session cookie），轉給 AtlasService（interface=`web`） | 寫入任何東西、提出／核准 Plan、回傳檔案內容、接受 API key |
-| CLI (typer) | 使用者與管理指令：`serve`、`api`、`mcp`、`scan`、`runs`（list / show / approve / reject）、`plan`（list / show / approve / reject / export / execute / undo / recover）、`oplog`、`quarantine`（list / restore / purge）、`history prune`、`apikey`、`user`（網頁帳號）、`index rebuild`、`db migrate`、`targets`（sync / list） | 查詢指令同樣要走 Service 層 |
+| CLI (typer) | 使用者與管理指令：`serve`、`api`、`mcp`、`scan`、`runs`（list / show / approve / reject）、`plan`（list / show / approve / reject / export / execute / undo / recover）、`oplog`、`quarantine`（list / restore / purge）、`history prune`、`apikey`、`user`（網頁帳號）、`index rebuild`、`db migrate`、`targets`（sync / list）、`service`（install / uninstall / status，D36） | 查詢指令同樣要走 Service 層 |
 
 ### 3.2 服務層
 
@@ -384,12 +384,12 @@ FileAtlas/
 | M10 | 部署共通基礎（D33、D34）：`exec_root`、部署 profile、資料目錄與攜帶模式、預設排除、大小寫偵測、DB 位置檢查；CI 加入 macOS——**已實作** |
 | M11 | ~~NAS 管理~~——**已取消**（2026-12-13）：改由使用者自行把 NAS 掛載到個人電腦（D32）；網路檔案系統穩健性併入 M12 |
 | M12 | 共享儲存的穩健性與 Executor 安全（D35）：網路檔案系統偵測與穩健性、Samba 整合測試、`min_idle_minutes`、兩個掛載的一致性檢查、隔離區可見性、斷線中止後的復原——已實作，待使用者檢查與實機驗收（§12.4） |
-| M13 | Windows 免安裝 exe（D36）：PyInstaller onedir、攜帶模式、工作排程器常駐、CI 建置與冒煙測試 |
+| M13 | Windows 免安裝 exe（D36）：PyInstaller onedir、攜帶模式、工作排程器常駐（另含 Linux systemd --user）、CI 建置與冒煙測試——已實作，待使用者檢查（§12.5） |
 | M14 | macOS 原生（D32、D36）：D7 實機驗證、TCC 權限指南、launchd 常駐、打包成執行檔或 `.app` |
 | M15 | Agent 權限與本機設定（D37～D43）——**規劃中，待使用者確認**。M15a：權限細分、目錄白名單、`.fileatlasdelete`、永久移除、agent 紀錄補齊與 `audit list`、臨時模式（CLI）。M15b：本機設定 App（依賴 M13／M14 打包） |
 | Roadmap | 內嵌 PG 啟動器（pixeltable-pgserver）、事件驅動掃描（watchdog）、程式碼簽章與 Apple 公證 |
 
-每完成一個里程碑都要停下來讓使用者檢查（M6 的三個子階段各自算一個里程碑）。M7、M8 已實作；M9 已實作（§11）；M10 已實作，M11 已取消，M12 已實作（待檢查），M13、M14 規劃中（§12）；M15 規劃中（§13）；M6b、M6c 暫緩。
+每完成一個里程碑都要停下來讓使用者檢查（M6 的三個子階段各自算一個里程碑）。M7、M8 已實作；M9 已實作（§11）；M10 已實作，M11 已取消，M12、M13 已實作（待檢查），M14 規劃中（§12）；M15 規劃中（§13）；M6b、M6c 暫緩。
 
 ## 9. M6 規劃
 
@@ -629,6 +629,12 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 - CI（Windows）：建置 exe 後冒煙測試：`db migrate`、`scan` 範例目錄、`serve` 的 `/healthz`、`mcp` 列出 tool。
 - 發行：zip 上傳到 GitHub Releases（私人 repo，只有有權限的帳號能下載）。
 - 不簽章：README 說明 SmartScreen「其他資訊 → 仍要執行」，或下載後在 PowerShell 執行 `Unblock-File`（清除「從網際網路下載」標記）。簽章成本評估見 §12.8。
+- **已實作（2026-12-13）**，使用者決定：
+  - 一次 Analysis 產生兩個執行檔、共用 `_internal/`：`fileatlas.exe`（主控台；CLI 與 Claude Desktop 的 `mcp`）與 `fileatlasw.exe`（無視窗；只給排程啟動 `serve`，登入時不會跳出主控台視窗）。無主控台時 `sys.stderr` 是 `None`，`fileatlas/__main__.py` 先把輸出導到資料目錄的 `logs/fileatlas.log`（超過 10 MB 輪替一次）。`deploy/pyinstaller/fileatlas.spec` 收進 migrations（alembic 讀 .py 原始檔）、網頁靜態檔、puremagic 資料檔、psycopg；不用 UPX（容易被防毒誤判）。`src/scripts/build_exe.py` 加上 `portable` 標記檔與設定範例後打包成 `fileatlas-<版本>-windows-x64.zip`。
+  - `fileatlas service install／uninstall／status`（`platform/service.py`）：Windows 以 `schtasks /Create /XML` 建立工作「FileAtlas」——登入觸發、目前使用者、`LeastPrivilege`、`ExecutionTimeLimit=PT0S`、改用電池不停止、失敗每分鐘重試 3 次；狀態以 `Get-ScheduledTask` 的 `State` 判斷（不受系統語言影響）。Linux 寫 `~/.config/systemd/user/fileatlas.service` 並 `systemctl --user enable --now`（使用者決定與 Windows 一起做；macOS launchd 仍在 M14）。設定檔以絕對路徑寫進排程。
+  - 冒煙測試 `src/scripts/smoke_exe.py`（只用標準函式庫）：攜帶模式的 `db migrate`（DB 應在 `data/`）、`scan`（錯誤數須為 0，確認 extractor 的資料檔都有打包）、`serve --only api` 的 `/healthz` 與 `/ui`、`mcp` stdio 的 `tools/list`、以「沒有主控台」的方式啟動 `fileatlasw.exe serve` 並確認日誌寫進 `data/logs`；CI 另加 `--service` 真的註冊再移除。
+  - CI：`exe` job（windows-latest：建置、冒煙測試、`test_service_register.py` 註冊排程工作，zip 保留為 artifact）與 `systemd` job（ubuntu：`loginctl enable-linger` 讓使用者的 systemd 執行）。發行（使用者決定）：`release.yml` 在推送 `v*` tag 時建置、檢查 tag 與 `__version__` 一致、冒煙測試，通過後把 zip 放進**草稿** Release，由使用者確認後才發布。
+  - 限制：以 entry point 安裝的第三方 extractor 在免安裝版不會載入。本機建置（2026-12-13）zip 約 77 MB。
 
 ### 12.6 M14：macOS 原生
 

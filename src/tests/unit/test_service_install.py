@@ -185,12 +185,18 @@ def test_console_process_is_left_alone():
 # ---- CLI --------------------------------------------------------------------------
 
 
-def test_install_refuses_a_missing_config(tmp_path):
+@pytest.fixture
+def linux(monkeypatch):
+    """CLI 測試固定走 Linux 分支（實際的安裝函式都換成假的），在 macOS 上跑才不會被「尚未支援」擋下。"""
+    monkeypatch.setattr(sys, "platform", "linux")
+
+
+def test_install_refuses_a_missing_config(tmp_path, linux):
     out = CliRunner().invoke(app, ["-c", str(tmp_path / "nope.yaml"), "service", "install"])
     assert out.exit_code == 1 and "找不到設定檔" in out.output
 
 
-def test_install_points_the_service_at_the_absolute_config(tmp_path, monkeypatch):
+def test_install_points_the_service_at_the_absolute_config(tmp_path, monkeypatch, linux):
     cfg = tmp_path / "fileatlas.yaml"
     cfg.write_text("targets: []\n")
     got = {}
@@ -204,7 +210,14 @@ def test_install_points_the_service_at_the_absolute_config(tmp_path, monkeypatch
     assert got["start"] is False
 
 
-def test_status_exit_code_tells_whether_it_is_installed(monkeypatch):
-    monkeypatch.setattr(service, "windows_state", lambda: None)
+def test_status_exit_code_tells_whether_it_is_installed(monkeypatch, linux):
     monkeypatch.setattr(service, "systemd_state", lambda: None)
     assert CliRunner().invoke(app, ["service", "status"]).exit_code == 3
+    monkeypatch.setattr(service, "systemd_state", lambda: "active")
+    assert CliRunner().invoke(app, ["service", "status"]).exit_code == 0
+
+
+def test_macos_is_told_to_wait_for_m14(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    out = CliRunner().invoke(app, ["service", "status"])
+    assert out.exit_code == 1 and "M14" in out.output

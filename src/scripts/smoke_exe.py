@@ -33,7 +33,7 @@ def step(msg: str) -> None:
 
 def run(app: Path, *args: str, name: str = "fileatlas") -> str:
     res = subprocess.run([str(app / f"{name}{EXE_SUFFIX}"), *args], capture_output=True, text=True,
-                         errors="replace", timeout=300, check=False)  # 導向管線時 exe 用系統編碼輸出
+                         encoding="utf-8", timeout=300, check=False)  # 打包版以 UTF-8 模式執行
     if res.returncode != 0:
         raise SystemExit(f"失敗：{' '.join(args)}（exit {res.returncode}）\n{res.stdout}\n{res.stderr}")
     return res.stdout

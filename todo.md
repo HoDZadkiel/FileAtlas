@@ -43,7 +43,10 @@
 - [ ] 使用者檢查 M12 並合併分支 `claude/m12-shared-storage`（來源：DEVLOG 2026-12-13）
 - [ ] M12 實機驗收：依 `docs/nas-mount.md` §7 在 Windows、Linux 各跑一次（macOS 併入 M14）（來源：architecture.md §12.4）
 - [x] undo 中途共享斷線比照 execute 停下待復原（來源：DEVLOG 2026-12-13）
-- [ ] M13：Windows 免安裝 exe：PyInstaller onedir、攜帶模式、工作排程器常駐、CI 建置與冒煙測試（來源：architecture.md §8）
+- [x] M13：Windows 免安裝 exe：PyInstaller onedir、攜帶模式、工作排程器常駐（另含 Linux systemd --user）、CI 建置與冒煙測試（來源：architecture.md §8）
+- [ ] 使用者檢查 M13；M12 合併後把 `claude/m13-windows-exe` 的 PR 目標改為 main 再合併（來源：DEVLOG 2026-12-13）
+- [ ] M13 實機驗收：解壓 CI 的 zip、`Unblock-File`、`service install` 後登出再登入確認自動啟動、Claude Desktop 以 `fileatlas.exe mcp` 連線（來源：docs/usage.md「Windows 免安裝版」）
+- [ ] 第一次發行：把 `__version__` 改成要發行的版本，推送同名 `v*` tag，到 GitHub 檢查草稿 Release 後發布（來源：architecture.md §12.5）
 - [ ] M14：macOS 原生：D7 實機驗證、TCC 權限指南、launchd 常駐、打包成執行檔或 `.app`（來源：architecture.md §8）
 - [ ] M15a：權限細分、目錄白名單、`.fileatlasdelete`、永久移除（人工核准）、agent 紀錄補齊與 `audit list`、臨時模式（來源：architecture.md §13）
 - [ ] M15b：本機設定 App（模式切換、key 權限、白名單勾選、紀錄檢視；依賴 M13／M14）（來源：architecture.md §13）

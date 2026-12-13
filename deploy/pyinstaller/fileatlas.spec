@@ -31,9 +31,14 @@ a = Analysis(  # noqa: F821
 pyz = PYZ(a.pure)  # noqa: F821
 
 
+# UTF-8 模式：輸出導向檔案或管線時一律 UTF-8。否則英文版 Windows（cp1252）印中文訊息會出錯；
+# 直接輸出到主控台時 Python 本來就用 Unicode API，不受影響
+OPTIONS = [("X utf8=1", None, "OPTION")]
+
+
 def _exe(name, console):
     return EXE(  # noqa: F821
-        pyz, a.scripts, [], exclude_binaries=True, name=name, console=console,
+        pyz, a.scripts, OPTIONS, exclude_binaries=True, name=name, console=console,
         upx=False,  # UPX 壓縮過的執行檔容易被防毒誤判
     )
 

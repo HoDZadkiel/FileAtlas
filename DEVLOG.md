@@ -566,3 +566,22 @@
 
 ### 待辦事項（TODO）
 - 實機驗收時一併測 undo 中途斷線（nas-mount.md §7 B）
+
+### 修改內容（Changes）— M13：Windows 免安裝 exe（分支 `claude/m13-windows-exe`，疊在 M12 分支上）
+- A：`src/fileatlas/platform/service.py`、`cli.py` 新增 `fileatlas service install／uninstall／status`（Windows 工作排程器 XML：登入觸發、LeastPrivilege、不限時、失敗重試；Linux systemd --user）；`src/fileatlas/__main__.py`（`python -m fileatlas`，無主控台時日誌導到 `data_dir/logs/fileatlas.log`）；測試 `src/tests/unit/test_service_install.py`、`src/tests/integration/test_service_register.py`（marker `service`）
+- B：`deploy/pyinstaller/fileatlas.spec`、`entry.py`（一次 Analysis 產生 `fileatlas.exe`＋無視窗 `fileatlasw.exe`）；`src/scripts/build_exe.py`（portable 標記、範例設定、zip）；`src/scripts/smoke_exe.py`（migrate、scan 無錯誤、/healthz、/ui、mcp tools/list、無視窗版日誌、`--service`）；pyproject 新增 `build` 依賴群組（pyinstaller）
+- C：`ci.yml` 新增 `exe`（windows）與 `systemd`（ubuntu，enable-linger）job；新增 `release.yml`（`v*` tag → 檢查版本 → 建置 → 冒煙 → 草稿 Release）
+- D：README（Windows 免安裝版入口、Roadmap）、`docs/usage.md`（service 指令、Windows 免安裝版章節、Claude Desktop 設定、升級）、`architecture.md` §8／§12.5／CLI 列、`architecture.html`、todo
+
+### 問題與解法（Problems & Solutions）
+- Write 時誤覆蓋既有的 `src/tests/integration/test_service.py`（AtlasService 測試），未 commit 前已用 git 還原；新測試改名為 `test_service_install.py`／`test_service_register.py` 避免同名衝突
+- 打包版輸出導向管線時用系統編碼（cp950），冒煙腳本改以系統編碼解碼、輸出時 errors=replace
+- 強制結束的 worker 不釋放租約，第二個完整 serve 會被拒：冒煙測試主控台版只啟動 api，無視窗版才跑完整 serve
+- 以 DEVNULL 啟動時無視窗版的 stderr 不是 None，測不到日誌導向：改以 DETACHED_PROCESS、不導向的方式啟動，模擬工作排程器
+- build 環境另建於 `~/.venvs/fileatlas-build`（`uv sync --no-dev --group build --extra pg`），不動開發用 venv
+- 本機建置 zip 77 MB，本機冒煙測試全部通過；沒有在本機註冊真的排程工作（留給 CI 與使用者驗收）
+
+### 待辦事項（TODO）
+- 使用者檢查 M13；實機驗收（登出再登入自動啟動、Claude Desktop 連線）
+- M12 合併後把 M13 的 PR 目標改為 main
+- 第一次發行：改 `__version__`、推 tag、檢查草稿 Release
