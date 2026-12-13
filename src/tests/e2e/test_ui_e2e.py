@@ -225,6 +225,11 @@ def test_masked_dom_has_no_real_names(browser, server):
         assert s.page.is_visible(".badge-masked")
         for route in [p for p in PAGES if "path=" not in p] + ["file?id=3"]:
             s.goto(route)
+            if route.startswith(("search", "browse", "dups")):
+                # 結果列可能在 skeleton 消失後才渲染，先等假名出現再檢查
+                s.page.wait_for_function(
+                    r"() => /[df]_[A-Z0-9]{6,}/.test(document.body.innerHTML)", timeout=10_000
+                )
             html = s.page.content()
             leaked = [n for n in SECRET_NAMES if n in html]
             assert not leaked, f"{route} 出現真實名稱：{leaked}"
