@@ -57,4 +57,5 @@ markers = [
     "pg: 需要 PostgreSQL（設定 FILEATLAS_TEST_PG_URL 才會執行）",
     "e2e: 瀏覽器端對端測試（Playwright + Chromium；沒有瀏覽器時略過）",
     "cifs: 真正的 cifs 掛載（設定 FILEATLAS_TEST_CIFS_* 才會執行，CI 的 samba job）",
+    "service: 真的註冊背景常駐（設定 FILEATLAS_TEST_SERVICE=1 才會執行，CI 的 exe 與 systemd job）",
 ]
