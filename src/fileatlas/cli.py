@@ -58,7 +58,7 @@ app.add_typer(history_app, name="history")
 app.add_typer(apikey_app, name="apikey")
 user_app = typer.Typer(no_args_is_help=True, help="唯讀網頁介面的帳號（只在本機 CLI 管理）")
 app.add_typer(user_app, name="user")
-service_app = typer.Typer(no_args_is_help=True, help="背景常駐：登入時自動啟動 serve（Windows 工作排程器、Linux systemd --user）")
+service_app = typer.Typer(no_args_is_help=True, help="背景常駐：登入時自動啟動 serve（Windows 工作排程器、macOS launchd、Linux systemd --user）")
 app.add_typer(service_app, name="service")
 
 
@@ -931,9 +931,11 @@ def runs_reject(ctx: typer.Context, run_id: int) -> None:
 def _service_platform() -> str:
     if sys.platform == "win32":
         return "windows"
+    if sys.platform == "darwin":
+        return "macos"
     if sys.platform.startswith("linux"):
         return "linux"
-    typer.echo("這個平台還不支援 service（macOS 的 launchd 預計在 M14 提供）", err=True)
+    typer.echo(f"這個平台還不支援 service：{sys.platform}", err=True)
     raise typer.Exit(1)
 
 
@@ -975,6 +977,10 @@ def service_install(
                 service.windows_install(cmd, Path(tmp), start)
             typer.echo(f"已建立排程工作「{service.TASK_NAME}」：登入時啟動")
             typer.echo(f"日誌：{service.log_path()}")
+        elif plat == "macos":
+            path = service.launchd_install(cmd, start)
+            typer.echo(f"已建立 LaunchAgent：{path}" + ("" if start else "（下次登入時載入）"))
+            typer.echo(f"日誌：{service.log_path()}")
         else:
             path = service.systemd_install(cmd, start)
             typer.echo(f"已建立 systemd 使用者服務：{path}")
@@ -983,7 +989,12 @@ def service_install(
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
     typer.echo(f"指令：{_join_argv(cmd.argv())}")
-    typer.echo("提醒：機密（如 FILEATLAS_DB__PASSWORD）要設成使用者層級的環境變數，常駐的行程才讀得到")
+    if plat == "macos":
+        typer.echo("提醒：launchd 不讀 shell 的設定檔；機密（如 FILEATLAS_DB__PASSWORD）要用 launchctl setenv 設定，"
+                   "重新開機後要再設一次")
+        typer.echo("掃描「文件」「桌面」、iCloud 或外接磁碟要先授權，見 docs/usage.md「macOS」一節")
+    else:
+        typer.echo("提醒：機密（如 FILEATLAS_DB__PASSWORD）要設成使用者層級的環境變數，常駐的行程才讀得到")
 
 
 @service_app.command("uninstall")
@@ -993,7 +1004,8 @@ def service_uninstall() -> None:
 
     plat = _service_platform()
     try:
-        removed = service.windows_uninstall() if plat == "windows" else service.systemd_uninstall()
+        removed = {"windows": service.windows_uninstall, "macos": service.launchd_uninstall,
+                   "linux": service.systemd_uninstall}[plat]()
     except service.ServiceError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
@@ -1006,12 +1018,15 @@ def service_status() -> None:
     from fileatlas.platform import service
 
     plat = _service_platform()
-    state = service.windows_state() if plat == "windows" else service.systemd_state()
+    state = {"windows": service.windows_state, "macos": service.launchd_state, "linux": service.systemd_state}[plat]()
     if state is None:
         typer.echo("沒有安裝背景常駐")
         raise typer.Exit(3)
     if plat == "windows":
         typer.echo(f"排程工作「{service.TASK_NAME}」：{state}")
+        typer.echo(f"日誌：{service.log_path()}")
+    elif plat == "macos":
+        typer.echo(f"LaunchAgent {service.AGENT_LABEL}：{state}")
         typer.echo(f"日誌：{service.log_path()}")
     else:
         typer.echo(f"systemd 使用者服務 {service.UNIT_NAME}：{state}")

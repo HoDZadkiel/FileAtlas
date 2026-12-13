@@ -1,8 +1,9 @@
-"""背景常駐（D36）：產生的排程工作／systemd 設定與呼叫順序。真正註冊到作業系統的測試在
+"""背景常駐（D36）：產生的排程工作／LaunchAgent／systemd 設定與呼叫順序。真正註冊到作業系統的測試在
 src/tests/integration/test_service_register.py（marker service，只在 CI 執行）。"""
 
 from __future__ import annotations
 
+import plistlib
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -152,6 +153,86 @@ def test_systemd_install_and_uninstall(tmp_path, monkeypatch):
     assert service.systemd_uninstall(run) is False
 
 
+# ---- macOS：launchd ----------------------------------------------------------------
+
+
+class FakeLaunchctl:
+    """模擬 launchctl：bootstrap 後 print 才查得到，bootout 後又查不到。"""
+
+    def __init__(self, loaded: bool = False, state: str = "running") -> None:
+        self.calls: list[list[str]] = []
+        self.loaded, self.state = loaded, state
+
+    def __call__(self, cmd):  # noqa: ANN001, ANN204
+        cmd = list(cmd)
+        self.calls.append(cmd)
+        verb, out, code = cmd[1], "", 0
+        if verb == "print":
+            code = 0 if self.loaded else 113  # 113：找不到這個服務
+            out = f"gui/501/{service.AGENT_LABEL} = {{\n\tactive count = 1\n\tstate = {self.state}\n}}\n"
+        elif verb == "bootstrap":
+            self.loaded = True
+        elif verb == "bootout":
+            self.loaded = False
+        return subprocess.CompletedProcess(cmd, code, out if code == 0 else "", "")
+
+    def verbs(self) -> list[str]:
+        return [c[1] for c in self.calls]
+
+
+@pytest.fixture
+def mac_home(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(service, "data_dir", lambda: tmp_path / "data")
+    monkeypatch.setattr(service, "_gui_domain", lambda: "gui/501")
+    return tmp_path
+
+
+def test_agent_starts_at_login_and_restarts_only_after_a_crash():
+    cmd = service.Command("/Apps/File Atlas/fileatlas", ("--config", "/Users/u/my cfg.yaml", "serve"))
+    p = plistlib.loads(service.launchd_plist(cmd, Path("/Users/u/logs/fileatlas.log")))
+    # 參數逐一傳給 launchd，路徑有空白也不需要引號
+    assert p["ProgramArguments"] == ["/Apps/File Atlas/fileatlas", "--config", "/Users/u/my cfg.yaml", "serve"]
+    assert p["RunAtLoad"] is True
+    # 正常結束（例如使用者停止）不重啟；崩潰才重啟，且不會密集重啟
+    assert p["KeepAlive"] == {"SuccessfulExit": False} and p["ThrottleInterval"] >= 10
+    # launchd 行程沒有主控台，輸出要寫到檔案
+    assert p["StandardOutPath"] == p["StandardErrorPath"] == str(Path("/Users/u/logs/fileatlas.log"))
+
+
+def test_launchd_install_loads_the_agent_and_creates_the_log_folder(mac_home):
+    run = FakeLaunchctl()
+    path = service.launchd_install(_cmd("/Apps/fa/fileatlas"), start=True, run=run)
+    assert path == mac_home / "Library" / "LaunchAgents" / f"{service.AGENT_LABEL}.plist"
+    assert plistlib.loads(path.read_bytes())["Label"] == service.AGENT_LABEL
+    assert (mac_home / "data" / "logs").is_dir()  # launchd 不會自己建
+    assert run.calls[-1] == ["launchctl", "bootstrap", "gui/501", str(path)]
+    assert service.launchd_state(run) == "running"
+
+
+def test_reinstall_unloads_the_old_agent_first(mac_home):
+    # 已載入的 agent 不卸載的話，bootstrap 會失敗，新設定也不會生效
+    run = FakeLaunchctl(loaded=True)
+    service.launchd_install(_cmd("/Apps/fa/fileatlas"), start=True, run=run)
+    assert run.verbs() == ["print", "bootout", "bootstrap"]
+
+
+def test_no_start_only_writes_the_plist_for_the_next_login(mac_home):
+    run = FakeLaunchctl()
+    path = service.launchd_install(_cmd("/Apps/fa/fileatlas"), start=False, run=run)
+    assert path.is_file() and "bootstrap" not in run.verbs()
+    assert service.launchd_state(run) == "not loaded"
+
+
+def test_launchd_uninstall(mac_home):
+    run = FakeLaunchctl()
+    assert service.launchd_uninstall(run) is False and service.launchd_state(run) is None
+    path = service.launchd_install(_cmd("/Apps/fa/fileatlas"), start=True, run=run)
+    assert service.launchd_uninstall(run) is True
+    assert not path.exists() and run.loaded is False
+    assert service.launchd_uninstall(run) is False
+
+
 # ---- 無主控台時的輸出 ---------------------------------------------------------------
 
 
@@ -217,7 +298,31 @@ def test_status_exit_code_tells_whether_it_is_installed(monkeypatch, linux):
     assert CliRunner().invoke(app, ["service", "status"]).exit_code == 0
 
 
-def test_macos_is_told_to_wait_for_m14(monkeypatch):
+@pytest.fixture
+def macos(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(service, "data_dir", lambda: tmp_path / "data")  # 在其他平台上 platformdirs 不認得 darwin
+
+
+def test_macos_install_uses_launchd_and_explains_secrets_and_permissions(tmp_path, monkeypatch, macos):
+    cfg = tmp_path / "fileatlas.yaml"
+    cfg.write_text("targets: []\n")
+    got = {}
+    monkeypatch.setattr(service, "launchd_install", lambda cmd, start: got.update(cmd=cmd) or tmp_path / "x.plist")
+    out = CliRunner().invoke(app, ["-c", str(cfg), "service", "install"])
+    assert out.exit_code == 0, out.output
+    assert got["cmd"].args[-3:] == ("serve", "--port", "8765")
+    # launchd 不讀 ~/.zshrc，照 Windows/Linux 的提示設環境變數會讀不到
+    assert "launchctl setenv" in out.output and "docs/usage.md" in out.output
+
+
+def test_macos_status_reports_the_agent(monkeypatch, macos):
+    monkeypatch.setattr(service, "launchd_state", lambda: "not loaded")
     out = CliRunner().invoke(app, ["service", "status"])
-    assert out.exit_code == 1 and "M14" in out.output
+    assert out.exit_code == 0 and service.AGENT_LABEL in out.output and "not loaded" in out.output
+
+
+def test_other_platforms_are_refused(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "freebsd14")
+    out = CliRunner().invoke(app, ["service", "status"])
+    assert out.exit_code == 1 and "還不支援" in out.output
