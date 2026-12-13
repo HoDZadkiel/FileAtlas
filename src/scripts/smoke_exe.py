@@ -1,11 +1,12 @@
-"""免安裝版的冒煙測試（M13）：對 build_exe.py 產出的資料夾實際執行打包後的 exe。
+"""免安裝版的冒煙測試（M13／M14）：對 build_exe.py 產出的資料夾實際執行打包後的 exe。
 
     python src/scripts/smoke_exe.py <out>/fileatlas [--service]
 
 以攜帶模式執行（資料夾內有 portable 標記檔），所以會在該資料夾寫入 fileatlas.yaml 與 data/。檢查項目：
 db migrate（alembic 讀得到 migration 檔）、scan 範例目錄（各 extractor 的資料檔）、serve 的 /healthz 與 /ui
 （網頁靜態檔）、mcp（stdio）列出 tool；Windows 另外檢查無視窗版 fileatlasw.exe 會把日誌寫到 data/logs。
---service：另外執行 service install／status／uninstall（會真的註冊排程工作，只在 CI 使用）。
+--service：另外執行 service install／status／uninstall（會真的註冊排程工作或 LaunchAgent，只在 CI 使用）；
+macOS 會真的由 launchd 啟動 serve，確認 /healthz 有回應、日誌寫到 data/logs。
 只用標準函式庫，不依賴專案的 Python 環境。
 """
 
@@ -45,10 +46,10 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
-def wait_http(url: str, proc: subprocess.Popen, timeout: float = 90) -> bytes:
+def wait_http(url: str, proc: subprocess.Popen | None, timeout: float = 90) -> bytes:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        if proc.poll() is not None:
+        if proc is not None and proc.poll() is not None:
             raise SystemExit(f"服務提早結束（exit {proc.returncode}）")
         try:
             with urllib.request.urlopen(url, timeout=5) as r:  # 固定的本機網址
@@ -163,7 +164,19 @@ def main() -> None:
         if not log.is_file() or not log.stat().st_size:
             raise SystemExit(f"無視窗版沒有寫出日誌：{log}")
 
-    if args.service:
+    if args.service and sys.platform == "darwin":
+        step("service：launchd 啟動 serve，日誌寫到 data/logs")
+        port = free_port()
+        print(run(app, "service", "install", "--port", str(port)))
+        try:
+            print(run(app, "service", "status"))
+            print(f"   /healthz：{json.loads(wait_http(f'http://127.0.0.1:{port}/healthz', None))}")
+            log = app / "data" / "logs" / "fileatlas.log"
+            if not log.is_file() or not log.stat().st_size:
+                raise SystemExit(f"launchd 啟動的 serve 沒有寫出日誌：{log}")
+        finally:
+            print(run(app, "service", "uninstall"))
+    elif args.service:
         step("service install／status／uninstall")
         print(run(app, "service", "install", "--no-start"))
         print(run(app, "service", "status"))

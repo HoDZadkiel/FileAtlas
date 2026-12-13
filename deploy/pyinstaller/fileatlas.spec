@@ -1,7 +1,8 @@
 # PyInstaller onedir（D36）：由 src/scripts/build_exe.py 呼叫，不要直接執行。
-# 一次 Analysis 產生兩個執行檔，共用 _internal/ 裡的程式庫：
+# Windows 上一次 Analysis 產生兩個執行檔，共用 _internal/ 裡的程式庫（macOS 只有 fileatlas）：
 #   fileatlas.exe   主控台版：CLI、Claude Desktop 的 `fileatlas.exe mcp`
 #   fileatlasw.exe  無視窗版：工作排程器在登入時啟動 serve，不會跳出主控台視窗
+import sys
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules, copy_metadata
@@ -43,7 +44,10 @@ def _exe(name, console):
     )
 
 
+# 無視窗版只有 Windows 需要（工作排程器啟動時才不會跳出主控台）；macOS 的 launchd 本來就沒有視窗
+exes = [_exe("fileatlas", True)] + ([_exe("fileatlasw", False)] if sys.platform == "win32" else [])
+
 coll = COLLECT(  # noqa: F821
-    _exe("fileatlas", True), _exe("fileatlasw", False), a.binaries, a.datas,
+    *exes, a.binaries, a.datas,
     name="fileatlas", upx=False,
 )
