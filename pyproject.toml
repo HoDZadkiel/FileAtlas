@@ -38,6 +38,9 @@ dev = [
     "hypothesis>=6.100",
     "playwright>=1.48",  # 網頁 E2E（src/tests/e2e，marker e2e）；瀏覽器需另外 `playwright install chromium`
 ]
+build = [
+    "pyinstaller>=6.10",  # Windows 免安裝版（M13）：src/scripts/build_exe.py
+]
 
 [build-system]
 requires = ["hatchling"]
