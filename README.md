@@ -33,6 +33,8 @@ flowchart LR
 
 **Windows 免安裝版**：從 GitHub Releases 下載 `fileatlas-<版本>-windows-x64.zip`，解壓到任何資料夾，設定與資料都放在該資料夾內（攜帶模式）。下載後先在 PowerShell 執行 `Get-ChildItem <解壓資料夾> -Recurse | Unblock-File`，或在 SmartScreen 選「其他資訊 → 仍要執行」（執行檔沒有程式碼簽章）。步驟見 [docs/usage.md 的 Windows 免安裝版](docs/usage.md#windows-免安裝版)。
 
+**macOS**：用 `uv tool install` 安裝，或下載 Apple Silicon 打包版 `fileatlas-<版本>-macos-arm64.tar.gz`；解壓後執行 `xattr -dr com.apple.quarantine <解壓資料夾>`（沒有簽章與公證），掃描「文件」「桌面」、iCloud 等受保護位置前要先在「完整磁碟取用權限」授權。步驟見 [docs/usage.md 的 macOS 版](docs/usage.md#macos-版)。
+
 **從原始碼執行**：需要 Python 3.12+ 與 [uv](https://docs.astral.sh/uv/)。專案放在 Nextcloud / OneDrive 等同步目錄時，虛擬環境要放在外面。
 
 ```powershell
@@ -75,7 +77,7 @@ FileAtlas/
 
 ## Roadmap
 
-目前階段：M12、M13 已實作，等待檢查與實機驗收；M14 規劃中（M11 已取消）。
+目前階段：M12、M13、M14 已實作，等待檢查與實機驗收（M11 已取消）。
 
 - [x] M1–M5：骨架、Extractor、REST／MCP、Plan、Executor 與隔離區、serve／metrics／部署檔
 - [x] M6a：標籤與全文搜尋
@@ -85,7 +87,7 @@ FileAtlas/
 - [x] M10：部署共通基礎（`exec_root` 讀寫分離、部署 profile、內建排除）
 - [x] M12：共享儲存的穩健性與 Executor 安全
 - [x] M13：Windows 免安裝 exe（PyInstaller、攜帶模式、`fileatlas service` 背景常駐）
-- [ ] M14：macOS 原生
+- [x] M14：macOS 原生（launchd 常駐、Apple Silicon 打包、TCC 指南）
 - [ ] M15：Agent 權限與本機設定（常駐／臨時模式、權限細分、目錄白名單、agent 紀錄、本機設定 App）
 - [ ] M6b／M6c：LLM 摘要與標籤、embedding 語意搜尋（暫緩）
 

@@ -385,11 +385,11 @@ FileAtlas/
 | M11 | ~~NAS 管理~~——**已取消**（2026-12-13）：改由使用者自行把 NAS 掛載到個人電腦（D32）；網路檔案系統穩健性併入 M12 |
 | M12 | 共享儲存的穩健性與 Executor 安全（D35）：網路檔案系統偵測與穩健性、Samba 整合測試、`min_idle_minutes`、兩個掛載的一致性檢查、隔離區可見性、斷線中止後的復原——已實作，待使用者檢查與實機驗收（§12.4） |
 | M13 | Windows 免安裝 exe（D36）：PyInstaller onedir、攜帶模式、工作排程器常駐（另含 Linux systemd --user）、CI 建置與冒煙測試——已實作，待使用者檢查（§12.5） |
-| M14 | macOS 原生（D32、D36）：D7 實機驗證、TCC 權限指南、launchd 常駐、打包成執行檔或 `.app` |
+| M14 | macOS 原生（D32、D36）：launchd 常駐、TCC 權限指南、PyInstaller onedir（Apple Silicon，tar.gz）——**已實作，待使用者檢查**；D7 與 TCC 尚未實機驗證（§12.6） |
 | M15 | Agent 權限與本機設定（D37～D43）——**規劃中，待使用者確認**。M15a：權限細分、目錄白名單、`.fileatlasdelete`、永久移除、agent 紀錄補齊與 `audit list`、臨時模式（CLI）。M15b：本機設定 App（依賴 M13／M14 打包） |
 | Roadmap | 內嵌 PG 啟動器（pixeltable-pgserver）、事件驅動掃描（watchdog）、程式碼簽章與 Apple 公證 |
 
-每完成一個里程碑都要停下來讓使用者檢查（M6 的三個子階段各自算一個里程碑）。M7、M8 已實作；M9 已實作（§11）；M10 已實作，M11 已取消，M12、M13 已實作（待檢查），M14 規劃中（§12）；M15 規劃中（§13）；M6b、M6c 暫緩。
+每完成一個里程碑都要停下來讓使用者檢查（M6 的三個子階段各自算一個里程碑）。M7、M8 已實作；M9 已實作（§11）；M10 已實作，M11 已取消，M12、M13、M14 已實作（待檢查，§12）；M15 規劃中（§13）；M6b、M6c 暫緩。
 
 ## 9. M6 規劃
 
@@ -557,7 +557,7 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 - 介面設計準則另存於 `docs/ui-guidelines.md`（優先順序、硬性限制對設計的意義、token、元件、狀態詞彙、文案、masked、響應式、無障礙、檢查清單），之後修改 `/ui` 以該檔為依據。
 - 測試：`test_web_ui.py` 改為檢查 `index.html` 引用的 assets、快取標頭、無 inline script、全部產物沒有外部網址；Vitest 15 項（格式化、API client）；`src/tests/e2e` 4 項（各頁顯示、舊書籤、masked DOM、無寫入控制項），未登入時探測 session 的 `/ui/api/me` 401 不算 console error。
 
-## 12. 部署路線圖：M10～M14（M10 已實作，M11 已取消，其餘規劃中）
+## 12. 部署路線圖：M10～M14（M11 已取消，其餘已實作）
 
 設計決策見 D32～D36。目標是讓同一套程式碼依用途有各自的預設部署方式，差別只在打包與預設設定，核心原則（讀寫分離、Plan、核准只在 CLI、audit）不變。
 
@@ -631,7 +631,7 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 - 不簽章：README 說明 SmartScreen「其他資訊 → 仍要執行」，或下載後在 PowerShell 執行 `Unblock-File`（清除「從網際網路下載」標記）。簽章成本評估見 §12.8。
 - **已實作（2026-12-13）**，使用者決定：
   - 一次 Analysis 產生兩個執行檔、共用 `_internal/`：`fileatlas.exe`（主控台；CLI 與 Claude Desktop 的 `mcp`）與 `fileatlasw.exe`（無視窗；只給排程啟動 `serve`，登入時不會跳出主控台視窗）。無主控台時 `sys.stderr` 是 `None`，`fileatlas/__main__.py` 先把輸出導到資料目錄的 `logs/fileatlas.log`（超過 10 MB 輪替一次）。`deploy/pyinstaller/fileatlas.spec` 收進 migrations（alembic 讀 .py 原始檔）、網頁靜態檔、puremagic 資料檔、psycopg；不用 UPX（容易被防毒誤判）；以 Python UTF-8 模式執行（`X utf8=1`），否則英文版 Windows（cp1252）把輸出導向檔案或管線時，印中文訊息會出錯。`src/scripts/build_exe.py` 加上 `portable` 標記檔與設定範例後打包成 `fileatlas-<版本>-windows-x64.zip`。
-  - `fileatlas service install／uninstall／status`（`platform/service.py`）：Windows 以 `schtasks /Create /XML` 建立工作「FileAtlas」——登入觸發、目前使用者、`LeastPrivilege`、`ExecutionTimeLimit=PT0S`、改用電池不停止、失敗每分鐘重試 3 次；狀態以 `Get-ScheduledTask` 的 `State` 判斷（不受系統語言影響）。Linux 寫 `~/.config/systemd/user/fileatlas.service` 並 `systemctl --user enable --now`（使用者決定與 Windows 一起做；macOS launchd 仍在 M14）。設定檔以絕對路徑寫進排程。
+  - `fileatlas service install／uninstall／status`（`platform/service.py`）：Windows 以 `schtasks /Create /XML` 建立工作「FileAtlas」——登入觸發、目前使用者、`LeastPrivilege`、`ExecutionTimeLimit=PT0S`、改用電池不停止、失敗每分鐘重試 3 次；狀態以 `Get-ScheduledTask` 的 `State` 判斷（不受系統語言影響）。Linux 寫 `~/.config/systemd/user/fileatlas.service` 並 `systemctl --user enable --now`（使用者決定與 Windows 一起做；macOS launchd 見 §12.6）。設定檔以絕對路徑寫進排程。
   - 冒煙測試 `src/scripts/smoke_exe.py`（只用標準函式庫）：攜帶模式的 `db migrate`（DB 應在 `data/`）、`scan`（錯誤數須為 0，確認 extractor 的資料檔都有打包）、`serve --only api` 的 `/healthz` 與 `/ui`、`mcp` stdio 的 `tools/list`、以「沒有主控台」的方式啟動 `fileatlasw.exe serve` 並確認日誌寫進 `data/logs`；CI 另加 `--service` 真的註冊再移除。
   - CI：`exe` job（windows-latest：建置、冒煙測試、`test_service_register.py` 註冊排程工作，zip 保留為 artifact）與 `systemd` job（ubuntu：`loginctl enable-linger` 讓使用者的 systemd 執行）。發行（使用者決定）：`release.yml` 在推送 `v*` tag 時建置、檢查 tag 與 `__version__` 一致、冒煙測試，通過後把 zip 放進**草稿** Release，由使用者確認後才發布。
   - 限制：以 entry point 安裝的第三方 extractor 在免安裝版不會載入。本機建置（2026-12-13）zip 約 77 MB。
@@ -643,6 +643,13 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 - TCC 指南：需要「完整磁碟取用權限」或「檔案與資料夾」授權的情況、授權對象、升級後可能要重新授權。
 - 最終：PyInstaller onedir（執行檔或 `.app`），與 M13 共用打包流程；CI（macOS）建置與冒煙測試；發行到 GitHub Releases。
 - 不簽章、不公證：README 說明「系統設定 → 隱私權與安全性 → 強制打開」或 `xattr -d com.apple.quarantine`。
+- **已實作（2026-12-14）**：
+  - 使用者決定：分支疊在 M13 上；打包形式為 onedir 資料夾＋tar.gz（不做 `.app`）；只做 Apple Silicon（Intel Mac 用 `uv tool install`）；使用者沒有 Mac，實機驗證留待之後。
+  - `fileatlas service` 在 macOS 寫入 `~/Library/LaunchAgents/com.github.hodzadkiel.fileatlas.plist`（`RunAtLoad`、`KeepAlive.SuccessfulExit=false`、`ThrottleInterval=10`、輸出寫到資料目錄的 `logs/fileatlas.log`），以 `launchctl bootstrap／bootout gui/<uid>` 載入與卸載，狀態取 `launchctl print` 的 `state`；`--no-start` 只寫 plist，下次登入載入。launchd 不讀 shell 設定檔，CLI 提示機密改用 `launchctl setenv`。
+  - 打包：同一份 spec，macOS 只產生 `fileatlas`（無視窗版只有 Windows 需要）；以 tar.gz 保留執行權限與符號連結。
+  - CI：`macos-exe` job（macos-latest）建置、解開 tar.gz 後冒煙測試，並真的由 launchd 啟動打包後的 serve（確認 `/healthz` 與日誌）、`test_service_register.py` 註冊 LaunchAgent。`release.yml` 改為 Windows 與 macOS 分別建置、冒煙測試，兩者都通過後放進同一個草稿 Release。
+  - 文件：`docs/usage.md`「macOS 版」——`xattr -dr com.apple.quarantine`、TCC 授權對象（終端機 App 或 launchd 執行的程式本身）、未簽章程式升級後要重新授權。
+  - 未實機驗證：TCC 授權、iCloud `SF_DATALESS` 不觸發下載（D7）、登入後自動啟動；列在 todo。
 
 ### 12.7 已確認
 

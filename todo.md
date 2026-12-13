@@ -47,7 +47,9 @@
 - [ ] 使用者檢查 M13；M12 合併後把 `claude/m13-windows-exe` 的 PR 目標改為 main 再合併（來源：DEVLOG 2026-12-13）
 - [ ] M13 實機驗收：解壓 CI 的 zip、`Unblock-File`、`service install` 後登出再登入確認自動啟動、Claude Desktop 以 `fileatlas.exe mcp` 連線（來源：docs/usage.md「Windows 免安裝版」）
 - [ ] 第一次發行：把 `__version__` 改成要發行的版本，推送同名 `v*` tag，到 GitHub 檢查草稿 Release 後發布（來源：architecture.md §12.5）
-- [ ] M14：macOS 原生：D7 實機驗證、TCC 權限指南、launchd 常駐、打包成執行檔或 `.app`（來源：architecture.md §8）
+- [x] M14：macOS 原生：launchd 常駐、TCC 權限指南、Apple Silicon onedir 打包（tar.gz）、CI 建置與 launchd 冒煙測試、Release 同時發行兩個平台（來源：architecture.md §8）
+- [ ] 使用者檢查 M14；M13 合併後把 `claude/m14-macos` 的 PR 目標改為 main 再合併（來源：DEVLOG 2026-12-14）
+- [ ] M14 實機驗收（需要 Mac）：`xattr` 放行後能執行、TCC 未授權時「文件」記成 permission 錯誤、授權後掃得到、iCloud 只在雲端的檔案不觸發下載（D7）、登出再登入後 LaunchAgent 自動啟動、升級後重新授權；M12 掛載指南 §7 的 macOS 部分（來源：docs/usage.md「macOS 版」）
 - [ ] M15a：權限細分、目錄白名單、`.fileatlasdelete`、永久移除（人工核准）、agent 紀錄補齊與 `audit list`、臨時模式（來源：architecture.md §13）
 - [ ] M15b：本機設定 App（模式切換、key 權限、白名單勾選、紀錄檢視；依賴 M13／M14）（來源：architecture.md §13）
 - [ ] M6b：LLM 摘要與標籤（暫緩）（來源：architecture.md §8）

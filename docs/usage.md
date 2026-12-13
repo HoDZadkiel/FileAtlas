@@ -11,6 +11,7 @@ README 只放最短路徑；本檔收錄完整的指令與設定說明。設計�
 - [隔離區](#隔離區)
 - [常駐服務](#常駐服務)
 - [Windows 免安裝版](#windows-免安裝版)
+- [macOS 版](#macos-版)
 - [唯讀網頁](#唯讀網頁)
 - [部署 profile 與讀寫分離](#部署-profile-與讀寫分離)
 - [Docker](#docker)
@@ -122,7 +123,7 @@ fileatlas service uninstall          # 停止並移除
 
 - Windows：建立工作排程器的工作「FileAtlas」，登入時啟動、不限執行時間、改用電池也不停止、失敗時每分鐘重試（最多 3 次）。執行的是無視窗版（免安裝版的 `fileatlasw.exe`，或 `pythonw.exe -m fileatlas`），所以不會跳出主控台視窗；日誌寫到資料目錄的 `logs/fileatlas.log`（超過 10 MB 時舊的改名為 `.log.1`）。
 - Linux：建立 systemd 使用者服務 `~/.config/systemd/user/fileatlas.service`（`Restart=on-failure`）；日誌用 `journalctl --user -u fileatlas.service`。要在登出後繼續執行，請執行一次 `loginctl enable-linger`。
-- macOS（launchd）預計在 M14 提供。
+- macOS：建立 LaunchAgent `~/Library/LaunchAgents/com.github.hodzadkiel.fileatlas.plist`，登入時啟動，異常結束時重啟（至少間隔 10 秒）；日誌寫到資料目錄的 `logs/fileatlas.log`。`--no-start` 只寫入檔案，下次登入才載入。launchd 不讀 `~/.zshrc` 等 shell 設定檔，機密要用 `launchctl setenv FILEATLAS_DB__PASSWORD …` 設定（重新開機後要再設一次）；掃描受保護的資料夾要先授權，見 [macOS 版](#macos-版)。
 - 設定檔以絕對路徑寫進排程（`--config` 或 `FILEATLAS_CONFIG` 指定的，否則為預設位置），改了設定檔位置要重新 install。機密（例如 `FILEATLAS_DATABASE_URL`）要設成**使用者層級**的環境變數，常駐的行程才讀得到。
 
 ## Windows 免安裝版
@@ -175,6 +176,51 @@ copy fileatlas.example.yaml fileatlas.yaml     # 編輯 targets
 **升級**：先 `.\fileatlas.exe service uninstall`（或結束常駐行程），用新版覆蓋 `fileatlas.exe`、`fileatlasw.exe` 與 `_internal\`（`fileatlas.yaml` 與 `data\` 保留），執行 `.\fileatlas.exe db migrate`，再 `service install`。
 
 **限制**：以 entry point 安裝的第三方 extractor plugin 在免安裝版中不會載入（只有內建 extractor）。
+
+## macOS 版
+
+macOS 一律原生執行（D32：Docker 看不到 iCloud 佔位檔等 macOS metadata）。兩種裝法：
+
+- `uv tool install`（Intel 與 Apple Silicon 都可以）：之後用 `fileatlas service install` 常駐。
+- 打包版（只有 Apple Silicon）：從 GitHub Releases 下載 `fileatlas-<版本>-macos-arm64.tar.gz`，解壓到例如 `~/Apps/fileatlas`。內容與 Windows 版相同，但只有一個執行檔 `fileatlas`（launchd 本來就沒有視窗，不需要無視窗版）；有 `portable` 標記，設定與 `data/` 都在這個資料夾。
+
+**放行未簽章的程式**：執行檔沒有程式碼簽章與 Apple 公證（D36），Gatekeeper 會擋下並顯示「無法打開」。解壓後在終端機執行一次：
+
+```bash
+xattr -dr com.apple.quarantine ~/Apps/fileatlas
+```
+
+或第一次被擋下後到「系統設定 → 隱私權與安全性」，在下方按「強制打開」（`_internal/` 裡的每個程式庫可能都要按一次，所以建議用 `xattr`）。
+
+**第一次設定**：
+
+```bash
+cd ~/Apps/fileatlas
+cp fileatlas.example.yaml fileatlas.yaml       # 編輯 targets
+./fileatlas db migrate
+./fileatlas scan <target>
+./fileatlas apikey create --name claude-desktop --targets <target> --display masked
+./fileatlas service install                    # 登入時自動啟動 serve：http://127.0.0.1:8765
+```
+
+Claude Desktop 的設定與 Windows 相同，`command` 改為 `/Users/<你>/Apps/fileatlas/fileatlas`。
+
+**檔案存取權限（TCC）**：macOS 會擋下程式讀取「桌面」「文件」「下載項目」、iCloud Drive、外接與網路磁碟，即使檔案權限允許。被擋下時掃描不會中止，那些目錄會記成 `permission` 錯誤（`fileatlas runs show <id>` 看得到）。
+
+| 執行方式 | 要授權的對象 |
+|----------|--------------|
+| 在終端機執行（`./fileatlas scan`） | 終端機 App（Terminal、iTerm 等） |
+| `service install` 後由 launchd 執行 | `fileatlas` 執行檔本身（打包版）；`uv tool install` 則是它使用的 Python 執行檔（`fileatlas service install` 印出的「指令」第一段） |
+
+到「系統設定 → 隱私權與安全性 → 完整磁碟取用權限」按「＋」加入上表的對象（在檔案選擇視窗按 ⌘⇧G 可輸入路徑），然後重新啟動服務（`service uninstall` 再 `install`）。只需要部分資料夾時，也可以改在「檔案與資料夾」授權，但 launchd 啟動的程式通常不會跳出詢問視窗，所以建議用完整磁碟取用權限。
+
+未簽章程式的授權綁定在執行檔的雜湊上：**升級打包版或 Python 之後要重新授權**（先在清單中移除舊的再加入）。
+
+**iCloud Drive**：只存在雲端的檔案（`SF_DATALESS`）只記 metadata、標為佔位檔，不讀內容、不觸發下載（D7）。APFS 預設不分大小寫，掃描時會實測並記錄（D34）。
+
+**升級**：`./fileatlas service uninstall`，用新版覆蓋 `fileatlas` 與 `_internal/`（保留 `fileatlas.yaml` 與 `data/`），再 `xattr -dr com.apple.quarantine`、`./fileatlas db migrate`、重新授權、`service install`。
+
+> 以上 macOS 的部分只在 GitHub 的 macOS 機器上自動測試過（建置、冒煙測試、launchd 啟動）；TCC 授權與 iCloud 佔位檔尚未在實機驗證。
 
 ## 唯讀網頁
 
