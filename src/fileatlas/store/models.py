@@ -324,7 +324,7 @@ class PlanOp(Base):
     replace_size: Mapped[int | None] = mapped_column(BigInteger)
     replace_mtime_ns: Mapped[int | None] = mapped_column(BigInteger)
     replace_hash: Mapped[str | None] = mapped_column(String(64))
-    # pending / running（正在動檔案，中斷復原依此判斷）/ done / failed / skipped / undone
+    # pending / running（正在動檔案，中斷復原依此判斷；executed_at 已有值表示正在 undo）/ done / failed / skipped / undone
     status: Mapped[str] = mapped_column(String(10), default="pending")
     error: Mapped[str | None] = mapped_column(Text)
     executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

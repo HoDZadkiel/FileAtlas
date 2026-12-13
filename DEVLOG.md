@@ -553,3 +553,16 @@
 ### 待辦事項（TODO）
 - 使用者檢查 M12、合併分支；依 `docs/nas-mount.md` §7 在 Windows、Linux 實機驗收
 - 決定 undo 中途斷線是否比照 execute 停下待復原
+
+### 修改內容（Changes）— M12 追加：undo 中途斷線比照 execute（使用者決定）
+- `src/fileatlas/executor/runner.py`：undo 每一步動檔案前先標成 `running`（`executed_at` 已有值，以此與執行中斷區分）；遇 `network` 錯誤呼叫 `_suspend`（新增 `action` 參數：執行／還原）停下待復原；一般失敗把該步放回 `done`。新增 `_Context.recover_undo()`，`recover()` 依實況判斷還原了沒有：已回原位 → 補記索引並標 `undone`；仍在執行後位置 → 回 `done`；取代只還原一半 → 把舊檔從隔離區放回；其餘不一致 → 維持 `done` 並註明需要人工確認
+- `src/fileatlas/store/models.py`：PlanOp.status 註解補上 undo 中的 `running`
+- `src/tests/integration/test_executor_m12.py`：新增 4 個測試（斷線後可再 undo、伺服器已完成的還原被補記、取代還原一半、remove 還原已完成）；`_drop_share_on_move` 加 `moved` 參數模擬「伺服器做完、回應沒回來」
+- `docs/architecture.md` §12.4、`docs/nas-mount.md` §7（新增一項驗收）、`todo.md` 同步更新
+
+### 問題與解法（Problems & Solutions）
+- 原本 undo 只在每步成功後才寫入，行程在 undo 中途當掉時 `recover()` 無從判斷；比照 execute 先標 `running` 一併補上這個 D26 漏洞
+- 不新增 op 狀態值（避免前端 labels 與重建），以 `running`＋`executed_at` 區分執行與還原
+
+### 待辦事項（TODO）
+- 實機驗收時一併測 undo 中途斷線（nas-mount.md §7 B）

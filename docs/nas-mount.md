@@ -149,6 +149,7 @@ targets:
 - [ ] 把 `exec_root` 暫時改成另一個資料夾（內容不同）再執行一份 Plan：在動任何檔案之前就失敗，說明提到 root 與 exec_root 不一致。
 - [ ] 設 `min_idle_minutes: 30`，在共享上剛存檔的檔案：agent 提出 Plan 時被拒絕，說明「最近 30 分鐘內有修改」。
 - [ ] 核准一份含多個 move 的 Plan，執行到一半斷線（可在 Plan 很大時中途拔網路線）：`fileatlas plan list` 顯示仍為 executing；恢復連線後等 worker 下一輪，或執行 `fileatlas plan recover <id>`，狀態變成 partially_done 或 failed，`fileatlas oplog` 中每一步的結果與 NAS 上的實況相符。
+- [ ] 對一份已執行的 Plan 執行 `fileatlas plan undo <id>`，還原到一半斷線：同樣停在 executing；恢復後復原，已搬回原位的步驟為 undone、還沒還原的維持 done，可再 undo 一次完成。
 - [ ] `remove` 一個檔案：出現在 `quarantine_dir` 底下；Windows 上該資料夾為隱藏；以另一個 NAS 帳號確認是否看得到（依你在 NAS 上設定的權限）。`fileatlas quarantine restore <id>` 能搬回原位。
 
 ### D. 效能（選做）

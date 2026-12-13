@@ -135,7 +135,7 @@ class Executor:
                     s.rollback()
                     op = s.get(PlanOp, op.id)
                     if isinstance(exc, OSError) and classify_os_error(exc) == "network":
-                        return self._suspend(s, plan_id, op, exc)
+                        return self._suspend(s, plan_id, op, exc, "執行")
                     op.status, op.error = "failed", str(exc)
                     break
             plan = s.get(Plan, plan_id)
@@ -148,13 +148,13 @@ class Executor:
             return plan.status
 
     @staticmethod
-    def _suspend(s: Session, plan_id: int, op: PlanOp, exc: OSError) -> str:
-        """執行中共享斷線（M12）：不把這一步當一般失敗、也不繼續下一步。這一步維持 running、Plan 維持
+    def _suspend(s: Session, plan_id: int, op: PlanOp, exc: OSError, action: str) -> str:
+        """執行或 undo 中共享斷線（M12）：不把這一步當一般失敗、也不繼續下一步。這一步維持 running、Plan 維持
         executing，心跳清空讓下一次 recover() 立即處理；recover 會先確認掛載已恢復，再依 D26 以實況判斷。"""
-        op.error = f"共享斷線，已停止執行，待掛載恢復後復原：{exc}"
+        op.error = f"共享斷線，已停止{action}，待掛載恢復後復原：{exc}"
         plan = s.get(Plan, plan_id)
         plan.heartbeat_at = None
-        plan.notes = (plan.notes or "") + "｜執行中斷線，待復原"
+        plan.notes = (plan.notes or "") + f"｜{action}中斷線，待復原"
         s.commit()
         return plan.status
 
@@ -194,17 +194,23 @@ class Executor:
             failed = False
             for op in ops:
                 plan.heartbeat_at = utcnow()
+                if op.op == "mkdir":
+                    op.status, op.error = "skipped", "undo 不刪除資料夾；若不需要請自行移除"
+                    s.commit()
+                    continue
+                # 先記下「正在還原這一步」：running 且 executed_at 已有值，recover() 依此判斷是還原中斷（D26）
+                op.status = "running"
+                s.commit()
                 try:
-                    if op.op == "mkdir":
-                        op.status, op.error = "skipped", "undo 不刪除資料夾；若不需要請自行移除"
-                    else:
-                        restored_any |= ctx.revert(op)
-                        op.status, op.error, op.undone_at = "undone", None, utcnow()
+                    restored_any |= ctx.revert(op)
+                    op.status, op.error, op.undone_at = "undone", None, utcnow()
                     s.commit()
                 except (OpFailed, fsops.FsOpError, OSError) as exc:
                     s.rollback()
                     op = s.get(PlanOp, op.id)
-                    op.error = f"undo 失敗：{exc}"
+                    if isinstance(exc, OSError) and classify_os_error(exc) == "network":
+                        return self._suspend(s, plan_id, op, exc, "還原")
+                    op.status, op.error = "done", f"undo 失敗：{exc}"
                     failed = True
                     break
             plan = s.get(Plan, plan_id)
@@ -266,7 +272,13 @@ class Executor:
                     continue
                 lines = []
                 for op in s.scalars(select(PlanOp).where(PlanOp.plan_id == plan.id).order_by(PlanOp.seq)):
-                    if op.status == "running":
+                    if op.status == "running" and op.executed_at is not None:  # undo 中斷
+                        outcome, note = ctx.recover_undo(op)
+                        op.status, op.error = outcome, None if outcome == "undone" else note
+                        if outcome == "undone":
+                            op.undone_at = utcnow()
+                        lines.append(f"#{op.seq} 還原 {op.op}：{note}")
+                    elif op.status == "running":
                         outcome, note = ctx.recover_op(op)
                         if outcome == "done":
                             op.status, op.error, op.executed_at = "done", None, utcnow()
@@ -558,6 +570,46 @@ class _Context:
         return self.s.scalar(select(QuarantineItem).where(QuarantineItem.plan_op_id == op.id,
                                                           QuarantineItem.reason == reason))
 
+    def recover_undo(self, op: PlanOp) -> tuple[str, str]:
+        """判斷 undo 中斷時正在還原的那一步：("undone", 說明) 表示已還原並補記索引；("done", 說明) 表示仍是
+        執行後的狀態（可再 undo）。索引尚未改寫，仍指向執行後的位置；隔離項目也還沒標記為已還原。"""
+        exists = os.path.lexists
+        if op.op == "remove":
+            item = self._quarantined(op, "remove")
+            if item is None:
+                return "done", "需要人工確認：找不到隔離紀錄"
+            q, orig = self.path(item.quarantine_rel_path), self.path(item.original_rel_path)
+            if exists(orig) and not exists(q):
+                item.restored_at = utcnow()  # 下一次掃描會讓它回到索引
+                return "undone", "已還原（中斷前已從隔離區放回）"
+            if exists(q) and not exists(orig):
+                return "done", "中斷時尚未還原"
+            return "done", f"需要人工確認：原位置與隔離區（{item.quarantine_rel_path}）的狀態不一致"
+        e = self.s.get(Entry, op.entry_id)
+        parent = self._entry(_parent(op.src_rel_path))
+        if e is None or e.rel_path != op.dst_rel_path or parent is None:
+            return "done", "需要人工確認：索引中的項目或原本的上層資料夾已改變"
+        cur, orig = self.path(op.dst_rel_path), self.path(op.src_rel_path)
+        item = self._quarantined(op, "replace") if op.replace_entry_id is not None else None
+        q = self.path(item.quarantine_rel_path) if item else None
+        if exists(cur) and not exists(orig) and (q is None or exists(q)):
+            return "done", "中斷時尚未還原"
+        if q is None:
+            if not (exists(orig) and not exists(cur)):
+                return "done", f"需要人工確認：{op.src_rel_path} 與 {op.dst_rel_path} 同時存在或同時不存在"
+            note = "已還原（中斷前已搬回，已補記索引）"
+        elif exists(orig) and not exists(cur) and exists(q):
+            restore_item(self, item)  # 已搬回、被取代的舊檔還在隔離區：補做剩下的一半
+            note = "已還原（中斷時只完成一半，已把被取代的舊檔放回原位）"
+        elif exists(orig) and exists(cur) and not exists(q):
+            item.restored_at = utcnow()
+            note = "已還原（中斷前已完成，已補記索引）"
+        else:
+            return "done", f"需要人工確認：還原 {op.dst_rel_path} 時中斷，檔案狀態不一致"
+        self._reindex_move(e, op.src_rel_path, parent, renamed=op.op == "rename")
+        self._history(e.id, "moved", e.kind, op.dst_rel_path, op.src_rel_path, size=e.size, hash_=e.hash_xx)
+        return "undone", note
+
     # ---- 中斷復原（D26）-----------------------------------------------
 
     def recover_op(self, op: PlanOp) -> tuple[str, str]:
@@ -615,7 +667,7 @@ class _Context:
         return "failed", f"需要人工確認：取代 {op.dst_rel_path} 時中斷，檔案狀態不一致"
 
 
-def restore_item(ctx: _Context, item: QuarantineItem) -> None:
+def restore_item(ctx: _Context, item: QuarantineItem | None) -> None:
     if item is None or item.restored_at or item.purged_at:
         raise OpFailed("隔離項目已還原或已清除")
     src = ctx.path(item.quarantine_rel_path)

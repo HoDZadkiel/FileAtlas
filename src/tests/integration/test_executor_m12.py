@@ -4,6 +4,7 @@
 - root／exec_root 逐項一致性：兩個掛載不是同一份資料時，連根目錄看起來一樣的情況也要擋下
 - 可設定的隔離區位置
 - 執行中共享斷線：停下、留給 D26 復原，而且復原要等掛載恢復
+- undo 中共享斷線：比照執行，復原依實況判斷那一步還原了沒有
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from fileatlas.services.atlas import AtlasService
 from fileatlas.services.auth import create_key
 from fileatlas.services.errors import BadRequest
 from fileatlas.services.masking import Masker
-from fileatlas.store.models import Plan, PlanOp, QuarantineItem, ScanRun
+from fileatlas.store.models import Entry, Plan, PlanOp, QuarantineItem, ScanRun
 from tests.conftest import OLD_NS, write_file
 from tests.integration.test_executor import op_states
 
@@ -183,12 +184,15 @@ def test_quarantine_dir_must_stay_inside_the_root(ws, bad):
 # ---- 執行中共享斷線 -----------------------------------------------------------
 
 
-def _drop_share_on_move(monkeypatch, after_calls: int = 0) -> None:
+def _drop_share_on_move(monkeypatch, after_calls: int = 0, moved: bool = False) -> None:
+    """第 after_calls 次之後的搬移遇到斷線；moved=True 表示伺服器其實已完成搬移、只是回應沒送回來。"""
     real, calls = fsops.move, {"n": 0}
 
     def fake(src, dst):
         calls["n"] += 1
         if calls["n"] > after_calls:
+            if moved:
+                real(src, dst)
             raise OSError(errno.ETIMEDOUT, "Connection timed out", src)
         return real(src, dst)
 
@@ -249,3 +253,81 @@ def test_share_that_came_back_unmounted_is_detected_before_executing(ws, monkeyp
     assert ex.execute(pid) == "failed"
     assert "沒有掛上" in plan_row(atlas, pid)[1]
     assert (root / "inbox" / "a.txt").exists()
+
+
+# ---- undo 中斷線 ----------------------------------------------------------------
+
+
+def test_undo_network_error_stops_and_recovery_keeps_the_step_undoable(ws, monkeypatch):
+    atlas, root, plan, configure = ws
+    ex = configure()
+    pid = plan([{"op": "move", "source": "inbox/a.txt", "dest_dir": ""},
+                {"op": "move", "source": "keep.txt", "dest_dir": "inbox"}])
+    assert ex.execute(pid) == "succeeded"
+    _drop_share_on_move(monkeypatch)
+    # 逆序還原：第 2 步斷線，不能當成 undo 失敗，第 1 步也不能接著還原
+    assert ex.undo(pid) == "executing"
+    assert op_states(atlas, pid) == [("move", "done"), ("move", "running")]
+    assert "還原中斷線" in plan_row(atlas, pid)[1]
+
+    monkeypatch.undo()
+    ex.recover()
+    # 檔案仍在執行後的位置：這一步回到 done，之後可以再 undo
+    assert op_states(atlas, pid) == [("move", "done"), ("move", "done")]
+    assert plan_row(atlas, pid)[0] == "succeeded"
+    assert ex.undo(pid) == "undone"
+    assert (root / "inbox" / "a.txt").exists() and (root / "keep.txt").exists()
+
+
+def test_undo_that_finished_on_the_server_before_the_disconnect_is_recorded(ws, monkeypatch):
+    atlas, root, plan, configure = ws
+    ex = configure()
+    pid = plan([{"op": "move", "source": "inbox/a.txt", "dest_dir": ""}])
+    assert ex.execute(pid) == "succeeded"
+    _drop_share_on_move(monkeypatch, moved=True)
+    assert ex.undo(pid) == "executing"
+
+    monkeypatch.undo()
+    ex.recover()
+    assert op_states(atlas, pid) == [("move", "undone")]
+    assert plan_row(atlas, pid)[0] == "undone"
+    assert (root / "inbox" / "a.txt").exists()
+    with atlas.sf() as s:  # 索引補記回原位，不必等下一次掃描
+        assert s.get(Entry, s.scalar(select(PlanOp.entry_id).where(PlanOp.plan_id == pid))).rel_path == "inbox/a.txt"
+
+
+def test_undo_of_a_replace_cut_in_half_puts_the_old_file_back(ws, monkeypatch):
+    atlas, root, plan, configure = ws
+    write_file(root / "a.txt", "old")
+    os.utime(root / "a.txt", ns=(OLD_NS, OLD_NS))
+    ex = configure(replaceable=[{"ext": ["txt"]}])
+    atlas.scan()
+    pid = plan([{"op": "move", "source": "inbox/a.txt", "dest_dir": "", "replace": True}])
+    assert ex.execute(pid) == "succeeded"
+    # 新檔已搬回 inbox，要把舊檔從隔離區放回時斷線
+    _drop_share_on_move(monkeypatch, after_calls=1)
+    assert ex.undo(pid) == "executing"
+    assert not (root / "a.txt").exists()
+
+    monkeypatch.undo()
+    ex.recover()
+    assert op_states(atlas, pid) == [("move", "undone")]
+    assert (root / "a.txt").read_text() == "old" and (root / "inbox" / "a.txt").read_text() == "aaa"
+    with atlas.sf() as s:
+        assert s.scalar(select(QuarantineItem.restored_at).where(QuarantineItem.plan_id == pid)) is not None
+
+
+def test_undo_of_a_remove_restored_before_the_disconnect_is_recorded(ws, monkeypatch):
+    atlas, root, plan, configure = ws
+    ex = configure()
+    pid = plan([{"op": "remove", "source": "keep.txt"}])
+    assert ex.execute(pid) == "succeeded"
+    _drop_share_on_move(monkeypatch, moved=True)
+    assert ex.undo(pid) == "executing"
+
+    monkeypatch.undo()
+    ex.recover()
+    assert op_states(atlas, pid) == [("remove", "undone")]
+    assert (root / "keep.txt").read_text() == "keep"
+    with atlas.sf() as s:
+        assert s.scalar(select(QuarantineItem.restored_at).where(QuarantineItem.plan_id == pid)) is not None
