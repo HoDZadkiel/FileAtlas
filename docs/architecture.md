@@ -383,7 +383,7 @@ FileAtlas/
 | M9 | 網頁前端改用 Vue 3 + Vite + TypeScript（D31）：功能與 M8 相同、後端 API 不變；建置產物 commit、CI 檢查產物與原始碼一致、瀏覽器 E2E 測試——**已實作** |
 | M10 | 部署共通基礎（D33、D34）：`exec_root`、部署 profile、資料目錄與攜帶模式、預設排除、大小寫偵測、DB 位置檢查；CI 加入 macOS——**已實作** |
 | M11 | ~~NAS 管理~~——**已取消**（2026-12-13）：改由使用者自行把 NAS 掛載到個人電腦（D32）；網路檔案系統穩健性併入 M12 |
-| M12 | 共享儲存的穩健性與 Executor 安全（D35）：網路檔案系統偵測與穩健性、Samba 整合測試、`min_idle_minutes`、兩個掛載的一致性檢查、隔離區可見性、斷線中止後的復原——實作中（掃描端已完成，§12.4） |
+| M12 | 共享儲存的穩健性與 Executor 安全（D35）：網路檔案系統偵測與穩健性、Samba 整合測試、`min_idle_minutes`、兩個掛載的一致性檢查、隔離區可見性、斷線中止後的復原——實作中（掃描端與 Executor 安全已完成，§12.4） |
 | M13 | Windows 免安裝 exe（D36）：PyInstaller onedir、攜帶模式、工作排程器常駐、CI 建置與冒煙測試 |
 | M14 | macOS 原生（D32、D36）：D7 實機驗證、TCC 權限指南、launchd 常駐、打包成執行檔或 `.app` |
 | M15 | Agent 權限與本機設定（D37～D43）——**規劃中，待使用者確認**。M15a：權限細分、目錄白名單、`.fileatlasdelete`、永久移除、agent 紀錄補齊與 `audit list`、臨時模式（CLI）。M15b：本機設定 App（依賴 M13／M14 打包） |
@@ -607,7 +607,13 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 - 測試：單元測試以假的檔案系統層注入 `ETIMEDOUT`、`ENOTCONN`、`EHOSTDOWN`、WinError 53／64 等；CI（Linux）起 Samba 容器並以 cifs 掛載跑整合測試（掃描、斷線中止、不做刪除）；`src/scripts/bench_scan.py` 量測網路掃描耗時。實機驗收由使用者依檢查清單執行。
 - Validator 新增 `min_idle_minutes`（target 設定）：最近 N 分鐘內被修改的檔案不動，避免搬走其他使用者正在上傳或編輯的檔案。
 - 兩個掛載的一致性檢查（D33）：執行前比對 Plan 涉及項目在 `root` 與 `exec_root` 的 size、mtime、inode。
-- Linux 本機檔案系統改用 `renameat2(RENAME_NOREPLACE)`，不支援時（例如 cifs）退回現有做法。
+- **Executor 安全已實作（2026-12-13）**：
+  - `min_idle_minutes`（預設 0 = 不檢查）：提出 Plan 時以索引檢查來源與被取代的檔案，資料夾看整棵子樹的最大 mtime；執行時再以實際 stat 檢查一次（資料夾只看本身，不在共享上逐檔遞迴）。窗口加上 `clock_skew_seconds`。
+  - 逐項一致性：設定 `exec_root` 時，執行前對每個來源與被取代的檔案比對兩個掛載中的存在與否、類型，檔案再比大小與 mtime；兩邊都取得到 inode 且 `inode_stable` 不是 false 時再比 inode（`noserverino` 等掛載回報的 inode 不可靠）。不一致就整份 Plan 標為 failed「未執行」。
+  - 掛載存在檢查：execute、undo、中斷復原、隔離區還原與 purge 動檔案前，確認 Executor 根目錄可存取、容量不為 0，且不是「上次掃描為網路檔案系統、現在是本機」。
+  - 隔離區位置 `quarantine_dir`（預設 `.fileatlas-quarantine`）：根目錄底下的相對路徑（不可含 `..`、絕對路徑或磁碟代號），Surveyor 排除它本身與底下所有項目；Windows 上建立時設隱藏屬性（只是檔案總管預設不顯示，其他能存取共享的人仍看得到）。purge 的安全邊界取自項目移入時的路徑，所以改過位置後舊項目仍能清除。
+  - 執行中斷線：某一步遇到 `network` 類錯誤時不當一般失敗、也不繼續下一步；這一步維持 `running`、Plan 維持 `executing` 並清空心跳，讓下一次 `recover()` 立即處理。復原先做上面的掛載存在檢查，掛載還沒回來就不處理（避免把來源與目的地都「不存在」誤判為需要人工處理）。
+- Linux 本機檔案系統改用 `renameat2(RENAME_NOREPLACE)`，不支援時（例如 cifs）退回現有做法（M7 已實作於 `executor/fsops.py`）。
 - 隔離區：可設定位置（同一個共享內）；說明它對其他 NAS 使用者可見；Windows 設隱藏屬性。
 - 斷線：執行中斷線時依 D26 復原；測試以 Samba 容器中途停止模擬。
 - 文件：搬移後檔案保留原本的 ACL（不會繼承目的地資料夾的權限），核准畫面提示跨頂層資料夾的搬移。

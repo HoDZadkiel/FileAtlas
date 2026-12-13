@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from wcmatch import glob
 
-from fileatlas.config import BUILTIN_EXCLUDE, QUARANTINE_DIR, TargetConfig
+from fileatlas.config import BUILTIN_EXCLUDE, TargetConfig
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,14 +32,16 @@ class Rules:
         self._include = target.include or ["**"]
         self._exclude = (list(BUILTIN_EXCLUDE) if target.builtin_exclude else []) + list(target.exclude)
         self._sensitive = list(target.sensitive)
+        self._fold = bool(flags & glob.IGNORECASE)
+        self._quarantine = target.quarantine_dir.casefold() if self._fold else target.quarantine_dir
 
     def matches(self, rel_path: str, patterns: list[str]) -> bool:
         """rel_path 是否符合任一樣式（語法與大小寫規則同 include / exclude）。"""
         return bool(patterns) and glob.globmatch(rel_path, patterns, flags=self._flags)
 
     def evaluate(self, rel_path: str, kind: str) -> Verdict:
-        top = rel_path.split("/", 1)[0]
-        if top == QUARANTINE_DIR:
+        rel = rel_path.casefold() if self._fold else rel_path
+        if rel == self._quarantine or rel.startswith(self._quarantine + "/"):
             return Verdict(excluded=True)
         if self.matches(rel_path, self._exclude):
             return Verdict(excluded=True)

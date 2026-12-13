@@ -17,17 +17,31 @@ from datetime import UTC, timedelta
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from fileatlas.config import QUARANTINE_DIR, Settings
+from fileatlas.config import Settings
 from fileatlas.executor import fsops
-from fileatlas.executor.paths import is_within, mount_mismatch, real_path
+from fileatlas.executor.paths import is_within, item_mismatch, mount_mismatch, real_path
 from fileatlas.extractors.base import ExtractOptions
 from fileatlas.extractors.plugins.hashing import content_hash
 from fileatlas.extractors.reader import BoundedReader
-from fileatlas.platform.fs import open_readonly
+from fileatlas.platform.fs import (
+    classify_os_error,
+    disk_total_bytes,
+    is_network_path,
+    open_readonly,
+)
 from fileatlas.platform.names import split_ext
 from fileatlas.services.auth import OP_ORDER
 from fileatlas.services.plans import ALLOWED_OPS
-from fileatlas.store.models import Entry, EntryHistory, Plan, PlanOp, QuarantineItem, ScanRun, ScanTarget, utcnow
+from fileatlas.store.models import (
+    Entry,
+    EntryHistory,
+    Plan,
+    PlanOp,
+    QuarantineItem,
+    ScanRun,
+    ScanTarget,
+    utcnow,
+)
 from fileatlas.surveyor.rules import Rules
 from fileatlas.surveyor.runner import delete_subtrees, recompute_aggregates
 from fileatlas.surveyor.tags import recompute_rule_tags
@@ -101,6 +115,7 @@ class Executor:
                 ctx = _Context(s, self._settings, target, plan)
                 self._check_mode(ctx, ops)
                 ctx.check_mounts()
+                ctx.check_items(ops)
             except (ExecutorError, KeyError) as exc:
                 plan.status, plan.notes = "failed", f"未執行：{exc}"
                 s.commit()
@@ -119,6 +134,8 @@ class Executor:
                 except (OpFailed, fsops.FsOpError, OSError) as exc:
                     s.rollback()
                     op = s.get(PlanOp, op.id)
+                    if isinstance(exc, OSError) and classify_os_error(exc) == "network":
+                        return self._suspend(s, plan_id, op, exc)
                     op.status, op.error = "failed", str(exc)
                     break
             plan = s.get(Plan, plan_id)
@@ -129,6 +146,17 @@ class Executor:
             recompute_rule_tags(s, target.id, ctx.cfg)  # 搬移或改名可能改變依路徑的標籤
             s.commit()
             return plan.status
+
+    @staticmethod
+    def _suspend(s: Session, plan_id: int, op: PlanOp, exc: OSError) -> str:
+        """執行中共享斷線（M12）：不把這一步當一般失敗、也不繼續下一步。這一步維持 running、Plan 維持
+        executing，心跳清空讓下一次 recover() 立即處理；recover 會先確認掛載已恢復，再依 D26 以實況判斷。"""
+        op.error = f"共享斷線，已停止執行，待掛載恢復後復原：{exc}"
+        plan = s.get(Plan, plan_id)
+        plan.heartbeat_at = None
+        plan.notes = (plan.notes or "") + "｜執行中斷線，待復原"
+        s.commit()
+        return plan.status
 
     def _check_mode(self, ctx: _Context, ops: list[PlanOp]) -> None:
         # 核准後 target 的上限可能被調低：以「提交時的模式」與「目前的 target 上限」較嚴格者為準
@@ -272,11 +300,43 @@ class _Context:
         return real_path(self.s, self.target.id, self.root, rel)
 
     def check_mounts(self) -> None:
-        """有設定 exec_root 時，動任何檔案之前先確認它與 root 指向同一份資料（D33）。"""
-        if self.cfg.exec_root is not None and os.path.normcase(self.root) != os.path.normcase(str(self.cfg.root)):
+        """動任何檔案之前：確認掛載還在（M12）；有設定 exec_root 時再確認它與 root 指向同一份資料（D33）。"""
+        self._check_available()
+        if self._split():
             reason = mount_mismatch(str(self.cfg.root), self.root)
             if reason:
                 raise ExecutorError(reason)
+
+    def _check_available(self) -> None:
+        """Executor 的根目錄可存取、容量不為 0，且不是「上次掃描是網路檔案系統、現在卻是本機」
+        （共享沒掛上，看到的是底下的空資料夾；這時做中斷復原會把所有項目誤判為不一致）。"""
+        try:
+            total = disk_total_bytes(self.root)
+        except OSError as exc:
+            raise ExecutorError(f"根目錄無法存取，疑似掛載消失：{exc}") from exc
+        if total <= 0:
+            raise ExecutorError("根目錄所在磁碟容量為 0，疑似掛載消失")
+        prev = self.s.scalar(select(ScanRun.fs_network).where(
+            ScanRun.target_id == self.target.id, ScanRun.fs_network.is_not(None)).order_by(ScanRun.id.desc()).limit(1))
+        if prev and is_network_path(self.root) is False:
+            raise ExecutorError("上次掃描時是網路檔案系統，現在是本機，疑似共享沒有掛上")
+
+    def _split(self) -> bool:
+        return self.cfg.exec_root is not None and os.path.normcase(self.root) != os.path.normcase(str(self.cfg.root))
+
+    def check_items(self, ops: list[PlanOp]) -> None:
+        """有設定 exec_root 時，逐項比對 Plan 涉及的來源與被取代的檔案在兩個掛載中的狀態（D33、M12）。"""
+        if not self._split():
+            return
+        compare_inode = self.cfg.inode_stable
+        for op in ops:
+            for rel in (op.src_rel_path, op.dst_rel_path if op.replace_entry_id else None):
+                if not rel:
+                    continue
+                reason = item_mismatch(real_path(self.s, self.target.id, str(self.cfg.root), rel),
+                                       self.path(rel), compare_inode)
+                if reason:
+                    raise ExecutorError(f"root 與 exec_root 中的 {rel} {reason}，請確認兩個掛載指向同一個共享資料夾")
 
     def _entry(self, rel: str) -> Entry | None:
         return self.s.scalar(select(Entry).where(Entry.target_id == self.target.id, Entry.rel_path == rel))
@@ -302,11 +362,18 @@ class _Context:
         kind = "dir" if st_mod.S_ISDIR(st.st_mode) else "file" if st_mod.S_ISREG(st.st_mode) else "symlink"
         if kind != op.kind:
             raise OpFailed(f"來源類型已改變：{e.rel_path}")
+        self._check_idle(st, e.rel_path)
         if kind == "file" and (st.st_size, st.st_mtime_ns) != (op.expect_size, op.expect_mtime_ns):
             raise OpFailed(f"來源內容已變更（大小或修改時間不同）：{e.rel_path}")
         if kind == "file" and op.expect_hash:
             self._check_hash(src, st.st_size, op.expect_hash, e.hash_partial, e.rel_path)
         return e, src
+
+    def _check_idle(self, st: os.stat_result, rel: str) -> None:
+        """min_idle_minutes：以實際的 mtime 再確認一次（資料夾只看本身，不逐檔遞迴）。"""
+        cutoff = self.cfg.idle_cutoff_ns()
+        if cutoff is not None and st.st_mtime_ns > cutoff:
+            raise OpFailed(f"最近 {self.cfg.min_idle_minutes} 分鐘內有修改，可能有人正在使用：{rel}")
 
     def file_hash(self, path: str, size: int, partial: bool | None) -> str:
         with open_readonly(path) as f:
@@ -331,6 +398,7 @@ class _Context:
             raise OpFailed(f"要被取代的檔案不存在：{old.rel_path}") from exc
         if not st_mod.S_ISREG(st.st_mode) or (st.st_size, st.st_mtime_ns) != (op.replace_size, op.replace_mtime_ns):
             raise OpFailed(f"要被取代的檔案已變更：{old.rel_path}")
+        self._check_idle(st, old.rel_path)
         if op.replace_hash:
             self._check_hash(path, st.st_size, op.replace_hash, old.hash_partial, old.rel_path)
         return old, path
@@ -396,7 +464,7 @@ class _Context:
             q_path = self.path(self.quarantine_rel(old.rel_path))
             self._check_inside(q_path)
             self._check_dest(q_path)
-            fsops.make_parents(q_path)
+            self._quarantine_parents(q_path)
             fsops.move(old_path, q_path)  # 先把舊檔移入隔離區
             try:
                 fsops.move(src, dst)
@@ -422,14 +490,18 @@ class _Context:
         self.s.flush()
 
     def quarantine_rel(self, rel: str) -> str:
-        return f"{QUARANTINE_DIR}/{self.plan.id}/{rel}"
+        return f"{self.cfg.quarantine_dir}/{self.plan.id}/{rel}"
+
+    def _quarantine_parents(self, path: str) -> None:
+        fsops.make_quarantine_root(self.path(self.cfg.quarantine_dir))
+        fsops.make_parents(path)
 
     def _op_remove(self, op: PlanOp) -> None:
         e, src = self._check_source(op)
         dst = self.path(self.quarantine_rel(e.rel_path))
         self._check_inside(src)
         self._check_dest(dst)
-        fsops.make_parents(dst)
+        self._quarantine_parents(dst)
         fsops.move(src, dst)
         self._record_quarantine(op, e, "remove")
 

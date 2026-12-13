@@ -502,3 +502,23 @@
 
 ### 待辦事項（TODO）
 - M12 B（Executor 安全）、C（Samba CI、bench_scan）、D（文件）
+### 修改內容（Changes）— M12 B 段：Executor 安全
+- 開工前與使用者確認四項：閒置檢查在提出與執行都做；inode 兩邊都有值才比；隔離區可設定但限根目錄內；執行中斷線停下留待復原
+- `config.py`：target 新增 `min_idle_minutes`（預設 0）、`quarantine_dir`（相對路徑驗證）、`idle_cutoff_ns()`；`config/fileatlas.example.yaml` 同步
+- `services/plans.py`：`PlanBuilder._check_idle`，來源與被取代檔案以索引 mtime 檢查，資料夾看子樹最大 mtime
+- `executor/runner.py`：`_check_idle`（執行時實測 stat）；`check_items` 逐項比對 root／exec_root；`_check_available` 併入 `check_mounts`（根目錄可存取、容量不為 0、網路→本機）；`_suspend`：network 錯誤時保留 running、清空心跳交給 recover
+- `executor/paths.py`：`item_mismatch`；`executor/fsops.py`：`make_quarantine_root`（Windows 隱藏屬性）
+- `executor/quarantine.py`：purge 邊界改取自項目移入時的路徑；`executor/export.py`、`surveyor/rules.py` 改用 `quarantine_dir`
+- 測試：新增 `src/tests/integration/test_executor_m12.py`（16 個 SQLite 版）
+- 文件：`architecture.md` §8、§12.4，`architecture.html` 里程碑表；`store/models.py` QuarantineItem docstring
+
+### 問題與解法（Problems & Solutions）
+- §12.4 列的 `renameat2(RENAME_NOREPLACE)` 其實 M7 已在 `fsops.py` 實作，文件補註
+- 復原在掛載未恢復時會把來源與目的地都「不存在」誤判為需人工處理 → recover 前先做掛載存在檢查，未恢復就跳過
+- 改過 `quarantine_dir` 後舊隔離項目無法 purge → 邊界改從 `quarantine_rel_path` 去掉 `/<plan_id>/<原路徑>` 推得
+- 驗證：全套 unit＋integration 402 passed（PG 跳過）；把逐項比對與掛載檢查暫時拿掉時，恰好對應的 4 個測試失敗；`uvx ruff` 只剩既有 RUF100
+- 第一次 `uv run` 找不到 venv：本分支要用 `UV_PROJECT_ENVIRONMENT=~/.venvs/fileatlas-main`（`~/.venvs/fileatlas` 指向舊 worktree）
+
+### 待辦事項（TODO）
+- M12 C（Samba 容器 CI：掃描斷線中止、Executor 斷線復原；`bench_scan.py`）、D（掛載指南，含隔離區可見性與 `min_idle_minutes` 建議值）
+- 執行中斷線目前只處理 execute；undo 中途斷線仍當一般失敗（狀態 partially_done，可再 undo）

@@ -17,11 +17,11 @@ from datetime import datetime
 
 from sqlalchemy.orm import Session
 
-from fileatlas.config import QUARANTINE_DIR
 from fileatlas.executor.paths import absolute, components
 from fileatlas.platform.names import restore_name
 from fileatlas.services.plan_admin import PlanStateError, check_preconditions, get_plan
 from fileatlas.store.models import Entry
+from fileatlas.store.targets import target_config
 
 DOTNET_EPOCH_TICKS = 621_355_968_000_000_000
 
@@ -77,15 +77,16 @@ def build_steps(s: Session, plan_id: int, root: str | None = None, fmt: str = "s
             path = pm.join(root, *parts)
             return _long_nt(path) if pm is ntpath else path
 
+    qdir = target_config(target).quarantine_dir.split("/")
     steps = []
     for op in ops:
         if op.replace_entry_id is not None:  # 取代：先把目的地的舊檔搬進隔離區
             old = absolute_(components(s, target.id, op.dst_rel_path))
-            q = absolute_([QUARANTINE_DIR, str(plan.id), *components(s, target.id, op.dst_rel_path)])
+            q = absolute_([*qdir, str(plan.id), *components(s, target.id, op.dst_rel_path)])
             steps.append(Step(op.seq, "replace", "file", old, q, dirname(q), op.replace_size, op.replace_mtime_ns))
         src = absolute_(components(s, target.id, op.src_rel_path)) if op.src_rel_path else None
         if op.op == "remove":
-            dst = absolute_([QUARANTINE_DIR, str(plan.id), *components(s, target.id, op.src_rel_path)])
+            dst = absolute_([*qdir, str(plan.id), *components(s, target.id, op.src_rel_path)])
         elif op.op == "move":
             e = s.get(Entry, op.entry_id)
             parent = op.dst_rel_path.rpartition("/")[0]
@@ -111,7 +112,7 @@ def _header(plan, target, comment: str, root: str | None) -> list[str]:  # noqa:
         *replaced,
         f"{comment} 這份腳本來自 observe 模式的建議，FileAtlas 不會自動執行。請逐行檢查後再自行執行。",
         f"{comment} 每一步都會先確認來源未變更、目的地不存在；任何一步失敗就停止，不會覆寫任何檔案。",
-        f"{comment} 「移除」與「取代」的舊檔會搬到 {QUARANTINE_DIR}/{plan.id}/，不會真正刪除；確認無誤後可自行清除該資料夾。",
+        f"{comment} 「移除」與「取代」的舊檔會搬到 {target_config(target).quarantine_dir}/{plan.id}/，不會真正刪除；確認無誤後可自行清除該資料夾。",
     ]
 
 

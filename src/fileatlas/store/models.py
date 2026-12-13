@@ -332,7 +332,7 @@ class PlanOp(Base):
 
 
 class QuarantineItem(Base):
-    """被 remove 的項目：搬進 <root>/.fileatlas-quarantine/<plan_id>/<原路徑>，到期也不會自動刪除。"""
+    """被 remove 的項目：搬進 <root>/<quarantine_dir>/<plan_id>/<原路徑>，到期也不會自動刪除。"""
 
     __tablename__ = "quarantine_items"
 

@@ -9,7 +9,7 @@ from datetime import UTC
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from fileatlas.config import QUARANTINE_DIR, Settings
+from fileatlas.config import Settings
 from fileatlas.executor import fsops
 from fileatlas.executor.runner import ExecutorError, OpFailed, _Context, restore_item
 from fileatlas.store.models import Plan, QuarantineItem, ScanTarget, utcnow
@@ -76,6 +76,10 @@ def purge(s: Session, settings: Settings, item: QuarantineItem) -> None:
     verify(s, settings, item)
     ctx = _ctx(s, settings, item)
     path = ctx.path(item.quarantine_rel_path)
-    fsops.purge_path(path, ctx.path(QUARANTINE_DIR))
+    # 隔離區根目錄取自項目移入時的路徑（之後改過 quarantine_dir 的舊項目也能清除）
+    root_rel = item.quarantine_rel_path.removesuffix(f"/{item.plan_id}/{item.original_rel_path}")
+    if root_rel == item.quarantine_rel_path:
+        raise OpFailed(f"#{item.id} 的隔離路徑格式不符，拒絕刪除：{item.quarantine_rel_path}")
+    fsops.purge_path(path, ctx.path(f"{root_rel}/{item.plan_id}"))
     item.purged_at = utcnow()
     s.commit()
