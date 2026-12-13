@@ -587,3 +587,10 @@
 - 使用者檢查 M13；實機驗收（登出再登入自動啟動、Claude Desktop 連線）
 - M12 合併後把 M13 的 PR 目標改為 main
 - 第一次發行：改 `__version__`、推 tag、檢查草稿 Release
+
+### 修改內容（Changes）— PR #19 與 e2e 修正
+- 開 PR #19（M13 → main，需先合併 #18）
+- `src/tests/e2e/test_ui_e2e.py`：masked 測試在 search/browse/dups 頁先等待假名出現再檢查
+
+### 問題與解法（Problems & Solutions）
+- `test_masked_dom_has_no_real_names` 在 CI 第二次偶發失敗：skeleton 消失後結果列還沒渲染 → 改用 `wait_for_function` 等假名出現（逾時 10 秒）
