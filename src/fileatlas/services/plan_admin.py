@@ -26,10 +26,11 @@ class RemovalSummary:
     largest: list[tuple[str, int]]
 
 
-def removal_summary(s: Session, ops: list[PlanOp]) -> RemovalSummary:
+def removal_summary(s: Session, ops: list[PlanOp], permanent: bool = False) -> RemovalSummary:
+    """permanent=False：移入隔離區的部分；True：真正刪除的部分（D42）。"""
     files, total, items = 0, 0, []
     for op in ops:
-        if op.status not in ("pending", "running"):
+        if op.status not in ("pending", "running") or op.permanent != permanent:
             continue
         ids = ([op.entry_id] if op.op == "remove" else []) + ([op.replace_entry_id] if op.replace_entry_id else [])
         for e in filter(None, (s.get(Entry, i) for i in ids)):
@@ -37,6 +38,15 @@ def removal_summary(s: Session, ops: list[PlanOp]) -> RemovalSummary:
             files, total = files + n, total + size
             items.append((e.rel_path, size))
     return RemovalSummary(files, total, sorted(items, key=lambda x: -x[1])[:5])
+
+
+def permanent_summary(s: Session, ops: list[PlanOp]) -> RemovalSummary:
+    """這份 Plan 會真正刪除（D42）的東西。"""
+    return removal_summary(s, ops, permanent=True)
+
+
+def permanent_phrase(summary: RemovalSummary) -> str:
+    return f"DELETE {summary.files}"
 
 
 def needs_typed_confirmation(summary: RemovalSummary, cfg: TargetConfig) -> bool:
@@ -87,10 +97,15 @@ def check_preconditions(s: Session, target: ScanTarget, ops: list[PlanOp]) -> li
     return problems
 
 
-def approve(s: Session, plan_id: int) -> Plan:
+def approve(s: Session, plan_id: int, permanent_confirm: str | None = None) -> Plan:
+    """permanent_confirm：Plan 含永久移除（D42）時，必須是使用者輸入的 `DELETE <檔案數>`。"""
     plan, target, ops = get_plan(s, plan_id)
     if plan.status != "pending_approval":
         raise PlanStateError(f"plan {plan_id} 狀態為 {plan.status}，不能核准")
+    if any(o.permanent for o in ops):
+        phrase = permanent_phrase(permanent_summary(s, ops))
+        if (permanent_confirm or "").strip() != phrase:
+            raise PlanStateError(f"這份 Plan 含永久移除，必須輸入「{phrase}」才能核准")
     problems = check_preconditions(s, target, ops)
     if problems:
         raise PlanStateError("索引已與 Plan 建立時不同，不能核准（請拒絕後讓 agent 重新提出）：\n" + "\n".join(problems))

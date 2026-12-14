@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import stat as st_mod
+import unicodedata
 from datetime import UTC, timedelta
 
 from sqlalchemy import select, update
@@ -164,6 +165,8 @@ class Executor:
         disallowed = {o.op for o in ops if not perms.allows(o.op)}
         if any(o.replace_entry_id for o in ops) and not perms.allows("remove"):
             disallowed.add("replace")
+        if any(o.permanent for o in ops) and perms.remove != "permanent":
+            disallowed.add("permanent remove")  # 核准後 target 關掉永久移除（D42）
         if disallowed:
             raise ExecutorError(f"目前的權限（{perms.describe()}）不允許：{', '.join(sorted(disallowed))}")
 
@@ -184,7 +187,7 @@ class Executor:
             if op_seq is not None:
                 q = q.where(PlanOp.seq == op_seq)
             ops = list(s.scalars(q.order_by(PlanOp.seq.desc())))
-            if op_seq is not None and (not ops or ops[0].op == "mkdir"):
+            if op_seq is not None and (not ops or ops[0].op == "mkdir" or ops[0].permanent):
                 plan.status = "partially_done"  # 釋放鎖；狀態下面依實際剩下的操作重算
                 s.commit()
                 self._settle(s, plan)
@@ -194,6 +197,10 @@ class Executor:
                 plan.heartbeat_at = utcnow()
                 if op.op == "mkdir":
                     op.status, op.error = "skipped", "undo 不刪除資料夾；若不需要請自行移除"
+                    s.commit()
+                    continue
+                if op.permanent:
+                    op.status, op.error = "skipped", "永久移除無法還原（D42）"
                     s.commit()
                     continue
                 # 先記下「正在還原這一步」：running 且 executed_at 已有值，recover() 依此判斷是還原中斷（D26）
@@ -507,6 +514,8 @@ class _Context:
         fsops.make_parents(path)
 
     def _op_remove(self, op: PlanOp) -> None:
+        if op.permanent:
+            return self._op_delete(op)
         e, src = self._check_source(op)
         dst = self.path(self.quarantine_rel(e.rel_path))
         self._check_inside(src)
@@ -515,8 +524,60 @@ class _Context:
         fsops.move(src, dst)
         self._record_quarantine(op, e, "remove")
 
-    def _record_quarantine(self, op: PlanOp, e: Entry, reason: str) -> None:
-        """記錄已移入隔離區的項目（含 hash，purge 前比對），並自索引移除。"""
+    def _op_delete(self, op: PlanOp) -> None:
+        """永久移除（D42）：先確認磁碟上的內容與索引完全相同（檔案逐一比對 hash，資料夾底下不能有索引以外的
+        東西），再移入 .fileatlasdelete 並立即刪除。移入與刪除之間中斷時，項目留在 .fileatlasdelete（等同安全
+        移除），recover() 會說明。"""
+        e, src = self._check_source(op)
+        self._check_inside(src)
+        if e.kind == "dir":
+            self._check_tree(e, src)
+        dst = self.path(self.quarantine_rel(e.rel_path))
+        self._check_dest(dst)
+        self._quarantine_parents(dst)
+        fsops.move(src, dst)
+        self._purge_now(op, e)
+
+    def _purge_now(self, op: PlanOp, e: Entry) -> None:
+        q_root = self.path(f"{self.cfg.quarantine_dir}/{self.plan.id}")
+        fsops.purge_path(self.path(self.quarantine_rel(e.rel_path)), q_root)
+        self._record_quarantine(op, e, "delete", change_type="deleted")
+        item = self._quarantined(op, "delete")
+        item.purged_at = utcnow()
+
+    def _check_tree(self, e: Entry, src: str) -> None:
+        """資料夾底下每個檔案都要在索引中、內容未變；有索引以外的檔案（Plan 提出後才出現）、連結或敏感檔就停止。"""
+        def key(rel: str) -> str:
+            rel = unicodedata.normalize("NFC", rel)
+            return rel if self.target.case_sensitive else rel.lower()
+
+        indexed = {key(x.rel_path): x for x in _subtree(self.s, self.target.id, e.rel_path) if x.id != e.id}
+        seen: set[str] = set()
+        for dirpath, dirnames, filenames in os.walk(src):
+            for name in dirnames + filenames:
+                full = os.path.join(dirpath, name)
+                rel = e.rel_path + "/" + os.path.relpath(full, src).replace(os.sep, "/")
+                x = indexed.get(key(rel))
+                if x is None:
+                    raise OpFailed(f"資料夾內有不在 Plan 中的項目，拒絕永久刪除：{rel}")
+                if x.is_sensitive or self.rules.evaluate(rel, x.kind).sensitive:
+                    raise OpFailed(f"資料夾內有敏感檔，拒絕永久刪除：{rel}")
+                st = os.stat(full, follow_symlinks=False)
+                kind = "dir" if st_mod.S_ISDIR(st.st_mode) else "file" if st_mod.S_ISREG(st.st_mode) else "symlink"
+                if kind != x.kind or kind == "symlink":
+                    raise OpFailed(f"資料夾內的項目類型已改變或是連結，拒絕永久刪除：{rel}")
+                if kind == "file":
+                    if (st.st_size, st.st_mtime_ns) != (x.size, x.mtime_ns):
+                        raise OpFailed(f"資料夾內的檔案已變更，拒絕永久刪除：{rel}")
+                    if x.hash_xx:
+                        self._check_hash(full, st.st_size, x.hash_xx, x.hash_partial, rel)
+                seen.add(key(rel))
+        missing = set(indexed) - seen
+        if missing:
+            raise OpFailed(f"資料夾內的項目已與索引不同，拒絕永久刪除：{indexed[min(missing)].rel_path}")
+
+    def _record_quarantine(self, op: PlanOp, e: Entry, reason: str, change_type: str = "quarantined") -> None:
+        """記錄已移入隔離區的項目（含 hash，purge 前比對），並自索引移除。永久移除也留一筆（purged_at 有值）。"""
         now = utcnow()
         self.s.add(QuarantineItem(
             target_id=self.target.id, plan_id=self.plan.id, plan_op_id=op.id, entry_id=e.id, kind=e.kind,
@@ -525,7 +586,7 @@ class _Context:
             expires_at=now + timedelta(days=self.cfg.quarantine_days),
             hash=e.hash_xx if e.kind == "file" else None, hash_partial=bool(e.hash_partial), reason=reason,
         ))
-        delete_subtrees(self.s, self.target.id, None, [e.rel_path], change_type="quarantined", plan_id=self.plan.id)
+        delete_subtrees(self.s, self.target.id, None, [e.rel_path], change_type=change_type, plan_id=self.plan.id)
 
     def _history(self, entry_id: int, change: str, kind: str, old: str | None, new: str | None,
                  size: int | None = None, hash_: str | None = None) -> None:
@@ -626,6 +687,20 @@ class _Context:
         if e is None or e.rel_path != op.src_rel_path:
             return "failed", "索引中的來源已改變，需要人工確認"
         src = self.path(e.rel_path)
+        if op.op == "remove" and op.permanent:
+            q = self.path(self.quarantine_rel(e.rel_path))
+            if exists(src) and not exists(q):
+                return "failed", "中斷時尚未執行"
+            if not exists(src) and exists(q):
+                # 已移入、還沒刪除：不自動刪除，留在 .fileatlasdelete 等同安全移除，由人決定是否 purge
+                self._record_quarantine(op, e, "delete")
+                return "done", (f"中斷時已移入 {self.quarantine_rel(e.rel_path)}、尚未永久刪除；"
+                                "確認後請用 fileatlas quarantine purge 刪除")
+            if not exists(src) and not exists(q):
+                self._record_quarantine(op, e, "delete", change_type="deleted")
+                self._quarantined(op, "delete").purged_at = utcnow()
+                return "done", "已完成（中斷前已永久刪除，已補記索引）"
+            return "failed", f"需要人工確認：來源與 {self.quarantine_rel(e.rel_path)} 同時存在"
         if op.op == "remove":
             q = self.path(self.quarantine_rel(e.rel_path))
             if not exists(src) and exists(q):

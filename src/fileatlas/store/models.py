@@ -326,6 +326,8 @@ class PlanOp(Base):
     expect_hash: Mapped[str | None] = mapped_column(String(64))
     # 目的地取代（D25）：被取代的既有檔案與其前置條件；執行時先移入隔離區
     replace_entry_id: Mapped[int | None] = mapped_column(BigInteger)
+    # D42：真正刪除（不經隔離區、不可 undo）；只有 remove 可以設定
+    permanent: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     replace_size: Mapped[int | None] = mapped_column(BigInteger)
     replace_mtime_ns: Mapped[int | None] = mapped_column(BigInteger)
     replace_hash: Mapped[str | None] = mapped_column(String(64))
@@ -356,7 +358,7 @@ class QuarantineItem(Base):
     purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     hash: Mapped[str | None] = mapped_column(String(64))  # 移入時的內容 hash；purge 前重算比對（資料夾為 NULL）
     hash_partial: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
-    reason: Mapped[str] = mapped_column(String(8), default="remove", server_default="remove")  # remove / replace
+    reason: Mapped[str] = mapped_column(String(8), default="remove", server_default="remove")  # remove / replace / delete（D42）
 
 
 class ScanPendingDeletion(Base):

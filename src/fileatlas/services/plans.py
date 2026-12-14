@@ -56,6 +56,11 @@ class PlanOpIn(BaseModel):
         description=("move / rename 的目的地已有檔案時取代它（舊檔移入隔離區，可還原）。需要可移除的模式（full），"
                      "且舊檔必須符合 target 的可取代規則，否則整份 Plan 被拒絕"),
     )
+    permanent: bool = Field(
+        default=False,
+        description=("只用於 remove：真正刪除，不移入隔離區、無法復原。需要 remove 權限為 permanent；"
+                     "每份含永久移除的 Plan 都要使用者在 CLI 輸入確認字串才會執行"),
+    )
 
 
 def validate_name(name: str | None) -> str:
@@ -276,7 +281,8 @@ class PlanBuilder:
         self._expect(op, e)
         if o.op == "remove":
             self.removal += (e.subtree_files or 0) if e.kind == "dir" else 1
-            return _Built(op, {})
+            op.permanent = o.permanent
+            return _Built(op, {"permanent": True} if o.permanent else {})
         if o.op == "move":
             dest = self.resolve_dir(o.dest_dir)
             if self.key(dest) == self.key(_parent(e.rel_path)):
@@ -331,6 +337,12 @@ def propose(s: Session, ctx: AuthContext, acc: TargetAccess, masker: Masker, tit
     if not 1 <= len(ops) <= MAX_OPS:
         raise BadRequest(f"操作數需介於 1 ~ {MAX_OPS}")
     disallowed = {o.op for o in ops if not acc.perms.allows(o.op)}
+    if any(o.permanent for o in ops):
+        if any(o.permanent and o.op != "remove" for o in ops):
+            raise BadRequest("permanent 只能用在 remove")
+        if acc.perms.remove != "permanent":
+            # 只能提建議的 key 也不行：匯出的腳本只做安全移除，不能讓人以為會真的刪除
+            disallowed.add("permanent remove")
     if disallowed:
         raise Forbidden(f"目前的權限（{acc.perms.describe()}）不允許：{', '.join(sorted(disallowed))}")
 
@@ -401,6 +413,8 @@ def plan_view(s: Session, plan: Plan, acc: TargetAccess, masker: Masker,
             item["dest"] = o.dst_rel_path
         if extra and o.seq in extra:
             item.update(extra[o.seq])
+        if o.permanent:
+            item["permanent"] = True
         if o.error:
             item["error"] = o.error if not acc.masked else "(masked)"
         items.append(item)

@@ -1,11 +1,25 @@
-"""M15a 的 Executor 變更：安全移除改到 .fileatlasdelete（D41）。"""
+"""M15a 的 Executor 變更：安全移除改到 .fileatlasdelete（D41）、永久移除（D42）。"""
 
 from __future__ import annotations
 
-from sqlalchemy import select
+import os
 
+import pytest
+from sqlalchemy import select
+from typer.testing import CliRunner
+
+from fileatlas.cli import app
 from fileatlas.executor import quarantine
-from fileatlas.store.models import QuarantineItem
+from fileatlas.executor import runner as runner_mod
+from fileatlas.executor.runner import Executor, ExecutorError
+from fileatlas.services import plan_admin
+from fileatlas.services.atlas import AtlasService
+from fileatlas.services.auth import create_key
+from fileatlas.services.errors import BadRequest, Forbidden
+from fileatlas.services.masking import Masker
+from fileatlas.store.models import EntryHistory, PlanOp, QuarantineItem
+from tests.conftest import OLD_NS, write_file
+from tests.integration.test_executor import op_states
 from tests.integration.test_executor_m12 import ws  # noqa: F401 — ws 是 fixture
 
 
@@ -32,3 +46,152 @@ def test_items_in_the_old_quarantine_dir_stay_restorable_after_upgrade(ws):
         item_id = s.scalar(select(QuarantineItem.id))
     quarantine.restore(atlas.sf, atlas.settings, item_id)
     assert (root / "inbox" / "a.txt").exists() and atlas.entry("inbox/a.txt") is not None
+
+
+# ---- 永久移除（D42）---------------------------------------------------------
+
+PERMANENT = {"max_mode": "full", "max_remove": "permanent", "allow_permanent_remove": True}
+
+
+@pytest.fixture
+def pws(tmp_path, make_atlas):
+    root = tmp_path / "ws"
+    write_file(root / "inbox" / "a.txt", "aaa")
+    write_file(root / "inbox" / "sub" / "c.txt", "c")
+    write_file(root / "inbox" / "sub" / "d.txt", "dd")
+    write_file(root / "keep.txt", "keep")
+    for d in (root / "inbox" / "sub", root / "inbox"):
+        os.utime(d, ns=(OLD_NS, OLD_NS))
+    atlas = make_atlas(root, **PERMANENT)
+    atlas.scan()
+    svc = AtlasService(atlas.sf, Masker(b"k" * 32))
+    with atlas.sf() as s:
+        _, deleter = create_key(s, "deleter", None, "full", "clear", False, remove="permanent")
+        _, full = create_key(s, "full", None, "full", "clear", False)
+        _, observer = create_key(s, "observer", None, "observe", "clear", False)
+    keys = {"deleter": deleter, "full": full, "observer": observer}
+
+    def propose(ops, key="deleter"):
+        return svc.invoke("propose_plan", keys[key], "test", target="t", title="t", ops=ops)
+
+    def approve(pid, phrase=None):
+        with atlas.sf() as s:
+            plan_admin.approve(s, pid, phrase)
+
+    return atlas, root, propose, approve, Executor(atlas.sf, atlas.settings)
+
+
+def test_permanent_remove_needs_the_permanent_permission_and_target_opt_in(pws, make_atlas):
+    atlas, root, propose, approve, ex = pws
+    op = [{"op": "remove", "source": "inbox/a.txt", "permanent": True}]
+    for key in ("full", "observer"):  # safe 不夠；只能提建議的 key 也不能提出「會真的刪除」的建議
+        with pytest.raises(Forbidden, match="permanent remove"):
+            propose(op, key)
+    with pytest.raises(BadRequest, match="只能用在 remove"):
+        propose([{"op": "mkdir", "dest_dir": "", "name": "x", "permanent": True}])
+    atlas.reconfigure(max_mode="full")  # target 沒有開啟：key 的 permanent 被降為 safe
+    with pytest.raises(Forbidden, match="permanent remove"):
+        propose(op)
+
+
+def test_permanent_remove_is_never_auto_approved_and_needs_the_typed_phrase(pws):
+    atlas, root, propose, approve, ex = pws
+    atlas.reconfigure(**PERMANENT, auto_approve_organize=True)
+    r = propose([{"op": "remove", "source": "inbox/a.txt", "permanent": True}])
+    assert r["status"] == "pending_approval" and r["ops"][0]["permanent"] is True
+    for wrong in (None, "DELETE 2", "REMOVE 1"):
+        with pytest.raises(plan_admin.PlanStateError, match="DELETE 1"):
+            approve(r["plan_id"], wrong)
+    approve(r["plan_id"], "DELETE 1")
+
+
+def test_permanent_remove_deletes_for_real_and_cannot_be_undone(pws):
+    atlas, root, propose, approve, ex = pws
+    pid = propose([{"op": "mkdir", "dest_dir": "", "name": "new"},
+                   {"op": "remove", "source": "inbox/sub", "permanent": True}])["plan_id"]
+    approve(pid, "DELETE 2")
+    assert ex.execute(pid) == "succeeded"
+    assert not (root / "inbox" / "sub").exists()
+    assert not list((root / ".fileatlasdelete").rglob("*.txt"))  # 沒有留在隔離區
+    assert atlas.entry("inbox/sub") is None and atlas.entry("inbox/sub/c.txt") is None
+    with atlas.sf() as s:
+        hist = {h.change_type for h in s.scalars(select(EntryHistory).where(EntryHistory.plan_id == pid))}
+        item = s.scalar(select(QuarantineItem).where(QuarantineItem.plan_id == pid))
+    assert "deleted" in hist and item.reason == "delete" and item.purged_at is not None
+    assert ex.undo(pid) == "undone"
+    assert dict(op_states(atlas, pid)) == {"mkdir": "skipped", "remove": "skipped"}
+    with pytest.raises(ExecutorError):
+        ex.undo(pid, op_seq=2)
+
+
+def test_content_changed_with_same_size_and_mtime_stops_the_delete(pws):
+    atlas, root, propose, approve, ex = pws
+    pid = propose([{"op": "remove", "source": "inbox/a.txt", "permanent": True}])["plan_id"]
+    approve(pid, "DELETE 1")
+    f = root / "inbox" / "a.txt"
+    st = f.stat()
+    f.write_text("bbb")  # 大小相同、還原 mtime：只有 hash 看得出來（D28）
+    os.utime(f, ns=(st.st_atime_ns, st.st_mtime_ns))
+    assert ex.execute(pid) == "failed"
+    assert f.read_text() == "bbb"
+
+
+def test_folder_with_a_file_added_after_the_proposal_is_not_deleted(pws):
+    atlas, root, propose, approve, ex = pws
+    pid = propose([{"op": "remove", "source": "inbox/sub", "permanent": True}])["plan_id"]
+    approve(pid, "DELETE 2")
+    write_file(root / "inbox" / "sub" / "new.txt", "someone's work")
+    os.utime(root / "inbox" / "sub", ns=(OLD_NS, OLD_NS))
+    assert ex.execute(pid) == "failed"
+    assert (root / "inbox" / "sub" / "new.txt").exists() and (root / "inbox" / "sub" / "c.txt").exists()
+    with atlas.sf() as s:
+        assert "不在 Plan 中" in s.scalar(select(PlanOp.error).where(PlanOp.plan_id == pid))
+
+
+def test_turning_off_permanent_remove_after_approval_blocks_execution(pws):
+    atlas, root, propose, approve, ex = pws
+    pid = propose([{"op": "remove", "source": "inbox/a.txt", "permanent": True}])["plan_id"]
+    approve(pid, "DELETE 1")
+    atlas.reconfigure(max_mode="full")
+    assert Executor(atlas.sf, atlas.settings).execute(pid) == "failed"
+    assert (root / "inbox" / "a.txt").exists()
+
+
+def test_interrupted_between_move_and_delete_leaves_it_recoverable(pws, monkeypatch):
+    atlas, root, propose, approve, ex = pws
+    pid = propose([{"op": "remove", "source": "inbox/a.txt", "permanent": True}])["plan_id"]
+    approve(pid, "DELETE 1")
+
+    def crash(*_a, **_k):
+        raise KeyboardInterrupt  # 模擬行程在移入之後、刪除之前被終止
+
+    monkeypatch.setattr(runner_mod._Context, "_purge_now", crash)
+    with pytest.raises(KeyboardInterrupt):
+        ex.execute(pid)
+    monkeypatch.undo()
+    [(report, _target)] = Executor(atlas.sf, atlas.settings).recover(pid, force=True)
+    q = root / ".fileatlasdelete" / str(pid) / "inbox" / "a.txt"
+    assert q.exists() and "quarantine purge" in report  # 不自動刪除，由人決定
+    with atlas.sf() as s:
+        item = s.scalar(select(QuarantineItem).where(QuarantineItem.plan_id == pid))
+        assert item.purged_at is None
+        quarantine.purge(s, atlas.settings, item)
+    assert not q.exists()
+
+
+def test_cli_approve_always_asks_for_the_phrase_even_with_yes(pws, tmp_path, monkeypatch):
+    atlas, root, propose, approve, ex = pws
+    pid = propose([{"op": "remove", "source": "inbox/a.txt", "permanent": True}])["plan_id"]
+    cfg = tmp_path / "fa.yaml"
+    cfg.write_text(f"database_url: {atlas.db_url}\ntargets:\n  - name: t\n    root: {root.as_posix()}\n"
+                   "    max_mode: full\n    max_remove: permanent\n    allow_permanent_remove: true\n",
+                   encoding="utf-8")
+    monkeypatch.delenv("FILEATLAS_DATABASE_URL", raising=False)
+
+    def run(*args, input=None):  # noqa: A002
+        return CliRunner().invoke(app, ["-c", str(cfg), *args], input=input)
+
+    out = run("plan", "approve", str(pid), "--yes", input="\n")
+    assert out.exit_code == 1 and "無法復原" in out.output
+    out = run("plan", "approve", str(pid), "--yes", input="DELETE 1\n")
+    assert out.exit_code == 0, out.output

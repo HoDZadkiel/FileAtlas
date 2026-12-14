@@ -593,7 +593,20 @@ def plan_approve(
             cfg = ctx.obj.settings.target(target.name)  # 門檻以 YAML 為準（D4），不用 DB 中可能過時的副本
         except KeyError:
             cfg = target_config(target)
-        if plan_admin.needs_typed_confirmation(summary, cfg):
+        permanent_confirm = None
+        if any(o.permanent for o in ops):
+            # 永久移除（D42）：不論數量與 --yes，一律要輸入確認字串
+            perm = plan_admin.permanent_summary(s, ops)
+            phrase = plan_admin.permanent_phrase(perm)
+            typer.echo(f"！這份 Plan 會永久刪除 {perm.files} 個檔案（共 {_size(perm.bytes)}），刪除後無法復原，"
+                       "也不能 undo：", err=True)
+            for rel, size in perm.largest:
+                typer.echo(f"    {_size(size):>10}  {rel}", err=True)
+            permanent_confirm = typer.prompt(f"確定要永久刪除，請輸入「{phrase}」", default="").strip()
+            if permanent_confirm != phrase:
+                typer.echo("輸入不符，未核准", err=True)
+                raise typer.Exit(1)
+        elif plan_admin.needs_typed_confirmation(summary, cfg):
             phrase = f"REMOVE {summary.files}"
             if typer.prompt(f"移除量超過門檻，請輸入「{phrase}」確認核准", default="").strip() != phrase:
                 typer.echo("輸入不符，未核准", err=True)
@@ -601,7 +614,7 @@ def plan_approve(
         elif not yes:
             typer.confirm(f"確認核准 plan {plan_id}？核准後 Executor 會實際改動檔案", abort=True)
         try:
-            plan_admin.approve(s, plan_id)
+            plan_admin.approve(s, plan_id, permanent_confirm)
         except plan_admin.PlanStateError as exc:
             typer.echo(str(exc), err=True)
             raise typer.Exit(1) from exc
@@ -832,7 +845,7 @@ def _describe_op(o: PlanOp) -> str:
     if o.op == "mkdir":
         return f"建立資料夾 {o.dst_rel_path}"
     if o.op == "remove":
-        return f"移到隔離區 {o.src_rel_path}"
+        return f"永久刪除（無法復原）{o.src_rel_path}" if o.permanent else f"移到隔離區 {o.src_rel_path}"
     replaced = "（取代既有檔案，舊檔移到隔離區）" if o.replace_entry_id else ""
     return f"{o.src_rel_path} → {o.dst_rel_path}{replaced}"
 
