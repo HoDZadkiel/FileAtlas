@@ -33,8 +33,16 @@ def test_include_filters_files_but_never_hides_directories():
 
 def test_quarantine_dir_is_always_excluded():
     r = rules(include=["**"])
-    assert r.evaluate(".fileatlas-quarantine", "dir").excluded
-    assert r.evaluate(".fileatlas-quarantine/1/a.txt", "file").excluded
+    assert r.evaluate(".fileatlasdelete", "dir").excluded
+    assert r.evaluate(".fileatlasdelete/1/a.txt", "file").excluded
+
+
+def test_old_and_default_quarantine_dirs_stay_excluded_when_another_is_configured():
+    # 升級前移入舊目錄的項目、改過 quarantine_dir 之前的項目，都不能被當成新檔案掃回索引
+    r = rules(include=["**"], quarantine_dir="_trash")
+    for rel in ("_trash/1/a.txt", ".fileatlasdelete/2/a.txt", ".fileatlas-quarantine/3/a.txt"):
+        assert r.evaluate(rel, "file").excluded, rel
+    assert not r.evaluate("fileatlasdelete.txt", "file").excluded
 
 
 def test_case_insensitive_targets_ignore_case_in_patterns():

@@ -260,7 +260,7 @@ def _expected_after(root, plan_id):
     assert (root / "已整理" / "it's $(calc) `x`.txt").read_text() == "quote"
     assert (root / "inbox" / "2020_photo.jpg").exists() and not (root / "inbox" / "photo.jpg").exists()
     assert not (root / "inbox" / "junk.tmp").exists()
-    assert (root / ".fileatlas-quarantine" / str(plan_id) / "inbox" / "junk.tmp").read_text() == "junk"
+    assert (root / ".fileatlasdelete" / str(plan_id) / "inbox" / "junk.tmp").read_text() == "junk"
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="PowerShell 腳本在 Windows 上實際執行")
@@ -323,7 +323,7 @@ def test_ps1_with_replaced_root_uses_windows_paths(messy):
     with atlas.sf() as s:
         ps1 = export_script(s, plan_id, "ps1", "D:/nas/photos/").decode("utf-8-sig")
     assert "'D:\\nas\\photos\\inbox\\photo.jpg'" in ps1
-    assert f"CreateDirectory('D:\\nas\\photos\\.fileatlas-quarantine\\{plan_id}\\inbox')" in ps1
+    assert f"CreateDirectory('D:\\nas\\photos\\.fileatlasdelete\\{plan_id}\\inbox')" in ps1
     assert "根目錄已以 D:\\nas\\photos 取代" in ps1
 
 

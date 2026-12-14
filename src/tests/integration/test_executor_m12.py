@@ -171,7 +171,7 @@ def test_items_quarantined_before_moving_the_quarantine_can_still_be_purged(ws):
     with atlas.sf() as s:
         item = s.scalar(select(QuarantineItem))
         quarantine.purge(s, atlas.settings, item)
-    assert not (root / ".fileatlas-quarantine" / str(pid) / "inbox" / "a.txt").exists()
+    assert not (root / ".fileatlasdelete" / str(pid) / "inbox" / "a.txt").exists()
 
 
 @pytest.mark.parametrize("bad", ["../outside", "/abs", "C:/x", "a/../b"])

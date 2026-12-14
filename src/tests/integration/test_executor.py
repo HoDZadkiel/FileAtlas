@@ -63,7 +63,7 @@ def test_execute_all_operation_kinds_and_index_follows(ws):
     assert (root / "done" / "sub" / "c.txt").read_text() == "c"
     assert (root / "inbox" / "A-renamed.txt").read_text() == "aaa"
     assert not (root / "inbox" / "b.txt").exists()
-    assert (root / ".fileatlas-quarantine" / str(pid) / "inbox" / "b.txt").read_text() == "bbbb"
+    assert (root / ".fileatlasdelete" / str(pid) / "inbox" / "b.txt").read_text() == "bbbb"
     # 索引直接更新：沿用原 id，子樹路徑一起改寫
     assert atlas.entry("done/sub").id == sub_id and atlas.entry("done/sub/c.txt").id == c_id
     assert atlas.entry("done/sub/c.txt").depth == 3
@@ -203,7 +203,7 @@ def test_quarantine_restore_and_purge(ws):
     assert set(items) == {"inbox/b.txt", "inbox/sub"}
     quarantine.restore(atlas.sf, atlas.settings, items["inbox/b.txt"].id)
     assert (root / "inbox" / "b.txt").exists() and atlas.entry("inbox/b.txt") is not None
-    qpath = root / ".fileatlas-quarantine" / str(pid) / "inbox" / "sub"
+    qpath = root / ".fileatlasdelete" / str(pid) / "inbox" / "sub"
     assert (qpath / "c.txt").exists()
     with atlas.sf() as s:
         quarantine.purge(s, atlas.settings, s.get(QuarantineItem, items["inbox/sub"].id))
@@ -217,7 +217,7 @@ def test_quarantine_restore_and_purge(ws):
 def test_purge_refuses_paths_outside_quarantine(tmp_path):
     from fileatlas.executor.fsops import FsOpError, purge_path
 
-    q = tmp_path / ".fileatlas-quarantine"
+    q = tmp_path / ".fileatlasdelete"
     q.mkdir()
     victim = tmp_path / "important.txt"
     victim.write_text("x")

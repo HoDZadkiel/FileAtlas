@@ -25,7 +25,9 @@ from pydantic_settings import (
 from fileatlas.perms import PRESETS, Perms
 
 APP_NAME = "fileatlas"
-QUARANTINE_DIR = ".fileatlas-quarantine"
+QUARANTINE_DIR = ".fileatlasdelete"  # 安全移除的位置（D41）
+# M15 以前的預設位置：其中的項目照舊記錄路徑、照舊可還原與 purge，不搬移；掃描時永遠排除
+LEGACY_QUARANTINE_DIRS = (".fileatlas-quarantine",)
 PORTABLE_MARKER = "portable"  # 打包版（M13）執行檔旁有這個檔案時，設定與資料放在執行檔旁（D34）
 
 DEFAULT_SENSITIVE = [
