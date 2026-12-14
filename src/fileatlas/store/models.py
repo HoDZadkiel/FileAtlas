@@ -221,6 +221,7 @@ class ApiKey(Base):
     key_prefix: Mapped[str] = mapped_column(String(16), index=True)
     key_hash: Mapped[str] = mapped_column(String(64))
     allowed_targets: Mapped[list | None] = mapped_column(JSON)  # NULL = 全部 target
+    scope: Mapped[dict | None] = mapped_column(JSON)  # D39 目錄白名單：{target 名稱: [相對目錄, ...]}；沒列的 target＝整個
     op_mode: Mapped[str] = mapped_column(String(10))  # 權限的預設組合名稱，不是預設組合時為 custom（只供顯示）
     can_rename: Mapped[bool] = mapped_column(Boolean)  # D38：mkdir、move、rename
     remove_level: Mapped[str] = mapped_column(String(10))  # D38：none / safe / permanent

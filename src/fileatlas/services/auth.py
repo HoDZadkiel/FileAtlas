@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from fileatlas.perms import PRESETS, REMOVE_ORDER, Perms
 from fileatlas.services.errors import BadRequest, Unauthorized
+from fileatlas.services.scope import Scope, normalize_scope_path
 from fileatlas.store.models import ApiKey, ScanTarget, utcnow
 from fileatlas.store.targets import target_config
 
@@ -40,6 +41,7 @@ class AuthContext:
     display_mode: str
     can_trigger_scan: bool
     web_user_id: int | None = None  # 網頁帳號（M8）登入時才有
+    scope: dict[str, list[str]] | None = None  # D39 目錄白名單：{target: [相對目錄]}；沒列的 target＝整個
 
     def can_access(self, target_name: str) -> bool:
         return self.allowed_targets is None or target_name in self.allowed_targets
@@ -56,6 +58,7 @@ class TargetAccess:
     root_path: str
     perms: Perms
     display_mode: str
+    scope: Scope | None = None  # None＝整個 target
 
     @property
     def masked(self) -> bool:
@@ -73,7 +76,23 @@ def key_perms(row: ApiKey) -> Perms:
 def effective_access(ctx: AuthContext, t: ScanTarget) -> TargetAccess:
     perms = ctx.perms.cap(target_config(t).max_perms)
     display = max(ctx.display_mode, t.min_display, key=DISPLAY_ORDER.__getitem__)
-    return TargetAccess(t.id, t.name, t.root_path, perms, display)
+    scope = Scope.build(ctx.scope[t.name], t.case_sensitive) if ctx.scope and t.name in ctx.scope else None
+    return TargetAccess(t.id, t.name, t.root_path, perms, display, scope)
+
+
+def parse_scope(entries: list[str], targets: list[str] | None) -> dict[str, list[str]] | None:
+    """`target:相對目錄` 的清單 → {target: [目錄]}。key 只能存取一個 target 時可以省略 `target:`。"""
+    out: dict[str, list[str]] = {}
+    for raw in entries:
+        name, sep, path = raw.partition(":")
+        if not sep:
+            if not targets or len(targets) != 1:
+                raise BadRequest(f"白名單要寫成 target:目錄（key 可存取多個 target 時不能省略）：{raw}")
+            name, path = targets[0], raw
+        if targets and name not in targets:
+            raise BadRequest(f"白名單的 target 不在這把 key 可存取的範圍：{name}")
+        out.setdefault(name, []).append(normalize_scope_path(path))
+    return out or None
 
 
 def resolve_perms(op_mode: str, rename: bool | None = None, remove: str | None = None) -> Perms:
@@ -88,7 +107,7 @@ def resolve_perms(op_mode: str, rename: bool | None = None, remove: str | None =
 
 def create_key(
     s: Session, name: str, targets: list[str] | None, op_mode: str, display_mode: str, can_trigger_scan: bool,
-    rename: bool | None = None, remove: str | None = None,
+    rename: bool | None = None, remove: str | None = None, scope: dict[str, list[str]] | None = None,
 ) -> tuple[ApiKey, str]:
     """建立 key，回傳 (紀錄, 明文)。明文只在此時出現一次。op_mode 是預設組合，rename／remove 可個別覆寫。"""
     perms = resolve_perms(op_mode, rename, remove)
@@ -99,7 +118,7 @@ def create_key(
     plaintext = KEY_PREFIX + secrets.token_urlsafe(32)
     row = ApiKey(
         name=name, key_prefix=plaintext[:PREFIX_LEN], key_hash=_hash(plaintext),
-        allowed_targets=sorted(targets) if targets else None,
+        allowed_targets=sorted(targets) if targets else None, scope=scope,
         op_mode=perms.label, can_rename=perms.rename, remove_level=perms.remove,
         display_mode=display_mode, can_trigger_scan=can_trigger_scan,
     )
@@ -109,8 +128,10 @@ def create_key(
 
 
 def edit_key(s: Session, name: str, op_mode: str | None = None, rename: bool | None = None,
-             remove: str | None = None, display_mode: str | None = None) -> ApiKey:
-    """修改 key 的權限（明文不變）。op_mode 先套用預設組合，再以 rename／remove 覆寫。"""
+             remove: str | None = None, display_mode: str | None = None,
+             scope: dict[str, list[str]] | None = None, clear_scope: bool = False) -> ApiKey:
+    """修改 key 的權限（明文不變）。op_mode 先套用預設組合，再以 rename／remove 覆寫；
+    scope 取代整份白名單，clear_scope 取消白名單。"""
     row = s.scalar(select(ApiKey).where(ApiKey.name == name))
     if row is None or row.revoked_at is not None:
         raise BadRequest(f"找不到有效的 key：{name}")
@@ -123,6 +144,10 @@ def edit_key(s: Session, name: str, op_mode: str | None = None, rename: bool | N
             raise BadRequest(f"顯示模式不正確：{display_mode}")
         row.display_mode = display_mode
     row.op_mode, row.can_rename, row.remove_level = perms.label, perms.rename, perms.remove
+    if clear_scope:
+        row.scope = None
+    elif scope is not None:
+        row.scope = scope
     s.commit()
     return row
 
@@ -148,5 +173,6 @@ def authenticate(s: Session, plaintext: str | None, interface: str) -> AuthConte
                 key_id=row.id, caller=row.name, interface=interface,
                 allowed_targets=frozenset(row.allowed_targets) if row.allowed_targets else None,
                 perms=key_perms(row), display_mode=row.display_mode, can_trigger_scan=row.can_trigger_scan,
+                scope=row.scope or None,
             )
     raise Unauthorized("無效的 API key")

@@ -344,6 +344,11 @@ def propose(s: Session, ctx: AuthContext, acc: TargetAccess, masker: Masker, tit
         except (BadRequest, NotFound, Forbidden) as exc:
             raise type(exc)(f"第 {i} 個操作（{o.op}）：{exc}") from exc
     builder.check_ancestors()
+    if acc.scope is not None:  # D39：來源與目的地都要在白名單內（上層資料夾只能瀏覽，不能當來源或目的地）
+        for b in built:
+            for rel in (b.op.src_rel_path, b.op.dst_rel_path):
+                if rel is not None and not acc.scope.contains(rel):
+                    raise Forbidden(f"第 {b.op.seq} 個操作（{b.op.op}）：來源或目的地不在這把 key 的目錄白名單內")
     if builder.removal > cfg.max_remove_per_plan:
         raise BadRequest(f"這份 Plan 會移入隔離區 {builder.removal} 個檔案（移除 + 取代），"
                          f"超過上限 {cfg.max_remove_per_plan}；請分成多份 Plan")

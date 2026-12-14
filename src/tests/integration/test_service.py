@@ -56,7 +56,7 @@ def env(tmp_path, make_atlas):
         with atlas.sf() as s:
             _, plaintext = create_key(s, name, kw.get("targets"), kw.get("mode", "observe"),
                                       kw.get("display", "clear"), kw.get("scan", False),
-                                      kw.get("rename"), kw.get("remove"))
+                                      kw.get("rename"), kw.get("remove"), kw.get("scope"))
         return plaintext
 
     return atlas, svc, key

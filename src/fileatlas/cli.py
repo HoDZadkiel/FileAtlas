@@ -18,7 +18,7 @@ from fileatlas.config import Settings, load_settings
 from fileatlas.store.db import create_db_engine, migration_status, session_factory, upgrade
 from fileatlas.executor.export import export_script
 from fileatlas.services import plan_admin, webauth
-from fileatlas.services.auth import DISPLAY_ORDER, create_key, edit_key, key_perms, revoke_key
+from fileatlas.services.auth import DISPLAY_ORDER, create_key, edit_key, key_perms, parse_scope, revoke_key
 from fileatlas.services.errors import ServiceError
 from fileatlas.services.factory import DatabaseNotReady, build_service
 from fileatlas.store.history import count_prunable, prune_history
@@ -330,17 +330,30 @@ def apikey_create(
     remove: Annotated[str | None, typer.Option(help="覆寫：none / safe（移入隔離區）/ permanent（真正刪除）")] = None,
     display: Annotated[str, typer.Option(help="clear / masked")] = "clear",
     can_trigger_scan: Annotated[bool, typer.Option("--can-trigger-scan", help="允許觸發掃描")] = False,
+    scope: Annotated[str | None, typer.Option(help="目錄白名單：target:相對目錄，逗號分隔（key 只有一個 target 時可省略 target:）；白名單外的項目對這把 key 不存在")] = None,
 ) -> None:
     """發行 API key。明文只顯示這一次，請立即保存。"""
     target_list = [t.strip() for t in targets.split(",")] if targets else None
     with _sessions(ctx.obj)() as s:
         try:
-            row, plaintext = create_key(s, name, target_list, mode, display, can_trigger_scan, rename, remove)
+            scope_map = parse_scope(_split(scope), target_list) if scope else None
+            row, plaintext = create_key(s, name, target_list, mode, display, can_trigger_scan, rename, remove,
+                                        scope_map)
         except ServiceError as exc:
             typer.echo(str(exc), err=True)
             raise typer.Exit(1) from exc
         _warn_downgrade(s, row)
     typer.echo(plaintext)
+
+
+def _split(value: str) -> list[str]:
+    return [v.strip() for v in value.split(",") if v.strip()]
+
+
+def _scope_text(row: ApiKey) -> str:
+    if not row.scope:
+        return ""
+    return "｜白名單 " + "; ".join(f"{t}: {', '.join(p or '/' for p in paths)}" for t, paths in sorted(row.scope.items()))
 
 
 def _warn_downgrade(s, row: ApiKey) -> None:  # noqa: ANN001
@@ -364,15 +377,19 @@ def apikey_edit(
     rename: Annotated[bool | None, typer.Option("--rename/--no-rename", help="可否 mkdir、move、rename")] = None,
     remove: Annotated[str | None, typer.Option(help="none / safe / permanent")] = None,
     display: Annotated[str | None, typer.Option(help="clear / masked")] = None,
+    scope: Annotated[str | None, typer.Option(help="以新的目錄白名單取代整份（格式同 create --scope）")] = None,
+    clear_scope: Annotated[bool, typer.Option("--clear-scope", help="取消目錄白名單（恢復整個 target）")] = False,
 ) -> None:
     """修改 API key 的權限（key 明文不變）。未指定的項目維持原值。"""
     with _sessions(ctx.obj)() as s:
         try:
-            row = edit_key(s, name, mode, rename, remove, display)
+            existing = s.scalar(select(ApiKey).where(ApiKey.name == name))
+            scope_map = parse_scope(_split(scope), existing.allowed_targets if existing else None) if scope else None
+            row = edit_key(s, name, mode, rename, remove, display, scope_map, clear_scope)
         except ServiceError as exc:
             typer.echo(str(exc), err=True)
             raise typer.Exit(1) from exc
-        typer.echo(f"{row.name}：{key_perms(row).describe()} display={row.display_mode}")
+        typer.echo(f"{row.name}：{key_perms(row).describe()} display={row.display_mode}{_scope_text(row)}")
         _warn_downgrade(s, row)
 
 
@@ -384,7 +401,7 @@ def apikey_list(ctx: typer.Context) -> None:
             state = "已撤銷" if k.revoked_at else "有效"
             targets = ",".join(k.allowed_targets) if k.allowed_targets else "全部"
             scan = "｜可觸發掃描" if k.can_trigger_scan else ""
-            typer.echo(f"{k.name}\t{k.key_prefix}…\t{state}\ttargets={targets}\t{key_perms(k).describe()}/{k.display_mode}{scan}")
+            typer.echo(f"{k.name}\t{k.key_prefix}…\t{state}\ttargets={targets}\t{key_perms(k).describe()}/{k.display_mode}{scan}{_scope_text(k)}")
 
 
 @apikey_app.command("revoke")
