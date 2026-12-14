@@ -55,6 +55,8 @@ app.add_typer(index_app, name="index")
 app.add_typer(runs_app, name="runs")
 history_app = typer.Typer(no_args_is_help=True, help="變更歷史保留（D10）")
 app.add_typer(history_app, name="history")
+audit_app = typer.Typer(no_args_is_help=True, help="agent 行為紀錄（D40）：每次 REST／MCP 呼叫、CLI 操作與 Executor 的每一步")
+app.add_typer(audit_app, name="audit")
 app.add_typer(apikey_app, name="apikey")
 user_app = typer.Typer(no_args_is_help=True, help="唯讀網頁介面的帳號（只在本機 CLI 管理）")
 app.add_typer(user_app, name="user")
@@ -171,6 +173,42 @@ def index_rebuild(
 
 
 # ---- history -----------------------------------------------------------
+
+
+@audit_app.command("list")
+def audit_list(
+    ctx: typer.Context,
+    since: Annotated[str | None, typer.Option(help="起始時間（ISO 8601，例如 2026-12-01 或 2026-12-01T08:00:00Z）")] = None,
+    until: Annotated[str | None, typer.Option(help="結束時間（不含）")] = None,
+    key: Annotated[str | None, typer.Option(help="API key 名稱（Executor 的紀錄也算在提出 Plan 的 key）")] = None,
+    tool: Annotated[str | None, typer.Option(help="tool 或動作名稱的開頭，例如 search、propose_plan、execute")] = None,
+    status: Annotated[str | None, typer.Option(help="ok / unauthorized / forbidden / bad_request / not_found / error")] = None,
+    interface: Annotated[str | None, typer.Option(help="rest / mcp-stdio / mcp-http / web / cli / executor")] = None,
+    limit: Annotated[int, typer.Option(min=1, max=10000)] = 100,
+    params: Annotated[bool, typer.Option("--params", help="也顯示呼叫參數")] = False,
+) -> None:
+    """列出 audit_log（新的在前）。"""
+    import json
+
+    from fileatlas.services.errors import BadRequest
+    from fileatlas.services.shaping import parse_iso
+    from fileatlas.store.audit import list_audit
+
+    try:
+        since_dt, until_dt = parse_iso(since, "since"), parse_iso(until, "until")
+    except BadRequest as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    with _sessions(ctx.obj)() as s:
+        rows = list_audit(s, since_dt, until_dt, key, tool, status, interface, limit)
+        for r in rows:
+            count = "" if r.result_count is None else f"\t{r.result_count} 筆"
+            err = f"\t{r.error[:200]}" if r.error else ""
+            typer.echo(f"{r.ts:%Y-%m-%d %H:%M:%S}\t{r.interface}\t{r.caller or '-'}\t{r.tool}\t{r.status}{count}{err}")
+            if params and r.params:
+                typer.echo("    " + json.dumps(r.params, ensure_ascii=False))
+    if not rows:
+        typer.echo("沒有符合的紀錄")
 
 
 @history_app.command("prune")

@@ -2,7 +2,7 @@
 
 - 依各 target 的 cron（增量）與 full_cron（全量）把掃描放進佇列（只寫 DB）
 - 定期 tick：先依 full_policy 決定全量掃描執行、延後或改做增量，再依序處理排隊中的掃描與已核准的 Plan；
-  每天一次依各 target 的 history_days 清除過期的變更歷史（D10）
+  每天一次依各 target 的 history_days 清除過期的變更歷史（D10），並依 audit_days 清除過期的 audit_log（D40）
 所有實際工作都在同一個 tick 內依序執行，同一時間只會有一個掃描或 Plan 在動檔案系統。
 同一個資料庫只能有一個 worker：start() 先取得租約（surveyor/lease.py），執行中每 30 秒續約。
 tick 在獨立的執行緒中循環：每 poll_seconds 一次，或被喚醒時立即執行——worker 自己排入掃描時，
@@ -24,10 +24,11 @@ from sqlalchemy.orm import Session, sessionmaker
 from fileatlas.config import Settings
 from fileatlas.executor.runner import Executor, ExecutorError
 from fileatlas.metrics import HISTORY_PRUNED, PLAN_EXECUTIONS, SCAN_DURATION
+from fileatlas.store.audit import prune_audit
 from fileatlas.store.history import prune_history
+from fileatlas.store.models import Plan, ScanRun, ScanTarget, utcnow
 from fileatlas.store.notify import WorkListener, is_postgres
 from fileatlas.surveyor import lease
-from fileatlas.store.models import Plan, ScanRun, ScanTarget, utcnow
 from fileatlas.surveyor.queue import decide_full, enqueue, last_full_finished
 from fileatlas.surveyor.runner import ScanRunner
 
@@ -129,7 +130,20 @@ class Worker:
         now = now or utcnow()
         if self._pruned_at is None or now - self._pruned_at >= HISTORY_PRUNE_INTERVAL:
             done["history_pruned"] = self.prune_history(now)
+            done["audit_pruned"] = self.prune_audit(now)
         return done
+
+    def prune_audit(self, now: datetime | None = None) -> int:
+        with self._sf() as s:
+            try:
+                n = prune_audit(s, self._settings.audit_days, now)
+            except Exception:  # noqa: BLE001 — 清除失敗不影響排程，下次再試
+                s.rollback()
+                log.exception("清除 audit_log 失敗")
+                return 0
+        if n:
+            log.info("清除 %d 筆超過 %d 天的 audit_log", n, self._settings.audit_days, extra={"pruned": n})
+        return n
 
     def prune_history(self, now: datetime | None = None) -> int:
         """依各 target 的 history_days 清除過期的變更歷史，回傳總刪除筆數。只動索引。"""

@@ -292,6 +292,7 @@ class Settings(BaseSettings):
     extract_batch: int = Field(default=64, ge=1)  # 累積多少個待擷取檔案送一次執行緒池
     # masked 模式的假名密鑰；只從環境變數 FILEATLAS_MASK_SECRET 設定，未設定時自動產生並存於使用者資料目錄
     mask_secret: SecretStr | None = None
+    audit_days: int = Field(default=365, ge=0)  # agent 行為紀錄（audit_log）保留天數，worker 每天清除；0 = 永久保留（D40）
     web: WebConfig = Field(default_factory=WebConfig)
     log: LogConfig = Field(default_factory=LogConfig)
 

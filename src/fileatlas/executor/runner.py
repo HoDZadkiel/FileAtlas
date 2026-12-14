@@ -32,6 +32,7 @@ from fileatlas.platform.fs import (
     open_readonly,
 )
 from fileatlas.platform.names import split_ext
+from fileatlas.store.audit import record_op
 from fileatlas.store.models import (
     Entry,
     EntryHistory,
@@ -129,6 +130,7 @@ class Executor:
                     ctx.apply(op)
                     op.status, op.error, op.executed_at = "done", None, utcnow()
                     done += 1
+                    record_op(s, plan, op, "execute", "ok", None)
                     s.commit()  # Journal：每完成一步立即寫入，行程中斷也知道做到哪裡
                 except (OpFailed, fsops.FsOpError, OSError) as exc:
                     s.rollback()
@@ -136,6 +138,7 @@ class Executor:
                     if isinstance(exc, OSError) and classify_os_error(exc) == "network":
                         return self._suspend(s, plan_id, op, exc, "執行")
                     op.status, op.error = "failed", str(exc)
+                    record_op(s, s.get(Plan, plan_id), op, "execute", "error", str(exc))
                     break
             plan = s.get(Plan, plan_id)
             failed = any(o.status == "failed" for o in s.scalars(select(PlanOp).where(PlanOp.plan_id == plan_id)))
@@ -209,6 +212,7 @@ class Executor:
                 try:
                     restored_any |= ctx.revert(op)
                     op.status, op.error, op.undone_at = "undone", None, utcnow()
+                    record_op(s, plan, op, "undo", "ok", None)
                     s.commit()
                 except (OpFailed, fsops.FsOpError, OSError) as exc:
                     s.rollback()
@@ -216,6 +220,7 @@ class Executor:
                     if isinstance(exc, OSError) and classify_os_error(exc) == "network":
                         return self._suspend(s, plan_id, op, exc, "還原")
                     op.status, op.error = "done", f"undo 失敗：{exc}"
+                    record_op(s, s.get(Plan, plan_id), op, "undo", "error", str(exc))
                     failed = True
                     break
             plan = s.get(Plan, plan_id)
