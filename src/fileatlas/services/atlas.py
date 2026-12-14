@@ -256,7 +256,8 @@ class AtlasService:
 
     @staticmethod
     def _access_info(acc: TargetAccess) -> dict:
-        return {"target": acc.name, "op_mode": acc.op_mode, "display": acc.display_mode}
+        return {"target": acc.name, "op_mode": acc.op_mode, "rename": acc.perms.rename, "remove": acc.perms.remove,
+                "display": acc.display_mode}
 
     @staticmethod
     def _under(acc: TargetAccess, base: Entry):  # noqa: ANN205
@@ -281,6 +282,8 @@ class AtlasService:
             item = {
                 "name": t.name,
                 "op_mode": acc.op_mode,
+                "rename": acc.perms.rename,
+                "remove": acc.perms.remove,
                 "display": acc.display_mode,
                 "files": root.subtree_files if root else 0,
                 "dirs": root.subtree_dirs if root else 0,

@@ -23,6 +23,7 @@ from fileatlas.executor.paths import is_within, item_mismatch, mount_mismatch, r
 from fileatlas.extractors.base import ExtractOptions
 from fileatlas.extractors.plugins.hashing import content_hash
 from fileatlas.extractors.reader import BoundedReader
+from fileatlas.perms import Perms
 from fileatlas.platform.fs import (
     classify_os_error,
     disk_total_bytes,
@@ -30,8 +31,6 @@ from fileatlas.platform.fs import (
     open_readonly,
 )
 from fileatlas.platform.names import split_ext
-from fileatlas.services.auth import OP_ORDER
-from fileatlas.services.plans import ALLOWED_OPS
 from fileatlas.store.models import (
     Entry,
     EntryHistory,
@@ -46,7 +45,6 @@ from fileatlas.surveyor.rules import Rules
 from fileatlas.surveyor.runner import delete_subtrees, recompute_aggregates
 from fileatlas.surveyor.tags import recompute_rule_tags
 
-EXECUTABLE_MODES = {"organize", "full"}
 # 執行中的 Plan 超過這段時間沒有心跳，才視為行程已中斷（每一步只是同磁碟 rename 加上 hash 驗證）
 STALE_EXECUTION = timedelta(minutes=10)
 
@@ -159,15 +157,15 @@ class Executor:
         return plan.status
 
     def _check_mode(self, ctx: _Context, ops: list[PlanOp]) -> None:
-        # 核准後 target 的上限可能被調低：以「提交時的模式」與「目前的 target 上限」較嚴格者為準
-        mode = min(ctx.plan.mode_at_submit, ctx.cfg.max_mode, key=OP_ORDER.__getitem__)
-        if mode not in EXECUTABLE_MODES:
-            raise ExecutorError(f"目前的操作模式為 {mode}，Executor 不能執行（observe 只能匯出腳本）")
-        disallowed = {o.op for o in ops} - ALLOWED_OPS[mode]
-        if any(o.replace_entry_id for o in ops) and "remove" not in ALLOWED_OPS[mode]:
+        # 核准後 target 的上限可能被調低：以「提交時的權限」與「目前的 target 上限」逐項取較嚴格者
+        perms = Perms(ctx.plan.rename_at_submit, ctx.plan.remove_at_submit).cap(ctx.cfg.max_perms)
+        if perms.suggest_only:
+            raise ExecutorError(f"目前的權限為 {perms.describe()}，Executor 不能執行（只能匯出腳本）")
+        disallowed = {o.op for o in ops if not perms.allows(o.op)}
+        if any(o.replace_entry_id for o in ops) and not perms.allows("remove"):
             disallowed.add("replace")
         if disallowed:
-            raise ExecutorError(f"目前的操作模式 {mode} 不允許：{', '.join(sorted(disallowed))}")
+            raise ExecutorError(f"目前的權限（{perms.describe()}）不允許：{', '.join(sorted(disallowed))}")
 
     # ---- undo ---------------------------------------------------------
 

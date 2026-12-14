@@ -217,7 +217,7 @@ def test_replace_needs_full_mode_and_matching_file(ws, make_atlas):
     svc = AtlasService(atlas.sf, Masker(b"k" * 32))
     with atlas.sf() as s:
         _, organize = create_key(s, "org", None, "organize", "clear", False)
-    with pytest.raises(Forbidden, match="full"):
+    with pytest.raises(Forbidden, match="移除權限"):
         svc.invoke("propose_plan", organize, "test", target="t", title="t",
                    ops=[{"op": "move", "source": "inbox/a.txt", "dest_dir": "", "replace": True}])
     with pytest.raises(BadRequest, match="只能以檔案取代檔案"):

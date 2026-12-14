@@ -34,11 +34,6 @@ from fileatlas.surveyor.rules import Rules
 from fileatlas.surveyor.tags import match_rule
 
 MAX_OPS = 1000
-ALLOWED_OPS = {
-    "observe": {"mkdir", "move", "rename", "remove"},  # observe 的 Plan 只是建議，由使用者自行執行
-    "organize": {"mkdir", "move", "rename"},
-    "full": {"mkdir", "move", "rename", "remove"},
-}
 TEMPLATE_FIELDS = {"name", "ext", "seq", "mtime", "exif_date", "parent"}
 WIN_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
 BAD_CHARS = set('<>:"/\\|?*')
@@ -214,7 +209,7 @@ class PlanBuilder:
         if self.occupied(dst, ignore=src):
             if replace is None:
                 raise BadRequest(f"目的地已存在或與其他操作衝突：{self._show(dst)}"
-                                 "（要取代既有檔案請設 replace: true，需要 full 模式與可取代規則）")
+                                 "（要取代既有檔案請設 replace: true，需要移除權限與可取代規則）")
             self._replace(dst, *replace)
         if src is not None:
             self.vacated.add(self.key(src))
@@ -224,8 +219,8 @@ class PlanBuilder:
         """目的地上的既有檔案可以被取代嗎（D25）？可以就記下它與前置條件。"""
         if self.key(dst) in self.created:
             raise BadRequest(f"目的地與同一份 Plan 的其他操作衝突：{self._show(dst)}")
-        if "remove" not in ALLOWED_OPS[self.acc.op_mode]:
-            raise Forbidden("取代既有檔案等同移除，需要 full 模式")
+        if not self.acc.perms.suggest_only and not self.acc.perms.allows("remove"):
+            raise Forbidden("取代既有檔案等同移除，需要移除權限")
         col = Entry.rel_path if self.case_sensitive else func.lower(Entry.rel_path)
         old = self.s.scalar(select(Entry).where(Entry.target_id == self.acc.target_id, col == self.key(dst)))
         if old is None or old.kind != "file" or src.kind != "file":
@@ -335,9 +330,9 @@ def propose(s: Session, ctx: AuthContext, acc: TargetAccess, masker: Masker, tit
         raise BadRequest("rationale 不超過 2000 字")
     if not 1 <= len(ops) <= MAX_OPS:
         raise BadRequest(f"操作數需介於 1 ~ {MAX_OPS}")
-    disallowed = {o.op for o in ops} - ALLOWED_OPS[acc.op_mode]
+    disallowed = {o.op for o in ops if not acc.perms.allows(o.op)}
     if disallowed:
-        raise Forbidden(f"目前的操作模式 {acc.op_mode} 不允許：{', '.join(sorted(disallowed))}")
+        raise Forbidden(f"目前的權限（{acc.perms.describe()}）不允許：{', '.join(sorted(disallowed))}")
 
     target = s.get(ScanTarget, acc.target_id)
     cfg = target_config(target)
@@ -353,7 +348,7 @@ def propose(s: Session, ctx: AuthContext, acc: TargetAccess, masker: Masker, tit
         raise BadRequest(f"這份 Plan 會移入隔離區 {builder.removal} 個檔案（移除 + 取代），"
                          f"超過上限 {cfg.max_remove_per_plan}；請分成多份 Plan")
 
-    if acc.op_mode == "observe":
+    if acc.perms.suggest_only:
         status = "suggested"
     elif any(b.op.op == "remove" or b.op.replace_entry_id for b in built) or not target.auto_approve_organize:
         status = "pending_approval"
@@ -361,6 +356,7 @@ def propose(s: Session, ctx: AuthContext, acc: TargetAccess, masker: Masker, tit
         status = "approved"
     plan = Plan(
         target_id=acc.target_id, api_key_id=ctx.key_id, caller=ctx.caller, mode_at_submit=acc.op_mode,
+        rename_at_submit=acc.perms.rename, remove_at_submit=acc.perms.remove,
         display_at_submit=acc.display_mode, title=title, rationale=rationale, status=status,
     )
     s.add(plan)

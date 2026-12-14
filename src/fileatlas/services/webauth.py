@@ -18,6 +18,7 @@ from sqlalchemy import delete, or_, select, update
 from sqlalchemy.orm import Session
 
 from fileatlas.config import WebConfig
+from fileatlas.perms import PRESETS
 from fileatlas.services.auth import DISPLAY_ORDER, AuthContext
 from fileatlas.services.errors import BadRequest, Unauthorized
 from fileatlas.store.models import WebSession, WebUser, utcnow
@@ -185,5 +186,5 @@ def authenticate_session(s: Session, cfg: WebConfig, token: str | None) -> AuthC
     return AuthContext(
         key_id=None, caller=user.name, interface="web",
         allowed_targets=frozenset(user.allowed_targets) if user.allowed_targets else None,
-        op_mode="observe", display_mode=user.display_mode, can_trigger_scan=False, web_user_id=user.id,
+        perms=PRESETS["observe"], display_mode=user.display_mode, can_trigger_scan=False, web_user_id=user.id,
     )

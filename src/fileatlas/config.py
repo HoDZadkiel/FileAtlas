@@ -22,6 +22,8 @@ from pydantic_settings import (
     YamlConfigSettingsSource,
 )
 
+from fileatlas.perms import PRESETS, Perms
+
 APP_NAME = "fileatlas"
 QUARANTINE_DIR = ".fileatlas-quarantine"
 PORTABLE_MARKER = "portable"  # 打包版（M13）執行檔旁有這個檔案時，設定與資料放在執行檔旁（D34）
@@ -56,6 +58,7 @@ BUILTIN_EXCLUDE = [
 
 OpMode = Literal["observe", "organize", "full"]
 DisplayMode = Literal["clear", "masked"]
+RemoveLevel = Literal["none", "safe", "permanent"]
 Profile = Literal["nas", "linux-docker", "macos", "windows-portable"]
 # 各 profile 的預設值（D34）；未列出的項目沿用一般預設。target 或頂層設定明確寫出時以設定為準
 PROFILE_DEFAULTS: dict[str, dict] = {
@@ -184,7 +187,10 @@ class TargetConfig(BaseModel):
     # 目的地取代（D25）：只有符合規則的既有檔案可以被取代（舊檔移入隔離區）；預設沒有任何檔案可被取代
     replaceable: list[FileMatch] = Field(default_factory=list)
     replace_identical: bool = False  # 內容 hash 相同的檔案一律可被取代
-    max_mode: OpMode = "observe"
+    max_mode: OpMode = "observe"  # 權限上限的預設組合；max_rename／max_remove 可個別覆寫（D38）
+    max_rename: bool | None = None
+    max_remove: RemoveLevel | None = None
+    allow_permanent_remove: bool = False  # 永久移除（D42）的前提；max_remove: permanent 必須同時開啟
     min_display: DisplayMode = "clear"
     auto_approve_organize: bool = False
     quarantine_days: int = Field(default=30, ge=1)  # 隔離區保留天數；到期只提醒，不自動刪除
@@ -201,6 +207,19 @@ class TargetConfig(BaseModel):
     def effective_case_sensitive(self) -> bool:
         """不經 DB 時的推定值（設定或平台）；實際生效的值在 scan_targets.case_sensitive（含 profile 與實測）。"""
         return default_case_sensitive() if self.case_sensitive is None else self.case_sensitive
+
+    @property
+    def max_perms(self) -> Perms:
+        """target 的權限上限：max_mode 的預設組合，再以 max_rename／max_remove 覆寫。"""
+        base = PRESETS[self.max_mode]
+        return Perms(base.rename if self.max_rename is None else self.max_rename,
+                     base.remove if self.max_remove is None else self.max_remove)
+
+    @model_validator(mode="after")
+    def _permanent_needs_opt_in(self) -> TargetConfig:
+        if self.max_remove == "permanent" and not self.allow_permanent_remove:
+            raise ValueError("max_remove: permanent 需要同時設定 allow_permanent_remove: true（永久移除無法復原）")
+        return self
 
     @field_validator("quarantine_dir")
     @classmethod

@@ -1,7 +1,8 @@
-"""API key 發行、驗證，與生效模式計算。
+"""API key 發行、驗證，與生效權限計算。
 
-生效模式 = min(key 的操作模式, target 的 max_mode)；顯示 = max(key 的顯示模式, target 的 min_display)。
-任何一方較嚴格就以嚴格的為準。
+權限（D38）拆成「改名」（rename：mkdir、move、rename）與「移除」（remove：none／safe／permanent）兩項，
+observe／organize／full 是預設組合。生效權限 = key 與 target 上限逐項取較嚴格者；
+顯示 = max(key 的顯示模式, target 的 min_display)。任何一方較嚴格就以嚴格的為準。
 """
 
 from __future__ import annotations
@@ -14,8 +15,10 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from fileatlas.perms import PRESETS, REMOVE_ORDER, Perms
 from fileatlas.services.errors import BadRequest, Unauthorized
 from fileatlas.store.models import ApiKey, ScanTarget, utcnow
+from fileatlas.store.targets import target_config
 
 KEY_PREFIX = "fa_"
 PREFIX_LEN = 11  # "fa_" + 8 字元，用於查找；不足以推出 key
@@ -33,7 +36,7 @@ class AuthContext:
     caller: str
     interface: str
     allowed_targets: frozenset[str] | None  # None = 全部
-    op_mode: str
+    perms: Perms
     display_mode: str
     can_trigger_scan: bool
     web_user_id: int | None = None  # 網頁帳號（M8）登入時才有
@@ -41,43 +44,87 @@ class AuthContext:
     def can_access(self, target_name: str) -> bool:
         return self.allowed_targets is None or target_name in self.allowed_targets
 
+    @property
+    def op_mode(self) -> str:
+        return self.perms.label
+
 
 @dataclass(frozen=True, slots=True)
 class TargetAccess:
     target_id: int
     name: str
     root_path: str
-    op_mode: str
+    perms: Perms
     display_mode: str
 
     @property
     def masked(self) -> bool:
         return self.display_mode == "masked"
 
+    @property
+    def op_mode(self) -> str:
+        return self.perms.label
+
+
+def key_perms(row: ApiKey) -> Perms:
+    return Perms(row.can_rename, row.remove_level)
+
 
 def effective_access(ctx: AuthContext, t: ScanTarget) -> TargetAccess:
-    op = min(ctx.op_mode, t.max_mode, key=OP_ORDER.__getitem__)
+    perms = ctx.perms.cap(target_config(t).max_perms)
     display = max(ctx.display_mode, t.min_display, key=DISPLAY_ORDER.__getitem__)
-    return TargetAccess(t.id, t.name, t.root_path, op, display)
+    return TargetAccess(t.id, t.name, t.root_path, perms, display)
+
+
+def resolve_perms(op_mode: str, rename: bool | None = None, remove: str | None = None) -> Perms:
+    """預設組合，再以明確指定的項目覆寫。"""
+    if op_mode not in OP_ORDER:
+        raise BadRequest(f"操作模式不正確：{op_mode}")
+    base = PRESETS[op_mode]
+    if remove is not None and remove not in REMOVE_ORDER:
+        raise BadRequest(f"remove 只能是 none / safe / permanent：{remove}")
+    return Perms(base.rename if rename is None else rename, base.remove if remove is None else remove)
 
 
 def create_key(
-    s: Session, name: str, targets: list[str] | None, op_mode: str, display_mode: str, can_trigger_scan: bool
+    s: Session, name: str, targets: list[str] | None, op_mode: str, display_mode: str, can_trigger_scan: bool,
+    rename: bool | None = None, remove: str | None = None,
 ) -> tuple[ApiKey, str]:
-    """建立 key，回傳 (紀錄, 明文)。明文只在此時出現一次。"""
-    if op_mode not in OP_ORDER or display_mode not in DISPLAY_ORDER:
-        raise BadRequest(f"模式不正確：{op_mode} / {display_mode}")
+    """建立 key，回傳 (紀錄, 明文)。明文只在此時出現一次。op_mode 是預設組合，rename／remove 可個別覆寫。"""
+    perms = resolve_perms(op_mode, rename, remove)
+    if display_mode not in DISPLAY_ORDER:
+        raise BadRequest(f"顯示模式不正確：{display_mode}")
     if s.scalar(select(ApiKey.id).where(ApiKey.name == name)) is not None:
         raise BadRequest(f"key 名稱已存在：{name}")
     plaintext = KEY_PREFIX + secrets.token_urlsafe(32)
     row = ApiKey(
         name=name, key_prefix=plaintext[:PREFIX_LEN], key_hash=_hash(plaintext),
         allowed_targets=sorted(targets) if targets else None,
-        op_mode=op_mode, display_mode=display_mode, can_trigger_scan=can_trigger_scan,
+        op_mode=perms.label, can_rename=perms.rename, remove_level=perms.remove,
+        display_mode=display_mode, can_trigger_scan=can_trigger_scan,
     )
     s.add(row)
     s.commit()
     return row, plaintext
+
+
+def edit_key(s: Session, name: str, op_mode: str | None = None, rename: bool | None = None,
+             remove: str | None = None, display_mode: str | None = None) -> ApiKey:
+    """修改 key 的權限（明文不變）。op_mode 先套用預設組合，再以 rename／remove 覆寫。"""
+    row = s.scalar(select(ApiKey).where(ApiKey.name == name))
+    if row is None or row.revoked_at is not None:
+        raise BadRequest(f"找不到有效的 key：{name}")
+    perms = resolve_perms(op_mode, rename, remove) if op_mode else Perms(
+        row.can_rename if rename is None else rename, row.remove_level if remove is None else remove)
+    if perms.remove not in REMOVE_ORDER:
+        raise BadRequest(f"remove 只能是 none / safe / permanent：{perms.remove}")
+    if display_mode is not None:
+        if display_mode not in DISPLAY_ORDER:
+            raise BadRequest(f"顯示模式不正確：{display_mode}")
+        row.display_mode = display_mode
+    row.op_mode, row.can_rename, row.remove_level = perms.label, perms.rename, perms.remove
+    s.commit()
+    return row
 
 
 def revoke_key(s: Session, name: str) -> bool:
@@ -100,6 +147,6 @@ def authenticate(s: Session, plaintext: str | None, interface: str) -> AuthConte
             return AuthContext(
                 key_id=row.id, caller=row.name, interface=interface,
                 allowed_targets=frozenset(row.allowed_targets) if row.allowed_targets else None,
-                op_mode=row.op_mode, display_mode=row.display_mode, can_trigger_scan=row.can_trigger_scan,
+                perms=key_perms(row), display_mode=row.display_mode, can_trigger_scan=row.can_trigger_scan,
             )
     raise Unauthorized("無效的 API key")

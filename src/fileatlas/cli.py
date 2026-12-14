@@ -18,7 +18,7 @@ from fileatlas.config import Settings, load_settings
 from fileatlas.store.db import create_db_engine, migration_status, session_factory, upgrade
 from fileatlas.executor.export import export_script
 from fileatlas.services import plan_admin, webauth
-from fileatlas.services.auth import DISPLAY_ORDER, OP_ORDER, create_key, revoke_key
+from fileatlas.services.auth import DISPLAY_ORDER, create_key, edit_key, key_perms, revoke_key
 from fileatlas.services.errors import ServiceError
 from fileatlas.services.factory import DatabaseNotReady, build_service
 from fileatlas.store.history import count_prunable, prune_history
@@ -220,7 +220,7 @@ def targets_list(ctx: typer.Context) -> None:
     with _sessions(ctx.obj)() as s:
         for t in s.scalars(select(ScanTarget).order_by(ScanTarget.name)):
             flag = "" if t.enabled else "（停用）"
-            typer.echo(f"{t.name}{flag}\t{t.root_path}\tcron={t.cron}\tmode≤{t.max_mode}\tdisplay≥{t.min_display}")
+            typer.echo(f"{t.name}{flag}\t{t.root_path}\tcron={t.cron}\tmode≤{target_config(t).max_perms.describe()}\tdisplay≥{t.min_display}")
             cfg = target_config(t)
             case = "區分" if t.case_sensitive else "不分"
             typer.echo(f"  大小寫={case}（{sources.get(t.case_source, t.case_source)}）"
@@ -325,7 +325,9 @@ def apikey_create(
     ctx: typer.Context,
     name: Annotated[str, typer.Option(help="識別名稱，會出現在 audit_log")],
     targets: Annotated[str | None, typer.Option(help="可存取的 target，逗號分隔；省略 = 全部")] = None,
-    mode: Annotated[str, typer.Option(help="observe / organize / full")] = "observe",
+    mode: Annotated[str, typer.Option(help="權限的預設組合：observe / organize / full")] = "observe",
+    rename: Annotated[bool | None, typer.Option("--rename/--no-rename", help="覆寫：可否 mkdir、move、rename")] = None,
+    remove: Annotated[str | None, typer.Option(help="覆寫：none / safe（移入隔離區）/ permanent（真正刪除）")] = None,
     display: Annotated[str, typer.Option(help="clear / masked")] = "clear",
     can_trigger_scan: Annotated[bool, typer.Option("--can-trigger-scan", help="允許觸發掃描")] = False,
 ) -> None:
@@ -333,18 +335,45 @@ def apikey_create(
     target_list = [t.strip() for t in targets.split(",")] if targets else None
     with _sessions(ctx.obj)() as s:
         try:
-            _, plaintext = create_key(s, name, target_list, mode, display, can_trigger_scan)
+            row, plaintext = create_key(s, name, target_list, mode, display, can_trigger_scan, rename, remove)
         except ServiceError as exc:
             typer.echo(str(exc), err=True)
             raise typer.Exit(1) from exc
-        rows = s.scalars(select(ScanTarget).where(ScanTarget.enabled.is_(True))).all()
-        for t in rows:
-            if target_list and t.name not in target_list:
-                continue
-            if OP_ORDER[mode] > OP_ORDER[t.max_mode] or DISPLAY_ORDER[display] < DISPLAY_ORDER[t.min_display]:
-                typer.echo(f"注意：target {t.name} 的上限為 {t.max_mode} / {t.min_display}，這把 key 在該處會被降級",
-                           err=True)
+        _warn_downgrade(s, row)
     typer.echo(plaintext)
+
+
+def _warn_downgrade(s, row: ApiKey) -> None:  # noqa: ANN001
+    """target 上限較嚴格時，key 在該處的權限或顯示會被降級：提醒使用者。"""
+    perms = key_perms(row)
+    for t in s.scalars(select(ScanTarget).where(ScanTarget.enabled.is_(True))).all():
+        if row.allowed_targets and t.name not in row.allowed_targets:
+            continue
+        limit = target_config(t).max_perms
+        if perms.cap(limit) != perms or DISPLAY_ORDER[row.display_mode] < DISPLAY_ORDER[t.min_display]:
+            typer.echo(f"注意：target {t.name} 的上限為 {limit.describe()} / display≥{t.min_display}，"
+                       "這把 key 在該處會被降級", err=True)
+
+
+@apikey_app.command("edit")
+@_audit("apikey.edit")
+def apikey_edit(
+    ctx: typer.Context,
+    name: Annotated[str, typer.Argument(help="key 名稱")],
+    mode: Annotated[str | None, typer.Option(help="改成預設組合：observe / organize / full")] = None,
+    rename: Annotated[bool | None, typer.Option("--rename/--no-rename", help="可否 mkdir、move、rename")] = None,
+    remove: Annotated[str | None, typer.Option(help="none / safe / permanent")] = None,
+    display: Annotated[str | None, typer.Option(help="clear / masked")] = None,
+) -> None:
+    """修改 API key 的權限（key 明文不變）。未指定的項目維持原值。"""
+    with _sessions(ctx.obj)() as s:
+        try:
+            row = edit_key(s, name, mode, rename, remove, display)
+        except ServiceError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from exc
+        typer.echo(f"{row.name}：{key_perms(row).describe()} display={row.display_mode}")
+        _warn_downgrade(s, row)
 
 
 @apikey_app.command("list")
@@ -355,7 +384,7 @@ def apikey_list(ctx: typer.Context) -> None:
             state = "已撤銷" if k.revoked_at else "有效"
             targets = ",".join(k.allowed_targets) if k.allowed_targets else "全部"
             scan = "｜可觸發掃描" if k.can_trigger_scan else ""
-            typer.echo(f"{k.name}\t{k.key_prefix}…\t{state}\ttargets={targets}\t{k.op_mode}/{k.display_mode}{scan}")
+            typer.echo(f"{k.name}\t{k.key_prefix}…\t{state}\ttargets={targets}\t{key_perms(k).describe()}/{k.display_mode}{scan}")
 
 
 @apikey_app.command("revoke")

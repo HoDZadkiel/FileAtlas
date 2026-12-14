@@ -221,7 +221,9 @@ class ApiKey(Base):
     key_prefix: Mapped[str] = mapped_column(String(16), index=True)
     key_hash: Mapped[str] = mapped_column(String(64))
     allowed_targets: Mapped[list | None] = mapped_column(JSON)  # NULL = 全部 target
-    op_mode: Mapped[str] = mapped_column(String(10))
+    op_mode: Mapped[str] = mapped_column(String(10))  # 權限的預設組合名稱，不是預設組合時為 custom（只供顯示）
+    can_rename: Mapped[bool] = mapped_column(Boolean)  # D38：mkdir、move、rename
+    remove_level: Mapped[str] = mapped_column(String(10))  # D38：none / safe / permanent
     display_mode: Mapped[str] = mapped_column(String(10))
     can_trigger_scan: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -288,7 +290,9 @@ class Plan(Base):
     target_id: Mapped[int] = mapped_column(ForeignKey("scan_targets.id"))
     api_key_id: Mapped[int | None] = mapped_column(BigInteger, index=True)
     caller: Mapped[str | None] = mapped_column(String(100))
-    mode_at_submit: Mapped[str] = mapped_column(String(10))
+    mode_at_submit: Mapped[str] = mapped_column(String(10))  # 權限的預設組合名稱或 custom（只供顯示）
+    rename_at_submit: Mapped[bool] = mapped_column(Boolean)  # 提交時的生效權限（D38）；執行時再與 target 上限比較
+    remove_at_submit: Mapped[str] = mapped_column(String(10))
     display_at_submit: Mapped[str] = mapped_column(String(10))
     title: Mapped[str] = mapped_column(String(200))
     rationale: Mapped[str | None] = mapped_column(Text)
