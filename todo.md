@@ -35,7 +35,7 @@
 
 - [ ] 交接文件中的使用者分類與使用頻率是推測，待確認（來源：DEVLOG 2026-10-24）
 - [ ] 容量 treemap 屬新功能，決定列入哪個里程碑（來源：DEVLOG 2026-10-24）
-- [ ] M15 設計確認：里程碑順序（M12 前或 M14 後）、「改名」權限是否含 move／mkdir、本機設定 App 技術選型（來源：architecture.md §13.4）
+- [x] M15 設計確認：里程碑順序（M12 前或 M14 後）、「改名」權限是否含 move／mkdir、本機設定 App 技術選型（來源：architecture.md §13.4）→ 先 M15a 再 M15b；rename 含 move／mkdir；App 用 pywebview＋Vue（2026-12-15）
 
 ## 里程碑規劃
 

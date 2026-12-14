@@ -57,12 +57,12 @@
 | D35 | 網路檔案系統 | 每次 run 偵測並記錄 target 的檔案系統類型（Linux 讀 mountinfo、macOS 用 statfs、Windows 判斷網路磁碟）。是網路檔案系統（cifs／smb）時：錯誤分類新增 `network`，網路錯誤連續超過門檻就中止 run 且不做刪除；單一目錄列舉逾時視為網路錯誤；`needs_recheck` 的時間窗口加上可設定的 `clock_skew_seconds`；擷取可設定讀取節流（MiB/s）；Windows 上不逐檔 lstat 取 inode（`inode_stable: false` 時）。**DB（SQLite）放在網路檔案系統上就拒絕啟動**。SMB 帳密不由 FileAtlas 管理，由使用者在作業系統掛載時提供 |
 | D36 | 背景常駐與打包 | 新增 `fileatlas service install／uninstall／status`，讓原生執行的 `serve` 常駐：Windows 用工作排程器（登入時啟動，不需系統管理員）、macOS 用 launchd LaunchAgent、原生 Linux 用 systemd `--user`。Windows 與 macOS 用 PyInstaller **onedir** 打包（不用 onefile：啟動慢且容易被防毒誤判），Windows 為 zip 免安裝、macOS 為執行檔或 `.app`。**不做程式碼簽章與 Apple 公證**：文件說明如何手動放行（Windows SmartScreen「仍要執行」、macOS「系統設定 → 隱私權與安全性 → 強制打開」或移除 quarantine 屬性）。macOS 的「完整磁碟取用權限」等 TCC 授權綁定在程式身分上，未簽章或以 uv 安裝時，升級後可能需要重新授權 |
 | D37 | 執行模式：常駐／臨時（M15，規劃中） | `serve --run-mode resident`／`ephemeral`（設定 `run_mode`）。**常駐**＝現行行為，配合 D36 常駐。**臨時**：由本機設定 App（D43）或指令開啟，`ephemeral_idle_minutes`（預設 5）內沒有任何通過 API key 驗證的 REST／MCP 呼叫就自行結束；有掃描或 Executor 正在執行時不結束，等它完成再重新計時。臨時模式不跑 `cron` 排程（只處理 agent 觸發的掃描與已核准的 Plan）。stdio MCP 由 agent 啟動、隨 agent 結束，本來就是臨時的，同樣套用閒置逾時 |
-| D38 | 權限細分（M15，規劃中） | API key 的操作模式（D16）拆成可分別開關的權限：`rename`（mkdir、move、rename）、`remove`：`none`／`safe`（移入 `.fileatlasdelete`，D41）／`permanent`（真正刪除，D42）、顯示 `clear`／`masked`（D17 不變）。`observe`／`organize`／`full` 保留為預設組合（observe＝全關、organize＝rename、full＝rename＋remove safe）；既有 key 依原模式換算，行為不變。每項權限都不能超過 target 上限（`max_rename`、`max_remove`），observe 仍代表「只能提出建議」 |
+| D38 | 權限細分（M15，規劃中） | API key 的操作模式（D16）拆成可分別開關的權限：`rename`（mkdir、move、rename 一起開關，使用者 2026-12-15 確認）、`remove`：`none`／`safe`（移入 `.fileatlasdelete`，D41）／`permanent`（真正刪除，D42）、顯示 `clear`／`masked`（D17 不變）。`observe`／`organize`／`full` 保留為預設組合（observe＝全關、organize＝rename、full＝rename＋remove safe）；既有 key 依原模式換算，行為不變。每項權限都不能超過 target 上限（`max_rename`、`max_remove`），observe 仍代表「只能提出建議」 |
 | D39 | 目錄白名單（M15，規劃中） | API key 可設定 `scope`：target 內允許的相對目錄清單（勾選的目錄含其底下全部）。白名單外的項目對該 key **完全不存在**：tree、搜尋、檔案資訊、重複檔、變更歷史、統計都只計算白名單內，查詢白名單外的 id 或路徑一律回 not_found（不回 forbidden，避免洩漏存在）；Plan 的來源或目的地在白名單外整份拒絕。重複檔只列白名單內的副本，數量也只算白名單內。未設定 `scope`＝整個 target（現行行為） |
 | D40 | Agent 行為紀錄（M15，規劃中） | 沿用 `audit_log`（SQLite 預設；用 PostgreSQL 時在 PG）。補齊：驗證失敗也記（無 key／錯 key，記來源介面，不記 key 明文）、Plan 的提出與 Executor 每一步連到提出的 key、臨時模式的啟動與閒置結束。`params` 依 key 的顯示模式記錄（masked key 的紀錄不含真實路徑）。新增 `fileatlas audit list`（依時間、key、tool、狀態篩選）與保留天數 `audit_days`（預設 365，0＝永久）；本機設定 App 提供檢視 |
 | D41 | 安全移除目錄 `.fileatlasdelete`（M15，規劃中；取代 D19 的目錄名） | 安全移除改為移到 `<root>/.fileatlasdelete/<plan_id>/<原相對路徑>`，目錄結構與原位置相同；有 `exec_root` 時建在 `exec_root` 下。保留天數、還原、purge 規則不變（D19、D28）。既有 `.fileatlas-quarantine` 的項目照舊記錄路徑、照舊可還原與 purge，不搬移；兩個目錄名都永遠排除在掃描之外 |
 | D42 | 永久移除（M15，規劃中；放寬 D19「刪除只有 purge」） | 使用者 2026-12-12 決定：允許 agent 提出真正刪除。條件全部成立才可執行：key 有 `remove: permanent`、target 設 `allow_permanent_remove: true`（預設 false）、**每份 Plan 一律人工 CLI 核准**（不受 `auto_approve_organize` 影響），核准時顯示「無法復原」並要求輸入 `DELETE <數量>`。Executor 刪除前依 D28 重算 hash，不符就停止；資料夾只能在底下沒有未列入 Plan 的檔案時刪除；敏感檔（D14）仍不可操作；`max_remove_per_plan` 照算；每一步寫入操作紀錄，undo 對這類步驟回報「不可還原」。observe 模式匯出的腳本仍只產生安全移除 |
-| D43 | 本機設定 App（M15b，規劃中） | 只在本機使用的設定介面，隨 M13／M14 的免安裝版提供（系統匣圖示＋設定視窗）：切換常駐／臨時與開關服務（D37）、建立與編輯 API key 的權限（D38）、以目錄樹勾選白名單（D39）、檢視 agent 紀錄（D40）。只綁 127.0.0.1、以啟動時產生的一次性 token 驗證，網頁 `/ui` 仍唯讀（D30），REST／MCP 不能呼叫它。**Plan 核准仍只在 CLI**。技術選型待定（候選：pywebview 包現有 Vue 前端＋本機管理端點） |
+| D43 | 本機設定 App（M15b，規劃中） | 只在本機使用的設定介面，隨 M13／M14 的免安裝版提供（系統匣圖示＋設定視窗）：切換常駐／臨時與開關服務（D37）、建立與編輯 API key 的權限（D38）、以目錄樹勾選白名單（D39）、檢視 agent 紀錄（D40）。只綁 127.0.0.1、以啟動時產生的一次性 token 驗證，網頁 `/ui` 仍唯讀（D30），REST／MCP 不能呼叫它。**Plan 核准仍只在 CLI**。技術選型（使用者 2026-12-15 決定）：pywebview 包現有 Vue 前端（Windows WebView2、macOS WKWebView）＋本機管理端點，系統匣用 pystray |
 
 ## 3. 分層與部件職責
 
@@ -386,7 +386,7 @@ FileAtlas/
 | M12 | 共享儲存的穩健性與 Executor 安全（D35）：網路檔案系統偵測與穩健性、Samba 整合測試、`min_idle_minutes`、兩個掛載的一致性檢查、隔離區可見性、斷線中止後的復原——已實作，待使用者檢查與實機驗收（§12.4） |
 | M13 | Windows 免安裝 exe（D36）：PyInstaller onedir、攜帶模式、工作排程器常駐（另含 Linux systemd --user）、CI 建置與冒煙測試——已實作，待使用者檢查（§12.5） |
 | M14 | macOS 原生（D32、D36）：launchd 常駐、TCC 權限指南、PyInstaller onedir（Apple Silicon，tar.gz）——**已實作，待使用者檢查**；D7 與 TCC 尚未實機驗證（§12.6） |
-| M15 | Agent 權限與本機設定（D37～D43）——**規劃中，待使用者確認**。M15a：權限細分、目錄白名單、`.fileatlasdelete`、永久移除、agent 紀錄補齊與 `audit list`、臨時模式（CLI）。M15b：本機設定 App（依賴 M13／M14 打包） |
+| M15 | Agent 權限與本機設定（D37～D43）——**規劃中，設計已確認（2026-12-15），先 M15a 再 M15b**。M15a：權限細分、目錄白名單、`.fileatlasdelete`、永久移除、agent 紀錄補齊與 `audit list`、臨時模式（CLI）。M15b：本機設定 App（依賴 M13／M14 打包） |
 | Roadmap | 內嵌 PG 啟動器（pixeltable-pgserver）、事件驅動掃描（watchdog）、程式碼簽章與 Apple 公證 |
 
 每完成一個里程碑都要停下來讓使用者檢查（M6 的三個子階段各自算一個里程碑）。M7、M8 已實作；M9 已實作（§11）；M10 已實作，M11 已取消，M12、M13、M14 已實作（待檢查，§12）；M15 規劃中（§13）；M6b、M6c 暫緩。
@@ -673,7 +673,7 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 
 資料來源：Microsoft Learn〈Code signing options for Windows app developers〉（2026-08 更新）、各 CA 公開價格（2026）。
 
-## 13. M15：Agent 權限與本機設定（規劃中，待使用者確認）
+## 13. M15：Agent 權限與本機設定（規劃中，設計已確認）
 
 需求來源：使用者 2026-12-12 提出（執行模式、權限、目錄白名單、agent 紀錄、`.fileatlasdelete`）。設計決策見 D37～D43；核心原則（agent 只碰索引、變更只能提 Plan、核准只在 CLI、每次查詢都經驗證與 audit）不變，**唯一放寬的是 D42：允許經人工核准的永久移除**。
 
@@ -702,8 +702,8 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 - 畫面：服務狀態與模式切換、API key 清單與權限編輯、目錄樹勾選白名單（讀索引，不直接走訪檔案系統）、agent 紀錄（篩選與匯出 CSV）。
 - 安全：只綁 127.0.0.1、一次性 token、CSP 與前端規範同 `docs/ui-guidelines.md`；不提供 Plan 核准、purge、檔案內容。
 
-### 13.4 待使用者確認
+### 13.4 已確認（使用者 2026-12-15）
 
-- 里程碑順序：M15a 放在 M12 之前或 M14 之後。
-- 「重新命名」權限是否同時涵蓋 move 與 mkdir（目前設計：是）。
-- 本機設定 App 的技術選型。
+- 里程碑順序：M12～M14 完成後，先做 M15a，再做 M15b；兩者各自是一個里程碑，完成後各停一次給使用者檢查。
+- 「重新命名」權限同時涵蓋 rename、move、mkdir（D38，維持原設計）。
+- 本機設定 App 的技術選型：pywebview＋現有 Vue 前端（D43）。

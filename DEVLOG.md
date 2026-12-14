@@ -614,3 +614,13 @@
 ### 待辦事項（TODO）
 - 使用者檢查 M14；M13 合併後把 M14 的 PR 目標改為 main
 - M14 實機驗收（需要 Mac）：Gatekeeper 放行、TCC、iCloud `SF_DATALESS`（D7）、登入後自動啟動
+
+## 2026-12-15
+
+### 修改內容（Changes）— M15 設計確認（分支 `claude/m15-design`，疊在 M14 上）
+- 使用者決定：先 M15a 再 M15b（各自一個里程碑）；D38 `rename` 權限涵蓋 rename／move／mkdir；D43 本機設定 App 用 pywebview＋現有 Vue（系統匣 pystray）
+- `docs/architecture.md`：D38、D43、§8 M15 列、§13 標題與 §13.4 改為「已確認」；`architecture.html` M15 列同步；drawio 沒有 M15 內容，不用改
+- `todo.md`／`todo.html`：M15 設計確認打勾
+
+### 待辦事項（TODO）
+- 使用者說開始後進行 M15a
