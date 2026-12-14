@@ -311,7 +311,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>M12</td><td>共享儲存的穩健性與 Executor 安全：網路檔案系統穩健性、Samba 整合測試、min_idle_minutes、兩個掛載一致性檢查、隔離區可見性、斷線復原——已實作，待使用者檢查與實機驗收（掛載指南見 docs/nas-mount.md）</td></tr>
 <tr><td>M13</td><td>Windows 免安裝 exe：PyInstaller onedir、攜帶模式、工作排程器常駐（另含 Linux systemd --user）、CI 冒煙測試——已實作，待檢查</td></tr>
 <tr><td>M14</td><td>macOS 原生：launchd 常駐、TCC 權限指南、Apple Silicon 打包（tar.gz）——已實作，待檢查；D7 與 TCC 尚未實機驗證</td></tr>
-<tr><td>M15</td><td>Agent 權限與本機設定：常駐／臨時模式、權限細分（改名、安全移除、永久移除、真實檔名）、目錄白名單、agent 紀錄補齊、<code>.fileatlasdelete</code>；本機設定 App——規劃中，設計已確認（先 M15a 再 M15b；App 用 pywebview＋現有 Vue）</td></tr>
+<tr><td>M15</td><td>Agent 權限與本機設定：常駐／臨時模式、權限細分（改名、安全移除、永久移除、真實檔名）、目錄白名單、agent 紀錄補齊、<code>.fileatlasdelete</code>；本機設定 App——M15a 已實作（待檢查）；M15b（本機設定 App，pywebview＋現有 Vue）規劃中</td></tr>
 <tr><td>Roadmap</td><td>內嵌 PG 啟動器、事件驅動掃描、程式碼簽章與公證</td></tr>
 </table></div>
 
@@ -321,7 +321,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 
 <p>M10～M14 重點：同一套程式碼依用途有不同的預設部署方式（NAS：使用者自行掛載到個人電腦；Linux：Docker＋bind mount；macOS：原生；Windows：免安裝 exe），差別只在打包與預設設定，讀寫分離、Plan、CLI 核准、audit 等原則不變。發行：Windows zip 與 macOS 執行檔放 GitHub Releases；不發行 Docker 映像，只提供 Dockerfile 讓使用者自行建置。細節見 <code>architecture.md</code> §12。</p>
 
-<p>M15 重點（規劃中，D37～D43）：臨時模式 5 分鐘內沒有 agent 呼叫就自行結束；API key 權限拆成「改名」「移除：不可／安全／永久」「顯示：真實／假名」；可勾選 target 內的目錄白名單，白名單外對該 key 完全不存在；安全移除改到 <code>&lt;root&gt;/.fileatlasdelete/&lt;plan_id&gt;/&lt;原路徑&gt;</code>；永久移除需 target 開啟且每份 Plan 都在 CLI 人工核准、輸入 <code>DELETE &lt;數量&gt;</code>。設定集中在只綁本機的設定 App，網頁 <code>/ui</code> 仍唯讀、核准仍只在 CLI。細節見 <code>architecture.md</code> §13。</p>
+<p>M15 重點（D37～D42 已於 M15a 實作，D43 規劃中）：臨時模式 5 分鐘內沒有 agent 呼叫就自行結束；API key 權限拆成「改名」「移除：不可／安全／永久」「顯示：真實／假名」；可勾選 target 內的目錄白名單，白名單外對該 key 完全不存在；安全移除改到 <code>&lt;root&gt;/.fileatlasdelete/&lt;plan_id&gt;/&lt;原路徑&gt;</code>；永久移除需 target 開啟且每份 Plan 都在 CLI 人工核准、輸入 <code>DELETE &lt;數量&gt;</code>。設定集中在只綁本機的設定 App，網頁 <code>/ui</code> 仍唯讀、核准仍只在 CLI。細節見 <code>architecture.md</code> §13。</p>
 
 <div class="callout"><strong>Windows 程式碼簽章（評估，2026-10）：</strong>Azure Artifact Signing 約 US$9.99／月，但個人只限美國、加拿大；OV 憑證約 US$130～400／年，另需硬體金鑰或雲端 HSM；EV 自 2024 起不再能略過 SmartScreen；SignPath Foundation 只給公開的開源專案。任何簽章方式的 SmartScreen 信譽都要靠下載量累積，個人自用效果有限，因此維持不簽章，首次執行用「仍要執行」或 <code>Unblock-File</code>。細節見 <code>architecture.md</code> §12.8。</div>
 

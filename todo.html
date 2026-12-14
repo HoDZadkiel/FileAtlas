@@ -16,9 +16,9 @@ ul{list-style:none;margin:0;padding:0}li{display:flex;gap:10px;padding:6px 0;bor
 a{color:var(--accent)}details{color:var(--muted);font-size:13px;margin:0 0 20px}
 </style></head><body><main>
 <h1>FileAtlas 待辦清單</h1>
-<p class="meta">更新日期：2026-12-13</p>
-<p class="meta">完成 10 / 34（29%）</p>
-<div class="bar" role="progressbar" aria-valuenow="29" aria-valuemin="0" aria-valuemax="100"><span style="width:29%"></span></div>
+<p class="meta">更新日期：2026-12-15</p>
+<p class="meta">完成 11 / 36（31%）</p>
+<div class="bar" role="progressbar" aria-valuenow="31" aria-valuemin="0" aria-valuemax="100"><span style="width:31%"></span></div>
 <details><summary>給 agent 的格式說明</summary>
 <p>給 agent 讀的正式版本；人看的 <code>todo.html</code> 由 <code>uv run python src/scripts/todo_to_html.py</code> 產生，不要手改 HTML。</p>
 <p>格式：<code>## 分類</code>、<code>- [ ]</code> 未完成、<code>- [x]</code> 已完成；行尾 <code>（來源：…）</code> 標出處。完成的項目勾選後保留一個里程碑，之後再刪除。</p>
@@ -50,7 +50,7 @@ a{color:var(--accent)}details{color:var(--muted);font-size:13px;margin:0 0 20px}
 <li><span class="box" aria-hidden="true">☐</span><span><span class="t">容量 treemap 屬新功能，決定列入哪個里程碑</span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
 <li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">M15 設計確認：里程碑順序（M12 前或 M14 後）、「改名」權限是否含 move／mkdir、本機設定 App 技術選型（來源：architecture.md §13.4）→ 先 M15a 再 M15b；rename 含 move／mkdir；App 用 pywebview＋Vue（2026-12-15）</span></span></li>
 </ul></section>
-<section><h2><span>里程碑規劃</span><small>4 / 15</small></h2><ul>
+<section><h2><span>里程碑規劃</span><small>5 / 17</small></h2><ul>
 <li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">M12：共享儲存的穩健性與 Executor 安全：網路檔案系統偵測與穩健性、Samba 整合測試、掛載指南、<code>min_idle_minutes</code>、兩個掛載的一致性檢查、隔離區可見性、斷線中止後的復原</span><span class="src">來源：architecture.md §8</span></span></li>
 <li><span class="box" aria-hidden="true">☐</span><span><span class="t">使用者檢查 M12 並合併分支 <code>claude/m12-shared-storage</code></span><span class="src">來源：DEVLOG 2026-12-13</span></span></li>
 <li><span class="box" aria-hidden="true">☐</span><span><span class="t">M12 實機驗收：依 <code>docs/nas-mount.md</code> §7 在 Windows、Linux 各跑一次（macOS 併入 M14）</span><span class="src">來源：architecture.md §12.4</span></span></li>
@@ -62,7 +62,9 @@ a{color:var(--accent)}details{color:var(--muted);font-size:13px;margin:0 0 20px}
 <li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">M14：macOS 原生：launchd 常駐、TCC 權限指南、Apple Silicon onedir 打包（tar.gz）、CI 建置與 launchd 冒煙測試、Release 同時發行兩個平台</span><span class="src">來源：architecture.md §8</span></span></li>
 <li><span class="box" aria-hidden="true">☐</span><span><span class="t">使用者檢查 M14；M13 合併後把 <code>claude/m14-macos</code> 的 PR 目標改為 main 再合併</span><span class="src">來源：DEVLOG 2026-12-14</span></span></li>
 <li><span class="box" aria-hidden="true">☐</span><span><span class="t">M14 實機驗收（需要 Mac）：<code>xattr</code> 放行後能執行、TCC 未授權時「文件」記成 permission 錯誤、授權後掃得到、iCloud 只在雲端的檔案不觸發下載（D7）、登出再登入後 LaunchAgent 自動啟動、升級後重新授權；M12 掛載指南 §7 的 macOS 部分</span><span class="src">來源：docs/usage.md「macOS 版」</span></span></li>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">M15a：權限細分、目錄白名單、<code>.fileatlasdelete</code>、永久移除（人工核准）、agent 紀錄補齊與 <code>audit list</code>、臨時模式</span><span class="src">來源：architecture.md §13</span></span></li>
+<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">M15a：權限細分、目錄白名單、<code>.fileatlasdelete</code>、永久移除（人工核准）、agent 紀錄補齊與 <code>audit list</code>、臨時模式</span><span class="src">來源：architecture.md §13</span></span></li>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t">使用者檢查 M15a；M14 合併後把 <code>claude/m15a-permissions</code>（疊在 <code>claude/m15-design</code> 上）的 PR 目標改為 main 再合併</span><span class="src">來源：DEVLOG 2026-12-15</span></span></li>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t">M15a 手動驗收：以真實 agent（Claude Desktop／Code）用白名單 key 查詢、提出永久移除並在 CLI 核准、<code>serve --run-mode ephemeral</code> 閒置結束</span><span class="src">來源：docs/usage.md</span></span></li>
 <li><span class="box" aria-hidden="true">☐</span><span><span class="t">M15b：本機設定 App（模式切換、key 權限、白名單勾選、紀錄檢視；依賴 M13／M14）</span><span class="src">來源：architecture.md §13</span></span></li>
 <li><span class="box" aria-hidden="true">☐</span><span><span class="t">M6b：LLM 摘要與標籤（暫緩）</span><span class="src">來源：architecture.md §8</span></span></li>
 <li><span class="box" aria-hidden="true">☐</span><span><span class="t">M6c：Embedding 語意搜尋（暫緩）</span><span class="src">來源：architecture.md §8</span></span></li>

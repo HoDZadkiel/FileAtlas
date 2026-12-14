@@ -624,3 +624,23 @@
 
 ### 待辦事項（TODO）
 - 使用者說開始後進行 M15a
+
+### 修改內容（Changes）— M15a Agent 權限（分支 `claude/m15a-permissions`，疊在 `claude/m15-design` 上）
+- (A) D38 權限細分：`fileatlas/perms.py`（`Perms(rename, remove)`、預設組合、`cap`）；`api_keys.can_rename／remove_level`、`plans.rename_at_submit／remove_at_submit`（migration 0014，依原 op_mode 換算）；target `max_rename`／`max_remove`／`allow_permanent_remove`；`apikey create --rename --remove`、新增 `apikey edit`
+- (B) D39 目錄白名單：`services/scope.py`；`api_keys.scope`（0015）；`AtlasService` 的解析、樹、搜尋、重複檔、變更、統計、掃描狀態都只看白名單內，白名單外回 not_found；Plan 來源或目的地在白名單外拒絕；`--scope`／`--clear-scope`
+- (C) D41：安全移除目錄預設 `.fileatlasdelete`；舊 `.fileatlas-quarantine` 永遠排除掃描、照舊可還原與 purge
+- (D) D42 永久移除：remove 加 `permanent`（`plan_ops.permanent`，0016）；需 key `permanent`＋target 開啟；`plan_admin.approve` 要求 `DELETE <數量>`、CLI 一律詢問（含 `--yes`）；Executor 重驗權限、比對 hash、資料夾逐檔比對索引，移入 `.fileatlasdelete` 後立即刪除；undo 回報不可還原；中斷復原不自動刪除
+- (E) D40：`store/audit.py`；Executor 每一步寫 audit（連到提出的 key，masked 不記路徑）；`fileatlas audit list`；`audit_days`（預設 365）由 worker 每天清除
+- (F) D37：`fileatlas/idle.py`；`serve --run-mode ephemeral`／`run_mode`、`ephemeral_idle_minutes`；有待處理的掃描或 Plan 時不結束；臨時模式不跑 cron；stdio MCP 一律閒置結束；啟動與結束寫 audit
+- (G) 文件：CLAUDE.md 禁止事項（刪除路徑改為兩條）、`docs/usage.md`（權限、白名單、audit、永久移除、隔離區目錄、臨時模式）、README、`architecture.md`（D37～D42 已實作、§13 實作紀錄）／`.html`、todo；drawio 沒有 M15 內容，不用改
+
+### 問題與解法（Problems & Solutions）
+- `config` 不能 import `services.auth`（循環）→ `Perms` 放在獨立的 `fileatlas/perms.py`
+- 永久刪除中斷：移入後、刪除前被終止 → 先移入 `.fileatlasdelete` 再刪，recover 看到項目留在那裡就記成已移入、提示人工 purge，不自動刪除
+- stdio MCP 的 stdin 讀取卡在背景執行緒，無法從監看執行緒中斷 → 寫 audit、flush 日誌後 `os._exit(0)`（每次呼叫都已 commit，沒有要收尾的狀態）
+- 驗證：本機 469 passed；以「拿掉檢查」的變異測試確認白名單、資料夾逐檔比對、確認字串、masked audit、忙碌判斷的測試會失敗；實際啟動 `serve --run-mode ephemeral` 與 stdio MCP，都在閒置後以結束代碼 0 結束
+
+### 待辦事項（TODO）
+- 使用者檢查 M15a；前面的分支合併後把 PR 目標改為 main
+- M15a 手動驗收：真實 agent 用白名單 key、CLI 核准永久移除、臨時模式閒置結束
+- 之後進行 M15b（本機設定 App）

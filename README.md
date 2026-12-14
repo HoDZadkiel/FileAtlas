@@ -11,8 +11,9 @@
 - **agent 不碰檔案系統**：掃描器唯讀走訪目錄，agent 只能查詢索引，安全、省資源、可追溯
 - **增量掃描與變更歷史**：依排程偵測新增、修改、搬移與刪除，搬移的檔案不重讀；可隨時查詢「這段時間變了什麼」
 - **特徵擷取與搜尋**：mime、hash、重複檔、規則標籤，以及 txt／md／PDF／Office 內文的全文搜尋（內文只留在索引，不會回傳）
-- **變更只能提 Plan**：agent 提出計畫，由你匯出腳本自行執行，或經 CLI 核准後由 Executor 執行；每步可 undo，`remove` 只移入隔離區
+- **變更只能提 Plan**：agent 提出計畫，由你匯出腳本自行執行，或經 CLI 核准後由 Executor 執行；每步可 undo，`remove` 只移入 `.fileatlasdelete`；永久刪除預設關閉，開啟後每份 Plan 都要在 CLI 輸入確認字串
 - **REST、MCP 與唯讀網頁**：同一套 service layer，每次查詢都經 API key 驗證並寫入 audit log；masked 模式下不外洩真實檔名與路徑
+- **細分權限**：API key 可分別開關改名與移除（不可／安全／永久），並限定 target 內的目錄白名單；`fileatlas audit list` 查 agent 的每次呼叫與 Executor 的每一步
 - **跨平台**：Windows、Linux 可原生執行，不依賴 Docker；Linux 另有 Docker compose；NAS 共享由使用者自行掛載到電腦後掃描
 
 ```mermaid
@@ -77,7 +78,7 @@ FileAtlas/
 
 ## Roadmap
 
-目前階段：M12、M13、M14 已實作，等待檢查與實機驗收（M11 已取消）。
+目前階段：M12、M13、M14、M15a 已實作，等待檢查與實機驗收（M11 已取消）。
 
 - [x] M1–M5：骨架、Extractor、REST／MCP、Plan、Executor 與隔離區、serve／metrics／部署檔
 - [x] M6a：標籤與全文搜尋
@@ -88,7 +89,8 @@ FileAtlas/
 - [x] M12：共享儲存的穩健性與 Executor 安全
 - [x] M13：Windows 免安裝 exe（PyInstaller、攜帶模式、`fileatlas service` 背景常駐）
 - [x] M14：macOS 原生（launchd 常駐、Apple Silicon 打包、TCC 指南）
-- [ ] M15：Agent 權限與本機設定（常駐／臨時模式、權限細分、目錄白名單、agent 紀錄、本機設定 App）
+- [x] M15a：Agent 權限（常駐／臨時模式、權限細分、目錄白名單、`.fileatlasdelete`、永久移除、agent 紀錄）
+- [ ] M15b：本機設定 App（pywebview＋現有 Vue）
 - [ ] M6b／M6c：LLM 摘要與標籤、embedding 語意搜尋（暫緩）
 
 各里程碑細節見 [docs/architecture.md](docs/architecture.md)。
