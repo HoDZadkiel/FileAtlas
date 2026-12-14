@@ -12,6 +12,13 @@ batch_dirs: 50            # 每處理幾個目錄 commit 一次
 mtime_granularity_s: 2.0  # 檔案時間精度；掃描當下才剛改過的檔案，下一輪強制重新檢查
 extract_workers: 4        # 特徵擷取執行緒數；NAS 建議調低以免壓垮來源（nas profile 預設 2）
 
+# 執行模式（D37）：resident＝常駐；ephemeral＝臨時，閒置 ephemeral_idle_minutes 分鐘
+# （沒有 agent 呼叫、也沒有待處理的掃描或 Plan）就結束，且不跑 cron。serve --run-mode 可覆寫。
+# stdio MCP 一律套用閒置結束。
+run_mode: resident
+ephemeral_idle_minutes: 5
+audit_days: 365           # agent 行為紀錄（audit_log）保留天數；0 = 永久保留（D40）
+
 # serve / api / mcp 的日誌（寫到 stderr）。json = 一行一筆 JSON（UTF-8），給 Loki、ELK、docker logs 等收集用
 # 也可用環境變數：FILEATLAS_LOG__FORMAT=json、FILEATLAS_LOG__LEVEL=DEBUG
 log:

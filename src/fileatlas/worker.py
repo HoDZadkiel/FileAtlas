@@ -194,8 +194,9 @@ class Worker:
             self._lease_lost = True
             log.error("worker 租約已被其他 worker 接手（本行程可能停頓超過 %s）", lease.LEASE_TTL)
 
-    def start(self, poll_seconds: float = 10) -> BackgroundScheduler:
-        """取得租約並啟動排程；已有其他 worker 在執行時引發 lease.LeaseHeld。"""
+    def start(self, poll_seconds: float = 10, cron: bool = True) -> BackgroundScheduler:
+        """取得租約並啟動排程；已有其他 worker 在執行時引發 lease.LeaseHeld。
+        cron=False（臨時模式，D37）：不排定時掃描，只處理 agent 觸發的掃描與已核准的 Plan。"""
         holder = lease.new_holder_id()
         with self._sf() as s:
             lease.acquire(s, holder)
@@ -203,7 +204,7 @@ class Worker:
         sched = BackgroundScheduler()
         sched.add_job(self._renew_lease, "interval", seconds=lease.RENEW_SECONDS, id="lease",
                       coalesce=True, max_instances=1)
-        for t in self._settings.targets:
+        for t in self._settings.targets if cron else []:
             if t.enabled:
                 sched.add_job(self.enqueue_scan, CronTrigger.from_crontab(t.cron), args=[t.name],
                               id=f"cron:{t.name}", coalesce=True, max_instances=1)

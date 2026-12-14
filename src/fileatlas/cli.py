@@ -927,8 +927,23 @@ def serve_mcp(
     from fileatlas.mcp.server import create_mcp
 
     configure_logging(ctx.obj.settings.log)
-    mcp = create_mcp(_service(ctx.obj))
+    svc = _service(ctx.obj)
+    mcp = create_mcp(svc)
     if transport == "stdio":
+        # stdio 由 agent 啟動、隨 agent 結束；閒置太久（agent 忘了關）也自行結束（D37）
+        import logging
+        import os
+
+        from fileatlas.idle import IdleWatcher
+
+        def _exit() -> None:
+            _write_audit(ctx.obj, "mcp.idle_exit", {"transport": "stdio"}, "ok", None, time.perf_counter())
+            logging.shutdown()
+            os._exit(0)  # stdin 讀取卡在背景執行緒，無法從這裡中斷；沒有需要收尾的狀態（每次呼叫都已 commit）
+
+        watcher = IdleWatcher(svc._sf, ctx.obj.settings.ephemeral_idle_minutes, _exit, watch_work=False)
+        svc.on_activity = watcher.touch
+        watcher.start()
         mcp.run(transport="stdio", show_banner=False)
     elif transport == "http":
         mcp.run(transport="http", host=host, port=port, show_banner=False,
@@ -946,8 +961,11 @@ def serve(
     port: Annotated[int, typer.Option(help="REST（/）、網頁（/ui）、MCP（/mcp）、/healthz、/metrics 共用的埠")] = 8765,
     metrics_port: Annotated[int, typer.Option(help="只啟動 worker 時，/metrics 使用的埠")] = 9108,
     poll_seconds: Annotated[float, typer.Option(help="worker 檢查佇列的間隔")] = 10,
+    run_mode: Annotated[str | None, typer.Option(
+        "--run-mode", help="resident（常駐）/ ephemeral（臨時：閒置 ephemeral_idle_minutes 後結束、不跑 cron）；"
+                           "預設取設定檔 run_mode")] = None,
 ) -> None:
-    """常駐服務：worker（排程 + 掃描 + Executor）與 HTTP（REST + 唯讀網頁 + MCP）。可用 --only 拆分部署。"""
+    """服務：worker（排程 + 掃描 + Executor）與 HTTP（REST + 唯讀網頁 + MCP）。可用 --only 拆分部署。"""
     import logging
     import signal
     import threading
@@ -963,6 +981,11 @@ def serve(
         typer.echo("--only 只能是 worker、api、mcp 的組合", err=True)
         raise typer.Exit(1)
     settings = ctx.obj.settings
+    mode = run_mode or settings.run_mode
+    if mode not in ("resident", "ephemeral"):
+        typer.echo("--run-mode 只能是 resident 或 ephemeral", err=True)
+        raise typer.Exit(1)
+    ephemeral = mode == "ephemeral"
     try:
         sf = build_sessions(settings)
     except DatabaseNotReady as exc:
@@ -984,27 +1007,55 @@ def serve(
 
         worker = Worker(sf, settings)
         try:
-            sched = worker.start(poll_seconds)
+            sched = worker.start(poll_seconds, cron=not ephemeral)
         except LeaseHeld as exc:
             log.error("%s", exc)
             raise typer.Exit(2) from exc
+    watcher = None
+    stop_worker_only = threading.Event()
+    stoppers: list = [stop_worker_only.set]
+    if ephemeral:
+        from fileatlas.idle import IdleWatcher
+
+        def _idle() -> None:
+            _write_audit(ctx.obj, "serve.idle_exit", {"idle_minutes": settings.ephemeral_idle_minutes},
+                         "ok", None, time.perf_counter())
+            for stop in stoppers:
+                stop()
+
+        # 只開 api／mcp 時，掃描與 Plan 由另一個 worker 處理，這個行程只看呼叫
+        watcher = IdleWatcher(sf, settings.ephemeral_idle_minutes, _idle, watch_work="worker" in parts)
+        _write_audit(ctx.obj, "serve.ephemeral_start", {"only": sorted(parts)}, "ok", None, time.perf_counter())
+        log.info("臨時模式：%s 分鐘沒有 agent 呼叫且沒有待處理的掃描或 Plan 時結束；不跑 cron",
+                 f"{settings.ephemeral_idle_minutes:g}")
     try:
         if parts & {"api", "mcp"}:
             import uvicorn
 
             from fileatlas.web import build_web_app
 
-            app = build_web_app(build_service(settings, sf), rest="api" in parts, mcp="mcp" in parts)
-            uvicorn.run(app, host=host, port=port, **uvicorn_kwargs(settings.log))
+            svc = build_service(settings, sf)
+            if watcher is not None:
+                svc.on_activity = watcher.touch
+            app = build_web_app(svc, rest="api" in parts, mcp="mcp" in parts)
+            server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, **uvicorn_kwargs(settings.log)))
+            stoppers.append(lambda: setattr(server, "should_exit", True))
+            if watcher is not None:
+                watcher.start()
+            server.run()
         else:
             from prometheus_client import start_http_server
 
             start_http_server(metrics_port, addr=host, registry=REGISTRY)
             log.info("worker 執行中；metrics：http://%s:%s/metrics（Ctrl+C 結束）", host, metrics_port)
-            threading.Event().wait()
+            if watcher is not None:
+                watcher.start()
+            stop_worker_only.wait()
     except KeyboardInterrupt:
         pass
     finally:
+        if watcher is not None:
+            watcher.stop()
         if sched is not None:
             worker.stop(sched)
 
