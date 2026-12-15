@@ -22,7 +22,7 @@
 |---|------|------|
 | D1 | 執行型態 | `fileatlas serve` 單一行程內含 Scheduler + Surveyor + Executor + REST + MCP(HTTP)；`serve --only worker,api,mcp` 的任意組合可拆分部署（worker 包含 Scheduler、Surveyor、Executor；api 與 mcp 共用同一個埠） |
 | D2 | MCP 傳輸 | 同時支援 stdio（由 client 以子行程啟動、直接連 DB）與 streamable HTTP |
-| D3 | 安裝 | `uv tool install` / `pipx install`；各用途的預設部署方式見 D32（Windows 免安裝 exe、macOS 打包見 D36） |
+| D3 | 安裝 | `uv tool install` / `pipx install`；各用途的預設部署方式見 D32（Windows 安裝程式與免安裝 exe 見 D36、D44，macOS 打包見 D36） |
 | D4 | 設定來源 | 掃描目標、規則、模式上限以 YAML 為真實來源，機密走環境變數；API key 由 CLI 發行，只把 hash 存在 DB 的 `api_keys` 表 |
 | D5 | DB 後端 | 雙後端：SQLite（預設，零安裝）與 PostgreSQL（進階）。核心 schema 只用兩者共通的功能 |
 | D6 | 刪除安全閥 | 單次 run 的刪除比例超過 30%（可依 target 覆寫）時，暫不套用刪除，run 標記為 `suspicious`，需 `fileatlas runs approve <id>` 人工放行。根目錄不存在、無法列舉或為空時，run 直接標為 `failed`，不做任何刪除（§6.1 第 3 步） |
@@ -51,7 +51,7 @@
 | D29 | 操作紀錄與人工稽核（M7） | 人工 CLI 操作（核准、拒絕、匯出、執行、undo、recover、隔離區還原與 purge、runs approve／reject、history prune、apikey create／revoke、user 帳號管理）寫入 `audit_log`（interface=`cli`，caller=作業系統使用者）。新增 `fileatlas oplog`，依時間列出所有已執行的檔案操作；`fileatlas plan undo <id> --op <seq>` 可只還原單一步（與整份 undo 相同的前置檢查，不符合就拒絕） |
 | D30 | 唯讀網頁介面（M8） | `serve` 在 `/ui` 提供靜態網頁（不載入外部 CDN，Windows／Linux 原生可用；M8 不需建置工具，M9 起前端改用 Vue 3，見 D31）。以**帳號密碼**登入：帳號只能用 CLI `fileatlas user` 建立，設定可看的 target 與 clear／masked，不分角色；密碼以 scrypt 雜湊，連續失敗會暫停登入；登入後發 HttpOnly、SameSite=Strict 的 session cookie（資料庫只存 token 的 SHA-256），閒置或超過最長時間就失效。網頁帳號只能登入網頁、不能呼叫 REST／MCP，API key 也不能登入網頁。所有資料都經 AtlasService（interface=`web`），一樣經過 masking 與 audit；service 只允許唯讀 tool。只讀：不提供提出 Plan、核准、還原、purge，也不提供檔案內容、下載或預覽 |
 | D31 | 網頁前端框架（M9） | `/ui` 前端改用 **Vue 3 + Vite + TypeScript**，取代 D30 的「不需建置工具」。原始碼在 `src/web/`（不進 wheel），**建置產物 commit 到 `src/fileatlas/ui/static/`**，所以安裝、執行、wheel 與 Docker 都不需要 Node；Node（LTS）只在修改前端時需要。執行期相依只用 `vue` 與 `vue-router`（hash 模式），不用 UI 元件庫、狀態管理套件或 CSS-in-JS；仍不載入外部資源，CSP 不放寬（不加 `unsafe-inline`／`unsafe-eval`）。禁止 `v-html`，伺服器資料一律以文字插值顯示。D30 的登入、session、唯讀限制與 `/ui/api/*` 都不變，安全邊界仍在後端 |
-| D32 | 部署矩陣（最終版本） | 依用途有不同的預設部署方式，**任何用途都必須仍能不靠 Docker 原生執行**：① **NAS 共享**：由使用者自行把 SMB 共享掛載到個人電腦（Windows 磁碟機代號或 UNC、macOS Finder、Linux `mount`），FileAtlas 依該電腦的部署方式執行（②～④），把掛載點當一般路徑掃描；權限由掛載時使用的 NAS 帳號決定，掛載與帳號都在使用者手上，權限相對可控（2026-12-13 決定，取代原本「在 NAS／Docker 主機以 CIFS volume 直連」的做法，M11 因此取消）；② **Linux 本機**：Docker compose，主機目錄 bind 進容器（要掃 NAS 就由使用者自行在主機掛載）；③ **macOS**：原生執行（不用 Docker，因為 VirtioFS 看不到 `SF_DATALESS` 等 macOS metadata，D7 會失效）；④ **Windows**：免安裝 exe。不採用：NFS（以用戶端 uid／IP 控管，權限不一定與 NAS 帳號一致）、WebDAV／SFTP、容器內自行 `mount.cifs`（需要 `CAP_SYS_ADMIN`，權限放大）、在 NAS 或 Docker 主機以 CIFS volume 直連（帳密存在 Docker volume 設定中，2026-12-13 取消） |
+| D32 | 部署矩陣（最終版本） | 依用途有不同的預設部署方式，**任何用途都必須仍能不靠 Docker 原生執行**：① **NAS 共享**：由使用者自行把 SMB 共享掛載到個人電腦（Windows 磁碟機代號或 UNC、macOS Finder、Linux `mount`），FileAtlas 依該電腦的部署方式執行（②～④），把掛載點當一般路徑掃描；權限由掛載時使用的 NAS 帳號決定，掛載與帳號都在使用者手上，權限相對可控（2026-12-13 決定，取代原本「在 NAS／Docker 主機以 CIFS volume 直連」的做法，M11 因此取消）；② **Linux 本機**：Docker compose，主機目錄 bind 進容器（要掃 NAS 就由使用者自行在主機掛載）；③ **macOS**：原生執行（不用 Docker，因為 VirtioFS 看不到 `SF_DATALESS` 等 macOS metadata，D7 會失效）；④ **Windows**：安裝程式或免安裝 exe（D44）。不採用：NFS（以用戶端 uid／IP 控管，權限不一定與 NAS 帳號一致）、WebDAV／SFTP、容器內自行 `mount.cifs`（需要 `CAP_SYS_ADMIN`，權限放大）、在 NAS 或 Docker 主機以 CIFS volume 直連（帳密存在 Docker volume 設定中，2026-12-13 取消） |
 | D33 | 讀寫分離掛載（`exec_root`） | target 新增選用的 `exec_root`：Surveyor 只用 `root`，Executor 只用 `exec_root`（未設定時等於 `root`）。典型用法是同一份資料的兩個掛載：`root` 為唯讀掛載（NAS 用只有讀取權限的帳號，例如 `fileatlas-ro`），`exec_root` 只有使用 organize／full 時才掛，且為可寫（例如 `fileatlas-rw`）。讓「Surveyor 只能讀」在作業系統／NAS 層級成立。Executor 執行前先確認兩個掛載指向同一份資料（比對根目錄與 Plan 涉及項目的 size、mtime、inode），不一致就拒絕執行。`exec_root` 存在 target 設定（`scan_targets.config`）中，不另設欄位；undo、中斷復原與隔離區的還原／purge 也都經過同一個檢查，檢查失敗時不取得鎖、不改變 Plan 狀態（execute 則標為 failed「未執行」） |
 | D34 | 部署 profile | 設定新增頂層 `profile`：`nas`、`linux-docker`、`macos`、`windows-portable`。未設定時：攜帶模式 → `windows-portable`；macOS → `macos`；其他不套用 profile。profile 只提供預設值，設定明確寫出時以設定為準：`nas`（掃描掛載到本機的 NAS 共享時使用）大小寫一律不分（SMB 存取不分大小寫）、`extract_workers` 預設 2；其餘 profile 目前沒有額外預設值（M12 起 `nas` 加上網路檔案系統的預設）。**大小寫**的生效值依序為：target 設定 > profile > 掃描時唯讀實測（把子項名稱的 ASCII 大小寫反轉後 lstat）> 平台推定；生效值與來源存在 `scan_targets.case_sensitive`／`case_source`，重新同步 YAML 時保留實測值。**內建排除**（`builtin_exclude`，預設開啟，所有 profile 相同）：回收桶、快照目錄、NAS 縮圖與中繼資料、macOS／Windows 暫存檔、Office 鎖定檔（清單見 `config.BUILTIN_EXCLUDE`），再加上 target 的 `exclude`。**攜帶模式**：打包後的執行檔旁有 `portable` 標記檔時，設定檔在執行檔旁、DB 與 `mask_secret` 在 `data/`，否則照 platformdirs |
 | D35 | 網路檔案系統 | 每次 run 偵測並記錄 target 的檔案系統類型（Linux 讀 mountinfo、macOS 用 statfs、Windows 判斷網路磁碟）。是網路檔案系統（cifs／smb）時：錯誤分類新增 `network`，網路錯誤連續超過門檻就中止 run 且不做刪除；單一目錄列舉逾時視為網路錯誤；`needs_recheck` 的時間窗口加上可設定的 `clock_skew_seconds`；擷取可設定讀取節流（MiB/s）；Windows 上不逐檔 lstat 取 inode（`inode_stable: false` 時）。**DB（SQLite）放在網路檔案系統上就拒絕啟動**。SMB 帳密不由 FileAtlas 管理，由使用者在作業系統掛載時提供 |
@@ -63,6 +63,7 @@
 | D41 | 安全移除目錄 `.fileatlasdelete`（M15a 已實作；取代 D19 的目錄名） | 安全移除改為移到 `<root>/.fileatlasdelete/<plan_id>/<原相對路徑>`，目錄結構與原位置相同；有 `exec_root` 時建在 `exec_root` 下。保留天數、還原、purge 規則不變（D19、D28）。既有 `.fileatlas-quarantine` 的項目照舊記錄路徑、照舊可還原與 purge，不搬移；兩個目錄名都永遠排除在掃描之外 |
 | D42 | 永久移除（M15a 已實作；放寬 D19「刪除只有 purge」） | 使用者 2026-12-12 決定：允許 agent 提出真正刪除。條件全部成立才可執行：key 有 `remove: permanent`、target 設 `allow_permanent_remove: true`（預設 false）、**每份 Plan 一律人工 CLI 核准**（不受 `auto_approve_organize` 影響），核准時顯示「無法復原」並要求輸入 `DELETE <數量>`。Executor 刪除前依 D28 重算 hash，不符就停止；索引中沒有 hash 的檔案（尚未擷取或擷取失敗）不能永久移除，提出時與執行時都拒絕；資料夾只能在底下沒有未列入 Plan 的檔案時刪除；敏感檔（D14）仍不可操作；`max_remove_per_plan` 照算；每一步寫入操作紀錄，undo 對這類步驟回報「不可還原」。observe 模式匯出的腳本仍只產生安全移除。實作：先移入 `.fileatlasdelete` 再立即刪除；中斷於兩者之間時項目留在 `.fileatlasdelete`，`plan recover` 不自動刪除，由人 purge。`plan_admin.approve` 本身檢查確認字串，CLI 以外的呼叫者也繞不過；核准後 target 關閉永久移除時 Executor 拒絕執行 |
 | D43 | 本機設定 App（M15b 已實作） | 只在本機使用的設定介面，隨 M13／M14 的免安裝版提供（系統匣圖示＋設定視窗）：切換常駐／臨時與開關服務（D37）、建立與編輯 API key 的權限（D38）、以目錄樹勾選白名單（D39）、檢視 agent 紀錄（D40）。只綁 127.0.0.1、以啟動時產生的一次性 token 驗證，網頁 `/ui` 仍唯讀（D30），REST／MCP 不能呼叫它。**Plan 核准仍只在 CLI**。技術選型（使用者 2026-12-15 決定）：pywebview 包現有 Vue 前端（Windows WebView2、macOS WKWebView）＋本機管理端點，系統匣用 pystray。實作決定（使用者 2026-12-15）：**常駐**交給 M13／M14 的系統服務（App 負責註冊、移除與看狀態，關掉 App 不影響服務）；**臨時**由 App 啟動 `serve --run-mode ephemeral` 子行程，閒置後自行結束；兩者互斥（同一個 DB 只有一個 worker）。Linux 不開原生視窗，以預設瀏覽器開同一個本機頁面、沒有系統匣。系統匣放在獨立的小行程（pywebview 與 pystray 都要主執行緒），以 stdout 傳「開啟／結束」 |
+| D44 | Windows 安裝與移除（M16 規劃中） | 使用者 2026-12-16 決定：**Inno Setup 安裝程式，免安裝 zip 保留**（攜帶模式照舊）。單一使用者安裝、不需要系統管理員，程式放 `%LOCALAPPDATA%\Programs\FileAtlas`，不放 `portable` 標記：設定在 `%APPDATA%\fileatlas`、資料（DB、`mask_secret`、日誌）在 `%LOCALAPPDATA%\fileatlas`，升級不會動到資料。**安裝時建立**：程式檔、開始功能表「FileAtlas 設定」捷徑（`fileatlasw.exe app`）、「應用程式與功能」的移除項目（Inno 寫入 `HKCU\…\Uninstall`）、第一次安裝時的設定範例；勾選「登入時自動啟動服務」時執行 `service install`（D36 的排程工作）。FileAtlas 本身不寫其他登錄檔。**移除時清除**：設定 App 與系統匣行程、排程工作（`service uninstall`）、程式檔、捷徑、移除項目、Windows 為系統匣圖示記下的設定（`HKCU\Control Panel\NotifyIconSettings` 中指向安裝資料夾的項目）；**資料詢問後才刪、預設保留**（只刪預設位置；`database_url` 指向別處或 PG 時不動）。不處理：被管理目錄裡的 `.fileatlasdelete`（使用者的資料）、Claude Desktop 的 MCP 設定（使用者的檔案，結束頁提醒）、防火牆規則（需要系統管理員，文件說明手動指令）。不簽章（D36） |
 
 ## 3. 分層與部件職責
 
@@ -387,9 +388,10 @@ FileAtlas/
 | M13 | Windows 免安裝 exe（D36）：PyInstaller onedir、攜帶模式、工作排程器常駐（另含 Linux systemd --user）、CI 建置與冒煙測試——已實作，待使用者檢查（§12.5） |
 | M14 | macOS 原生（D32、D36）：launchd 常駐、TCC 權限指南、PyInstaller onedir（Apple Silicon，tar.gz）——**已實作，待使用者檢查**；D7 與 TCC 尚未實機驗證（§12.6） |
 | M15 | Agent 權限與本機設定（D37～D43）——**M15a 已實作並合併（2026-12-15）；M15b 已實作（待檢查，2026-12-15）**。M15a：權限細分、目錄白名單、`.fileatlasdelete`、永久移除、agent 紀錄補齊與 `audit list`、臨時模式（CLI）。M15b：本機設定 App（依賴 M13／M14 打包） |
+| M16 | Windows 安裝與移除（D44）：Inno Setup 單一使用者安裝程式、移除時清除排程工作與系統匣設定、資料詢問後才刪；免安裝 zip 保留——**規劃中**（§14） |
 | Roadmap | 內嵌 PG 啟動器（pixeltable-pgserver）、事件驅動掃描（watchdog）、程式碼簽章與 Apple 公證 |
 
-每完成一個里程碑都要停下來讓使用者檢查（M6 的三個子階段各自算一個里程碑）。M7、M8 已實作；M9 已實作（§11）；M10 已實作，M11 已取消，M12、M13、M14 已實作（待檢查，§12）；M15a 已實作（待檢查）、M15b 規劃中（§13）；M6b、M6c 暫緩。
+每完成一個里程碑都要停下來讓使用者檢查（M6 的三個子階段各自算一個里程碑）。M7、M8 已實作；M9 已實作（§11）；M10 已實作，M11 已取消，M12、M13、M14 已實作（待檢查，§12）；M15a、M15b 已實作（§13）；M16 規劃中（§14）；M6b、M6c 暫緩。
 
 ## 9. M6 規劃
 
@@ -570,7 +572,7 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 | NAS 共享 | 使用者的個人電腦（下列任一平台） | 與該平台相同 | 使用者自行掛載 SMB 共享；可分唯讀、可寫兩個掛載（D33） | 掛載時使用的 NAS 帳號 |
 | Linux 本機 | Linux | Docker compose（預設）；原生 `uv` 仍支援 | 主機目錄 bind 進容器：`:ro` 給掃描，可寫掛載選用 | PUID/PGID 對應的主機使用者 |
 | macOS | macOS | 原生執行（`uv` → 最終打包） | 直接存取 | 登入使用者＋TCC 授權 |
-| Windows | Windows | 免安裝 exe（zip） | 直接存取；UNC 為使用者的取捨 | 登入使用者 |
+| Windows | Windows | 安裝程式（Inno Setup，D44）或免安裝 exe（zip） | 直接存取；UNC 為使用者的取捨 | 登入使用者 |
 
 所有用途都對外提供同一組 REST／MCP（`/mcp`），API key、masking、audit 規則相同。
 
@@ -726,3 +728,56 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 - 「重新命名」權限同時涵蓋 rename、move、mkdir（D38，維持原設計）。
 - 本機設定 App 的技術選型：pywebview＋現有 Vue 前端（D43）。
 - 服務控制：常駐用系統服務，臨時由 App 啟動子行程；Linux 用瀏覽器開啟、沒有系統匣（D43）。
+
+## 14. M16：Windows 安裝與移除（規劃中）
+
+需求來源：使用者 2026-12-16（「安裝時部署的服務與登錄檔，移除時要記得移除」）。設計決策見 D44；免安裝 zip（M13、攜帶模式 D34）不變，兩者並存。
+
+### 14.1 現況盤點（免安裝 zip，2026-12-16）
+
+| 項目 | 由誰建立 | 現在的移除方式 |
+|------|----------|----------------|
+| 解壓資料夾（程式、`fileatlas.yaml`、`data/` 的 DB、`mask_secret`、`logs/`） | 使用者解壓 | 手動刪資料夾 |
+| 排程工作 `\FileAtlas`（工作排程器，系統內部也記在登錄檔） | `service install`、設定 App 的「啟用常駐」 | `service uninstall`；**先刪資料夾會留下指向不存在程式的工作** |
+| 非攜帶模式的設定與資料（`%APPDATA%\fileatlas`、`%LOCALAPPDATA%\fileatlas`） | `uv tool install` 等 | 手動 |
+| 系統匣圖示設定（`HKCU\Control Panel\NotifyIconSettings`） | Windows | 無 |
+| 防火牆規則（只有改綁非本機位址並在提示中允許時） | Windows | 無 |
+| Claude Desktop 的 MCP 設定 | 使用者 | 無 |
+
+FileAtlas 本身不寫登錄檔；設定 App 的 WebView2 用私密模式，資料放在暫存資料夾。
+
+### 14.2 安裝
+
+- `deploy/inno/fileatlas.iss`（Inno Setup 6）；`src/scripts/build_exe.py --installer` 在 onedir 建好後呼叫 `ISCC`，產出 `fileatlas-<版本>-windows-x64-setup.exe`。沒裝 Inno Setup 時只出 zip 並提示
+- `PrivilegesRequired=lowest`，安裝到 `{localappdata}\Programs\FileAtlas`；固定 `AppId`，升級覆蓋同一個位置
+- 安裝內容：onedir 全部檔案（**不含** `portable` 標記）；開始功能表「FileAtlas 設定」→ `fileatlasw.exe app`；第一次安裝時把設定範例複製成 `%APPDATA%\fileatlas\fileatlas.yaml`（已存在就不動，移除時也不當成程式檔刪除）
+- 安裝後：`fileatlas.exe db migrate`（升級時同樣會跑）；勾選「登入時自動啟動服務」時執行 `fileatlas.exe service install`（預設不勾；之後也能在設定 App 切換）
+- 升級：覆蓋檔案前結束安裝資料夾裡的 FileAtlas 行程（設定 App、系統匣、`serve`），原本有排程工作的話，覆蓋後再啟動它（工作指向的路徑不變）
+- 排程工作只有一個（名稱 `FileAtlas`）：若已存在且指向其他位置（例如免安裝 zip），安裝程式先說明、再改指向安裝版
+
+### 14.3 移除
+
+順序（Inno 的移除程式＋Pascal script）：
+
+1. 結束安裝資料夾裡的 FileAtlas 行程（設定 App、系統匣、臨時服務）
+2. `fileatlas.exe service uninstall`：停止並刪除排程工作（強制結束的 worker 租約由同機接手處理，見 §3 互斥）
+3. Inno 刪除程式檔、捷徑、`HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\<AppId>_is1`
+4. 刪除 `HKCU\Control Panel\NotifyIconSettings` 底下 `ExecutablePath` 指向安裝資料夾的項目
+5. 詢問「也刪除索引資料庫、設定與日誌？」，**預設否**；是：刪 `%LOCALAPPDATA%\fileatlas`、`%APPDATA%\fileatlas`。安靜移除（`/SILENT`）一律保留，除非帶 `/DELETEDATA`
+6. 結束頁提醒：Claude Desktop 的 MCP 設定要自行移除；曾允許防火牆規則時的手動指令
+
+不處理：`database_url` 指向其他位置或 PostgreSQL 的資料、被管理目錄裡的 `.fileatlasdelete`、防火牆規則（需要系統管理員）。
+
+### 14.4 驗證
+
+- `src/scripts/smoke_installer.py`：以 `/VERYSILENT /CURRENTUSER` 安裝，確認檔案、捷徑、移除項目、`db migrate` 結果與（勾選時）排程工作；再安靜移除，確認以上都已清除、資料預設保留；`/DELETEDATA` 時資料也刪除
+- 升級：先裝舊版並啟用常駐，再裝新版，排程工作仍在且服務有回應
+- 實機：從「應用程式與功能」移除，確認詢問對話框與系統匣設定已清除
+- GitHub Actions 停用中（§11.5）：在本機建置與測試；恢復後 `release.yml` 把 setup.exe 一併放進草稿 Release
+
+### 14.5 已確認（使用者 2026-12-16）
+
+- 安裝方式：Inno Setup 安裝程式，免安裝 zip 保留
+- 移除時資料：詢問，預設保留
+- 里程碑：新開 M16（D44），先寫設計，使用者確認後再實作
+
