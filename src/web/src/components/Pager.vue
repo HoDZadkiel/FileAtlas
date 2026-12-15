@@ -10,6 +10,6 @@ defineEmits<{ more: [] }>()
       <span v-if="loading" class="spinner" aria-hidden="true"></span>
       {{ loading ? '載入中…' : '載入更多' }}
     </button>
-    <p v-else-if="total != null && shown != null && shown > 0" class="xs faint">已顯示全部 {{ shown.toLocaleString('zh-TW') }} 筆</p>
+    <p v-else-if="total != null && shown != null && shown > 0" class="xs muted">已顯示全部 {{ shown.toLocaleString('zh-TW') }} 筆</p>
   </div>
 </template>

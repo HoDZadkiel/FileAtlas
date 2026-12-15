@@ -174,7 +174,7 @@ const runCols: Column[] = [
             <span v-if="row.pending_deletions" class="chip tone-warning">待確認刪除 {{ formatNumber(row.pending_deletions) }}</span>
           </span>
         </template>
-        <template #cell-errors="{ row }"><span :class="row.errors ? 'strong' : 'faint'">{{ formatNumber(row.errors) }}</span></template>
+        <template #cell-errors="{ row }"><span :class="row.errors ? 'strong' : 'muted'">{{ formatNumber(row.errors) }}</span></template>
       </DataTable>
     </section>
 

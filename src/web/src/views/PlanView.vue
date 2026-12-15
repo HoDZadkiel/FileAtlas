@@ -71,7 +71,7 @@ const rowClass = (o: PlanOpView) => (o.op === 'remove' ? 'op-remove' : undefined
       <div class="grow stack-sm">
         <RouterLink :to="{ name: 'plans' }" class="small"><Icon name="chevronLeft" :size="14" />返回 Plan 列表</RouterLink>
         <div class="row">
-          <h1><span class="mono faint">#{{ p.plan_id }}</span> <span :class="{ muted: masked }">{{ p.title }}</span></h1>
+          <h1><span class="mono muted">#{{ p.plan_id }}</span> <span :class="{ muted: masked }">{{ p.title }}</span></h1>
           <StatusChip :label="label(PLAN_STATUS, p.status)" size="lg" />
         </div>
       </div>
@@ -88,14 +88,14 @@ const rowClass = (o: PlanOpView) => (o.op === 'remove' ? 'op-remove' : undefined
             <dd>
               <span class="row">
                 <span v-for="(n, op) in opCounts" :key="op" class="chip" :class="op === 'remove' ? 'tone-danger' : 'tone-neutral'">{{ label(OPS, op).text }} {{ formatNumber(n) }}</span>
-                <span v-if="!p.ops.length" class="faint">0</span>
+                <span v-if="!p.ops.length" class="muted">0</span>
               </span>
             </dd>
             <dt>理由</dt>
             <dd>
               <span v-if="masked" class="muted">masked 帳號看不到標題與理由</span>
               <span v-else-if="p.rationale" class="prewrap">{{ p.rationale }}</span>
-              <span v-else class="faint">—</span>
+              <span v-else class="muted">—</span>
             </dd>
           </dl>
         </div>
@@ -124,7 +124,7 @@ const rowClass = (o: PlanOpView) => (o.op === 'remove' ? 'op-remove' : undefined
       <div class="card-head"><Icon name="plan" :size="16" class="faint" /><h2 id="h-ops">操作清單</h2><span class="meta">{{ formatNumber(p.ops.length) }} 項</span></div>
       <EmptyState v-if="!p.ops.length" icon="plan" title="沒有操作" />
       <DataTable v-else :columns="columns" :rows="p.ops" :row-key="(o) => o.seq" :row-class="rowClass" caption="操作清單">
-        <template #cell-seq="{ row }"><span class="mono small faint">{{ row.seq }}</span></template>
+        <template #cell-seq="{ row }"><span class="mono small muted">{{ row.seq }}</span></template>
         <template #cell-op="{ row }">
           <span class="chip" :class="`tone-${label(OPS, row.op).tone}`">
             <Icon v-if="row.op === 'remove'" name="alert" :size="13" />{{ label(OPS, row.op).text }}

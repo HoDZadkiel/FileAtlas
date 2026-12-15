@@ -73,7 +73,7 @@ const columns: Column[] = [
       <template #cell-ops="{ row }">
         <span class="row">
           <span v-for="(n, op) in row.ops" :key="op" class="chip" :class="`tone-${label(OPS, op).tone === 'danger' ? 'danger' : 'neutral'}`">{{ label(OPS, op).text }} {{ formatNumber(n) }}</span>
-          <span v-if="!Object.keys(row.ops).length" class="faint">—</span>
+          <span v-if="!Object.keys(row.ops).length" class="muted">—</span>
         </span>
       </template>
       <template #cell-status="{ row }"><StatusChip :label="label(PLAN_STATUS, row.status)" /></template>

@@ -721,3 +721,13 @@
   - Windows：系統匣「開啟／結束」、關閉視窗後只隱藏、在 App 啟用／停用常駐
   - macOS：視窗與選單列圖示
   - Linux：以瀏覽器開啟
+
+### 修改內容（Changes）— 網頁 `--faint` 文字對比
+- 原本用 `--faint`（2.6:1／3.8:1）的文字一律改用 `--muted`：`Pager.vue`「已顯示全部」、`TargetPicker.vue` 相對時間、`DupsView` 修改時間、`FileView` 位元組數、`PlanView` 編號／序號／「0」「—」、`PlansView`「—」、`StatsView` 錯誤數 0；CSS 的 `.nav-label`、placeholder、手機卡片欄名、`.bar-value small`、target 卡的標籤與根目錄
+- `--faint` 只留給圖示、分隔符號、裝飾、停用欄位；`docs/ui-guidelines.md` §5 token 表與 §11 同步；重新建置 `ui/static`、`app/static`
+- 選擇不調深 `--faint`：調到 4.5:1 就跟 `--muted` 幾乎一樣，層次消失
+
+### 問題與解法（Problems & Solutions）
+- 實測 `--muted`：淺色對 bg／surface／surface-2 為 4.60／4.97／4.51，對 `--surface-3` 只有 4.20（目前沒有次要文字放在該底色上，已寫進 ui-guidelines）；深色 5.09～6.58
+- 本 session 在共用的工作目錄 `git switch` 開分支，把正在工作的另一個 session 的 checkout 從 main 切走（它有未 commit 的 `app/control.py`、`cli.py`）→ 立即切回 main（其變更保留），改在 Nextcloud 外的 git worktree 完成；依 2026-12-15 新規則直接 push 到 main
+- `node_modules` 不能放在 Nextcloud → 在 scratchpad 複製 `src/web` 安裝與建置，只把產物複製回來

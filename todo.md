@@ -16,7 +16,7 @@
 
 ## 網頁介面
 
-- [ ] `--faint` 色只有 2.6:1（淺）／3.8:1（深），不符 AA；仍用於文字的地方：`Pager.vue`「已顯示全部」、`TargetPicker.vue` 相對時間等。改用 `--muted` 或調深 `--faint`，改完重新建置產物（來源：DEVLOG 2026-10-24）
+- [x] `--faint` 色只有 2.6:1（淺）／3.8:1（深），不符 AA；仍用於文字的地方：`Pager.vue`「已顯示全部」、`TargetPicker.vue` 相對時間等。改用 `--muted` 或調深 `--faint`，改完重新建置產物（來源：DEVLOG 2026-10-24）→ 文字改用 `--muted`，`--faint` 只留給圖示與裝飾（2026-12-15）
 - [ ] 正式 logo 與主色定案後回填 `docs/ui-guidelines.md` §5.1（來源：DEVLOG 2026-10-24）
 
 ## 測試與工具

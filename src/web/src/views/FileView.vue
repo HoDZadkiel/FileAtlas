@@ -69,7 +69,7 @@ const features = computed(() => {
         <div class="card-body">
           <dl class="dl">
             <dt>路徑</dt><dd class="path">{{ e.path }}</dd>
-            <dt>大小</dt><dd>{{ formatBytes(e.size) }} <span class="faint small">（{{ formatNumber(e.size) }} bytes）</span></dd>
+            <dt>大小</dt><dd>{{ formatBytes(e.size) }} <span class="muted small">（{{ formatNumber(e.size) }} bytes）</span></dd>
             <dt>修改時間</dt><dd class="mono small">{{ formatTime(e.modified) }}</dd>
             <template v-if="e.created"><dt>建立時間</dt><dd class="mono small">{{ formatTime(e.created) }}</dd></template>
             <template v-if="e.kind === 'file'"><dt>MIME</dt><dd class="mono small">{{ e.mime || '—' }}</dd></template>

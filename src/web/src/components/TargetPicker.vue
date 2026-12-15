@@ -28,7 +28,7 @@ const value = computed({
       </div>
       <div v-if="current.last_scan" class="row">
         <StatusChip :label="label(SCAN_STATUS, current.last_scan.status)" />
-        <span class="xs faint">{{ formatRelative(current.last_scan.finished) }}</span>
+        <span class="xs muted">{{ formatRelative(current.last_scan.finished) }}</span>
       </div>
       <div v-if="current.root" class="root" :title="current.root">{{ current.root }}</div>
     </template>

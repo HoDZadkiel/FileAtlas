@@ -66,7 +66,7 @@ const { error, loading, reload } = useLoader(
       <ul class="file-list">
         <li v-for="f in g.files" :key="f.id">
           <span class="grow"><EntryLink :entry="f" /></span>
-          <span class="mono xs faint nowrap hide-mobile">{{ formatTime(f.modified) }}</span>
+          <span class="mono xs muted nowrap hide-mobile">{{ formatTime(f.modified) }}</span>
         </li>
         <li v-if="g.copies > g.files.length" class="xs muted">另有 {{ formatNumber(g.copies - g.files.length) }} 份未列出</li>
       </ul>
