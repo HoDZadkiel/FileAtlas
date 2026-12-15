@@ -72,10 +72,12 @@ async function run(path: string, params: Record<string, boolean>): Promise<void>
           <p class="small">登入後自動啟動並一直執行：排程掃描照常進行，agent 隨時可以連線。</p>
           <p class="small muted">狀態：{{ data.resident ?? '沒有安裝' }}</p>
           <div class="form-actions">
-            <button v-if="!data.resident_installed" type="button" class="btn" :disabled="busy || !data.platform || data.ephemeral_running" @click="run('/service/resident', { enable: true })">啟用常駐</button>
+            <button v-if="!data.resident_installed" type="button" class="btn" :disabled="busy || !data.platform || data.ephemeral_running || data.responding" @click="run('/service/resident', { enable: true })">啟用常駐</button>
             <button v-else type="button" class="btn btn-secondary" :disabled="busy" @click="run('/service/resident', { enable: false })">停用常駐</button>
           </div>
           <p v-if="data.ephemeral_running" class="small muted">臨時服務正在執行；要改用常駐，請先停止它。</p>
+          <p v-else-if="!data.resident_installed && data.responding" class="small muted">埠 {{ data.port }} 上已有 FileAtlas 在執行（不是這個 App 啟動的）；請先停止它，再啟用常駐。</p>
+          <p v-else-if="data.resident_installed && !data.responding" class="small muted">已安裝但埠 {{ data.port }} 沒有回應。若常駐服務是用其他埠安裝的，請以 <code>fileatlas app --port &lt;埠&gt;</code> 開啟。</p>
         </div>
       </section>
 
@@ -85,7 +87,7 @@ async function run(path: string, params: Record<string, boolean>): Promise<void>
           <p class="small">需要時才啟動：{{ data.idle_minutes }} 分鐘沒有 agent 呼叫、也沒有待處理的掃描或 Plan 就自行結束；不跑排程掃描。</p>
           <p class="small muted">狀態：{{ data.ephemeral_running ? `執行中（pid ${data.ephemeral_pid}）` : '未執行' }}</p>
           <div class="form-actions">
-            <button v-if="!data.ephemeral_running" type="button" class="btn" :disabled="busy || data.resident_installed || data.responding" @click="run('/service/ephemeral', { start: true })">啟動臨時服務</button>
+            <button v-if="!data.ephemeral_running" type="button" class="btn" :disabled="busy || data.resident_installed || data.responding" @click="run('/service/ephemeral', { start: true })">{{ busy ? '啟動中…' : '啟動臨時服務' }}</button>
             <button v-else type="button" class="btn btn-secondary" :disabled="busy" @click="run('/service/ephemeral', { start: false })">停止</button>
           </div>
           <p v-if="data.resident_installed" class="small muted">已啟用常駐；要改用臨時，請先停用常駐。</p>

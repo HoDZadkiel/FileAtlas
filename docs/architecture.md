@@ -160,7 +160,7 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 | `web_users` | 網頁帳號（M8） | name, password_hash(scrypt), allowed_targets(JSON；NULL 代表全部), display_mode, failed_logins, locked_until, last_login_at, disabled_at |
 | `web_sessions` | 網頁登入 session | token_hash(SHA-256), user_id, created_at, last_seen_at, revoked_at |
 | `worker_lease` | 單一 worker 租約（只有一列） | holder（主機名:pid:隨機碼）, started_at, heartbeat_at |
-| `audit_log` | 稽核 | ts, api_key_id, caller, interface(rest/mcp-*/cli/web), tool, params(JSON), result_count, est_tokens, duration_ms, status |
+| `audit_log` | 稽核 | ts, api_key_id, caller, interface(rest/mcp-*/cli/web/app/executor), tool, params(JSON), result_count, est_tokens, duration_ms, status |
 
 - 路徑一律存相對於 target 根目錄的相對路徑；時間一律存 UTC。
 - 刪除檔案時，把該列從 `entries` 移除，刪除前的快照寫入 `entry_history`。移動時沿用原本的 `entries.id`。
@@ -180,7 +180,7 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 
 M3 實作細節：
 - 入口統一為 `AtlasService.invoke(tool, api_key, interface, **params)`：驗證 → 參數綁定檢查 → 執行 → 估 token → 寫 audit（拒絕的請求也寫）。REST、MCP 只做轉接。
-- interface 值：`rest` / `mcp-stdio` / `mcp-http`，另有 CLI 人工操作的 `cli` 與唯讀網頁的 `web`（M7、M8 新增）。MCP 在有 HTTP request 時讀 `Authorization: Bearer`，否則（stdio）讀 `FILEATLAS_API_KEY`。
+- interface 值：`rest` / `mcp-stdio` / `mcp-http`，另有 CLI 人工操作的 `cli`、唯讀網頁的 `web`（M7、M8 新增）、Executor 每一步的 `executor`（M15a）與本機設定 App 的 `app`（M15b）。MCP 在有 HTTP request 時讀 `Authorization: Bearer`，否則（stdio）讀 `FILEATLAS_API_KEY`。
 - API key 格式為 `fa_` 加 43 字元隨機值，DB 存前 11 字元（查找用）與 SHA-256。key 是高熵隨機值，所以不需要慢雜湊。
 - 無權限的 target 與不存在的 target 一律回 NotFound，避免被用來探測有哪些 target。
 - masked 額外規則：依名稱或路徑排序自動改成依 id，避免洩漏真實名稱的相對順序；`get_scan_status` 不回傳 notes 與錯誤訊息（可能含路徑）；特徵採白名單，未列出的第三方 extractor 整個不回傳；已刪除項目只回傳自己的假名。
@@ -716,6 +716,8 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
   - 端點：`/api/status`、`/api/service/resident`、`/api/service/ephemeral`、`/api/targets`、`/api/targets/{t}/dirs`（只讀索引）、`/api/keys`（建立／修改／撤銷，沿用 `services/auth.py`）、`/api/audit`、`/api/audit.csv`。每個寫入寫 `audit_log`（`interface=app`，caller＝作業系統使用者）；key 明文只在建立的回應出現一次，不進紀錄
   - 不提供：Plan 核准、purge、觸發掃描、檔案內容、修改 target 設定（`max_remove`、`allow_permanent_remove` 等仍只能改 YAML）；建立後 key 的 target 與可否觸發掃描不能改（同 CLI `apikey edit`）
   - 前端：`src/web` 第二個 Vite 入口（`app.html`、`src/settings/`，`vite.app.config.ts`），與 `/ui` 共用 token 與元件，產物在 `src/fileatlas/app/static`，不經 `/ui` 提供；`npm run build` 一次建置兩份
+  - 停止臨時服務：App 經 stdin 寫 `stop`（`serve --stop-on-stdin`，隱藏選項）讓它正常結束；Windows 的 terminate() 是強制終止，worker 來不及釋放租約（2 分鐘內無法再啟動）、執行中的 Plan 步驟也會中斷。30 秒內沒有結束才強制終止。stdin 關閉（App 結束）時服務照常執行。啟動失敗時回報子行程 stderr 的最後一行；埠上已有其他 FileAtlas 時拒絕啟用常駐
+  - CSV 匯出：以 `= + - @` 開頭的儲存格加 `'`（紀錄中有外部可控的文字，例如 `/ui` 登入失敗的帳號）
   - 套件：`pywebview`、`pystray` 放在 optional extra `app`（只裝在 Windows／macOS），免安裝版一併打包；沒裝時 `fileatlas app` 自動改用瀏覽器
 
 ### 13.4 已確認（使用者 2026-12-15）

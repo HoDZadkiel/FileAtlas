@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import csv
-import socket
 import io
+import os
+import socket
+import subprocess
+import sys
 
 import pytest
 from fastapi.testclient import TestClient
@@ -13,6 +16,8 @@ from sqlalchemy import select
 from fileatlas.app.control import ControlError, Controller
 from fileatlas.app.server import create_admin_app
 from fileatlas.services.auth import authenticate
+from fileatlas.services.errors import ServiceError
+from fileatlas.services.factory import build_service
 from fileatlas.store.models import ApiKey, AuditLog
 from tests.conftest import write_file
 
@@ -154,6 +159,27 @@ def test_audit_list_and_csv_export(app_env):
     assert client.get("/api/audit", params={"since": "not a date"}).status_code == 400
 
 
+def test_csv_export_neutralizes_formulas_from_untrusted_text(app_env):
+    """/ui 登入失敗時，任何人輸入的帳號都會照原樣記成 caller；匯出後用 Excel 開不能被當成公式執行。"""
+    atlas, client, _ = app_env
+    login(client)
+    svc = build_service(atlas.settings, atlas.sf)
+    with pytest.raises(ServiceError):
+        svc.web_login('=HYPERLINK("http://evil.example","x")', "wrong")
+    rows = list(csv.reader(io.StringIO(client.get("/api/audit.csv", params={"tool": "web.login"}).text.lstrip("\ufeff"))))
+    assert rows[1][2] == '\'=HYPERLINK("http://evil.example","x")'
+
+
+def test_an_empty_target_list_is_not_treated_as_all_targets(app_env):
+    """create_key 把空清單存成 None（＝全部 target）：只勾了「不是全部」卻一個都沒選，不能變成權限最大。"""
+    atlas, client, _ = app_env
+    login(client)
+    r = client.post("/api/keys", headers=POST, json={"name": "none", "targets": []})
+    assert r.status_code == 422
+    with atlas.sf() as s:
+        assert s.scalar(select(ApiKey).where(ApiKey.name == "none")) is None
+
+
 def test_service_switches_are_audited(app_env):
     atlas, client, ctl = app_env
     login(client)
@@ -181,17 +207,24 @@ def test_the_app_offers_no_plan_approval_purge_scan_or_file_content(app_env):
 
 
 class FakeChild:
-    def __init__(self) -> None:
-        self.pid, self.alive = 4242, True
+    """像 serve --stop-on-stdin：讀到 stop 就正常結束；terminate 只記錄（Windows 上是強制終止）。"""
+
+    def __init__(self, exit_code: int | None = None) -> None:
+        self.pid, self.code, self.terminated = 4242, exit_code, False
+        self.stdin = io.StringIO()
 
     def poll(self):  # noqa: ANN201
-        return None if self.alive else 0
+        if self.code is None and self.stdin.getvalue() == "stop\n":
+            self.code = 0
+        return self.code
 
     def terminate(self) -> None:
-        self.alive = False
+        self.terminated, self.code = True, 1
 
     def wait(self, timeout=None) -> int:  # noqa: ANN001
-        return 0
+        if self.poll() is None:
+            raise subprocess.TimeoutExpired("serve", timeout)
+        return self.code
 
 
 def test_ephemeral_child_runs_serve_in_ephemeral_mode_and_refuses_a_busy_port(tmp_path):
@@ -203,10 +236,10 @@ def test_ephemeral_child_runs_serve_in_ephemeral_mode_and_refuses_a_busy_port(tm
         launched.append(argv)
         return FakeChild()
 
-    ctl = Controller(config, 9000, popen=popen, prober=lambda _p: None)
+    ctl = Controller(config, 9000, popen=popen, prober=lambda _p: None, start_timeout=0)
     ctl.resident_state = lambda: None  # type: ignore[method-assign]
     assert ctl.start_ephemeral() == 4242
-    assert launched[0][-5:] == ["serve", "--port", "9000", "--run-mode", "ephemeral"]
+    assert launched[0][-6:] == ["serve", "--port", "9000", "--run-mode", "ephemeral", "--stop-on-stdin"]
     assert str(config) in launched[0]
     with pytest.raises(ControlError, match="臨時服務正在執行"):
         ctl.enable_resident()
@@ -216,6 +249,59 @@ def test_ephemeral_child_runs_serve_in_ephemeral_mode_and_refuses_a_busy_port(tm
     busy.resident_state = lambda: None  # type: ignore[method-assign]
     with pytest.raises(ControlError, match="已經有 FileAtlas"):
         busy.start_ephemeral()
+
+
+def test_stopping_asks_the_child_to_exit_normally_so_it_releases_the_worker_lease(tmp_path):
+    """Windows 的 terminate() 是強制終止：worker 來不及釋放租約，2 分鐘內無法再啟動，所以先經 stdin 要求結束。"""
+    config = tmp_path / "c.yaml"
+    config.write_text("targets: []\n", encoding="utf-8")
+    child = FakeChild()
+    ctl = Controller(config, 9000, popen=lambda argv, **kw: child, prober=lambda _p: None, start_timeout=0)
+    ctl.resident_state = lambda: None  # type: ignore[method-assign]
+    ctl.start_ephemeral()
+    assert ctl.stop_ephemeral() is True
+    assert child.stdin.getvalue() == "stop\n" and child.terminated is False
+
+    # 沒有在時限內結束時才強制終止
+    stuck = FakeChild()
+    stuck.stdin = io.StringIO()
+    stuck.stdin.write = lambda _s: 0  # type: ignore[method-assign]  # 收不到 stop
+    ctl2 = Controller(config, 9000, popen=lambda argv, **kw: stuck, prober=lambda _p: None, start_timeout=0,
+                      stop_timeout=0)
+    ctl2.resident_state = lambda: None  # type: ignore[method-assign]
+    ctl2.start_ephemeral()
+    assert ctl2.stop_ephemeral() is True and stuck.terminated is True
+
+
+def test_a_child_that_fails_to_start_reports_why(tmp_path):
+    """子行程啟動失敗（例如租約還被佔用）不能回報成功：取 stderr 最後一行當原因。"""
+    config = tmp_path / "c.yaml"
+    config.write_text("targets: []\n", encoding="utf-8")
+
+    def popen(argv, **kw):  # noqa: ANN001, ANN003, ANN202
+        kw["stderr"].write("2026-12-15 20:47:44,215 ERROR fileatlas.serve: 已有 worker 在執行；請等候 120 秒後再試\n"
+                           .encode("utf-8"))
+        return FakeChild(exit_code=2)
+
+    ctl = Controller(config, 9000, popen=popen, prober=lambda _p: None)
+    ctl.resident_state = lambda: None  # type: ignore[method-assign]
+    with pytest.raises(ControlError) as exc:
+        ctl.start_ephemeral()
+    assert str(exc.value) == "臨時服務沒有啟動：已有 worker 在執行；請等候 120 秒後再試"
+
+
+def test_resident_is_refused_while_another_fileatlas_answers_on_the_port(tmp_path, monkeypatch):
+    """上次 App 留下的臨時服務或手動的 serve 佔著埠時，系統服務註冊了也起不來，所以先擋下。"""
+    from fileatlas.app import control
+
+    config = tmp_path / "c.yaml"
+    config.write_text("targets: []\n", encoding="utf-8")
+    installed = []
+    monkeypatch.setattr(control, "service_platform", lambda: "linux")
+    monkeypatch.setattr(control.service, "systemd_install", lambda cmd, start, **kw: installed.append(cmd))
+    with pytest.raises(ControlError, match="埠 9001 上已經有 FileAtlas"):
+        Controller(config, 9001, prober=lambda _p: "0.1.0").enable_resident()
+    assert installed == []
 
 
 def test_resident_install_uses_the_serve_command_in_resident_mode(tmp_path, monkeypatch):

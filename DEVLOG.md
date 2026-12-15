@@ -731,3 +731,38 @@
 - 實測 `--muted`：淺色對 bg／surface／surface-2 為 4.60／4.97／4.51，對 `--surface-3` 只有 4.20（目前沒有次要文字放在該底色上，已寫進 ui-guidelines）；深色 5.09～6.58
 - 本 session 在共用的工作目錄 `git switch` 開分支，把正在工作的另一個 session 的 checkout 從 main 切走（它有未 commit 的 `app/control.py`、`cli.py`）→ 立即切回 main（其變更保留），改在 Nextcloud 外的 git worktree 完成；依 2026-12-15 新規則直接 push 到 main
 - `node_modules` 不能放在 Nextcloud → 在 scratchpad 複製 `src/web` 安裝與建置，只把產物複製回來
+
+### 修改內容（Changes）— M15b 審查修正
+- `src/fileatlas/app/control.py`：
+  - 停止臨時服務改成經 stdin 寫 `stop` 讓它正常結束，30 秒內沒結束才強制終止
+  - 啟動後等到服務回應或行程結束；啟動失敗時回報 stderr 最後一行
+  - 埠上已有其他 FileAtlas 時，拒絕啟用常駐
+- `src/fileatlas/cli.py`：
+  - `serve` 新增隱藏選項 `--stop-on-stdin`；讀到 stop 走正常結束，stdin 關閉時不停止
+  - `audit list --interface` 說明補上 `app`
+- `src/fileatlas/app/server.py`：
+  - CSV 儲存格以 `= + - @` 等開頭時加 `'`
+  - `KeyIn.targets` 不接受空清單
+- `ServiceView.vue`：
+  - 埠上有其他 FileAtlas 時停用「啟用常駐」並說明原因
+  - 常駐已安裝但沒有回應時，提示可能是用了其他埠
+  - 啟動中顯示「啟動中…」
+  - 重新建置 `app/static`
+- 文件：
+  - `architecture.md` 的 interface 列表補上 `app`／`executor`，§13.3 補上修正紀錄
+  - `usage.md` 補充停止、啟動失敗與 CSV 的行為
+  - `models.py` 註解補上 `app`
+- 測試：
+  - `test_app_admin.py` 新增 5 項
+  - `test_ephemeral.py` 新增 2 項，以真的 `serve` 子行程驗證 stop 會釋放租約、stdin 關閉不會停止服務
+
+### 問題與解法（Problems & Solutions）
+- Windows 的 `Popen.terminate()` 是強制終止，SIGTERM handler 不會執行，租約沒有釋放；2 分鐘內再啟動時子行程以代碼 2 結束，而且 stderr 被丟棄，畫面看不出原因 → 改由 stdin 要求正常結束；實測停止後 1 秒內可以再啟動
+- `/ui` 登入失敗時，帳號名稱會原樣記成 caller，這是外部可控的內容，匯出 CSV 後在 Excel 中可能被當成公式執行 → 對儲存格加上前綴
+- 驗證：
+  - 6 個變異測試（逐一拿掉修正）各自讓對應的測試失敗
+  - 全部 pytest 結果為 491 passed
+  - 前端 lint、typecheck、vitest 15 項與 build 都通過
+
+### 待辦事項（TODO）
+- 使用者檢查 M15b；實機驗收見 todo.md

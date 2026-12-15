@@ -268,7 +268,7 @@ class AuditLog(Base):
     ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     api_key_id: Mapped[int | None] = mapped_column(BigInteger)
     caller: Mapped[str | None] = mapped_column(String(100))
-    interface: Mapped[str] = mapped_column(String(10))  # rest / mcp-stdio / mcp-http / cli / web / executor
+    interface: Mapped[str] = mapped_column(String(10))  # rest / mcp-stdio / mcp-http / cli / web / app / executor
     tool: Mapped[str] = mapped_column(String(50))
     params: Mapped[dict | None] = mapped_column(JSON)
     result_count: Mapped[int | None] = mapped_column(Integer)

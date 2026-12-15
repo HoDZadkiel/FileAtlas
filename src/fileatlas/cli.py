@@ -183,7 +183,7 @@ def audit_list(
     key: Annotated[str | None, typer.Option(help="API key 名稱（Executor 的紀錄也算在提出 Plan 的 key）")] = None,
     tool: Annotated[str | None, typer.Option(help="tool 或動作名稱的開頭，例如 search、propose_plan、execute")] = None,
     status: Annotated[str | None, typer.Option(help="ok / unauthorized / forbidden / bad_request / not_found / error")] = None,
-    interface: Annotated[str | None, typer.Option(help="rest / mcp-stdio / mcp-http / web / cli / executor")] = None,
+    interface: Annotated[str | None, typer.Option(help="rest / mcp-stdio / mcp-http / web / cli / app / executor")] = None,
     limit: Annotated[int, typer.Option(min=1, max=10000)] = 100,
     params: Annotated[bool, typer.Option("--params", help="也顯示呼叫參數")] = False,
 ) -> None:
@@ -989,6 +989,9 @@ def serve(
     run_mode: Annotated[str | None, typer.Option(
         "--run-mode", help="resident（常駐）/ ephemeral（臨時：閒置 ephemeral_idle_minutes 後結束、不跑 cron）；"
                            "預設取設定檔 run_mode")] = None,
+    stop_on_stdin: Annotated[bool, typer.Option(
+        "--stop-on-stdin", hidden=True,
+        help="從 stdin 讀到 stop 這一行時正常結束（設定 App 用：Windows 無法送 SIGTERM）")] = False,
 ) -> None:
     """服務：worker（排程 + 掃描 + Executor）與 HTTP（REST + 唯讀網頁 + MCP）。可用 --only 拆分部署。"""
     import logging
@@ -1039,6 +1042,18 @@ def serve(
     watcher = None
     stop_worker_only = threading.Event()
     stoppers: list = [stop_worker_only.set]
+    if stop_on_stdin:
+        def _read_stop() -> None:
+            # 設定 App 停止臨時服務時寫 stop：走正常結束，worker 才會釋放租約、跑完目前的步驟。
+            # stdin 關閉（App 結束）不代表要停：服務照常執行，臨時模式閒置後自行結束
+            for line in sys.stdin:
+                if line.strip() == "stop":
+                    log.info("收到設定 App 的停止要求")
+                    for stop in stoppers:
+                        stop()
+                    return
+
+        threading.Thread(target=_read_stop, name="fileatlas-stdin-stop", daemon=True).start()
     if ephemeral:
         from fileatlas.idle import IdleWatcher
 

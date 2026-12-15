@@ -2,13 +2,19 @@
 
 兩種模式互斥：同一個資料庫只能有一個 worker（租約），所以常駐服務在執行時不能再開臨時行程，反之亦然。
 是否有服務在跑以 `/healthz` 判斷（資料庫租約不夠：只開 api 的行程沒有租約）。
+停止臨時服務時經 stdin 寫 `stop`（`serve --stop-on-stdin`）讓它正常結束：Windows 的 terminate() 是強制終止，
+worker 來不及釋放租約，2 分鐘內就無法再啟動 worker，執行中的 Plan 步驟也會被中斷。
 """
 
 from __future__ import annotations
 
 import json
+import os
+import re
 import subprocess
 import sys
+import tempfile
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -16,6 +22,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from fileatlas.platform import service
+
+STOP_LINE = "stop"  # 與 serve --stop-on-stdin 相同
+LOG_PREFIX = re.compile(r"^\S+ \S+ [A-Z]+ [\w.]+: ")  # 日誌行的「時間 等級 logger:」
 
 
 class ControlError(Exception):
@@ -61,17 +70,20 @@ class Controller:
 
     def __init__(self, config: Path, port: int = 8765, run: service.Runner | None = None,
                  popen: Callable[..., subprocess.Popen] = subprocess.Popen,
-                 prober: Callable[[int], str | None] = probe) -> None:
+                 prober: Callable[[int], str | None] = probe, start_timeout: float = 30,
+                 stop_timeout: float = 30, sleep: Callable[[float], None] = time.sleep) -> None:
         self.config, self.port = config, port
         self._run = run
-        self._popen, self._probe = popen, prober
+        self._popen, self._probe, self._sleep = popen, prober, sleep
+        self._start_timeout, self._stop_timeout = start_timeout, stop_timeout
         self._child: subprocess.Popen | None = None
+        self._log = None  # 臨時行程的 stderr（暫存檔），啟動失敗時取最後一行當原因
 
     def _kw(self) -> dict:
         return {} if self._run is None else {"run": self._run}
 
-    def _command(self, run_mode: str) -> service.Command:
-        return service.serve_command(self.config, ["--port", str(self.port), "--run-mode", run_mode])
+    def _command(self, run_mode: str, *extra: str) -> service.Command:
+        return service.serve_command(self.config, ["--port", str(self.port), "--run-mode", run_mode, *extra])
 
     def child_pid(self) -> int | None:
         if self._child is not None and self._child.poll() is None:
@@ -99,6 +111,8 @@ class Controller:
             raise ControlError(f"這個平台不支援背景常駐：{sys.platform}")
         if self.child_pid() is not None:
             raise ControlError("臨時服務正在執行；請先停止它，再改為常駐")
+        if self._probe(self.port) is not None:
+            raise ControlError(f"埠 {self.port} 上已經有 FileAtlas 在執行（不是這個 App 啟動的）；請先停止它，再啟用常駐")
         if not self.config.is_file():
             raise ControlError(f"找不到設定檔：{self.config}")
         cmd = self._command("resident")
@@ -128,7 +142,7 @@ class Controller:
             raise ControlError(str(exc)) from exc
 
     def start_ephemeral(self) -> int:
-        """啟動臨時服務（閒置 ephemeral_idle_minutes 後自行結束）；回傳 pid。"""
+        """啟動臨時服務（閒置 ephemeral_idle_minutes 後自行結束），等到它回應或失敗；回傳 pid。"""
         if self.child_pid() is not None:
             return self._child.pid  # type: ignore[union-attr]
         if self.resident_state() is not None:
@@ -138,17 +152,49 @@ class Controller:
         if not self.config.is_file():
             raise ControlError(f"找不到設定檔：{self.config}")
         flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
-        self._child = self._popen(self._command("ephemeral").argv(), stdin=subprocess.DEVNULL,
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **flags)
-        return self._child.pid
+        self._close_log()
+        self._log = tempfile.TemporaryFile()
+        self._child = self._popen(self._command("ephemeral", "--stop-on-stdin").argv(), stdin=subprocess.PIPE,
+                                  stdout=subprocess.DEVNULL, stderr=self._log, text=True, encoding="utf-8",
+                                  env={**os.environ, "PYTHONIOENCODING": "utf-8"}, **flags)
+        deadline = time.monotonic() + self._start_timeout
+        while True:
+            if self._child.poll() is not None:
+                raise ControlError(f"臨時服務沒有啟動：{self._last_error()}")
+            if self._probe(self.port) is not None or time.monotonic() >= deadline:
+                return self._child.pid  # 逾時仍在執行：可能還在啟動，狀態頁會再確認
+            self._sleep(0.5)
+
+    def _last_error(self) -> str:
+        lines: list[str] = []
+        if self._log is not None:
+            self._log.seek(0)
+            lines = [ln for ln in self._log.read().decode("utf-8", "replace").splitlines() if ln.strip()]
+        return LOG_PREFIX.sub("", lines[-1]) if lines else f"結束代碼 {self._child.poll()}"  # type: ignore[union-attr]
+
+    def _close_log(self) -> None:
+        if self._log is not None:
+            self._log.close()
+            self._log = None
 
     def stop_ephemeral(self) -> bool:
         """停止這個 App 啟動的臨時服務；回傳原本是否在執行。"""
         if self.child_pid() is None:
             return False
-        self._child.terminate()  # type: ignore[union-attr]
+        child = self._child
         try:
-            self._child.wait(timeout=10)  # type: ignore[union-attr]
+            child.stdin.write(STOP_LINE + "\n")  # type: ignore[union-attr]
+            child.stdin.flush()  # type: ignore[union-attr]
+        except (OSError, ValueError, AttributeError):
+            pass  # 管線已關閉：直接走下面的強制結束
+        try:
+            child.wait(timeout=self._stop_timeout)  # type: ignore[union-attr]
         except subprocess.TimeoutExpired:
-            self._child.kill()  # type: ignore[union-attr]
+            child.terminate()  # type: ignore[union-attr]  # 正常結束沒有完成，才強制
+            try:
+                child.wait(timeout=5)  # type: ignore[union-attr]
+            except subprocess.TimeoutExpired:
+                child.kill()  # type: ignore[union-attr]
+                child.wait()  # type: ignore[union-attr]
+        self._close_log()
         return True

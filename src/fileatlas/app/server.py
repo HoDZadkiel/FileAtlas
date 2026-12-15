@@ -48,7 +48,7 @@ Sess = Annotated[str | None, Cookie(alias=COOKIE)]  # 模組層級：路由的�
 
 class KeyIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
-    targets: list[str] | None = None  # None＝全部 target
+    targets: list[str] | None = Field(None, min_length=1)  # None＝全部 target；空清單不能當成「全部」
     preset: Literal["observe", "organize", "full"] = "observe"
     rename: bool | None = None
     remove: Literal["none", "safe", "permanent"] | None = None
@@ -71,6 +71,14 @@ def _scope_map(scope: dict[str, list[str]] | None, targets: list[str] | None) ->
         return None
     entries = [f"{t}:{p}" for t, paths in scope.items() for p in paths]
     return parse_scope(entries, targets) if entries else None
+
+
+def _cell(v: object) -> object:
+    """CSV 儲存格：以 = + - @ 或定位字元開頭的文字加上 '，避免 Excel 當成公式執行。
+    紀錄中有外部可控的文字（例如 /ui 登入失敗時輸入的帳號）。"""
+    if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + v
+    return v
 
 
 def _key_view(k: ApiKey) -> dict:
@@ -283,8 +291,9 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
         w.writerow(["ts", "interface", "caller", "tool", "status", "result_count", "duration_ms", "error", "params"])
         for r in rows:
             v = _audit_view(r)
-            w.writerow([v["ts"], v["interface"], v["caller"], v["tool"], v["status"], v["result_count"],
-                        v["duration_ms"], v["error"] or "", "" if v["params"] is None else json.dumps(v["params"], ensure_ascii=False)])
+            w.writerow([_cell(x) for x in (
+                v["ts"], v["interface"], v["caller"], v["tool"], v["status"], v["result_count"], v["duration_ms"],
+                v["error"] or "", "" if v["params"] is None else json.dumps(v["params"], ensure_ascii=False))])
         # BOM：Excel 以 UTF-8 開啟中文
         return Response("﻿" + buf.getvalue(), media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": 'attachment; filename="fileatlas-audit.csv"'})

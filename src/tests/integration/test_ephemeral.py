@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import time
 
 import pytest
 from sqlalchemy import select
@@ -109,3 +110,49 @@ def test_serve_in_ephemeral_mode_exits_by_itself_and_logs_it(env, tmp_path):
     with atlas.sf() as s:
         tools = list(s.scalars(select(AuditLog.tool).where(AuditLog.tool.like("serve.%")).order_by(AuditLog.id)))
     assert tools == ["serve.ephemeral_start", "serve.idle_exit"]
+
+
+def _serve_with_stdin(atlas, tmp_path):
+    from fileatlas.surveyor import lease
+
+    cfg = tmp_path / "fa.yaml"
+    cfg.write_text(f"database_url: {atlas.db_url}\nephemeral_idle_minutes: 30\ntargets: []\n", encoding="utf-8")
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "fileatlas", "-c", str(cfg), "serve", "--only", "worker", "--run-mode", "ephemeral",
+         "--metrics-port", "0", "--stop-on-stdin"],
+        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+        env={**os.environ, "PYTHONUTF8": "1"},
+    )
+    deadline = time.monotonic() + 60
+    while True:  # 等到 worker 取得租約
+        with atlas.sf() as s:
+            if lease.info(s).holder is not None:
+                return proc
+        assert proc.poll() is None and time.monotonic() < deadline, proc.stderr.read() if proc.poll() else "逾時"
+        time.sleep(0.2)
+
+
+def test_stop_on_stdin_exits_normally_and_releases_the_worker_lease(env, tmp_path):
+    """設定 App 停止臨時服務（M15b）：Windows 無法送 SIGTERM，改經 stdin 要求正常結束，租約要立即釋放。"""
+    from fileatlas.surveyor import lease
+
+    atlas, _svc, _key = env
+    proc = _serve_with_stdin(atlas, tmp_path)
+    proc.stdin.write("stop\n")
+    proc.stdin.flush()
+    assert proc.wait(timeout=60) == 0, proc.stderr.read()
+    with atlas.sf() as s:
+        lease.acquire(s, "next-worker")  # 不必等 2 分鐘：馬上就能接手
+
+
+def test_closing_stdin_does_not_stop_the_service(env, tmp_path):
+    """App 結束（管線關閉）不代表要停：臨時服務照常執行，閒置後自行結束。"""
+    atlas, _svc, _key = env
+    proc = _serve_with_stdin(atlas, tmp_path)
+    try:
+        proc.stdin.close()
+        time.sleep(2)
+        assert proc.poll() is None
+    finally:
+        proc.kill()
+        proc.wait()
