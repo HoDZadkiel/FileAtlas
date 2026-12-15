@@ -56,6 +56,10 @@
 - [x] M15b：本機設定 App（模式切換、key 權限、白名單勾選、紀錄檢視；依賴 M13／M14）（來源：architecture.md §13）→ `fileatlas app`（2026-12-15）
 - [ ] 使用者檢查 M15b（來源：DEVLOG 2026-12-15）
 - [ ] M15b 實機驗收：Windows 從免安裝版 `fileatlasw.exe app` 開啟（系統匣、關閉視窗只隱藏、啟用／停用常駐）；macOS 視窗與選單列圖示（需要 Mac）；Linux `fileatlas app` 以瀏覽器開啟（來源：docs/usage.md「設定 App」）
+  - [x] Windows（2026-12-16，本機建置的免安裝版）：`fileatlasw.exe app` 開出 WebView2 視窗與系統匣 helper；關閉視窗只隱藏、行程仍在；一次性 token、Host、`X-FileAtlas-App`、Origin 檢查；臨時服務啟動／停止／馬上重啟（兩輪）、閒置自行結束並釋放租約；埠被手動 `serve` 佔用時拒絕常駐；啟用常駐建立排程工作 `\FileAtlas` 並回應、常駐中拒絕臨時、停用後工作移除；以上都寫入 audit（`interface=app`）
+  - [ ] Windows 系統匣選單（「開啟」重新顯示視窗、「結束 FileAtlas 設定」）與視窗內實際點擊：需要人工操作
+  - [x] 修正：Windows 停用常駐（`schtasks /End`）是強制終止，worker 租約沒有釋放，120 秒內改用臨時模式會失敗（`service uninstall` 同樣）（來源：DEVLOG 2026-12-16）
+  - [ ] macOS 視窗與選單列圖示（需要 Mac）；Linux 以瀏覽器開啟
 - [ ] M6b：LLM 摘要與標籤（暫緩）（來源：architecture.md §8）
 - [ ] M6c：Embedding 語意搜尋（暫緩）（來源：architecture.md §8）
 

@@ -142,7 +142,23 @@ def test_stop_on_stdin_exits_normally_and_releases_the_worker_lease(env, tmp_pat
     proc.stdin.flush()
     assert proc.wait(timeout=60) == 0, proc.stderr.read()
     with atlas.sf() as s:
+        assert lease.info(s).holder is None  # 是自己釋放的，不是靠下一個 worker 判斷行程已結束才接手
         lease.acquire(s, "next-worker")  # 不必等 2 分鐘：馬上就能接手
+
+
+def test_a_forcefully_killed_worker_does_not_block_the_next_one_on_this_machine(env, tmp_path):
+    """Windows 停用常駐（schtasks /End）、行程當掉：來不及釋放租約，但同一台電腦的下一個 worker 看得出它已結束。"""
+    from fileatlas.surveyor import lease
+
+    atlas, _svc, _key = env
+    proc = _serve_with_stdin(atlas, tmp_path)
+    proc.kill()  # Windows 是 TerminateProcess，POSIX 是 SIGKILL：都不會執行結束流程
+    proc.wait(timeout=30)
+    with atlas.sf() as s:
+        stale = lease.info(s).holder
+        assert stale is not None  # 租約還在，心跳也還沒超過 LEASE_TTL
+        lease.acquire(s, lease.new_holder_id())
+        assert lease.info(s).holder != stale
 
 
 def test_closing_stdin_does_not_stop_the_service(env, tmp_path):

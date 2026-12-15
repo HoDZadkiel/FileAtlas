@@ -252,6 +252,39 @@ def test_stale_lease_can_be_taken_over_and_old_worker_stops_working(env):
         old.stop(old_sched)  # 釋放時只放掉自己的租約，不影響別人
 
 
+def test_lease_of_a_live_or_foreign_holder_is_not_taken_over_early(env):
+    """只有「同一台電腦、同一個 PID 命名空間、行程已結束」才能提早接手；其他情況照舊等 LEASE_TTL。"""
+    import socket
+    import subprocess
+    import sys
+
+    from fileatlas.surveyor import lease
+
+    atlas, _svc, _key = env
+    host, ns = socket.gethostname(), lease.new_holder_id().split(":")[3]
+    done = subprocess.run([sys.executable, "-c", "pass"])  # 已結束的行程
+    dead = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead.wait()
+    live = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        with atlas.sf() as s:
+            for holder in (f"{host}:{live.pid}:aa:{ns}",          # 還在執行
+                           f"other-host:{dead.pid}:aa:{ns}",      # 別台電腦：PID 沒有意義
+                           f"{host}:{dead.pid}:aa:other-ns",      # 別的 PID 命名空間（容器）
+                           f"{host}:{dead.pid}:aa"):              # 舊版格式
+                lease.release(s, lease.info(s).holder or "")
+                lease.acquire(s, holder)
+                with pytest.raises(lease.LeaseHeld):
+                    lease.acquire(s, lease.new_holder_id())
+            lease.release(s, lease.info(s).holder)
+            lease.acquire(s, f"{host}:{dead.pid}:aa:{ns}")
+            lease.acquire(s, lease.new_holder_id())  # 同機、同命名空間、已結束：馬上接手
+    finally:
+        live.kill()
+        live.wait()
+    assert done.returncode == 0
+
+
 def test_lease_acquire_is_conditional(env):
     from fileatlas.surveyor import lease
 

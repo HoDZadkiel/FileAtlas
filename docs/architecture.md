@@ -127,7 +127,7 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 - PG 專屬的優化只放在 PG adapter 與 PG 專用的 migration：GIN（pg_trgm，已實作）、LISTEN/NOTIFY（已實作）。`entry_history` 依月分割評估後不做：保留天數依 target 各自設定，分區無法整個丟棄，仍要逐筆刪除；D10 的分批刪除已有 `(target_id, changed_at)` 索引，分割只會增加遷移與維護成本。
 - SQLite：WAL 模式。檔名與內文搜尋用 FTS5（trigram）全文索引（D21）。
 - 全文索引（SQLite 的 `entry_fts` 虛擬表與觸發器、PG 的 `pg_trgm` GIN 索引）不寫在 migration 裡，而是由 `store/search.py` 的 `ensure_search_index()` 在每次 `db migrate` 結束時建立或補齊（冪等）：SQLite 的 batch migration 會重建資料表並丟掉觸發器。建不起來時（SQLite 沒有 FTS5 trigram、PG 沒有建立擴充的權限）搜尋退回 `LIKE`，結果相同只是比較慢。預設路徑為 `platformdirs.user_data_dir("fileatlas")/fileatlas.db`。
-- 互斥（M1 實作）：以 `scan_runs.status='running'` 判斷同一 target 是否有 run 在執行；超過 24 小時仍為 running 視為行程中斷，改標 failed 以釋放。同一個資料庫只能有一個 worker，由 `worker_lease` 租約保證：worker 啟動時以條件更新取得租約（另一個 worker 的心跳在 2 分鐘內就拒絕啟動），執行中每 30 秒續約，正常停止時釋放；租約被接手（例如本行程停頓過久）的 worker 停止處理佇列。SQLite 與 PG 行為相同，不依賴 advisory lock。
+- 互斥（M1 實作）：以 `scan_runs.status='running'` 判斷同一 target 是否有 run 在執行；超過 24 小時仍為 running 視為行程中斷，改標 failed 以釋放。同一個資料庫只能有一個 worker，由 `worker_lease` 租約保證：worker 啟動時以條件更新取得租約（另一個 worker 的心跳在 2 分鐘內就拒絕啟動），執行中每 30 秒續約，正常停止時釋放；持有者在同一台電腦、同一個 PID 命名空間且行程已不存在時（Windows 以 `schtasks /End` 停止常駐、行程當掉）不必等 2 分鐘就接手，別台電腦、容器或舊版格式的持有者照舊等心跳逾時；租約被接手（例如本行程停頓過久）的 worker 停止處理佇列。SQLite 與 PG 行為相同，不依賴 advisory lock。
 - M1 起兩個後端共用同一份 SQLAlchemy 實作（`store/models.py` 只用共通型別）；需要 PG 專屬優化時才拆出 adapter，不預先建立空殼抽象層。
 - Alembic：SQLite 使用 batch mode；兩個後端共用同一條 migration 線，方言差異在 migration 內分支處理。
 
@@ -159,7 +159,7 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 | `api_keys` | API key | name, key_prefix, key_hash, allowed_targets(JSON；NULL 代表全部), op_mode, display_mode, can_trigger_scan, revoked_at |
 | `web_users` | 網頁帳號（M8） | name, password_hash(scrypt), allowed_targets(JSON；NULL 代表全部), display_mode, failed_logins, locked_until, last_login_at, disabled_at |
 | `web_sessions` | 網頁登入 session | token_hash(SHA-256), user_id, created_at, last_seen_at, revoked_at |
-| `worker_lease` | 單一 worker 租約（只有一列） | holder（主機名:pid:隨機碼）, started_at, heartbeat_at |
+| `worker_lease` | 單一 worker 租約（只有一列） | holder（主機名:pid:隨機碼:PID 命名空間）, started_at, heartbeat_at |
 | `audit_log` | 稽核 | ts, api_key_id, caller, interface(rest/mcp-*/cli/web/app/executor), tool, params(JSON), result_count, est_tokens, duration_ms, status |
 
 - 路徑一律存相對於 target 根目錄的相對路徑；時間一律存 UTC。

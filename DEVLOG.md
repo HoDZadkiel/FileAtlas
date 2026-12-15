@@ -766,3 +766,35 @@
 
 ### 待辦事項（TODO）
 - 使用者檢查 M15b；實機驗收見 todo.md
+
+## 2026-12-16
+
+### 修改內容（Changes）
+- `todo.md`：M15b 實機驗收底下加上 Windows 的驗收結果與剩下的項目
+- 程式碼未修改；免安裝版在 scratchpad 以獨立 venv 建置（`build_exe.py`），沒有動到專案目錄
+
+### 問題與解法（Problems & Solutions）
+- Windows 實機驗收（`fileatlasw.exe app`）通過：
+  - 視窗與系統匣、關閉只隱藏
+  - 管理頁的安全檢查（token 只能用一次、Host、標頭、Origin）
+  - 臨時服務啟動／停止／重啟、閒置結束
+  - 埠被佔用時拒絕常駐、常駐啟用／停用、兩種模式互斥
+  - 每個操作都寫入 audit
+- 螢幕操作的授權卡逾時，系統匣選單沒有實測：
+  - 關閉視窗改用送 `WM_CLOSE` 訊息測試
+  - 服務 API 改用 `--browser` 模式印出的一次性網址取得 cookie 後直接呼叫
+- 發現：停用常駐後立刻啟動臨時服務，得到「已有 worker 在執行…請等候 120 秒」
+  - 原因：`windows_uninstall` 以 `schtasks /End` 強制終止，租約沒有釋放
+  - Linux／macOS 停止時送 SIGTERM，不受影響
+  - 尚未修正，待使用者決定做法
+
+- 修正（使用者同意）：`surveyor/lease.py` 的租約持有者若在同一台電腦、同一個 PID 命名空間且行程已不存在，`acquire` 直接以條件更新接手
+  - 持有者 ID 加上 PID 命名空間（Linux 讀 `/proc/self/ns/pid`，其他平台用 `sys.platform`），避免 `network_mode: host` 的容器與主機同名時誤判
+  - 判斷不出行程是否存在時一律當成存在：寧可等 2 分鐘，也不讓兩個 worker 同時執行
+  - 測試：強制結束真的 `serve` 後馬上能接手；行程還在、別台電腦、別的命名空間、舊格式都不能提早接手；原本的 stdin 停止測試改為檢查租約是自己釋放的；兩個變異（停用接手、略過主機與命名空間比對）都會讓測試失敗
+  - 實機：重建免安裝版，停用常駐後立刻啟動臨時服務成功
+  - 文件：`architecture.md`（互斥說明、`worker_lease` 欄位）、`usage.md`
+
+### 待辦事項（TODO）
+- 人工測試系統匣選單（開啟、結束）
+- macOS、Linux 驗收
