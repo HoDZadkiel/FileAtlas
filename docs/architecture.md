@@ -104,7 +104,7 @@
 |------|------|
 | Scheduler / Job Dispatcher | APScheduler 3.x 依各 target 的 cron 建立 run；輪詢 `queued` run 與 `approved` Plan；有新工作時立即喚醒：worker 自己排入的掃描直接喚醒，PG 上其他行程排入掃描或核准 Plan 時送出 `NOTIFY fileatlas_work`，worker 以獨立連線 LISTEN（`store/notify.py`；斷線自動重連，漏掉的由輪詢補上）；同一個 target 同時只能有一個 run 或 Plan 在執行 |
 | Surveyor：Runner | 管理一次 run 的生命週期：取得鎖、檢查根目錄、建立 `scan_run`、統計、收尾 |
-| Surveyor：Walker | 逐目錄 scandir（BFS）。Windows 一律以 `\\?\` 前綴支援長路徑，並以 lstat 取得 inode 與建立時間；Posix 以路徑為基礎，完整路徑超過 PATH_MAX（Linux 4096 位元組）時改為從根目錄逐層 openat、以目錄 fd 列舉與 stat，擷取特徵時同樣以上層資料夾的 fd 開檔（`platform/fs.py`）；Executor 不支援這類路徑，操作會以錯誤停止。負責深度限制與 symlink、junction 處理（跟隨時以 (device, inode) 防止迴圈） |
+| Surveyor：Walker | 逐目錄 scandir（BFS）。Windows 一律以 `\\?\` 前綴支援長路徑，並以 lstat 取得 inode 與建立時間；Posix 以路徑為基礎，完整路徑超過 PATH_MAX（Linux 4096 位元組）時改為從根目錄逐層 openat、以目錄 fd 列舉與 stat，擷取特徵時同樣以上層資料夾的 fd 開檔（`platform/fs.py`）；Executor 以完整路徑操作、不支援這類路徑，所以提出 Plan 時就拒絕（`services/plans.py`：來源、目的地、移入隔離區後的路徑；永久移除資料夾時含底下最長的路徑；上限 Linux 4096、macOS 1024 位元組）。負責深度限制與 symlink、junction 處理（跟隨時以 (device, inode) 防止迴圈） |
 | Surveyor：Rules | 用 wcmatch 套用 include / exclude / 敏感規則；以 `st_file_attributes`、`st_flags` 判斷雲端佔位檔；永遠排除隔離區 |
 | Surveyor：Reconciler | 和 DB 中同一目錄的子項比對，判定新增、修改、只改 metadata、未變或刪除候選；run 結束時執行移動配對。可以接受 scope（指定目錄）做局部掃描 |
 | Surveyor：SafetyValve | 剔除 unknown 子樹下的刪除候選；超過門檻就把 run 標成 suspicious，不套用刪除 |

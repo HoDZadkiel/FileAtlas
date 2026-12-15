@@ -355,8 +355,11 @@ class _Context:
             for rel in (op.src_rel_path, op.dst_rel_path if op.replace_entry_id else None):
                 if not rel:
                     continue
-                reason = item_mismatch(real_path(self.s, self.target.id, str(self.cfg.root), rel),
-                                       self.path(rel), compare_inode)
+                try:
+                    reason = item_mismatch(real_path(self.s, self.target.id, str(self.cfg.root), rel),
+                                           self.path(rel), compare_inode)
+                except OSError as exc:  # 例如路徑超過上限：還沒動任何檔案，整份 Plan 以 failed 結束，不留在 executing
+                    raise ExecutorError(f"無法比對 root 與 exec_root 中的 {rel}（{classify_os_error(exc)}）") from exc
                 if reason:
                     raise ExecutorError(f"root 與 exec_root 中的 {rel} {reason}，請確認兩個掛載指向同一個共享資料夾")
 

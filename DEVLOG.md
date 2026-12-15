@@ -804,3 +804,14 @@
   - `CLAUDE.md`：決策範圍改為 D1~D44、部署矩陣加上安裝程式
   - 盤點發現：FileAtlas 本身不寫登錄檔；會殘留的是排程工作、非攜帶模式的資料夾、Windows 記的系統匣設定、（使用者允許時的）防火牆規則
   - 待使用者確認設計後才實作
+
+### 修改內容（Changes）— POSIX 超長路徑的 Plan
+- `services/plans.py`：來源、目的地、移入隔離區後的完整路徑超過上限（Linux 4096、macOS 1024 位元組）時，提出 Plan 就拒絕；永久移除資料夾時另外檢查底下最長的路徑；Windows 不限制
+- `executor/runner.py`：`check_items` 比對兩個掛載時的 `OSError` 改為整份 Plan `failed`（未執行），不再穿出 `execute`、把 Plan 留在 `executing`
+- 新增 `tests/integration/test_plan_path_limit.py`（5 個測試）；同步 `architecture.md`／`.html`、`todo.md`／`todo.html`；`architecture.drawio` 沒有這段內容，不需修改
+
+### 問題與解法（Problems & Solutions）
+- WSL 實測 4,360 位元組的路徑：`fsops` 的 move、make_dir 都以 ENAMETOOLONG 失敗，檔案沒有被動到 → 使用者決定不做完整支援
+- 若日後要完整支援：`os.path.lexists` 對超長路徑回 False、`os.path.realpath` 回傳錯的路徑，`_check_dest` 與 `is_within` 都要改寫
+- 測試以 monkeypatch 縮小上限，Windows 上也能驗證；WSL 沒有 pip／venv，這次的修改沒有在 Linux 上跑過 pytest
+- 變異檢查：拿掉來源檢查、資料夾底下的檢查、`OSError` 處理，對應的測試都會失敗

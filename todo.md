@@ -29,7 +29,7 @@
 
 - [ ] `_apply_move` 每筆搬移約 6 ms（多個 SQL 語句），大量搬移時可批次化（來源：DEVLOG 2026-10-21）
 - [ ] 首次掃描受 puremagic 純 Python 成本限制，大量檔案太慢時可考慮 python-magic（需 libmagic）作為選用加速（來源：DEVLOG 2026-10-04）
-- [ ] 確認 Executor 是否已支援 POSIX 超長路徑（10-21 記錄為不支援，操作會以錯誤停止）（來源：DEVLOG 2026-10-21）
+- [x] 確認 Executor 是否已支援 POSIX 超長路徑：不支援，決定維持（2026-12-16），改為提出 Plan 時就拒絕並說明原因（來源：DEVLOG 2026-10-21）
 
 ## 待使用者決定
 

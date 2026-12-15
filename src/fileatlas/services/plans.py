@@ -12,7 +12,9 @@
 
 from __future__ import annotations
 
+import os
 import string
+import sys
 import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -38,6 +40,10 @@ SCOPE_DENIED = "來源或目的地不在這把 key 的目錄白名單內"
 TEMPLATE_FIELDS = {"name", "ext", "seq", "mtime", "exif_date", "parent"}
 WIN_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
 BAD_CHARS = set('<>:"/\\|?*')
+# POSIX 完整路徑的上限（位元組，含結尾 NUL）：Executor 以完整路徑操作，超過就失敗，所以提出時就拒絕。
+# 掃描端逐層以資料夾 fd 開啟，仍能索引這些項目。Windows 以 \\?\ 前綴處理長路徑，不限制
+PATH_MAX = 0 if sys.platform == "win32" else 1024 if sys.platform == "darwin" else 4096
+PLAN_ID_RESERVE = 10  # 隔離區路徑 <quarantine_dir>/<plan id>/<rel> 中 plan id 預留的位數（提出時還沒有 id）
 
 
 class PlanOpIn(BaseModel):
@@ -125,6 +131,8 @@ class PlanBuilder:
         self.sources: list[tuple[int, str]] = []  # (seq, 被搬移 / 改名 / 移除的來源路徑)
         self.dest_dirs: list[tuple[int, str]] = []
         self.template_seq = 0
+        # root 與 exec_root 都會被 Executor 用到（D33 逐項比對時兩邊都 stat），以較長的為準
+        self.root_bytes = max(len(os.fsencode(str(r))) for r in (cfg.root, cfg.write_root))
 
     def key(self, rel: str) -> str:
         return rel if self.case_sensitive else rel.lower()
@@ -220,6 +228,16 @@ class PlanBuilder:
             raise BadRequest(f"{self._show(e.rel_path)} 在最近 {self.cfg.min_idle_minutes} 分鐘內有修改，"
                              "可能有人正在使用，暫時不能操作")
 
+    def _check_length(self, rel: str, quarantine: bool = False, shown: str | None = None) -> None:
+        """Executor 要操作的完整路徑超過 PATH_MAX 時拒絕（POSIX）。quarantine=True 時檢查移入隔離區後的路徑。"""
+        if not PATH_MAX:
+            return
+        full = f"{self.cfg.quarantine_dir}/{'9' * PLAN_ID_RESERVE}/{rel}" if quarantine else rel
+        if self.root_bytes + 1 + len(os.fsencode(full)) >= PATH_MAX:
+            where = "移入隔離區後的" if quarantine else "的"
+            raise BadRequest(f"{self._show(shown or rel)} {where}完整路徑超過系統上限 {PATH_MAX} 位元組，Executor 無法操作；"
+                             "可先改短上層資料夾的名稱")
+
     def _expect(self, op: PlanOp, e: Entry) -> None:
         op.entry_id, op.kind, op.src_rel_path = e.id, e.kind, e.rel_path
         if e.kind == "file":
@@ -290,6 +308,7 @@ class PlanBuilder:
             parent = self.resolve_dir(o.dest_dir)
             self.dest_dirs.append((seq, parent))
             dst = _join(parent, validate_name(o.name))
+            self._check_length(dst)
             self._claim(dst)
             self.planned_dirs.add(self.key(dst))
             op.kind, op.dst_rel_path = "dir", dst
@@ -297,11 +316,15 @@ class PlanBuilder:
 
         e = self._source(seq, o)
         self._expect(op, e)
+        self._check_length(e.rel_path)
         if o.op == "remove":
             self.removal += (e.subtree_files or 0) if e.kind == "dir" else 1
             op.permanent = o.permanent
+            self._check_length(e.rel_path, quarantine=True)
             if o.permanent:
                 self._check_hashed(e)
+                if e.kind == "dir":  # 刪除前逐檔比對 hash，底下每個檔案都要開得起來
+                    self._check_length(self._deepest(e), shown=e.rel_path)
             return _Built(op, {"permanent": True} if o.permanent else {})
         if o.op == "move":
             dest = self.resolve_dir(o.dest_dir)
@@ -327,11 +350,19 @@ class PlanBuilder:
             dst = _join(_parent(e.rel_path), new)
             if not self.acc.masked:
                 display["dest"] = dst
+        self._check_length(dst)
         self._claim(dst, src=e.rel_path, replace=(op, e) if o.replace else None)
+        if op.replace_entry_id is not None:
+            self._check_length(dst, quarantine=True)
         op.dst_rel_path = dst
         if op.replace_entry_id is not None:
             display["replace"] = True
         return _Built(op, display)
+
+    def _deepest(self, e: Entry) -> str:
+        rels = self.s.scalars(select(Entry.rel_path).where(
+            Entry.target_id == e.target_id, Entry.rel_path.startswith(e.rel_path + "/", autoescape=True)))
+        return max(rels, key=lambda r: len(os.fsencode(r)), default=e.rel_path)
 
     def check_ancestors(self) -> None:
         """來源之間、以及目的資料夾與來源之間，不能有上下層關係（語意會變得不明確）。"""
