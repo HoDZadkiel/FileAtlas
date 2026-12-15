@@ -32,7 +32,7 @@ FileAtlas/
 │   └── sandbox/     # 臨時部署與瀏覽器驗收，不入版控
 ├── config/          # 設定檔範例（不放機密）
 ├── migrations/      # Alembic migration
-├── deploy/          # Dockerfile、docker compose（選用）
+├── deploy/          # Dockerfile、docker compose（選用）、PyInstaller 與 Inno Setup 打包
 ├── docs/            # 設計文件、使用手冊
 │   └── images/      # 文件用圖
 ├── todo.md          # 待辦清單（給 agent 讀；todo.html 由 src/scripts/todo_to_html.py 產生）

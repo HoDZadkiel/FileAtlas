@@ -189,9 +189,9 @@ fileatlas service uninstall          # 停止並移除
 | 系統匣圖示的顯示設定（Windows 自己記的） | `HKCU\Control Panel\NotifyIconSettings` | 刪除 |
 | 設定檔、索引資料庫、`mask_secret`、日誌 | `%LOCALAPPDATA%\fileatlas` | **詢問，預設保留** |
 
-- **第一次設定**：編輯 `%LOCALAPPDATA%\fileatlas\fileatlas.yaml`，在 `targets` 加入要掃描的資料夾（完整範例在安裝資料夾的 `fileatlas.example.yaml`），再到「FileAtlas 設定」建立 API key。常駐中修改設定後，要停用再啟用常駐才會生效
+- **第一次設定**：編輯 `%LOCALAPPDATA%\fileatlas\fileatlas.yaml`，在 `targets` 加入要掃描的資料夾（完整範例在安裝資料夾的 `fileatlas.example.yaml`），先掃描一次（見下一項的命令；App 才看得到這個 target，也才能勾選資料夾白名單），再到「FileAtlas 設定」建立 API key。常駐中修改設定後，要停用再啟用常駐才會生效
 - **命令列**：`& "$env:LOCALAPPDATA\Programs\FileAtlas\fileatlas.exe" scan <target>`；安裝程式不會改 PATH。Claude Desktop 的 MCP 設定與下面免安裝版相同，`command` 換成這個路徑
-- **升級**：直接執行新版的安裝程式。會先結束執行中的 FileAtlas（包含 MCP 連線），設定與資料保留，資料庫自動升級，服務原本在執行就會再啟動
+- **升級**：直接執行新版的安裝程式。會先結束執行中的 FileAtlas（包含 MCP 連線），中途取消或失敗時還原舊版，設定與資料保留，資料庫自動升級，服務原本在執行就會再啟動
 - **移除**：「設定 → 應用程式 → 已安裝的應用程式 → FileAtlas」。安靜移除 `unins000.exe /VERYSILENT` 會保留資料，加上 `/DELETEDATA` 才刪除
 - **移除時不處理**：Claude Desktop 等程式的 MCP 設定、放在其他位置的資料庫（`database_url`）、被掃描資料夾裡的 `.fileatlasdelete`。曾把服務開放給其他電腦並允許防火牆時，以系統管理員執行 `netsh advfirewall firewall delete rule name=all program="%LOCALAPPDATA%\Programs\FileAtlas\fileatlasw.exe"`（命令提示字元；`fileatlas.exe` 也允許過的話再執行一次）
 - **建置安裝程式**：需要 Inno Setup 6：`uv run python src/scripts/build_exe.py --out <輸出資料夾> --installer`
@@ -203,7 +203,7 @@ fileatlas service uninstall          # 停止並移除
 | 檔案 | 用途 |
 |------|------|
 | `fileatlas.exe` | 主控台版：所有 CLI 指令，以及給 Claude Desktop 的 `mcp` |
-| `fileatlasw.exe` | 無視窗版：只給 `service install` 建立的排程使用 |
+| `fileatlasw.exe` | 無視窗版：給 `service install` 建立的排程，以及安裝版開始功能表的「FileAtlas 設定」使用 |
 | `portable` | 有這個檔案就是攜帶模式：設定檔為同資料夾的 `fileatlas.yaml`，DB、`mask_secret`、日誌放在 `data\`（D34）。刪掉它則改用使用者設定與資料目錄 |
 | `fileatlas.example.yaml` | 設定範例 |
 | `_internal\` | 程式庫，不要更動 |

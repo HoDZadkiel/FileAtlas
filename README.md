@@ -74,7 +74,7 @@ FileAtlas/
 │   └── scripts/     # 開發輔助腳本
 ├── config/          # 設定檔範例（不放機密）
 ├── migrations/      # Alembic migration
-├── deploy/          # Dockerfile、docker compose
+├── deploy/          # Dockerfile、docker compose、PyInstaller 與 Inno Setup 打包
 └── docs/            # 設計文件、使用手冊
 ```
 

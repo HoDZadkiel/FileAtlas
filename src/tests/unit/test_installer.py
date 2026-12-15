@@ -49,6 +49,17 @@ def test_app_id_never_changes():
     assert app_id in (INNO.parents[1] / "src" / "scripts" / "smoke_installer.py").read_text(encoding="utf-8")
 
 
+def test_prerelease_version_builds():
+    """Windows 的檔案版本資訊只接受數字；直接用套件版本的話，0.2.0rc1 會編譯失敗。"""
+    sys.path.insert(0, str(INNO.parents[1] / "src" / "scripts"))
+    try:
+        from build_exe import numeric_version
+    finally:
+        sys.path.pop(0)
+    assert [numeric_version(v) for v in ("0.1.0", "0.2.0rc1", "1.0.0.dev3")] == ["0.1.0", "0.2.0", "1.0.0"]
+    assert "VersionInfoVersion={#NumericVersion}" in ISS
+
+
 def test_starter_config_is_valid_and_scans_nothing():
     """第一次安裝就可能勾選常駐：起始設定不能帶範例 target，否則會一直掃不存在的路徑。"""
     raw = yaml.safe_load((INNO / "fileatlas.yaml").read_text(encoding="utf-8"))

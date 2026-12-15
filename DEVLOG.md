@@ -835,3 +835,17 @@
   - 核對兩個資料夾的內容都是當天測試建立後刪除
   - 以 `698ae37` 重新建置安裝程式，`smoke_installer.py` 全部通過，包含 `/DELETEDATA` 與「安裝版讀得到設定檔裡的 target」；結束後沒有殘留
   - 上面「尚未驗證」的項目已完成；完成頁文字修正後的畫面還沒再看過
+
+### 修改內容（Changes）— M16 審核後修正
+- `deploy/inno/fileatlas.iss`：
+  - 升級前把舊的 `_internal` 與兩個執行檔改名為 `*.old`，檔案全部換好才刪除；中途取消或失敗時還原，再啟動原本的服務
+  - 改由安裝版常駐但設定失敗時，把原本那份 FileAtlas 的服務啟動回來
+- `src/scripts/build_exe.py`：檔案版本資訊只取數字（`0.2.0rc1` 原本無法編譯）
+- `smoke_installer.py` 新增「升級中途失敗」「常駐設定失敗」兩個情境；`test_installer.py` 新增預覽版版本號的測試
+- 文件：`usage.md` 首次設定補上先掃描一次、`fileatlasw.exe` 的用途；`architecture.md`／`.html`、`CLAUDE.md`、`README.md` 補上 `deploy/inno` 與安裝程式
+
+### 問題與解法（Problems & Solutions）— M16 審核後修正
+- 修正 ↑ 2026-12-16（實作 M16）：升級中途取消或失敗會把服務啟動回來 → 原本做不到：Inno 復原時只刪新檔，先刪掉的 `_internal` 不會回來，舊版會壞掉（以鎖住檔案的小安裝程式確認）
+- 第一次重測失敗：`DelTree` 的資料夾模式刪不掉單一檔案，留下的 `.old` 擋住下一次改名 → 依類型改用 `DeleteFile`
+- 暫存資料夾裡的建置環境少了 1522 個檔案（推測是暫存清理），PyInstaller 失敗 → 重建環境並依 RECORD 核對沒有缺檔後才建置
+- 驗證：重新建置後實機冒煙測試全部通過，結束後沒有殘留

@@ -360,7 +360,7 @@ FileAtlas/
 │  └─ mcp/               # FastMCP
 ├─ migrations/           # Alembic
 ├─ config/               # fileatlas.example.yaml
-├─ deploy/               # Dockerfile, docker-compose
+├─ deploy/               # Dockerfile, docker-compose, pyinstaller/, inno/（Windows 安裝程式）
 ├─ src/tests/  src/scripts/  src/examples/（產生的範例資料）  src/sandbox/（不入版控）
 ├─ docs/
 ```
@@ -753,8 +753,8 @@ FileAtlas 本身不寫登錄檔；設定 App 的 WebView2 用私密模式，資�
 - 安裝內容：onedir 全部檔案（**不含** `portable` 標記，也排除在 onedir 試跑留下的 `fileatlas.yaml` 與 `data\`）；開始功能表「FileAtlas 設定」→ `fileatlasw.exe app`；第一次安裝時建立 `%LOCALAPPDATA%\fileatlas\fileatlas.yaml`（已存在就不動，移除時也不當成程式檔刪除）
   - 起始設定是 `deploy/inno/fileatlas.yaml`（`targets: []`），不是設定範例：範例帶有示範用的 target 與 cron，常駐時會一直掃不存在的路徑。完整範例留在安裝資料夾
 - 安裝後：`fileatlas.exe db migrate`（升級時同樣會跑）；勾選「登入時自動啟動服務」時執行 `fileatlas.exe service install`（預設不勾；之後也能在設定 App 切換）。失敗時顯示錯誤與可手動執行的指令，安裝照常完成
-- 升級：覆蓋檔案前停止排程工作、結束安裝資料夾裡的 FileAtlas 行程（設定 App、系統匣、服務、MCP），並清掉舊的 `_internal\`。服務原本在執行的話，完成後（中途取消或失敗也一樣）再啟動；原本沒在執行就不啟動。已經是常駐時不再顯示勾選框，`service install` 設定的埠不會被改掉
-- 排程工作只有一個（名稱 `FileAtlas`）：勾選時若已存在且指向其他位置（例如免安裝 zip），先說明並詢問，同意才停止它、改指向安裝版
+- 升級：覆蓋檔案前停止排程工作、結束安裝資料夾裡的 FileAtlas 行程（設定 App、系統匣、服務、MCP），再把舊的 `_internal\` 與兩個執行檔改名為 `*.old`：檔案全部換好才刪除，中途取消或失敗就還原（Inno 復原時只刪新檔，不還原舊檔）。服務原本在執行的話，完成後（還原後也一樣）再啟動；原本沒在執行就不啟動。已經是常駐時不再顯示勾選框，`service install` 設定的埠不會被改掉
+- 排程工作只有一個（名稱 `FileAtlas`）：勾選時若已存在且指向其他位置（例如免安裝 zip），先說明並詢問，同意才停止它、改指向安裝版；設定失敗而工作仍指向原本那份時，把它啟動回來
 
 ### 14.3 移除
 
@@ -771,7 +771,7 @@ FileAtlas 本身不寫登錄檔；設定 App 的 WebView2 用私密模式，資�
 
 ### 14.4 驗證
 
-- `src/scripts/smoke_installer.py <setup.exe>`：安靜安裝、加上常駐、服務執行中升級、移除（保留資料）、`/DELETEDATA`，逐項確認有建立、有清除，並確認別份 FileAtlas 的排程工作與系統匣設定沒有動到。已有安裝版、排程工作或 `%LOCALAPPDATA%\fileatlas` 時拒絕執行
+- `src/scripts/smoke_installer.py <setup.exe>`：安靜安裝、加上常駐、升級中途失敗後還原、服務執行中升級、移除（保留資料）、`/DELETEDATA`、常駐設定失敗時恢復別份的服務，逐項確認有建立、有清除，並確認別份 FileAtlas 的排程工作與系統匣設定沒有動到。已有安裝版、排程工作或 `%LOCALAPPDATA%\fileatlas` 時拒絕執行
 - `src/tests/unit/test_installer.py`：安裝程式寫死的常數（工作名稱、資料夾、排除清單、AppId）與程式一致
 - 互動畫面（2026-12-16 實機）：安裝精靈、完成頁、移除確認、刪除資料的詢問（預設「否」）與結束訊息
 - GitHub Actions 停用中（§11.5）：在本機建置與測試；恢復時要在 `release.yml` 加上 `--installer` 並把 setup.exe 放進草稿 Release（尚未加入，無法驗證 runner 有沒有 Inno Setup）

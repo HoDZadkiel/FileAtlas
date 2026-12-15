@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -79,11 +80,17 @@ def find_iscc() -> Path | None:
     return next((p for b in bases if b and (p := Path(b) / "Inno Setup 6" / "ISCC.exe").is_file()), None)
 
 
+def numeric_version(v: str) -> str:
+    """檔案版本資訊只接受數字：0.2.0rc1 → 0.2.0。"""
+    return re.match(r"\d+(\.\d+){0,3}", v)[0]
+
+
 def build_installer(out: Path, iscc: Path) -> Path:
     """把 build() 產出的資料夾包成安裝程式。"""
     out = out.resolve()
     name = f"fileatlas-{version()}-{platform_tag()}-setup"
-    defines = {"AppVersion": version(), "SourceDir": out / "fileatlas", "OutputDir": out, "OutputName": name}
+    defines = {"AppVersion": version(), "NumericVersion": numeric_version(version()),
+               "SourceDir": out / "fileatlas", "OutputDir": out, "OutputName": name}
     subprocess.run([str(iscc), "/Qp", *(f"/D{k}={v}" for k, v in defines.items()), str(ISS)], check=True)
     return out / f"{name}.exe"
 

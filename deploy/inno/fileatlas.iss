@@ -1,7 +1,7 @@
 ﻿; Windows 安裝程式（M16，D44）：由 src/scripts/build_exe.py --installer 呼叫 ISCC 編譯，不要單獨編譯。
 ; 單一使用者安裝、不需要系統管理員；設定與資料都在 {localappdata}\fileatlas（不是攜帶模式），升級與移除都不會動到。
 ;
-; 命令列定義：AppVersion、SourceDir（PyInstaller 的 onedir）、OutputDir、OutputName
+; 命令列定義：AppVersion、NumericVersion（檔案版本資訊只接受數字）、SourceDir（PyInstaller 的 onedir）、OutputDir、OutputName
 
 #ifndef AppVersion
   #error 請用 src/scripts/build_exe.py --installer 建置
@@ -15,7 +15,7 @@ AppId={{6D0B5C0E-3E0A-4B7B-9C51-0F6A2B8D7E44}
 AppName=FileAtlas
 AppVersion={#AppVersion}
 AppPublisher=HoDZadkiel
-VersionInfoVersion={#AppVersion}
+VersionInfoVersion={#NumericVersion}
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -46,14 +46,16 @@ UninstalledAll=%1 已移除。%n%n以下項目不會自動處理：%n・Claude D
 [Tasks]
 Name: "resident"; Description: "登入時自動啟動 FileAtlas 服務（之後可在「FileAtlas 設定」切換）"; Flags: unchecked; Check: ResidentNotInstalledHere
 
-[InstallDelete]
-; 升級：清掉舊版才有的程式庫檔案
-Type: filesandordirs; Name: "{app}\_internal"
-
 [Files]
 ; portable 標記、以及在 onedir 裡試跑留下的設定與資料都不能帶進安裝版
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "\portable,\fileatlas.yaml,\data"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "fileatlas.yaml"; DestDir: "{#DataDir}"; Flags: onlyifdoesntexist uninsneveruninstall
+
+[UninstallDelete]
+; 升級完成後刪不掉的舊版備份（見 [Code] 的 BackUpOldVersion）
+Type: filesandordirs; Name: "{app}\_internal.old"
+Type: files; Name: "{app}\fileatlas.exe.old"
+Type: files; Name: "{app}\fileatlasw.exe.old"
 
 [Icons]
 Name: "{userprograms}\FileAtlas 設定"; Filename: "{app}\fileatlasw.exe"; Parameters: "app"; WorkingDir: "{app}"
@@ -68,6 +70,8 @@ const
 
 var
   RestartTask: Boolean;
+  BackedUp: Boolean;
+  BackupDir: String;
 
 function InstallDir: String;
 begin
@@ -209,6 +213,81 @@ begin
   end;
 end;
 
+// ---- 升級失敗時的還原：Inno 取消或失敗時只刪掉新放的檔案，不會還原被取代的。
+// 先把舊版改名保留，檔案全部換好才刪；_internal 整個改名，也就不會留下舊版才有的程式庫檔案 ----
+
+function BackupItem(I: Integer): String;
+begin
+  case I of
+    0: Result := '_internal';
+    1: Result := 'fileatlasw.exe';
+  else
+    Result := 'fileatlas.exe';
+  end;
+  Result := BackupDir + Result;
+end;
+
+function Exists(const Path: String): Boolean;
+begin
+  Result := FileExists(Path) or DirExists(Path);
+end;
+
+// DelTree 的資料夾模式刪不掉單一檔案
+procedure Remove(const Path: String);
+begin
+  if DirExists(Path) then
+    DelTree(Path, True, True, True)
+  else
+    DeleteFile(Path);
+end;
+
+procedure RestoreOldVersion;
+var
+  I: Integer;
+begin
+  BackedUp := False;
+  for I := 0 to 2 do
+    if Exists(BackupItem(I) + '.old') then
+    begin
+      Remove(BackupItem(I));
+      if not RenameFile(BackupItem(I) + '.old', BackupItem(I)) then
+        SuppressibleMsgBox('無法還原舊版的 ' + BackupItem(I) + '，請重新執行安裝程式。', mbError, MB_OK, IDOK);
+    end;
+end;
+
+// 失敗時已經改名的會還原
+function BackUpOldVersion: Boolean;
+var
+  I: Integer;
+begin
+  Result := True;
+  BackupDir := AddBackslash(InstallDir);
+  for I := 0 to 2 do
+  begin
+    // 上次升級留下的備份：目前的檔案還在就是沒刪乾淨，不在就是中途斷電，要先還原
+    if Exists(BackupItem(I) + '.old') then
+      if Exists(BackupItem(I)) then
+        Remove(BackupItem(I) + '.old')
+      else
+        RenameFile(BackupItem(I) + '.old', BackupItem(I));
+  end;
+  BackedUp := True;
+  for I := 0 to 2 do
+    if Result and Exists(BackupItem(I)) then
+      Result := RenameFile(BackupItem(I), BackupItem(I) + '.old');
+  if not Result then
+    RestoreOldVersion;
+end;
+
+procedure DeleteBackup;
+var
+  I: Integer;
+begin
+  BackedUp := False;
+  for I := 0 to 2 do
+    Remove(BackupItem(I) + '.old');
+end;
+
 // ---- 安裝 ----
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -250,7 +329,9 @@ begin
     StopTask;
   end;
   if not StopProcesses then
-    Result := '無法結束執行中的 FileAtlas，請手動結束後再試一次。';
+    Result := '無法結束執行中的 FileAtlas，請手動結束後再試一次。'
+  else if not BackUpOldVersion then
+    Result := '無法更換 ' + InstallDir + ' 裡的檔案，請關閉正在使用這個資料夾的程式後再試一次。';
 end;
 
 // 執行安裝好的 fileatlas.exe；失敗時顯示它輸出的最後一行，安裝照常完成
@@ -276,23 +357,30 @@ begin
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
+var
+  OtherWasRunning: Boolean;
 begin
   if CurStep <> ssPostInstall then
     Exit;
+  DeleteBackup;  // 檔案都換好了，之後不會再取消
   WizardForm.StatusLabel.Caption := '正在準備資料庫…';
   if RunCli('db migrate', '建立或升級資料庫') and WizardIsTaskSelected('resident') then
   begin
+    OtherWasRunning := TaskRunning;
     StopTask;  // 可能是另一份 FileAtlas 的：先停止才會放開埠與 worker 租約
     WizardForm.StatusLabel.Caption := '正在設定自動啟動…';
-    RunCli('service install', '設定登入時自動啟動');
+    if not RunCli('service install', '設定登入時自動啟動') and OtherWasRunning and not InInstallDir(TaskTarget) then
+      StartTask;  // 沒有換成這一份：把原本的服務啟動回來
   end;
   if RestartTask then
     StartTask;
 end;
 
-// 升級中途取消或失敗：把停掉的服務啟動回來
+// 升級中途取消或失敗：還原舊版，再把停掉的服務啟動回來
 procedure DeinitializeSetup;
 begin
+  if BackedUp then
+    RestoreOldVersion;
   if RestartTask then
     StartTask;
 end;

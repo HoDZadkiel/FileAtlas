@@ -77,6 +77,13 @@ def wait_for(cond, what: str, timeout: float = 90) -> None:
     print(f"   ok：{what}", flush=True)
 
 
+def task_running() -> bool:
+    res = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                          f"(Get-ScheduledTask -TaskName {TASK} -TaskPath '\\').State"],
+                         capture_output=True, text=True, check=False)
+    return res.stdout.strip() == "Running"
+
+
 def processes() -> list[str]:
     """安裝資料夾裡還在執行的 FileAtlas 行程（PID）。"""
     script = ("Get-CimInstance Win32_Process -Filter \"Name='fileatlas.exe' OR Name='fileatlasw.exe'\" | "
@@ -86,11 +93,20 @@ def processes() -> list[str]:
     return sorted(res.stdout.split())
 
 
-def install(setup: Path, *extra: str) -> None:
+def other_pids() -> list[str]:
+    """代替別份 FileAtlas 的 ping（PID）。"""
+    script = ("Get-CimInstance Win32_Process -Filter \"Name='ping.exe'\" | "
+              "Where-Object { $_.CommandLine -like '*-n 900 127.0.0.1*' } | ForEach-Object { $_.ProcessId }")
+    res = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                         capture_output=True, text=True, check=True)
+    return res.stdout.split()
+
+
+def install(setup: Path, *extra: str, expect: int = 0, env: dict[str, str] | None = None) -> None:
     log = setup.with_name("smoke-install.log")
     res = subprocess.run([str(setup), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", f"/LOG={log}", *extra],
-                         check=False, timeout=600)
-    check(res.returncode == 0, f"安裝程式結束代碼 {res.returncode}（日誌 {log}）")
+                         check=False, timeout=600, env={**os.environ, **(env or {})})
+    check(res.returncode == expect, f"安裝程式結束代碼 {res.returncode}（日誌 {log}）")
 
 
 def uninstall(*extra: str) -> None:
@@ -152,15 +168,26 @@ def main() -> None:
         check(res.returncode == 0, "安裝版讀得到這份設定檔裡的 target")
         install(setup, "/TASKS=resident")
         check(config.read_bytes() == edited, "設定檔沒有被覆蓋")
+        check(not list(APP.glob("*.old")), "沒有留下舊版備份")
         check(Path(task_target() or "") == APP / "fileatlasw.exe", "排程工作指向安裝資料夾")
         wait_for(responding, "常駐服務有回應")
+
+        step("升級中途失敗：舊版還原，服務啟動回來")
+        marker = APP / "_internal" / "old-version-only.txt"
+        marker.write_text("舊版才有的檔案", encoding="utf-8")
+        with (APP / "fileatlas.example.yaml").open("rb"):  # 開著的檔案不能被取代，安裝程式會放棄並復原
+            install(setup, expect=5)
+        check(marker.is_file() and (APP / "fileatlas.exe").is_file() and (APP / "fileatlasw.exe").is_file(),
+              "舊版的檔案都還在")
+        check(not list(APP.glob("*.old")), "沒有留下備份")
+        wait_for(responding, "服務重新啟動（舊版）")
 
         step("服務執行中升級：換掉檔案後自動啟動回來")
         before = processes()
         stale = APP / "_internal" / "old-version-only.txt"
         stale.write_text("舊版才有的檔案", encoding="utf-8")
         install(setup)
-        check(not stale.exists(), "舊版的程式庫檔案已清掉")
+        check(not stale.exists() and not list(APP.glob("*.old")), "舊版的程式庫檔案與備份已清掉")
         check(config.read_bytes() == edited, "設定檔沒有被覆蓋")
         wait_for(responding, "服務重新啟動")
         check(before and not set(before) & set(processes()), "是新的行程")
@@ -180,6 +207,19 @@ def main() -> None:
         install(setup)
         uninstall("/DELETEDATA")
         check(task_target() == other, "別份的排程工作還在")
+
+        step("改由安裝版常駐，但設定失敗：別份的服務啟動回來")
+        subprocess.run(["schtasks", "/Create", "/TN", TASK, "/TR", r"C:\Windows\System32\ping.exe -n 900 127.0.0.1",
+                        "/SC", "ONCE", "/ST", "00:00", "/F"], check=True, capture_output=True)
+        subprocess.run(["schtasks", "/Run", "/TN", TASK], check=True, capture_output=True)
+        wait_for(task_running, "別份的服務執行中", 30)
+        before = other_pids()
+        install(setup, "/TASKS=resident", env={"FILEATLAS_CONFIG": str(LOCAL / "fileatlas-smoke-missing.yaml")})
+        check((task_target() or "").endswith("ping.exe"), "排程工作沒有被改掉")
+        wait_for(task_running, "別份的服務又在執行", 30)
+        check(before and not set(before) & set(other_pids()), "確實停止過再啟動")
+        subprocess.run(["schtasks", "/End", "/TN", TASK], check=True, capture_output=True)
+        uninstall("/DELETEDATA")
         subprocess.run(["schtasks", "/Delete", "/TN", TASK, "/F"], check=True, capture_output=True)
         check_removed()
         check(not data.exists(), "設定與資料已刪除")
