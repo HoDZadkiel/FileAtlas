@@ -34,6 +34,7 @@ from fileatlas.surveyor.rules import Rules
 from fileatlas.surveyor.tags import match_rule
 
 MAX_OPS = 1000
+SCOPE_DENIED = "來源或目的地不在這把 key 的目錄白名單內"
 TEMPLATE_FIELDS = {"name", "ext", "seq", "mtime", "exif_date", "parent"}
 WIN_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
 BAD_CHARS = set('<>:"/\\|?*')
@@ -164,6 +165,8 @@ class PlanBuilder:
         rel = ""
         for seg in segs:
             child = self._child(cur, seg) if cur is not None else None
+            if child is not None and self.acc.scope is not None and not self.acc.scope.visible(child.rel_path):
+                child = None  # 白名單外的資料夾對這把 key 不存在（D39），與真的不存在回同樣的錯誤
             if child is not None:
                 cur, rel = child, child.rel_path
                 continue
@@ -191,6 +194,18 @@ class PlanBuilder:
         self.sources.append((seq, e.rel_path))
         return e
 
+    def _check_hashed(self, e: Entry) -> None:
+        """永久移除（D42）：每個檔案都要有索引中的 hash，Executor 才能在刪除前比對內容。"""
+        if e.kind == "file":
+            missing = e.hash_xx is None
+        else:
+            missing = self.s.scalar(select(Entry.id).where(
+                Entry.target_id == self.acc.target_id, Entry.kind == "file", Entry.hash_xx.is_(None),
+                Entry.rel_path.startswith(e.rel_path + "/", autoescape=True)).limit(1)) is not None
+        if missing:
+            raise BadRequest(f"{self._show(e.rel_path)} 有檔案還沒有內容 hash（尚未擷取或擷取失敗），"
+                             "不能永久移除；請等擷取完成後再提出，或改用一般 remove")
+
     def _check_idle(self, e: Entry) -> None:
         """min_idle_minutes：最近被修改過的項目不動（可能有人正在上傳或編輯）；資料夾看整棵子樹的索引。"""
         cutoff = self.cfg.idle_cutoff_ns()
@@ -211,6 +226,9 @@ class PlanBuilder:
             op.expect_size, op.expect_mtime_ns, op.expect_hash = e.size, e.mtime_ns, e.hash_xx
 
     def _claim(self, dst: str, src: str | None = None, replace: tuple[PlanOp, Entry] | None = None) -> None:
+        if self.acc.scope is not None and not self.acc.scope.contains(dst):
+            # 先於「目的地已存在」檢查：否則可以從錯誤訊息推出白名單外有哪些名稱（D39）
+            raise Forbidden(SCOPE_DENIED)
         if self.occupied(dst, ignore=src):
             if replace is None:
                 raise BadRequest(f"目的地已存在或與其他操作衝突：{self._show(dst)}"
@@ -282,6 +300,8 @@ class PlanBuilder:
         if o.op == "remove":
             self.removal += (e.subtree_files or 0) if e.kind == "dir" else 1
             op.permanent = o.permanent
+            if o.permanent:
+                self._check_hashed(e)
             return _Built(op, {"permanent": True} if o.permanent else {})
         if o.op == "move":
             dest = self.resolve_dir(o.dest_dir)
@@ -360,7 +380,7 @@ def propose(s: Session, ctx: AuthContext, acc: TargetAccess, masker: Masker, tit
         for b in built:
             for rel in (b.op.src_rel_path, b.op.dst_rel_path):
                 if rel is not None and not acc.scope.contains(rel):
-                    raise Forbidden(f"第 {b.op.seq} 個操作（{b.op.op}）：來源或目的地不在這把 key 的目錄白名單內")
+                    raise Forbidden(f"第 {b.op.seq} 個操作（{b.op.op}）：{SCOPE_DENIED}")
     if builder.removal > cfg.max_remove_per_plan:
         raise BadRequest(f"這份 Plan 會移入隔離區 {builder.removal} 個檔案（移除 + 取代），"
                          f"超過上限 {cfg.max_remove_per_plan}；請分成多份 Plan")

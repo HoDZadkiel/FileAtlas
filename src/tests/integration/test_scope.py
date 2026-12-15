@@ -7,7 +7,7 @@ import shutil
 
 import pytest
 
-from fileatlas.services.errors import Forbidden, NotFound
+from fileatlas.services.errors import BadRequest, Forbidden, NotFound
 from tests.integration.test_service import env  # noqa: F401 — env 是 fixture
 
 HIDDEN = ["人事資料", "薪資", "併購", "acquisition", "2024.pdf", "員工名冊"]
@@ -85,6 +85,31 @@ def test_plans_cannot_reach_outside_the_scope(env):
         propose([{"op": "rename", "source": "public", "name": "pub2"}])
     with pytest.raises(NotFound):
         propose([{"op": "remove", "source": "人事資料/薪資/2024.pdf"}])
+
+
+def test_plan_errors_do_not_reveal_what_exists_outside_the_scope(env):
+    """白名單外的資料夾或名稱存在與否，從 Plan 的錯誤訊息都看不出來（D39）。"""
+    atlas, svc, key = env
+    atlas.reconfigure(max_mode="full")
+    k = key("pub", mode="full", scope={"t": ["public"]})
+
+    def error(ops, name) -> tuple[type, str]:
+        """錯誤類型與訊息；訊息中原樣帶回的輸入名稱換成 <name>，只比較其餘部分。"""
+        with pytest.raises((Forbidden, NotFound, BadRequest)) as exc:
+            call(svc, "propose_plan", k, target="t", title="t", ops=ops)
+        return type(exc.value), str(exc.value).replace(name, "<name>")
+
+    def move_to(dest):
+        return error([{"op": "move", "source": "public/readme.txt", "dest_dir": dest}], dest.split("/")[0])
+
+    def mkdir_at_root(name):
+        return error([{"op": "mkdir", "dest_dir": "", "name": name}], name)
+
+    # 既有的白名單外資料夾與不存在的資料夾，錯誤完全相同
+    assert move_to("人事資料") == move_to("不存在")
+    assert move_to("人事資料/薪資") == move_to("不存在/薪資")
+    # 在根目錄（只供導覽）建立與白名單外既有名稱相同的資料夾，也看不出那個名稱存在
+    assert mkdir_at_root("人事資料") == mkdir_at_root("不存在")
 
 
 def test_moved_in_from_outside_does_not_reveal_the_old_location(env):

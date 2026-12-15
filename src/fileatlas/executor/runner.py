@@ -535,6 +535,8 @@ class _Context:
         移除），recover() 會說明。"""
         e, src = self._check_source(op)
         self._check_inside(src)
+        if e.kind == "file" and not op.expect_hash:
+            raise OpFailed(f"索引中沒有內容 hash，無法在刪除前比對，拒絕永久刪除：{e.rel_path}")
         if e.kind == "dir":
             self._check_tree(e, src)
         dst = self.path(self.quarantine_rel(e.rel_path))
@@ -574,8 +576,9 @@ class _Context:
                 if kind == "file":
                     if (st.st_size, st.st_mtime_ns) != (x.size, x.mtime_ns):
                         raise OpFailed(f"資料夾內的檔案已變更，拒絕永久刪除：{rel}")
-                    if x.hash_xx:
-                        self._check_hash(full, st.st_size, x.hash_xx, x.hash_partial, rel)
+                    if not x.hash_xx:
+                        raise OpFailed(f"資料夾內的檔案在索引中沒有內容 hash，拒絕永久刪除：{rel}")
+                    self._check_hash(full, st.st_size, x.hash_xx, x.hash_partial, rel)
                 seen.add(key(rel))
         missing = set(indexed) - seen
         if missing:

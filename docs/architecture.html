@@ -118,7 +118,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>網路檔案系統</td><td>偵測 cifs／smb；網路錯誤連續發生就中止 run 且不刪除；時鐘偏差容許值、讀取節流；SQLite 放在網路磁碟上就拒絕啟動；SMB 帳密由使用者在作業系統掛載時提供，不由 FileAtlas 管理</td></tr>
 <tr><td>背景常駐與打包</td><td><code>fileatlas service install</code>：Windows 工作排程器、macOS launchd、Linux systemd --user。PyInstaller onedir；<strong>不做程式碼簽章與 Apple 公證</strong>，文件說明手動放行方式</td></tr>
 <tr><td>網頁前端框架（M9）</td><td>前端改用 Vue 3＋Vite＋TypeScript：原始碼在 <code>src/web/</code>，建置產物 commit 到 <code>src/fileatlas/ui/static/</code>，安裝與執行都不需要 Node（只有改前端時需要）。只用 vue 與 vue-router，不用元件庫；不載入外部資源、CSP 不放寬、禁止 <code>v-html</code>。登入、session、唯讀限制與 <code>/ui/api</code> 不變</td></tr>
-<tr><td>移除語意</td><td>搬到 <code>&lt;root&gt;/.fileatlas-quarantine/</code>，保留 30 天可還原；真正刪除只能由人執行 <code>quarantine purge</code></td></tr>
+<tr><td>移除語意</td><td>搬到 <code>&lt;root&gt;/.fileatlasdelete/</code>（D41；舊的 <code>.fileatlas-quarantine</code> 照舊可還原），保留 30 天可還原；真正刪除只有人執行 <code>quarantine purge</code>，或經 CLI 人工核准的永久移除（D42）</td></tr>
 <tr><td>掃描模式</td><td>增量＋全量混合：增量（<code>cron</code>）只重讀有變的檔案；全量（<code>full_cron</code> 或 <code>scan --full</code>）重讀所有內容，抓出 mtime 沒變的內容變更或位元損壞。agent 也能請求全量，但只是排程：worker 依 <code>full_policy</code> 決定執行、延後到允許時段（deferred），或因距上次全量太近改做增量；人工 <code>scan --full</code> 不受限</td></tr>
 <tr><td>Windows owner</td><td>不擷取（NULL）</td></tr>
 <tr><td>敏感檔</td><td>只記錄存在，也不能成為 Plan 的操作對象；預設規則包含 <code>.env*</code> <code>*.key</code> <code>*.pem</code> <code>id_rsa*</code> <code>*.kdbx</code> <code>*.pfx</code> 等</td></tr>

@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from typer.testing import CliRunner
 
 from fileatlas.cli import app
@@ -17,7 +17,7 @@ from fileatlas.services.atlas import AtlasService
 from fileatlas.services.auth import create_key
 from fileatlas.services.errors import BadRequest, Forbidden
 from fileatlas.services.masking import Masker
-from fileatlas.store.models import EntryHistory, PlanOp, QuarantineItem
+from fileatlas.store.models import Entry, EntryHistory, PlanOp, QuarantineItem
 from tests.conftest import OLD_NS, write_file
 from tests.integration.test_executor import op_states
 from tests.integration.test_executor_m12 import ws  # noqa: F401 — ws 是 fixture
@@ -134,6 +134,41 @@ def test_content_changed_with_same_size_and_mtime_stops_the_delete(pws):
     os.utime(f, ns=(st.st_atime_ns, st.st_mtime_ns))
     assert ex.execute(pid) == "failed"
     assert f.read_text() == "bbb"
+
+
+def test_files_without_an_indexed_hash_cannot_be_permanently_removed(pws):
+    """沒有 hash 就無法在刪除前比對內容（D28），永久移除在提出時就被拒絕。"""
+    atlas, root, propose, approve, ex = pws
+    with atlas.sf() as s:  # 尚未擷取或擷取失敗的檔案
+        s.execute(update(Entry).where(Entry.rel_path == "inbox/sub/d.txt").values(hash_xx=None))
+        s.commit()
+    with pytest.raises(BadRequest, match="hash"):
+        propose([{"op": "remove", "source": "inbox/sub/d.txt", "permanent": True}])
+    with pytest.raises(BadRequest, match="hash"):  # 資料夾底下有一個沒有 hash 也不行
+        propose([{"op": "remove", "source": "inbox/sub", "permanent": True}])
+    # 一般 remove（移入 .fileatlasdelete，可還原）不受影響
+    propose([{"op": "remove", "source": "inbox/sub/d.txt"}])
+
+
+@pytest.mark.parametrize(("source", "phrase", "unhash"), [
+    ("inbox/a.txt", "DELETE 1", "plan_op"),  # 檔案：Plan 記錄的 hash
+    ("inbox/sub", "DELETE 2", "entry"),  # 資料夾：底下檔案在索引中的 hash
+])
+def test_executor_refuses_to_delete_without_a_hash(pws, source, phrase, unhash):
+    """Executor 不只信任提出時的檢查：執行當下沒有 hash 可比對就停止。"""
+    atlas, root, propose, approve, ex = pws
+    pid = propose([{"op": "remove", "source": source, "permanent": True}])["plan_id"]
+    approve(pid, phrase)
+    with atlas.sf() as s:
+        if unhash == "plan_op":
+            s.execute(update(PlanOp).where(PlanOp.plan_id == pid).values(expect_hash=None))
+        else:
+            s.execute(update(Entry).where(Entry.rel_path == "inbox/sub/c.txt").values(hash_xx=None))
+        s.commit()
+    assert ex.execute(pid) == "failed"
+    assert (root / source).exists()
+    with atlas.sf() as s:
+        assert "hash" in s.scalar(select(PlanOp.error).where(PlanOp.plan_id == pid))
 
 
 def test_folder_with_a_file_added_after_the_proposal_is_not_deleted(pws):

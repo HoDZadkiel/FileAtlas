@@ -644,3 +644,20 @@
 - 使用者檢查 M15a；前面的分支合併後把 PR 目標改為 main
 - M15a 手動驗收：真實 agent 用白名單 key、CLI 核准永久移除、臨時模式閒置結束
 - 之後進行 M15b（本機設定 App）
+
+### 修改內容（Changes）— M15a 審查修正（PR #21）
+- `services/plans.py`：永久移除時，檔案或資料夾底下有任何沒有 hash 的檔案就拒絕（`_check_hashed`）；`resolve_dir` 把白名單外的資料夾視同不存在；`_claim` 先檢查白名單、再檢查目的地是否已存在（`SCOPE_DENIED`）
+- `executor/runner.py`：永久刪除時，檔案沒有 `expect_hash`、或資料夾內的檔案沒有 `hash_xx`，那一步失敗（不再略過比對）
+- 測試：`test_scope.py` 新增「錯誤訊息不透露白名單外是否存在」；`test_executor_m15.py` 新增「沒有 hash 不能提出永久移除」與「Executor 執行當下沒有 hash 就停止」（檔案、資料夾）
+- 文件：`architecture.md`（D39、D42、Executor：Quarantine、`quarantine_dir` 預設）、`architecture.html`（移除語意）、`architecture.drawio`（被管理目錄改標 `.fileatlasdelete`）、`usage.md`（永久移除需要 hash）、CLAUDE.md（D37～D42 已實作）
+
+### 問題與解法（Problems & Solutions）
+- 審查發現：索引沒有 hash 的檔案（尚未擷取或擷取失敗）可以被永久刪除，只比對大小與修改時間 → 提出時與執行時都要求 hash
+- 審查發現：白名單 key 提出「搬到 X」時，X 存在回 Forbidden、不存在回 NotFound，可探出白名單外的資料夾；在根目錄 mkdir 同名資料夾也會因「已存在」露出名稱 → 上面兩處修正
+- 修正 ↑ 2026-12-15：原結論「drawio 沒有 M15 內容，不用改」→ drawio 的被管理目錄標了 `.fileatlas-quarantine`，D41 改名後要同步
+- 驗證：新增測試在拿掉修正時 4 個全部失敗；全部測試 473 passed（本機，不含 e2e）；ruff 最新版本在修改前就有 241 項（CI 不跑 ruff），新增的 4 項與既有測試寫法相同，沒有修改
+- 本次審查時 `uv run` 誤在專案目錄建了 `.venv`，已立即刪除；之後一律用 `~/.venvs/fileatlas`
+
+### 待辦事項（TODO）
+- M15a 手動驗收：真實 agent 用白名單 key、CLI 核准永久移除、臨時模式閒置結束
+- 次要問題：同時有永久刪除與大量安全移除的 Plan，CLI 只要求 `DELETE n`；`max_remove_per_plan` 的錯誤訊息寫「移入隔離區」；SQLite `lower()` 只處理 ASCII，與 Python 的白名單比對可能不一致；縮小白名單後 `get_plan` 仍顯示舊 Plan 的路徑
