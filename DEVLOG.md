@@ -661,3 +661,13 @@
 ### 待辦事項（TODO）
 - M15a 手動驗收：真實 agent 用白名單 key、CLI 核准永久移除、臨時模式閒置結束
 - 次要問題：同時有永久刪除與大量安全移除的 Plan，CLI 只要求 `DELETE n`；`max_remove_per_plan` 的錯誤訊息寫「移入隔離區」；SQLite `lower()` 只處理 ASCII，與 Python 的白名單比對可能不一致；縮小白名單後 `get_plan` 仍顯示舊 Plan 的路徑
+
+### 修改內容（Changes）— 合併 M12～M15a、停用 GitHub Actions
+- 依序合併 PR #18（M12）→ #19（M13）→ #20（M14）→ #21（M15a，含審查修正 `c1fbe26`）；#21 的 CI 13 項全部通過後才合併
+- 使用者決定停用 GitHub Actions：`gh workflow disable CI`、`gh workflow disable Release`（workflow 檔案保留，`gh workflow enable` 可恢復）
+- 使用者決定之後直接 commit 並 push 到 main，不開分支、不開 PR
+- `todo.md`／`todo.html`：M12～M15a 的檢查與合併打勾
+
+### 待辦事項（TODO）
+- M15a 手動驗收（見 todo.md）
+- 專案 CLAUDE.md 的「版控」段落還沒寫入「直接 push 到 main、CI 已停用」；`architecture.md` §11.5 仍描述 CI，若長期停用需要註記
