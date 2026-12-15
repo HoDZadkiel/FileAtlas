@@ -953,6 +953,31 @@ def serve_mcp(
         raise typer.Exit(1)
 
 
+@app.command("app")
+def app_cmd(
+    ctx: typer.Context,
+    port: Annotated[int, typer.Option(help="服務（serve）使用的埠：常駐與臨時服務都用這個埠")] = 8765,
+    browser: Annotated[bool, typer.Option("--browser", help="用預設瀏覽器開啟，不開原生視窗（Linux 一律如此）")] = False,
+    tray_helper: Annotated[bool, typer.Option("--tray-helper", hidden=True)] = False,
+) -> None:
+    """本機設定 App（D43）：服務模式、API key 權限、目錄白名單、agent 紀錄。只在這台電腦使用；核准 Plan 仍只在 CLI。"""
+    if tray_helper:  # 系統匣行程（由 App 自己啟動，見 fileatlas/app/tray.py）
+        from fileatlas.app.tray import main
+
+        main()
+        return
+    from fileatlas.app.launcher import run_app
+    from fileatlas.services.factory import DatabaseNotReady
+
+    t0 = time.perf_counter()
+    _write_audit(ctx.obj, "app.start", {"browser": browser}, "ok", None, t0)
+    try:
+        run_app(ctx.obj.settings, _config_path(ctx.obj), port, browser, echo=typer.echo)
+    except DatabaseNotReady as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from exc
+
+
 @app.command("serve")
 def serve(
     ctx: typer.Context,

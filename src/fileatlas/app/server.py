@@ -1,0 +1,301 @@
+"""本機設定 App（M15b，D43）的管理端點：只給本機的設定視窗用，與 `serve` 的 REST／MCP／`/ui` 完全分開。
+
+安全：
+- 只綁 127.0.0.1（由 launcher 決定），而且檢查 Host 標頭只能是 `127.0.0.1:<埠>`（擋 DNS rebinding）
+- 啟動時產生一次性 token：視窗開 `/auth?t=<token>`，換成 HttpOnly、SameSite=Strict 的 cookie 後 token 立即失效
+- POST 必須帶 `X-FileAtlas-App: 1`（跨站表單送不出自訂標頭）；有 Origin 時必須是自己
+- 每個寫入操作寫 audit_log（interface=app，caller=作業系統使用者）
+- 不提供：Plan 核准、purge、觸發掃描、檔案內容、修改 target 設定（這些照舊只在 CLI 或設定檔）
+"""
+
+from __future__ import annotations
+
+import csv
+import getpass
+import io
+import json
+import secrets
+import time
+from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+from typing import Annotated, Literal
+
+from fastapi import Cookie, FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, sessionmaker
+
+from fileatlas.app.control import ControlError, Controller
+from fileatlas.config import Settings
+from fileatlas.services.auth import create_key, edit_key, key_perms, parse_scope, revoke_key
+from fileatlas.services.errors import ServiceError
+from fileatlas.services.shaping import dt_to_iso, parse_iso
+from fileatlas.store.audit import list_audit
+from fileatlas.store.models import ApiKey, AuditLog, Entry, ScanTarget
+from fileatlas.store.targets import target_config
+from fileatlas.ui.app import IMMUTABLE, SECURITY_HEADERS
+
+COOKIE = "fa_app"
+APP_HEADER = "x-fileatlas-app"
+STATIC = Path(__file__).parent / "static"
+MAX_AUDIT = 10000
+
+Sess = Annotated[str | None, Cookie(alias=COOKIE)]  # 模組層級：路由的字串註解要從模組 globals 解析
+
+
+class KeyIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    targets: list[str] | None = None  # None＝全部 target
+    preset: Literal["observe", "organize", "full"] = "observe"
+    rename: bool | None = None
+    remove: Literal["none", "safe", "permanent"] | None = None
+    display: Literal["clear", "masked"] = "clear"
+    can_trigger_scan: bool = False
+    scope: dict[str, list[str]] | None = None
+
+
+class KeyEdit(BaseModel):
+    rename: bool | None = None
+    remove: Literal["none", "safe", "permanent"] | None = None
+    display: Literal["clear", "masked"] | None = None
+    scope: dict[str, list[str]] | None = None  # 取代整份白名單；{} 或 null 搭配 clear_scope
+    clear_scope: bool = False
+
+
+def _scope_map(scope: dict[str, list[str]] | None, targets: list[str] | None) -> dict[str, list[str]] | None:
+    """{target: [目錄]} → 與 CLI `--scope` 相同的驗證與正規化（parse_scope）。"""
+    if not scope:
+        return None
+    entries = [f"{t}:{p}" for t, paths in scope.items() for p in paths]
+    return parse_scope(entries, targets) if entries else None
+
+
+def _key_view(k: ApiKey) -> dict:
+    p = key_perms(k)
+    return {
+        "name": k.name, "prefix": k.key_prefix, "revoked": k.revoked_at is not None,
+        "targets": k.allowed_targets, "preset": p.label, "rename": p.rename, "remove": p.remove,
+        "display": k.display_mode, "can_trigger_scan": k.can_trigger_scan, "scope": k.scope,
+        "created": dt_to_iso(k.created_at),
+    }
+
+
+def _audit_view(r: AuditLog) -> dict:
+    return {"id": r.id, "ts": dt_to_iso(r.ts), "interface": r.interface, "caller": r.caller,
+            "tool": r.tool, "status": r.status, "result_count": r.result_count, "duration_ms": r.duration_ms,
+            "error": r.error, "params": r.params}
+
+
+def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: Controller, port: int,
+                     token: str, clock: Callable[[], float] = time.perf_counter) -> FastAPI:
+    """port：這個管理端點自己的埠（用來檢查 Host 與 Origin）。token：一次性啟動 token。"""
+    app = FastAPI(title="FileAtlas App", docs_url=None, redoc_url=None, openapi_url=None)
+    allowed_host = f"127.0.0.1:{port}"
+    origin = f"http://{allowed_host}"
+    state = {"token": token, "session": None}
+    caller = getpass.getuser()
+
+    @app.middleware("http")
+    async def _guard(request: Request, call_next):  # noqa: ANN001, ANN202
+        if request.headers.get("host") != allowed_host:
+            return JSONResponse({"detail": "只接受本機存取"}, status_code=403)
+        if request.method != "GET":
+            if request.headers.get(APP_HEADER) != "1":
+                return JSONResponse({"detail": "缺少 X-FileAtlas-App 標頭"}, status_code=403)
+            if request.headers.get("origin") not in (None, origin):
+                return JSONResponse({"detail": "不接受其他來源的請求"}, status_code=403)
+        response = await call_next(request)
+        for k, v in SECURITY_HEADERS.items():
+            response.headers.setdefault(k, v)
+        return response
+
+    def require(session: str | None) -> None:
+        if state["session"] is None or session is None or not secrets.compare_digest(session, state["session"]):
+            raise HTTPException(401, detail="請從 FileAtlas App 重新開啟設定視窗")
+
+    def audit(action: str, params: dict, status: str, error: str | None, t0: float) -> None:
+        with sf() as s:
+            s.add(AuditLog(api_key_id=None, caller=caller, interface="app", tool=action, params=params,
+                           duration_ms=int((clock() - t0) * 1000), status=status, error=error))
+            s.commit()
+
+    def act(action: str, params: dict, fn: Callable[[], dict]) -> dict:
+        """執行一個寫入操作並寫 audit；ServiceError／ControlError 轉成 400。"""
+        t0 = clock()
+        try:
+            result = fn()
+        except (ServiceError, ControlError) as exc:
+            audit(action, params, "error", str(exc), t0)
+            raise HTTPException(getattr(exc, "http_status", 400), detail=str(exc)) from exc
+        except Exception as exc:
+            audit(action, params, "error", f"{type(exc).__name__}: {exc}", t0)
+            raise
+        audit(action, params, "ok", None, t0)
+        return result
+
+    @app.get("/auth", include_in_schema=False)
+    def auth(t: str = "") -> Response:
+        if state["token"] is None or not secrets.compare_digest(t, state["token"]):
+            return JSONResponse({"detail": "啟動 token 無效或已使用；請從 FileAtlas App 重新開啟"}, status_code=401)
+        state["token"] = None  # 一次性
+        state["session"] = secrets.token_urlsafe(32)
+        r = RedirectResponse("/", status_code=303)
+        r.set_cookie(COOKIE, state["session"], httponly=True, samesite="strict", path="/")
+        return r
+
+    @app.get("/", include_in_schema=False)
+    def index() -> FileResponse:
+        return FileResponse(STATIC / "app.html", media_type="text/html; charset=utf-8")
+
+    # ---- 服務 -------------------------------------------------------------
+
+    @app.get("/api/status")
+    def status(fa_app: Sess = None) -> dict:
+        require(fa_app)
+        return {**controller.status().as_dict(), "config": str(controller.config), "run_mode": settings.run_mode,
+                "idle_minutes": settings.ephemeral_idle_minutes, "user": caller}
+
+    @app.post("/api/service/resident")
+    def resident(enable: bool, fa_app: Sess = None) -> dict:
+        require(fa_app)
+        if enable:
+            return act("app.service.resident_on", {}, lambda: (controller.enable_resident(), {"ok": True})[1])
+        return act("app.service.resident_off", {}, lambda: {"removed": controller.disable_resident()})
+
+    @app.post("/api/service/ephemeral")
+    def ephemeral(start: bool, fa_app: Sess = None) -> dict:
+        require(fa_app)
+        if start:
+            return act("app.service.ephemeral_start", {}, lambda: {"pid": controller.start_ephemeral()})
+        return act("app.service.ephemeral_stop", {}, lambda: {"stopped": controller.stop_ephemeral()})
+
+    # ---- target 與目錄樹（只讀索引，不走訪檔案系統）------------------------------
+
+    @app.get("/api/targets")
+    def targets(fa_app: Sess = None) -> dict:
+        require(fa_app)
+        with sf() as s:
+            items = []
+            for t in s.scalars(select(ScanTarget).order_by(ScanTarget.name)):
+                limit = target_config(t).max_perms
+                items.append({"name": t.name, "enabled": t.enabled, "root": t.root_path,
+                              "max_rename": limit.rename, "max_remove": limit.remove, "min_display": t.min_display})
+        return {"items": items}
+
+    @app.get("/api/targets/{target}/dirs")
+    def dirs(target: str, path: str = "", fa_app: Sess = None) -> dict:
+        """某個資料夾底下的子資料夾（白名單勾選用）。"""
+        require(fa_app)
+        with sf() as s:
+            t = s.scalar(select(ScanTarget).where(ScanTarget.name == target))
+            if t is None:
+                raise HTTPException(404, detail=f"找不到 target：{target}")
+            parent = s.scalar(select(Entry).where(Entry.target_id == t.id, Entry.rel_path == path,
+                                                  Entry.kind == "dir"))
+            if parent is None:
+                raise HTTPException(404, detail=f"索引中找不到資料夾：{path or '/'}（尚未掃描？）")
+            kids = list(s.scalars(select(Entry).where(Entry.parent_id == parent.id, Entry.kind == "dir")
+                                  .order_by(func.lower(Entry.name))))
+            return {"target": target, "path": path, "items": [
+                {"name": k.name, "path": k.rel_path, "files": k.subtree_files or 0, "size": k.subtree_size or 0,
+                 "has_dirs": bool(k.subtree_dirs)} for k in kids]}
+
+    # ---- API key ----------------------------------------------------------
+
+    @app.get("/api/keys")
+    def keys(fa_app: Sess = None) -> dict:
+        require(fa_app)
+        with sf() as s:
+            return {"items": [_key_view(k) for k in s.scalars(select(ApiKey).order_by(ApiKey.name))]}
+
+    @app.post("/api/keys")
+    def key_create(body: KeyIn, fa_app: Sess = None) -> dict:
+        require(fa_app)
+
+        def run() -> dict:
+            with sf() as s:
+                scope = _scope_map(body.scope, body.targets)
+                row, plaintext = create_key(s, body.name, body.targets, body.preset, body.display,
+                                            body.can_trigger_scan, body.rename, body.remove, scope)
+                return {"key": _key_view(row), "plaintext": plaintext}  # 明文只在這裡出現一次
+
+        params = body.model_dump()
+        return act("app.apikey.create", params, run)
+
+    @app.post("/api/keys/{name}")
+    def key_edit(name: str, body: KeyEdit, fa_app: Sess = None) -> dict:
+        require(fa_app)
+
+        def run() -> dict:
+            with sf() as s:
+                row = s.scalar(select(ApiKey).where(ApiKey.name == name))
+                scope = _scope_map(body.scope, row.allowed_targets if row else None)
+                clear = body.clear_scope or (body.scope is not None and scope is None)
+                row = edit_key(s, name, None, body.rename, body.remove, body.display, scope, clear)
+                return {"key": _key_view(row)}
+
+        return act("app.apikey.edit", {"name": name, **body.model_dump()}, run)
+
+    @app.post("/api/keys/{name}/revoke")
+    def key_revoke(name: str, fa_app: Sess = None) -> dict:
+        require(fa_app)
+
+        def run() -> dict:
+            with sf() as s:
+                if not revoke_key(s, name):
+                    raise HTTPException(404, detail=f"找不到有效的 key：{name}")
+            return {"ok": True}
+
+        return act("app.apikey.revoke", {"name": name}, run)
+
+    # ---- agent 紀錄 ---------------------------------------------------------
+
+    def query_audit(since: str | None, until: str | None, key: str | None, tool: str | None, status: str | None,
+                    interface: str | None, limit: int) -> list[AuditLog]:
+        try:
+            since_dt: datetime | None = parse_iso(since, "since")
+            until_dt: datetime | None = parse_iso(until, "until")
+        except ServiceError as exc:
+            raise HTTPException(400, detail=str(exc)) from exc
+        with sf() as s:
+            return list_audit(s, since_dt, until_dt, key or None, tool or None, status or None, interface or None,
+                              max(1, min(limit, MAX_AUDIT)))
+
+    @app.get("/api/audit")
+    def audit_list(fa_app: Sess = None, since: str | None = None, until: str | None = None, key: str | None = None,
+                   tool: str | None = None, status: str | None = None, interface: str | None = None,
+                   limit: int = 200) -> dict:
+        require(fa_app)
+        rows = query_audit(since, until, key, tool, status, interface, limit)
+        return {"items": [_audit_view(r) for r in rows], "count": len(rows)}
+
+    @app.get("/api/audit.csv")
+    def audit_csv(fa_app: Sess = None, since: str | None = None, until: str | None = None, key: str | None = None,
+                  tool: str | None = None, status: str | None = None, interface: str | None = None,
+                  limit: int = MAX_AUDIT) -> Response:
+        require(fa_app)
+        rows = query_audit(since, until, key, tool, status, interface, limit)
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["ts", "interface", "caller", "tool", "status", "result_count", "duration_ms", "error", "params"])
+        for r in rows:
+            v = _audit_view(r)
+            w.writerow([v["ts"], v["interface"], v["caller"], v["tool"], v["status"], v["result_count"],
+                        v["duration_ms"], v["error"] or "", "" if v["params"] is None else json.dumps(v["params"], ensure_ascii=False)])
+        # BOM：Excel 以 UTF-8 開啟中文
+        return Response("﻿" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="fileatlas-audit.csv"'})
+
+    if (STATIC / "assets").is_dir():
+        class _Assets(StaticFiles):
+            async def get_response(self, path: str, scope) -> Response:  # noqa: ANN001
+                response = await super().get_response(path, scope)
+                if response.status_code == 200:
+                    response.headers["Cache-Control"] = IMMUTABLE
+                return response
+
+        app.mount("/assets", _Assets(directory=STATIC / "assets"), name="assets")
+    return app

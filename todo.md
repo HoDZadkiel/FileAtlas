@@ -53,7 +53,9 @@
 - [x] M15a：權限細分、目錄白名單、`.fileatlasdelete`、永久移除（人工核准）、agent 紀錄補齊與 `audit list`、臨時模式（來源：architecture.md §13）
 - [x] 使用者檢查 M15a；M14 合併後把 `claude/m15a-permissions`（疊在 `claude/m15-design` 上）的 PR 目標改為 main 再合併（來源：DEVLOG 2026-12-15）→ 審查修正後 PR HoDZadkiel/FileAtlas#21 已合併（2026-12-15）
 - [ ] M15a 手動驗收：以真實 agent（Claude Desktop／Code）用白名單 key 查詢、提出永久移除並在 CLI 核准、`serve --run-mode ephemeral` 閒置結束（來源：docs/usage.md）
-- [ ] M15b：本機設定 App（模式切換、key 權限、白名單勾選、紀錄檢視；依賴 M13／M14）（來源：architecture.md §13）
+- [x] M15b：本機設定 App（模式切換、key 權限、白名單勾選、紀錄檢視；依賴 M13／M14）（來源：architecture.md §13）→ `fileatlas app`（2026-12-15）
+- [ ] 使用者檢查 M15b（來源：DEVLOG 2026-12-15）
+- [ ] M15b 實機驗收：Windows 從免安裝版 `fileatlasw.exe app` 開啟（系統匣、關閉視窗只隱藏、啟用／停用常駐）；macOS 視窗與選單列圖示（需要 Mac）；Linux `fileatlas app` 以瀏覽器開啟（來源：docs/usage.md「設定 App」）
 - [ ] M6b：LLM 摘要與標籤（暫緩）（來源：architecture.md §8）
 - [ ] M6c：Embedding 語意搜尋（暫緩）（來源：architecture.md §8）
 

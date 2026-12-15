@@ -504,3 +504,19 @@ a.name-link { display: inline; }
   .table.responsive tr.op-remove td { background: none; }
   .page-head-actions { margin-left: 0; }
 }
+
+/* ---- 本機設定 App（M15b）：白名單目錄樹、key 明文 ---------------------------- */
+.scope-tree { list-style: none; margin: 0; padding: 0 0 0 18px; }
+.scope-box > .scope-tree { padding-left: 0; }
+.scope-row { display: flex; align-items: center; gap: 6px; min-height: 32px; }
+.scope-spacer { display: inline-block; width: 36px; flex: none; } /* 與 .btn-icon 同寬，勾選框才會對齊 */
+.scope-label { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; cursor: pointer; }
+.scope-label input { accent-color: var(--accent); width: 16px; height: 16px; flex: none; }
+.scope-label .path { overflow-wrap: anywhere; }
+.scope-box { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; max-height: 360px; overflow: auto; background: var(--surface); }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+legend { padding: 0; margin-bottom: 4px; }
+.check { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--text-2); cursor: pointer; }
+.check input { accent-color: var(--accent); width: 16px; height: 16px; }
+.secret { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: var(--radius); background: var(--surface-2); border: 1px solid var(--border); }
+.secret code { font-family: var(--font-mono); font-size: var(--fs-sm); overflow-wrap: anywhere; flex: 1; min-width: 0; }

@@ -78,7 +78,7 @@ FileAtlas/
 
 ## Roadmap
 
-目前階段：M12、M13、M14、M15a 已實作，等待檢查與實機驗收（M11 已取消）。
+目前階段：M12～M15a 已合併；M15b 已實作，等待檢查與實機驗收（M11 已取消）。
 
 - [x] M1–M5：骨架、Extractor、REST／MCP、Plan、Executor 與隔離區、serve／metrics／部署檔
 - [x] M6a：標籤與全文搜尋
@@ -90,7 +90,7 @@ FileAtlas/
 - [x] M13：Windows 免安裝 exe（PyInstaller、攜帶模式、`fileatlas service` 背景常駐）
 - [x] M14：macOS 原生（launchd 常駐、Apple Silicon 打包、TCC 指南）
 - [x] M15a：Agent 權限（常駐／臨時模式、權限細分、目錄白名單、`.fileatlasdelete`、永久移除、agent 紀錄）
-- [ ] M15b：本機設定 App（pywebview＋現有 Vue）
+- [x] M15b：本機設定 App（`fileatlas app`：服務模式、API key 權限、白名單勾選、agent 紀錄；pywebview＋現有 Vue）
 - [ ] M6b／M6c：LLM 摘要與標籤、embedding 語意搜尋（暫緩）
 
 各里程碑細節見 [docs/architecture.md](docs/architecture.md)。

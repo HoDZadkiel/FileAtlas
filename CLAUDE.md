@@ -55,6 +55,7 @@ FileAtlas/
 - Surveyor / Extractor 只能唯讀開檔；**對被管理目錄的寫入只能由 Executor 執行**，且只能執行已通過模式檢查與核准的 Plan（見 `docs/architecture.md` D16~D19）
 - 不得新增任何讓 agent 繞過 Plan 直接改動檔案的路徑；不得新增讓 API key 核准 Plan 的端點（核准只能在 CLI）
 - 網頁介面（`/ui`）只能唯讀：不得新增提出／核准／還原 Plan、觸發掃描、purge 或任何寫入功能；網頁帳號只能用 CLI 建立，網頁上不得有註冊或改權限的功能
+- 本機設定 App（`fileatlas app`，D43）是唯一能改 API key 權限、白名單與服務模式的圖形介面：管理端點只能綁 127.0.0.1、檢查 Host 標頭、用一次性 token 換 cookie，REST／MCP／`/ui` 都不能呼叫它；不得加入 Plan 核准、purge、觸發掃描、檔案內容或修改 target 設定（這些照舊只在 CLI 或設定檔）；每個寫入都要寫 audit_log（`interface=app`）
 - 一般 `remove` 只能移入安全移除目錄（`.fileatlasdelete`，D41）；真正刪除只有兩條路徑，不得新增其他刪除方式：
   - 人工 `quarantine purge`
   - 永久移除（D42，使用者 2026-12-12 決定）：key 的 remove 權限為 `permanent`、target 設 `max_remove: permanent` 且 `allow_permanent_remove: true`、每份 Plan 都在 CLI 人工核准並輸入 `DELETE <數量>`（`plan_admin.approve` 本身就檢查，不能只靠 CLI）。Executor 刪除前要比對 hash、資料夾底下不能有索引以外的項目；不得讓它被自動核准、不得用 API key 核准、undo 只能回報不可還原

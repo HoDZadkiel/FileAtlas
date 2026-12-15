@@ -28,6 +28,8 @@ dependencies = [
 
 [project.optional-dependencies]
 pg = ["psycopg[binary]>=3.2"]
+# 本機設定 App（M15b，D43）：Windows／macOS 的原生視窗與系統匣；Linux 用瀏覽器開啟，不需要
+app = ["pywebview>=5.3; sys_platform == 'win32' or sys_platform == 'darwin'", "pystray>=0.19; sys_platform == 'win32' or sys_platform == 'darwin'"]
 
 [project.scripts]
 fileatlas = "fileatlas.cli:app"

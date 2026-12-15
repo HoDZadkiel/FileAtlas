@@ -1,0 +1,59 @@
+<script setup lang="ts">
+// 設定 App 的框架：側邊欄（服務、API key、agent 紀錄）＋頂列。只在本機執行，核准 Plan 仍只在 CLI。
+import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import Icon, { type IconName } from '@/components/Icon.vue'
+
+const route = useRoute()
+const navOpen = ref(false)
+const NAV: { name: string; label: string; icon: IconName }[] = [
+  { name: 'service', label: '服務', icon: 'database' },
+  { name: 'keys', label: 'API key', icon: 'lock' },
+  { name: 'audit', label: 'agent 紀錄', icon: 'history' },
+]
+const title = computed(() => (route.meta.title as string | undefined) ?? '')
+watch(() => route.fullPath, () => (navOpen.value = false))
+watch(title, (t) => (document.title = t ? `${t} · FileAtlas 設定` : 'FileAtlas 設定'), { immediate: true })
+</script>
+
+<template>
+  <a class="skip-link" href="#main" @click.prevent="($refs.mainEl as HTMLElement | undefined)?.focus()">跳到主要內容</a>
+  <div class="shell">
+    <aside id="sidebar" class="sidebar" :class="{ open: navOpen }" aria-label="側邊欄">
+      <div class="sidebar-head">
+        <RouterLink :to="{ name: 'service' }" class="brand">
+          <span class="brand-mark"><Icon name="logo" :size="19" /></span>
+          <span class="brand-name">FileAtlas 設定</span>
+        </RouterLink>
+        <button type="button" class="btn btn-ghost btn-icon sidebar-close" aria-label="關閉選單" @click="navOpen = false">
+          <Icon name="x" />
+        </button>
+      </div>
+      <nav class="nav" aria-label="主選單">
+        <span class="nav-label">設定</span>
+        <RouterLink v-for="n in NAV" :key="n.name" :to="{ name: n.name }" :aria-current="route.name === n.name ? 'page' : undefined">
+          <Icon :name="n.icon" />{{ n.label }}
+        </RouterLink>
+      </nav>
+      <div class="sidebar-foot">
+        <Icon name="shield" :size="14" />
+        <span>只在這台電腦上使用。核准 Plan、purge 仍只能在 CLI 執行；target 的權限上限要改設定檔。</span>
+      </div>
+    </aside>
+    <div v-if="navOpen" class="backdrop" aria-hidden="true" @click="navOpen = false"></div>
+    <div class="main">
+      <header class="topbar">
+        <button type="button" class="btn btn-ghost btn-icon menu-btn" aria-label="開啟選單" aria-controls="sidebar" :aria-expanded="navOpen" @click="navOpen = true">
+          <Icon name="menu" />
+        </button>
+        <span class="topbar-title">{{ title }}</span>
+        <div class="topbar-actions">
+          <span class="badge-readonly hide-mobile"><Icon name="shield" :size="13" />本機設定</span>
+        </div>
+      </header>
+      <main id="main" ref="mainEl" class="page" tabindex="-1">
+        <RouterView />
+      </main>
+    </div>
+  </div>
+</template>

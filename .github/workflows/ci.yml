@@ -119,7 +119,7 @@ jobs:
           python-version: "3.12"
           enable-cache: true
       - name: Install
-        run: uv sync --locked --group build --extra pg
+        run: uv sync --locked --group build --extra pg --extra app
       - name: Build
         run: uv run python src/scripts/build_exe.py --out dist
       - name: Smoke test（含 service install／status／uninstall）
@@ -149,7 +149,7 @@ jobs:
           python-version: "3.12"
           enable-cache: true
       - name: Install
-        run: uv sync --locked --group build --extra pg
+        run: uv sync --locked --group build --extra pg --extra app
       - name: Build
         run: uv run python src/scripts/build_exe.py --out dist
       - name: Smoke test（含 launchd）

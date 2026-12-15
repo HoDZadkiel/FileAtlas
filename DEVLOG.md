@@ -672,3 +672,52 @@
 - M15a 手動驗收（見 todo.md）
 - 專案 CLAUDE.md 的「版控」段落還沒寫入「直接 push 到 main、CI 已停用」；`architecture.md` §11.5 仍描述 CI，若長期停用需要註記
 - 補上 ↑ 待辦：專案 CLAUDE.md「版控」寫入直接 push 到 main、GitHub Actions 已停用與 push 前本機檢查；`architecture.md` §11.5 開頭註記 CI 已停用（只是 CI 現況，不是架構變更，`architecture.html`／`.drawio` 沒有 CI 細節，不改）
+
+### 修改內容（Changes）— M15b 本機設定 App（D43）
+- 新增 `src/fileatlas/app/`：
+  - `server.py`：管理端點，綁 127.0.0.1，含 Host 檢查、一次性 token 換 cookie、`X-FileAtlas-App` 標頭與 Origin 檢查；提供服務、key、白名單目錄樹、audit 與 CSV
+  - `control.py`：常駐改由系統服務負責；臨時模式啟動 `serve --run-mode ephemeral` 子行程；兩者互斥
+  - `launcher.py`：uvicorn 加上 pywebview 視窗；Linux 或沒有安裝 pywebview 時改用瀏覽器
+  - `tray.py`：pystray 系統匣，在獨立行程執行
+- `cli.py`：新增 `fileatlas app`（`--browser`、`--port`）
+- `pyproject.toml`／`uv.lock`：新增 optional extra `app`（pywebview、pystray，只裝在 Windows／macOS）
+- 打包：
+  - PyInstaller spec 收進 webview、pystray、pythonnet
+  - `build_exe.py`、`ci.yml`、`release.yml` 的 sync 改為加上 `--extra app`（workflow 目前停用，只是同步）
+- 前端：
+  - `src/web` 新增第二個入口（`app.html`、`vite.app.config.ts`、`src/settings/`），包含服務、API key（含白名單目錄樹）、agent 紀錄三頁
+  - `labels.ts`、`Icon`（chevronDown）、`app.css` 新增共用項目
+  - 重新建置 `ui/static`，新增 `app/static`
+- 測試：新增 `src/tests/integration/test_app_admin.py`（11 項）
+- 文件：
+  - `architecture.md`：D43 改為已實作，§13.3 補實作紀錄，§13.4 補決定
+  - `architecture.html`：同步
+  - `architecture.drawio`：介面層加上「設定 App」與連線
+  - `usage.md`：新增「設定 App」一節
+  - `ui-guidelines.md`：新增 §14 與狀態詞彙
+  - `CLAUDE.md`：禁止事項新增設定 App 的界線
+  - README、todo.md、todo.html 同步
+
+### 問題與解法（Problems & Solutions）
+- `Sess` cookie 型別別名定義在函式內，遇到 `from __future__ import annotations` 時 FastAPI 解析不到，導致一律回 401 → 移到模組層級
+- pywebview 與 pystray 在 macOS 都要佔用主執行緒 → 系統匣改成子行程，以 stdout 傳 show／quit 給主程式
+- 手動驗收時發現以下問題，都已修正：
+  - 臨時服務執行中仍可按「啟用常駐」 → 改為停用按鈕並加上說明
+  - audit 與 key 的時間是 naive datetime，前端被當成本地時間顯示 → 改用 `dt_to_iso`，補上 UTC
+  - 呼叫者欄位會斷行
+  - 目錄樹勾選框沒有對齊
+  - fieldset 出現瀏覽器預設框線
+- 驗證：
+  - 全部 pytest 結果為 484 passed
+  - vitest 15 項、lint 與 typecheck 都通過
+  - 在 sandbox 的瀏覽器上實測：建立帶白名單的 key、啟動與停止臨時服務、檢視紀錄頁，並檢查 390px 淺色版面
+  - Windows 上 pywebview 加 WebView2 視窗與系統匣都能啟動、結束
+  - 免安裝版 `fileatlas.exe app --browser` 能取得 token 並存取 API；`fileatlasw.exe app` 會帶起系統匣行程與 WebView2
+- 未測試：在 App 按「啟用常駐」（會在本機註冊真的工作排程器項目；CLI 的 `service install` 在 M13 已驗收）
+
+### 待辦事項（TODO）
+- 使用者檢查 M15b
+- 實機驗收：
+  - Windows：系統匣「開啟／結束」、關閉視窗後只隱藏、在 App 啟用／停用常駐
+  - macOS：視窗與選單列圖示
+  - Linux：以瀏覽器開啟

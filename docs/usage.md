@@ -10,6 +10,7 @@ README 只放最短路徑；本檔收錄完整的指令與設定說明。設計�
 - [變更計畫（Plan）](#變更計畫plan)
 - [隔離區](#隔離區)
 - [常駐服務](#常駐服務)
+- [設定 App](#設定-app)
 - [Windows 免安裝版](#windows-免安裝版)
 - [macOS 版](#macos-版)
 - [唯讀網頁](#唯讀網頁)
@@ -269,6 +270,22 @@ Claude Desktop 的設定與 Windows 相同，`command` 改為 `/Users/<你>/Apps
 **升級**：`./fileatlas service uninstall`，用新版覆蓋 `fileatlas` 與 `_internal/`（保留 `fileatlas.yaml` 與 `data/`），再 `xattr -dr com.apple.quarantine`、`./fileatlas db migrate`、重新授權、`service install`。
 
 > 以上 macOS 的部分只在 GitHub 的 macOS 機器上自動測試過（建置、冒煙測試、launchd 啟動）；TCC 授權與 iCloud 佔位檔尚未在實機驗證。
+
+## 設定 App
+
+在這台電腦上用視窗管理服務、API key 與 agent 紀錄（D43），不必記 CLI 參數：
+
+```powershell
+uv run fileatlas app                  # Windows／macOS：開設定視窗，並在系統匣（選單列）放圖示
+uv run fileatlas app --browser        # 改用預設瀏覽器開啟（Linux 一律如此）
+```
+
+- **服務**：常駐＝登入時自動啟動的系統服務（同 `fileatlas service install`，App 負責啟用、停用與看狀態）；臨時＝由 App 啟動 `serve --run-mode ephemeral`，閒置 `ephemeral_idle_minutes` 分鐘後自行結束。兩者只能擇一。結束 App 不會停止服務：常駐照常執行，臨時閒置後自己結束。`--port` 指定服務的埠（預設 8765）
+- **API key**：建立（明文只顯示一次）、修改 rename／remove／顯示、撤銷；目錄白名單以樹狀勾選（讀索引，未掃描的資料夾不會出現）。key 可存取哪些 target、可否觸發掃描在建立後不能改，要改請撤銷後重建
+- **agent 紀錄**：依時間、key、動作、結果、來源篩選，匯出 CSV（UTF-8 含 BOM，Excel 可直接開）
+- **不能在 App 做的事**：核准 Plan、purge、觸發掃描、看檔案內容；target 的權限上限（`max_rename`、`max_remove`、`allow_permanent_remove`）也只能改設定檔
+- 安全：App 自己的管理頁只聽 `127.0.0.1` 的隨機埠，網址帶一次性 token，第一次開啟後就失效；agent 的 REST／MCP 與網頁 `/ui` 都不能呼叫它。在 App 做的每個變更都記在 agent 紀錄（來源「設定 App」）
+- 視窗與系統匣需要 `app` extra：`uv sync --extra app`（免安裝版已內建）。沒有安裝時自動改用瀏覽器。Windows 的視窗用系統內建的 WebView2；關閉視窗只是隱藏，要結束請在系統匣圖示選「結束 FileAtlas 設定」
 
 ## 唯讀網頁
 

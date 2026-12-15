@@ -62,7 +62,7 @@
 | D40 | Agent 行為紀錄（M15a 已實作） | 沿用 `audit_log`（SQLite 預設；用 PostgreSQL 時在 PG）。補齊：驗證失敗也記（無 key／錯 key，記來源介面，不記 key 明文）、Plan 的提出與 Executor 每一步連到提出的 key、臨時模式的啟動與閒置結束。`params` 依 key 的顯示模式記錄（masked key 的紀錄不含真實路徑）。新增 `fileatlas audit list`（依時間、key、tool、狀態篩選）與保留天數 `audit_days`（預設 365，0＝永久）；本機設定 App 提供檢視 |
 | D41 | 安全移除目錄 `.fileatlasdelete`（M15a 已實作；取代 D19 的目錄名） | 安全移除改為移到 `<root>/.fileatlasdelete/<plan_id>/<原相對路徑>`，目錄結構與原位置相同；有 `exec_root` 時建在 `exec_root` 下。保留天數、還原、purge 規則不變（D19、D28）。既有 `.fileatlas-quarantine` 的項目照舊記錄路徑、照舊可還原與 purge，不搬移；兩個目錄名都永遠排除在掃描之外 |
 | D42 | 永久移除（M15a 已實作；放寬 D19「刪除只有 purge」） | 使用者 2026-12-12 決定：允許 agent 提出真正刪除。條件全部成立才可執行：key 有 `remove: permanent`、target 設 `allow_permanent_remove: true`（預設 false）、**每份 Plan 一律人工 CLI 核准**（不受 `auto_approve_organize` 影響），核准時顯示「無法復原」並要求輸入 `DELETE <數量>`。Executor 刪除前依 D28 重算 hash，不符就停止；索引中沒有 hash 的檔案（尚未擷取或擷取失敗）不能永久移除，提出時與執行時都拒絕；資料夾只能在底下沒有未列入 Plan 的檔案時刪除；敏感檔（D14）仍不可操作；`max_remove_per_plan` 照算；每一步寫入操作紀錄，undo 對這類步驟回報「不可還原」。observe 模式匯出的腳本仍只產生安全移除。實作：先移入 `.fileatlasdelete` 再立即刪除；中斷於兩者之間時項目留在 `.fileatlasdelete`，`plan recover` 不自動刪除，由人 purge。`plan_admin.approve` 本身檢查確認字串，CLI 以外的呼叫者也繞不過；核准後 target 關閉永久移除時 Executor 拒絕執行 |
-| D43 | 本機設定 App（M15b，規劃中） | 只在本機使用的設定介面，隨 M13／M14 的免安裝版提供（系統匣圖示＋設定視窗）：切換常駐／臨時與開關服務（D37）、建立與編輯 API key 的權限（D38）、以目錄樹勾選白名單（D39）、檢視 agent 紀錄（D40）。只綁 127.0.0.1、以啟動時產生的一次性 token 驗證，網頁 `/ui` 仍唯讀（D30），REST／MCP 不能呼叫它。**Plan 核准仍只在 CLI**。技術選型（使用者 2026-12-15 決定）：pywebview 包現有 Vue 前端（Windows WebView2、macOS WKWebView）＋本機管理端點，系統匣用 pystray |
+| D43 | 本機設定 App（M15b 已實作） | 只在本機使用的設定介面，隨 M13／M14 的免安裝版提供（系統匣圖示＋設定視窗）：切換常駐／臨時與開關服務（D37）、建立與編輯 API key 的權限（D38）、以目錄樹勾選白名單（D39）、檢視 agent 紀錄（D40）。只綁 127.0.0.1、以啟動時產生的一次性 token 驗證，網頁 `/ui` 仍唯讀（D30），REST／MCP 不能呼叫它。**Plan 核准仍只在 CLI**。技術選型（使用者 2026-12-15 決定）：pywebview 包現有 Vue 前端（Windows WebView2、macOS WKWebView）＋本機管理端點，系統匣用 pystray。實作決定（使用者 2026-12-15）：**常駐**交給 M13／M14 的系統服務（App 負責註冊、移除與看狀態，關掉 App 不影響服務）；**臨時**由 App 啟動 `serve --run-mode ephemeral` 子行程，閒置後自行結束；兩者互斥（同一個 DB 只有一個 worker）。Linux 不開原生視窗，以預設瀏覽器開同一個本機頁面、沒有系統匣。系統匣放在獨立的小行程（pywebview 與 pystray 都要主執行緒），以 stdout 傳「開啟／結束」 |
 
 ## 3. 分層與部件職責
 
@@ -386,7 +386,7 @@ FileAtlas/
 | M12 | 共享儲存的穩健性與 Executor 安全（D35）：網路檔案系統偵測與穩健性、Samba 整合測試、`min_idle_minutes`、兩個掛載的一致性檢查、隔離區可見性、斷線中止後的復原——已實作，待使用者檢查與實機驗收（§12.4） |
 | M13 | Windows 免安裝 exe（D36）：PyInstaller onedir、攜帶模式、工作排程器常駐（另含 Linux systemd --user）、CI 建置與冒煙測試——已實作，待使用者檢查（§12.5） |
 | M14 | macOS 原生（D32、D36）：launchd 常駐、TCC 權限指南、PyInstaller onedir（Apple Silicon，tar.gz）——**已實作，待使用者檢查**；D7 與 TCC 尚未實機驗證（§12.6） |
-| M15 | Agent 權限與本機設定（D37～D43）——**M15a 已實作（待檢查，2026-12-15）；M15b 規劃中**。M15a：權限細分、目錄白名單、`.fileatlasdelete`、永久移除、agent 紀錄補齊與 `audit list`、臨時模式（CLI）。M15b：本機設定 App（依賴 M13／M14 打包） |
+| M15 | Agent 權限與本機設定（D37～D43）——**M15a 已實作並合併（2026-12-15）；M15b 已實作（待檢查，2026-12-15）**。M15a：權限細分、目錄白名單、`.fileatlasdelete`、永久移除、agent 紀錄補齊與 `audit list`、臨時模式（CLI）。M15b：本機設定 App（依賴 M13／M14 打包） |
 | Roadmap | 內嵌 PG 啟動器（pixeltable-pgserver）、事件驅動掃描（watchdog）、程式碼簽章與 Apple 公證 |
 
 每完成一個里程碑都要停下來讓使用者檢查（M6 的三個子階段各自算一個里程碑）。M7、M8 已實作；M9 已實作（§11）；M10 已實作，M11 已取消，M12、M13、M14 已實作（待檢查，§12）；M15a 已實作（待檢查）、M15b 規劃中（§13）；M6b、M6c 暫緩。
@@ -675,7 +675,7 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 
 資料來源：Microsoft Learn〈Code signing options for Windows app developers〉（2026-08 更新）、各 CA 公開價格（2026）。
 
-## 13. M15：Agent 權限與本機設定（M15a 已實作，M15b 規劃中）
+## 13. M15：Agent 權限與本機設定（M15a、M15b 已實作）
 
 需求來源：使用者 2026-12-12 提出（執行模式、權限、目錄白名單、agent 紀錄、`.fileatlasdelete`）。設計決策見 D37～D43；核心原則（agent 只碰索引、變更只能提 Plan、核准只在 CLI、每次查詢都經驗證與 audit）不變，**唯一放寬的是 D42：允許經人工核准的永久移除**。
 
@@ -710,9 +710,17 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 - 依 D43；在 M13（Windows exe）之後進行，M14 共用。
 - 畫面：服務狀態與模式切換、API key 清單與權限編輯、目錄樹勾選白名單（讀索引，不直接走訪檔案系統）、agent 紀錄（篩選與匯出 CSV）。
 - 安全：只綁 127.0.0.1、一次性 token、CSP 與前端規範同 `docs/ui-guidelines.md`；不提供 Plan 核准、purge、檔案內容。
+- 實作紀錄（2026-12-15）：
+  - `fileatlas app`（`--browser` 強制用瀏覽器、`--port` 為服務的埠）；程式在 `src/fileatlas/app/`：`server.py`（管理端點）、`control.py`（系統服務與臨時子行程）、`launcher.py`（uvicorn＋視窗）、`tray.py`（系統匣行程）
+  - 管理端點：FastAPI 綁 `127.0.0.1` 隨機埠；Host 標頭必須是 `127.0.0.1:<埠>`（擋 DNS rebinding）；視窗開 `/auth?t=<token>` 換成 HttpOnly、SameSite=Strict cookie 後 token 立即失效；POST 必須帶 `X-FileAtlas-App: 1`，有 Origin 時必須同源；CSP 與 `/ui` 相同
+  - 端點：`/api/status`、`/api/service/resident`、`/api/service/ephemeral`、`/api/targets`、`/api/targets/{t}/dirs`（只讀索引）、`/api/keys`（建立／修改／撤銷，沿用 `services/auth.py`）、`/api/audit`、`/api/audit.csv`。每個寫入寫 `audit_log`（`interface=app`，caller＝作業系統使用者）；key 明文只在建立的回應出現一次，不進紀錄
+  - 不提供：Plan 核准、purge、觸發掃描、檔案內容、修改 target 設定（`max_remove`、`allow_permanent_remove` 等仍只能改 YAML）；建立後 key 的 target 與可否觸發掃描不能改（同 CLI `apikey edit`）
+  - 前端：`src/web` 第二個 Vite 入口（`app.html`、`src/settings/`，`vite.app.config.ts`），與 `/ui` 共用 token 與元件，產物在 `src/fileatlas/app/static`，不經 `/ui` 提供；`npm run build` 一次建置兩份
+  - 套件：`pywebview`、`pystray` 放在 optional extra `app`（只裝在 Windows／macOS），免安裝版一併打包；沒裝時 `fileatlas app` 自動改用瀏覽器
 
 ### 13.4 已確認（使用者 2026-12-15）
 
 - 里程碑順序：M12～M14 完成後，先做 M15a，再做 M15b；兩者各自是一個里程碑，完成後各停一次給使用者檢查。
 - 「重新命名」權限同時涵蓋 rename、move、mkdir（D38，維持原設計）。
 - 本機設定 App 的技術選型：pywebview＋現有 Vue 前端（D43）。
+- 服務控制：常駐用系統服務，臨時由 App 啟動子行程；Linux 用瀏覽器開啟、沒有系統匣（D43）。

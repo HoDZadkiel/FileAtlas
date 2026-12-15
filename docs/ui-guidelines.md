@@ -1,9 +1,9 @@
 # FileAtlas 網頁介面設計準則
 
-> 最後更新：2026-10-24（M9）。對象：之後修改 `/ui` 的人與 AI agent。
+> 最後更新：2026-12-15（M15b）。對象：之後修改 `/ui` 與本機設定 App 的人與 AI agent。
 > 修改網頁介面前先讀本檔；本檔與 `CLAUDE.md` 的禁止事項、`docs/architecture.md` D30／D31 衝突時，以後兩者為準。
 
-本檔記錄 M9 介面採用的規則，讓之後新增或修改畫面時有一致的依據。實作在 `src/web/`：設計 token 與元件樣式在 `src/web/src/styles/app.css`，狀態詞彙在 `src/web/src/utils/labels.ts`，共用元件在 `src/web/src/components/`。
+本檔記錄 M9 介面採用的規則，讓之後新增或修改畫面時有一致的依據。M15b 的本機設定 App 共用同一套 token、元件與詞彙，但功能範圍不同，見 §14。實作在 `src/web/`：設計 token 與元件樣式在 `src/web/src/styles/app.css`，狀態詞彙在 `src/web/src/utils/labels.ts`，共用元件在 `src/web/src/components/`。
 
 ## 1. 優先順序
 
@@ -173,6 +173,7 @@
 - **掃描狀態**：queued 排隊中、deferred 延後、running 執行中、succeeded 成功、failed 失敗、suspicious 可疑（待確認）、skipped 略過
 - **掃描模式**：incremental 增量、full 全量；**觸發**：cron 排程、manual 手動、executor Plan 執行後
 - **檔案標記**：敏感檔（danger＋鎖頭）、雲端佔位檔（info＋雲）、待重新檢查（warning＋重新整理）、hash 部分（warning）
+- **設定 App（M15b）**：移除權限 none 不可移除（muted）、safe 安全移除（warning）、permanent 永久移除（danger）；權限組合 observe（muted）、organize（info）、full（warning）、custom 自訂（accent）；顯示 clear 真實檔名（neutral）、masked（warning）；key 有效（success）／已撤銷（muted）；audit 結果 ok 成功（success）、unauthorized 驗證失敗（danger）、forbidden 權限不足（warning）、bad_request 參數錯誤（warning）、not_found 找不到（muted）、error 錯誤（danger）、cancelled 已取消（muted）；audit 來源 REST／MCP／網頁（neutral）、CLI／設定 App（accent）、Executor（info）
 
 未知的值以原文＋muted 顯示（`label()` 的預設），不要讓畫面壞掉。
 
@@ -228,3 +229,19 @@
 - 準則跟著實作走：改了 token、元件或規則，同一個 commit 更新本檔，並在 `DEVLOG.md` 記錄。
 - 牽涉 §2 硬性限制的改動，必須先改 `CLAUDE.md`／`docs/architecture.md` 並經專案擁有者同意，本檔不能單獨放寬。
 - 尚待專案擁有者決定、決定後要回填本檔的事項：正式 logo 與主色、使用者分類與使用頻率、容量 treemap 等新視覺化是否排入里程碑。
+
+## 14. 本機設定 App（M15b，D43）
+
+`fileatlas app` 的設定視窗（`src/web/app.html`、`src/web/src/settings/`，產物在 `src/fileatlas/app/static`）。它**不是** `/ui`：只在本機、由管理端點 `src/fileatlas/app/server.py` 提供，所以 §2 的「全站唯讀」不適用；其餘規則（CSP、不載入外部資源、禁止 `v-html`、token、元件、文案、無障礙、三態）全部照舊。
+
+- **功能範圍固定**：服務（常駐／臨時切換）、API key（建立、修改 rename／remove／顯示與白名單、撤銷）、agent 紀錄（篩選、匯出 CSV）。不得加入核准／拒絕／執行／還原 Plan、purge、觸發掃描、檔案內容或修改 target 設定；新增頁面或功能要先和專案擁有者確認（`CLAUDE.md` 禁止事項）
+- **版型**：與 `AppShell` 相同的側邊欄＋頂列，但用自己的 `SettingsApp.vue`（3 個選單項目、頂列顯示「本機設定」），不共用 `/ui` 的 session、`TargetPicker` 或登入頁；頂列與側邊欄底部要說明核准仍只在 CLI
+- **API**：只用 `src/settings/api.ts`（同源、POST 帶 `X-FileAtlas-App: 1`）；錯誤沿用 `HttpError`，直接顯示後端的 `detail`
+- **寫入按鈕**：主要動作用 `btn`（啟用常駐、啟動臨時服務、建立 key、儲存）；破壞性或可逆的動作用 `btn-secondary`／`btn-ghost`（停用常駐、停止、修改、撤銷）。撤銷要兩步：先「撤銷」，再出現「確定撤銷」與「取消」；不用瀏覽器的 `confirm()`
+- **key 明文**：只在建立後以 `.secret` 區塊顯示一次，搭配 `alert-warning` 說明關掉後無法再看，並提供複製；不寫進網址、紀錄或 localStorage
+- **白名單目錄樹**（`components/ScopeNode.vue`）：`.scope-box` 內的 `.scope-tree`，展開時才向後端讀子資料夾；勾選上層後，子資料夾顯示為已勾選且停用（代表已涵蓋）；沒有子資料夾的列以 `.scope-spacer`（與 `.btn-icon` 同寬 36px）對齊
+- **表單**：`fieldset`＋`legend.label` 分組（全域已移除瀏覽器預設框線）；核取方塊用 `.check`；危險選項（永久移除）旁邊一律放 `alert-danger` 說明前提與 CLI 確認
+- **新增的共用項目**：`Icon` 的 `chevronDown`；`app.css` 的 `.scope-*`、`.check`、`.secret`、`fieldset`／`legend` 重設；`labels.ts` 的 `REMOVE_LEVEL`、`KEY_PRESET`、`DISPLAY_MODE`、`KEY_STATE`、`AUDIT_STATUS`、`AUDIT_INTERFACE`
+- **建置**：`npm run build` 同時建置 `/ui` 與設定 App（`vite.app.config.ts`）；兩份產物與原始碼放在同一個 commit
+- **驗收**：`src/tests/integration/test_app_admin.py`（本機限定、一次性 token、CSRF、audit、沒有核准等路由）；畫面以 `fileatlas app --browser` 在 1440px／390px、淺色／深色檢查
+

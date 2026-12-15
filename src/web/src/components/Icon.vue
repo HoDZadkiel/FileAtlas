@@ -17,6 +17,7 @@ const PATHS = {
   x: ['M6 6l12 12', 'M18 6L6 18'],
   chevronRight: ['M9 6l6 6-6 6'],
   chevronLeft: ['M15 6l-6 6 6 6'],
+  chevronDown: ['M6 9l6 6 6-6'],
   lock: ['M6 11h12v9H6z', 'M8 11V8a4 4 0 018 0v3'],
   cloud: ['M7 18a4 4 0 01-.5-8A6 6 0 0118 9a4.5 4.5 0 01-.5 9z'],
   refresh: ['M20 11a8 8 0 00-14.3-4.9L4 8', 'M4 4v4h4', 'M4 13a8 8 0 0014.3 4.9L20 16', 'M20 20v-4h-4'],

@@ -78,3 +78,45 @@ export function label(map: Record<string, Label>, key: string | null | undefined
   if (!key) return { text: '—', tone: 'muted' }
   return map[key] ?? { text: key, tone: 'muted' }
 }
+
+// ---- 本機設定 App（M15b，D43）----------------------------------------------
+
+// API key 的移除權限（D38、D41、D42）
+export const REMOVE_LEVEL = table({
+  none: ['不可移除', 'muted'],
+  safe: ['安全移除（入 .fileatlasdelete）', 'warning'],
+  permanent: ['永久移除（無法復原）', 'danger'],
+})
+
+// 權限的預設組合；custom＝不是任何預設組合
+export const KEY_PRESET = table({
+  observe: ['observe（只能提建議）', 'muted'],
+  organize: ['organize（可改名搬移）', 'info'],
+  full: ['full（含安全移除）', 'warning'],
+  custom: ['自訂', 'accent'],
+})
+
+export const DISPLAY_MODE = table({ clear: ['真實檔名', 'neutral'], masked: ['masked（假名）', 'warning'] })
+
+export const KEY_STATE = table({ active: ['有效', 'success'], revoked: ['已撤銷', 'muted'] })
+
+// audit_log 的結果（services/atlas.py、cli.py、app/server.py）
+export const AUDIT_STATUS = table({
+  ok: ['成功', 'success'],
+  unauthorized: ['驗證失敗', 'danger'],
+  forbidden: ['權限不足', 'warning'],
+  bad_request: ['參數錯誤', 'warning'],
+  not_found: ['找不到', 'muted'],
+  error: ['錯誤', 'danger'],
+  cancelled: ['已取消', 'muted'],
+})
+
+export const AUDIT_INTERFACE = table({
+  rest: ['REST', 'neutral'],
+  'mcp-stdio': ['MCP（stdio）', 'neutral'],
+  'mcp-http': ['MCP（HTTP）', 'neutral'],
+  web: ['網頁', 'neutral'],
+  cli: ['CLI', 'accent'],
+  app: ['設定 App', 'accent'],
+  executor: ['Executor', 'info'],
+})

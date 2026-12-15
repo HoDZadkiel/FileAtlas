@@ -1,0 +1,157 @@
+<script setup lang="ts">
+// 建立或修改 API key（D38 權限、D39 白名單）。建立後 key 能存取哪些 target、可否觸發掃描就不能再改
+// （與 CLI `apikey edit` 相同），要改請撤銷後重建。
+import { computed, reactive, ref } from 'vue'
+import Icon from '@/components/Icon.vue'
+import { REMOVE_LEVEL } from '@/utils/labels'
+import { api, type ApiKeyInfo, type Scope, type TargetInfo } from '../api'
+import ScopeNode from './ScopeNode.vue'
+
+const props = defineProps<{ targets: TargetInfo[]; editing?: ApiKeyInfo | null }>()
+const emit = defineEmits<{ saved: [key: ApiKeyInfo, plaintext: string | null]; cancel: [] }>()
+
+const PRESETS = {
+  observe: { rename: false, remove: 'none' },
+  organize: { rename: true, remove: 'none' },
+  full: { rename: true, remove: 'safe' },
+} as const
+
+const e = props.editing ?? null
+const form = reactive({
+  name: '',
+  allTargets: e ? e.targets === null : true,
+  targets: e?.targets ? [...e.targets] : ([] as string[]),
+  rename: e ? e.rename : false,
+  remove: e ? e.remove : 'none',
+  display: e ? e.display : 'clear',
+  canScan: e ? e.can_trigger_scan : false,
+  scope: structuredClone(e?.scope ?? {}) as Scope,
+})
+const busy = ref(false)
+const error = ref<string | null>(null)
+
+const visibleTargets = computed(() => (form.allTargets ? props.targets : props.targets.filter((t) => form.targets.includes(t.name))))
+
+function applyPreset(name: keyof typeof PRESETS): void {
+  form.rename = PRESETS[name].rename
+  form.remove = PRESETS[name].remove
+}
+
+/** 勾選一個資料夾：取代它底下已勾選的資料夾；取消勾選就移除。空清單＝整個 target。 */
+function toggle(target: string, path: string): void {
+  const cur = form.scope[target] ?? []
+  const next = cur.includes(path) ? cur.filter((p) => p !== path) : [...cur.filter((p) => !p.startsWith(path + '/')), path]
+  if (next.length) form.scope[target] = next
+  else delete form.scope[target]
+}
+
+function limited(t: TargetInfo): string[] {
+  const out: string[] = []
+  if (form.rename && !t.max_rename) out.push('不能改名搬移')
+  const order = ['none', 'safe', 'permanent']
+  if (order.indexOf(form.remove) > order.indexOf(t.max_remove)) out.push(`移除最多到「${REMOVE_LEVEL[t.max_remove]?.text ?? t.max_remove}」`)
+  if (form.display === 'clear' && t.min_display === 'masked') out.push('只能看到假名')
+  return out
+}
+
+async function submit(): Promise<void> {
+  busy.value = true
+  error.value = null
+  const scope = Object.fromEntries(Object.entries(form.scope).filter(([t]) => visibleTargets.value.some((x) => x.name === t)))
+  try {
+    if (e) {
+      const r = await api.post<{ key: ApiKeyInfo }>(`/keys/${encodeURIComponent(e.name)}`, undefined, {
+        rename: form.rename, remove: form.remove, display: form.display, scope,
+      })
+      emit('saved', r.key, null)
+    } else {
+      const r = await api.post<{ key: ApiKeyInfo; plaintext: string }>('/keys', undefined, {
+        name: form.name.trim(), targets: form.allTargets ? null : form.targets, preset: 'observe',
+        rename: form.rename, remove: form.remove, display: form.display, can_trigger_scan: form.canScan,
+        scope: Object.keys(scope).length ? scope : null,
+      })
+      emit('saved', r.key, r.plaintext)
+    }
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <form class="card" @submit.prevent="submit">
+    <div class="card-head"><h2>{{ e ? `修改 ${e.name}` : '建立 API key' }}</h2></div>
+    <div class="card-body stack">
+      <div v-if="error" class="alert alert-danger" role="alert"><Icon name="alert" :size="16" /><span>{{ error }}</span></div>
+
+      <div class="form-grid">
+        <div v-if="!e" class="field">
+          <label for="key-name">名稱</label>
+          <input id="key-name" v-model="form.name" class="input" required maxlength="100" autocomplete="off" />
+          <span class="help">例如 claude-desktop；之後用來辨識紀錄</span>
+        </div>
+        <div class="field">
+          <label for="key-display">顯示</label>
+          <select id="key-display" v-model="form.display" class="select">
+            <option value="clear">真實檔名</option>
+            <option value="masked">masked（假名）</option>
+          </select>
+        </div>
+      </div>
+
+      <fieldset v-if="!e" class="stack-sm">
+        <legend class="label">可存取的 target</legend>
+        <label class="check"><input v-model="form.allTargets" type="checkbox" />全部（含之後新增的）</label>
+        <template v-if="!form.allTargets">
+          <label v-for="t in targets" :key="t.name" class="check"><input v-model="form.targets" type="checkbox" :value="t.name" />{{ t.name }}</label>
+        </template>
+        <label class="check"><input v-model="form.canScan" type="checkbox" />可以觸發掃描</label>
+      </fieldset>
+
+      <fieldset class="stack-sm">
+        <legend class="label">權限</legend>
+        <div class="row">
+          <span class="small muted">快速套用：</span>
+          <button type="button" class="btn btn-ghost btn-sm" @click="applyPreset('observe')">observe</button>
+          <button type="button" class="btn btn-ghost btn-sm" @click="applyPreset('organize')">organize</button>
+          <button type="button" class="btn btn-ghost btn-sm" @click="applyPreset('full')">full</button>
+        </div>
+        <label class="check"><input v-model="form.rename" type="checkbox" />改名、搬移、建立資料夾（rename）</label>
+        <div class="field">
+          <label for="key-remove">移除（remove）</label>
+          <select id="key-remove" v-model="form.remove" class="select">
+            <option value="none">不可移除</option>
+            <option value="safe">安全移除：移入 .fileatlasdelete，可還原</option>
+            <option value="permanent">永久移除：真正刪除，無法復原</option>
+          </select>
+        </div>
+        <p v-if="!form.rename && form.remove === 'none'" class="small muted">兩者都關閉時，agent 只能提出建議，由你匯出腳本自行執行。</p>
+        <div v-if="form.remove === 'permanent'" class="alert alert-danger">
+          <Icon name="alert" :size="16" />
+          <span>永久移除還需要 target 設定 <code>max_remove: permanent</code> 與 <code>allow_permanent_remove: true</code>；每份含永久移除的 Plan 都要你在 CLI 輸入 <code>DELETE &lt;數量&gt;</code> 才會執行。</span>
+        </div>
+      </fieldset>
+
+      <fieldset class="stack-sm">
+        <legend class="label">目錄白名單</legend>
+        <p class="small muted">不勾任何資料夾＝整個 target。勾選後，這把 key 只看得到勾選的資料夾（含底下全部），其他項目對它不存在。</p>
+        <div v-for="t in visibleTargets" :key="t.name" class="stack-sm">
+          <div class="row">
+            <strong>{{ t.name }}</strong>
+            <span class="xs muted">{{ (form.scope[t.name]?.length ?? 0) ? `${form.scope[t.name]?.length} 個資料夾` : '整個 target' }}</span>
+            <span v-for="w in limited(t)" :key="w" class="xs muted">· target 上限：{{ w }}</span>
+          </div>
+          <div class="scope-box">
+            <ScopeNode :target="t.name" path="" :selected="form.scope[t.name] ?? []" :covered="false" @toggle="(p: string) => toggle(t.name, p)" />
+          </div>
+        </div>
+      </fieldset>
+    </div>
+    <div class="card-foot form-actions">
+      <button type="button" class="btn btn-ghost" :disabled="busy" @click="emit('cancel')">取消</button>
+      <button type="submit" class="btn" :disabled="busy || (!e && !form.name.trim()) || (!form.allTargets && !form.targets.length)">{{ e ? '儲存' : '建立' }}</button>
+    </div>
+  </form>
+</template>

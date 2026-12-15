@@ -30,7 +30,7 @@ jobs:
           v=$(uv run --no-project python -c "import re,pathlib;print(re.search(r'__version__ = \"(.+?)\"', pathlib.Path('src/fileatlas/__init__.py').read_text()).group(1))")
           test "v$v" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME 與 __version__ $v 不一致" >&2; exit 1; }
       - name: Install
-        run: uv sync --locked --no-dev --group build --extra pg
+        run: uv sync --locked --no-dev --group build --extra pg --extra app
       - name: Build
         run: uv run python src/scripts/build_exe.py --out dist
       - name: Smoke test

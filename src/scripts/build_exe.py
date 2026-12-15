@@ -1,7 +1,7 @@
 """建置免安裝版（M13／M14，D36）：PyInstaller onedir → 加上攜帶模式標記與設定範例 → 打包。
 
 需要 build 依賴群組：
-    uv sync --no-dev --group build --extra pg
+    uv sync --no-dev --group build --extra pg --extra app   # app：設定 App 的視窗與系統匣（M15b）
     uv run python src/scripts/build_exe.py --out <輸出資料夾>
 
 產出：

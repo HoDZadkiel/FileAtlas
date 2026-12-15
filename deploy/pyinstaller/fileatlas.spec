@@ -2,6 +2,7 @@
 # Windows 上一次 Analysis 產生兩個執行檔，共用 _internal/ 裡的程式庫（macOS 只有 fileatlas）：
 #   fileatlas.exe   主控台版：CLI、Claude Desktop 的 `fileatlas.exe mcp`
 #   fileatlasw.exe  無視窗版：工作排程器在登入時啟動 serve，不會跳出主控台視窗
+import importlib.util
 import sys
 from pathlib import Path
 
@@ -10,13 +11,19 @@ from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_sub
 ROOT = Path(SPECPATH).parents[1]  # noqa: F821 — PyInstaller 提供 SPECPATH
 
 datas = [(str(ROOT / "migrations"), "fileatlas/migrations")]  # alembic 執行時讀 .py 原始檔
-datas += collect_data_files("fileatlas", excludes=["**/__pycache__"])  # 網頁靜態檔（ui/static）
+datas += collect_data_files("fileatlas", excludes=["**/__pycache__"])  # 網頁靜態檔（ui/static、app/static）
 datas += collect_data_files("puremagic")
 hiddenimports = collect_submodules("fileatlas") + collect_submodules("uvicorn") + collect_submodules("alembic")
 binaries = []
 for pkg in ("psycopg", "psycopg_binary", "fastmcp", "mcp"):  # psycopg：選用 PG；fastmcp／mcp 會讀自己的套件資訊
     d, b, h = collect_all(pkg)
     datas, binaries, hiddenimports = datas + d, binaries + b, hiddenimports + h
+# 設定 App（M15b）：pywebview（Windows 經 pythonnet 用 WebView2、macOS 用 WKWebView）與 pystray；
+# 沒裝 app extra 時略過，`fileatlas app` 改用瀏覽器開啟
+for pkg in ("webview", "pystray", "clr_loader", "pythonnet"):
+    if importlib.util.find_spec(pkg) is not None:
+        d, b, h = collect_all(pkg)
+        datas, binaries, hiddenimports = datas + d, binaries + b, hiddenimports + h
 for dist in ("fileatlas", "fastmcp", "mcp", "pydantic", "uvicorn", "fastapi"):
     datas += copy_metadata(dist)
 
