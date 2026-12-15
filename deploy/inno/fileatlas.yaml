@@ -1,0 +1,12 @@
+# FileAtlas 設定（安裝程式第一次安裝時建立；升級與移除都不會覆蓋）
+# 全部選項與說明見安裝資料夾（%LOCALAPPDATA%\Programs\FileAtlas）的 fileatlas.example.yaml。
+# 機密（例如 PostgreSQL 密碼）不要寫在這裡，改用使用者層級的環境變數。
+#
+# 加入要掃描的資料夾，把下面的 targets: [] 換成例如：
+#
+# targets:
+#   - name: photos
+#     root: "D:/Photos"
+#     cron: "0 3 * * *"      # 每天 03:00 掃描（只在常駐時執行）
+
+targets: []

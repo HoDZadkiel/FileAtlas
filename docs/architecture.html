@@ -117,7 +117,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>部署 profile</td><td><code>nas</code>／<code>linux-docker</code>／<code>macos</code>／<code>windows-portable</code>，提供預設值（<code>nas</code>：掃描掛載到本機的 NAS 共享時用，大小寫不分、擷取並行數 2）。大小寫依序取設定 &gt; profile &gt; 掃描時唯讀實測 &gt; 平台推定；內建排除回收桶、快照、NAS 縮圖、OS 與 Office 暫存檔（<code>builtin_exclude</code>）；Windows 免安裝版有 <code>portable</code> 標記檔時把資料放在 exe 旁（M10 已實作）</td></tr>
 <tr><td>網路檔案系統</td><td>偵測 cifs／smb；網路錯誤連續發生就中止 run 且不刪除；時鐘偏差容許值、讀取節流；SQLite 放在網路磁碟上就拒絕啟動；SMB 帳密由使用者在作業系統掛載時提供，不由 FileAtlas 管理</td></tr>
 <tr><td>背景常駐與打包</td><td><code>fileatlas service install</code>：Windows 工作排程器、macOS launchd、Linux systemd --user。PyInstaller onedir；<strong>不做程式碼簽章與 Apple 公證</strong>，文件說明手動放行方式</td></tr>
-<tr><td>Windows 安裝與移除（M16 規劃中）</td><td>Inno Setup 單一使用者安裝程式（不需要系統管理員，安裝到 <code>%LOCALAPPDATA%\Programs\FileAtlas</code>），免安裝 zip 保留。安裝時建立程式檔、開始功能表捷徑、「應用程式與功能」的移除項目，勾選時註冊登入啟動的排程工作；移除時清除設定 App 與系統匣行程、排程工作、程式檔、捷徑、移除項目與系統匣圖示設定，索引資料庫、設定與日誌<strong>詢問後才刪、預設保留</strong>（D44）</td></tr>
+<tr><td>Windows 安裝與移除（M16 已實作）</td><td>Inno Setup 單一使用者安裝程式（不需要系統管理員，安裝到 <code>%LOCALAPPDATA%\Programs\FileAtlas</code>），免安裝 zip 保留。安裝時建立程式檔、開始功能表捷徑、「應用程式與功能」的移除項目，勾選時註冊登入啟動的排程工作；移除時清除設定 App 與系統匣行程、排程工作、程式檔、捷徑、移除項目與系統匣圖示設定，索引資料庫、設定與日誌<strong>詢問後才刪、預設保留</strong>（D44）</td></tr>
 <tr><td>網頁前端框架（M9）</td><td>前端改用 Vue 3＋Vite＋TypeScript：原始碼在 <code>src/web/</code>，建置產物 commit 到 <code>src/fileatlas/ui/static/</code>，安裝與執行都不需要 Node（只有改前端時需要）。只用 vue 與 vue-router，不用元件庫；不載入外部資源、CSP 不放寬、禁止 <code>v-html</code>。登入、session、唯讀限制與 <code>/ui/api</code> 不變</td></tr>
 <tr><td>移除語意</td><td>搬到 <code>&lt;root&gt;/.fileatlasdelete/</code>（D41；舊的 <code>.fileatlas-quarantine</code> 照舊可還原），保留 30 天可還原；真正刪除只有人執行 <code>quarantine purge</code>，或經 CLI 人工核准的永久移除（D42）</td></tr>
 <tr><td>掃描模式</td><td>增量＋全量混合：增量（<code>cron</code>）只重讀有變的檔案；全量（<code>full_cron</code> 或 <code>scan --full</code>）重讀所有內容，抓出 mtime 沒變的內容變更或位元損壞。agent 也能請求全量，但只是排程：worker 依 <code>full_policy</code> 決定執行、延後到允許時段（deferred），或因距上次全量太近改做增量；人工 <code>scan --full</code> 不受限</td></tr>
@@ -313,7 +313,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>M13</td><td>Windows 免安裝 exe：PyInstaller onedir、攜帶模式、工作排程器常駐（另含 Linux systemd --user）、CI 冒煙測試——已實作，待檢查</td></tr>
 <tr><td>M14</td><td>macOS 原生：launchd 常駐、TCC 權限指南、Apple Silicon 打包（tar.gz）——已實作，待檢查；D7 與 TCC 尚未實機驗證</td></tr>
 <tr><td>M15</td><td>Agent 權限與本機設定：常駐／臨時模式、權限細分（改名、安全移除、永久移除、真實檔名）、目錄白名單、agent 紀錄補齊、<code>.fileatlasdelete</code>；本機設定 App——M15a 已實作並合併；M15b（本機設定 App：pywebview＋現有 Vue，<code>fileatlas app</code>）已實作，待檢查</td></tr>
-<tr><td>M16</td><td>Windows 安裝與移除：Inno Setup 安裝程式、移除時清除排程工作與系統匣設定、資料詢問後才刪；免安裝 zip 保留——規劃中</td></tr>
+<tr><td>M16</td><td>Windows 安裝與移除：Inno Setup 安裝程式、移除時清除排程工作與系統匣設定、資料詢問後才刪；免安裝 zip 保留——已實作，待檢查</td></tr>
 <tr><td>Roadmap</td><td>內嵌 PG 啟動器、事件驅動掃描、程式碼簽章與公證</td></tr>
 </table></div>
 

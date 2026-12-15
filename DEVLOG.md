@@ -815,3 +815,19 @@
 - 若日後要完整支援：`os.path.lexists` 對超長路徑回 False、`os.path.realpath` 回傳錯的路徑，`_check_dest` 與 `is_within` 都要改寫
 - 測試以 monkeypatch 縮小上限，Windows 上也能驗證；WSL 沒有 pip／venv，這次的修改沒有在 Linux 上跑過 pytest
 - 變異檢查：拿掉來源檢查、資料夾底下的檢查、`OSError` 處理，對應的測試都會失敗
+
+### 修改內容（Changes）— M16 Windows 安裝與移除
+- 實作 M16（D44，使用者確認設計後）：
+  - `deploy/inno/`：`fileatlas.iss`、`ChineseTraditional.isl`（Inno Setup 沒有內建繁體中文）、起始設定 `fileatlas.yaml`
+  - `src/scripts/build_exe.py`：`--installer`、`--installer-only`
+  - `src/scripts/smoke_installer.py`（真的安裝、升級、移除）、`src/tests/unit/test_installer.py`
+  - 文件：`architecture.md` D44／§14、`architecture.html`、`usage.md`「Windows 安裝版」、`README.md`、`CLAUDE.md`、`todo.md`
+- 與原設計不同：
+  - 修正 ↑ 2026-12-16（規劃 M16）：非攜帶模式的設定在 `%APPDATA%\fileatlas` → 設定與資料都在 `%LOCALAPPDATA%\fileatlas`（platformdirs 在 Windows 的預設；照原設計放的起始設定不會被讀到）
+  - 第一次安裝放沒有 target 的起始設定，不複製範例：範例的示範 target 帶 cron，常駐時會一直掃不存在的路徑
+  - 移除時先刪排程工作再結束行程，並改用工作排程器的 COM 介面；只動指向安裝資料夾的工作，免安裝 zip 的不動
+- 驗證：
+  - 第一輪冒煙測試全部通過，但測試用環境變數指定設定檔路徑，蓋掉了上面的位置錯誤；看實機畫面才發現 → 測試改為不設環境變數，並檢查安裝版讀得到設定檔裡的 target
+  - 修正後另外實機驗證：設定檔位置、排程工作的參數、服務有回應、移除後程式與工作清除、資料保留
+  - 互動畫面：安裝精靈、完成頁、設定 App 開著時移除、刪除資料的詢問
+  - **尚未驗證**：修正後的完整冒煙測試與 `/DELETEDATA`（修正前通過）；前面驗收留下的資料夾要先由使用者同意刪除

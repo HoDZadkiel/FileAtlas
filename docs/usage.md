@@ -11,6 +11,7 @@ README 只放最短路徑；本檔收錄完整的指令與設定說明。設計�
 - [隔離區](#隔離區)
 - [常駐服務](#常駐服務)
 - [設定 App](#設定-app)
+- [Windows 安裝版](#windows-安裝版)
 - [Windows 免安裝版](#windows-免安裝版)
 - [macOS 版](#macos-版)
 - [唯讀網頁](#唯讀網頁)
@@ -175,6 +176,26 @@ fileatlas service uninstall          # 停止並移除
 - macOS：建立 LaunchAgent `~/Library/LaunchAgents/com.github.hodzadkiel.fileatlas.plist`，登入時啟動，異常結束時重啟（至少間隔 10 秒）；日誌寫到資料目錄的 `logs/fileatlas.log`。`--no-start` 只寫入檔案，下次登入才載入。launchd 不讀 `~/.zshrc` 等 shell 設定檔，機密要用 `launchctl setenv FILEATLAS_DB__PASSWORD …` 設定（重新開機後要再設一次）；掃描受保護的資料夾要先授權，見 [macOS 版](#macos-版)。
 - 設定檔以絕對路徑寫進排程（`--config` 或 `FILEATLAS_CONFIG` 指定的，否則為預設位置），改了設定檔位置要重新 install。機密（例如 `FILEATLAS_DATABASE_URL`）要設成**使用者層級**的環境變數，常駐的行程才讀得到。
 
+## Windows 安裝版
+
+執行 `fileatlas-<版本>-windows-x64-setup.exe`，只安裝給目前的使用者，不需要系統管理員（沒有程式碼簽章，SmartScreen 出現時選「其他資訊 → 仍要執行」）。
+
+| 安裝時建立 | 位置 | 移除時 |
+|------|------|------|
+| 程式檔 | `%LOCALAPPDATA%\Programs\FileAtlas` | 刪除 |
+| 開始功能表「FileAtlas 設定」 | 使用者的開始功能表 | 刪除 |
+| 「應用程式與功能」的項目 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall` | 刪除 |
+| 排程工作「FileAtlas」（勾選「登入時自動啟動」，或之後在設定 App 啟用常駐） | 工作排程器 | 停止並刪除 |
+| 系統匣圖示的顯示設定（Windows 自己記的） | `HKCU\Control Panel\NotifyIconSettings` | 刪除 |
+| 設定檔、索引資料庫、`mask_secret`、日誌 | `%LOCALAPPDATA%\fileatlas` | **詢問，預設保留** |
+
+- **第一次設定**：編輯 `%LOCALAPPDATA%\fileatlas\fileatlas.yaml`，在 `targets` 加入要掃描的資料夾（完整範例在安裝資料夾的 `fileatlas.example.yaml`），再到「FileAtlas 設定」建立 API key。常駐中修改設定後，要停用再啟用常駐才會生效
+- **命令列**：`& "$env:LOCALAPPDATA\Programs\FileAtlas\fileatlas.exe" scan <target>`；安裝程式不會改 PATH。Claude Desktop 的 MCP 設定與下面免安裝版相同，`command` 換成這個路徑
+- **升級**：直接執行新版的安裝程式。會先結束執行中的 FileAtlas（包含 MCP 連線），設定與資料保留，資料庫自動升級，服務原本在執行就會再啟動
+- **移除**：「設定 → 應用程式 → 已安裝的應用程式 → FileAtlas」。安靜移除 `unins000.exe /VERYSILENT` 會保留資料，加上 `/DELETEDATA` 才刪除
+- **移除時不處理**：Claude Desktop 等程式的 MCP 設定、放在其他位置的資料庫（`database_url`）、被掃描資料夾裡的 `.fileatlasdelete`。曾把服務開放給其他電腦並允許防火牆時，以系統管理員執行 `netsh advfirewall firewall delete rule name=all program="%LOCALAPPDATA%\Programs\FileAtlas\fileatlasw.exe"`（命令提示字元；`fileatlas.exe` 也允許過的話再執行一次）
+- **建置安裝程式**：需要 Inno Setup 6：`uv run python src/scripts/build_exe.py --out <輸出資料夾> --installer`
+
 ## Windows 免安裝版
 
 從 GitHub Releases 下載 `fileatlas-<版本>-windows-x64.zip`（私人 repo，需要有權限的帳號），解壓到任何資料夾，例如 `C:\Apps\fileatlas`。資料夾內容：
@@ -223,6 +244,8 @@ copy fileatlas.example.yaml fileatlas.yaml     # 編輯 targets
 攜帶模式下不需要 `FILEATLAS_CONFIG`：設定檔就在 exe 旁邊。
 
 **升級**：先 `.\fileatlas.exe service uninstall`（或結束常駐行程），用新版覆蓋 `fileatlas.exe`、`fileatlasw.exe` 與 `_internal\`（`fileatlas.yaml` 與 `data\` 保留），執行 `.\fileatlas.exe db migrate`，再 `service install`。
+
+**移除**：先執行 `.\fileatlas.exe service uninstall` 再刪除資料夾；直接刪資料夾會留下指向不存在程式的排程工作。
 
 **限制**：以 entry point 安裝的第三方 extractor plugin 在免安裝版中不會載入（只有內建 extractor）。
 

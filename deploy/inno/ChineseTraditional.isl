@@ -1,0 +1,74 @@
+﻿; 繁體中文：只翻譯這個安裝程式會出現的文字；疊在 Inno Setup 內建的 Default.isl 上，其餘沿用英文
+[LangOptions]
+LanguageName=繁體中文
+LanguageID=$0404
+LanguageCodePage=950
+DialogFontName=Microsoft JhengHei UI
+WelcomeFontName=Microsoft JhengHei UI
+
+[Messages]
+SetupAppTitle=安裝
+SetupWindowTitle=安裝 - %1
+UninstallAppTitle=移除
+UninstallAppFullTitle=移除 %1
+InformationTitle=資訊
+ConfirmTitle=確認
+ErrorTitle=錯誤
+SetupAlreadyRunning=安裝程式已經在執行。
+OnlyOnTheseArchitectures=這個程式只能安裝在下列處理器架構的 Windows：%n%n%1
+ExitSetupTitle=結束安裝
+ExitSetupMessage=安裝尚未完成，現在結束的話不會安裝程式。%n%n要結束安裝嗎？
+ButtonBack=< 上一步(&B)
+ButtonNext=下一步(&N) >
+ButtonInstall=安裝(&I)
+ButtonOK=確定
+ButtonCancel=取消
+ButtonYes=是(&Y)
+ButtonNo=否(&N)
+ButtonFinish=完成(&F)
+ClickNext=按「下一步」繼續，或按「取消」結束安裝。
+WizardSelectTasks=選擇附加工作
+SelectTasksDesc=要執行哪些附加工作？
+SelectTasksLabel2=選擇安裝 [name] 時要執行的附加工作，然後按「下一步」。
+WizardReady=準備安裝
+ReadyLabel1=已準備好在這台電腦上安裝 [name]。
+ReadyLabel2a=按「安裝」開始，或按「上一步」修改設定。
+ReadyLabel2b=按「安裝」開始。
+ReadyMemoDir=安裝位置：
+ReadyMemoTasks=附加工作：
+WizardPreparing=準備安裝
+PreparingDesc=正在準備安裝 [name]。
+CannotContinue=無法繼續安裝，請按「取消」結束。
+WizardInstalling=正在安裝
+InstallingLabel=正在這台電腦上安裝 [name]，請稍候。
+FinishedHeadingLabel=[name] 安裝完成
+ClickFinish=按「完成」結束安裝。
+SetupAborted=安裝沒有完成。%n%n請排除問題後再執行一次。
+AbortRetryIgnoreSelectAction=選擇動作
+AbortRetryIgnoreRetry=再試一次(&T)
+AbortRetryIgnoreIgnore=忽略錯誤並繼續(&I)
+AbortRetryIgnoreCancel=取消安裝
+RetryCancelSelectAction=選擇動作
+RetryCancelRetry=再試一次(&T)
+RetryCancelCancel=取消
+StatusCreateDirs=正在建立資料夾…
+StatusExtractFiles=正在解壓縮檔案…
+StatusCreateIcons=正在建立捷徑…
+StatusCreateRegistryEntries=正在寫入登錄…
+StatusSavingUninstall=正在儲存移除資訊…
+StatusRunProgram=正在完成安裝…
+StatusRollback=正在還原變更…
+ErrorFunctionFailedWithMessage=%1 失敗，代碼 %2。%n%3
+ErrorExecutingProgram=無法執行檔案：%n%1
+ErrorReplacingExistingFile=取代既有檔案時發生錯誤：
+ErrorCopying=複製檔案時發生錯誤：
+ErrorCreatingTemp=在目的資料夾建立檔案時發生錯誤：
+ConfirmUninstall=確定要移除 %1？%n%n接下來會詢問是否一併刪除索引資料庫、設定與日誌。
+UninstallStatusLabel=正在從這台電腦移除 %1，請稍候。
+WizardUninstalling=移除狀態
+StatusUninstalling=正在移除 %1…
+UninstalledMost=%1 已移除，但有部分項目無法刪除，請手動刪除。
+
+[CustomMessages]
+NameAndVersion=%1 %2
+LaunchProgram=開啟 %1

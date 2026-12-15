@@ -60,8 +60,11 @@
   - [ ] Windows 系統匣選單（「開啟」重新顯示視窗、「結束 FileAtlas 設定」）與視窗內實際點擊：需要人工操作
   - [x] 修正：Windows 停用常駐（`schtasks /End`）是強制終止，worker 租約沒有釋放，120 秒內改用臨時模式會失敗（`service uninstall` 同樣）（來源：DEVLOG 2026-12-16）
   - [ ] macOS 視窗與選單列圖示（需要 Mac）；Linux 以瀏覽器開啟
-- [ ] 使用者確認 M16 設計（D44、architecture.md §14）後再實作（來源：DEVLOG 2026-12-16）
-- [ ] M16：Windows 安裝與移除：Inno Setup 單一使用者安裝程式、移除時清除排程工作與系統匣設定、資料詢問後才刪（預設保留）、`smoke_installer.py`；免安裝 zip 保留（來源：architecture.md §14）
+- [x] 使用者確認 M16 設計（D44、architecture.md §14）後再實作（來源：DEVLOG 2026-12-16）
+- [x] M16：Windows 安裝與移除：Inno Setup 單一使用者安裝程式、移除時清除排程工作與系統匣設定、資料詢問後才刪（預設保留）、`smoke_installer.py`；免安裝 zip 保留（來源：architecture.md §14）
+- [ ] 使用者檢查 M16（來源：DEVLOG 2026-12-16）
+- [ ] 刪除 M16 驗收留下的 `%LOCALAPPDATA%\fileatlas`、`%APPDATA%\fileatlas`，再用最終版安裝程式重跑一次 `smoke_installer.py`（來源：DEVLOG 2026-12-16）
+- [ ] 恢復 GitHub Actions 時：`release.yml` 加上 `--installer` 並發行 setup.exe（來源：architecture.md §14.4）
 - [ ] M6b：LLM 摘要與標籤（暫緩）（來源：architecture.md §8）
 - [ ] M6c：Embedding 語意搜尋（暫緩）（來源：architecture.md §8）
 

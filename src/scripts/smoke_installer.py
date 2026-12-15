@@ -1,0 +1,194 @@
+"""Windows 安裝程式的冒煙測試（M16，D44）：真的安裝、升級、移除，逐項確認有建立、有清除。
+
+    python src/scripts/smoke_installer.py <out>/fileatlas-<版本>-windows-x64-setup.exe
+
+會在目前的使用者帳號安裝再移除，並註冊排程工作 FileAtlas。已經有安裝版、排程工作或同名資料夾時拒絕執行，
+不會動到既有的資料（平常有在用 FileAtlas 的電腦請在另一個 Windows 使用者帳號或 Windows 沙箱執行）。
+不設定 FILEATLAS_* 環境變數：要驗證安裝程式放的設定檔，就是程式預設會讀的那一份。
+只用標準函式庫，不依賴專案的 Python 環境。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+import winreg
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+APP_ID = "{6D0B5C0E-3E0A-4B7B-9C51-0F6A2B8D7E44}"  # 與 deploy/inno/fileatlas.iss 相同
+UNINSTALL_KEY = rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{APP_ID}_is1"
+NOTIFY_KEY = r"Control Panel\NotifyIconSettings"
+TASK = "FileAtlas"
+PORT = 8765
+LOCAL, ROAMING = Path(os.environ["LOCALAPPDATA"]), Path(os.environ["APPDATA"])
+APP = LOCAL / "Programs" / "FileAtlas"
+SHORTCUT = ROAMING / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "FileAtlas 設定.lnk"
+
+
+def step(msg: str) -> None:
+    print(f"== {msg}", flush=True)
+
+
+def check(ok: object, msg: str) -> None:
+    if not ok:
+        raise SystemExit(f"失敗：{msg}")
+    print(f"   ok：{msg}", flush=True)
+
+
+def key_exists(path: str) -> bool:
+    try:
+        winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CURRENT_USER, path))
+        return True
+    except FileNotFoundError:
+        return False
+
+
+def task_target() -> str | None:
+    """排程工作要執行的程式；沒有這個工作時回傳 None。"""
+    res = subprocess.run(["schtasks", "/Query", "/TN", TASK, "/XML"], capture_output=True, check=False)
+    if res.returncode != 0:
+        return None
+    text = res.stdout.decode("mbcs", errors="replace")
+    root = ET.fromstring(text[text.index("<Task"):])
+    return root.findtext(".//{*}Command")
+
+
+def responding() -> bool:
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/healthz", timeout=3) as r:  # 固定的本機網址
+            return r.status == 200
+    except OSError:
+        return False
+
+
+def wait_for(cond, what: str, timeout: float = 90) -> None:
+    deadline = time.monotonic() + timeout
+    while not cond():
+        if time.monotonic() > deadline:
+            raise SystemExit(f"失敗：等不到{what}")
+        time.sleep(1)
+    print(f"   ok：{what}", flush=True)
+
+
+def processes() -> list[str]:
+    """安裝資料夾裡還在執行的 FileAtlas 行程（PID）。"""
+    script = ("Get-CimInstance Win32_Process -Filter \"Name='fileatlas.exe' OR Name='fileatlasw.exe'\" | "
+              f"Where-Object {{ $_.ExecutablePath -like '{APP}\\*' }} | ForEach-Object {{ $_.ProcessId }}")
+    res = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                         capture_output=True, text=True, check=True)
+    return sorted(res.stdout.split())
+
+
+def install(setup: Path, *extra: str) -> None:
+    log = setup.with_name("smoke-install.log")
+    res = subprocess.run([str(setup), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", f"/LOG={log}", *extra],
+                         check=False, timeout=600)
+    check(res.returncode == 0, f"安裝程式結束代碼 {res.returncode}（日誌 {log}）")
+
+
+def uninstall(*extra: str) -> None:
+    exe = APP / "unins000.exe"
+    res = subprocess.run([str(exe), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", *extra], check=False, timeout=300)
+    check(res.returncode == 0, f"移除程式結束代碼 {res.returncode}")
+    wait_for(lambda: not APP.exists(), "安裝資料夾已刪除", 30)  # 移除程式最後才刪掉自己
+
+
+def add_tray_setting(name: str, exe: Path) -> str:
+    path = rf"{NOTIFY_KEY}\{name}"
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, path) as k:
+        winreg.SetValueEx(k, "ExecutablePath", 0, winreg.REG_SZ, str(exe))
+    return path
+
+
+def check_removed() -> None:
+    check(task_target() is None, "排程工作已刪除")
+    check(not processes(), "沒有殘留的行程")
+    check(not key_exists(UNINSTALL_KEY), "「應用程式與功能」的項目已刪除")
+    check(not SHORTCUT.exists(), "開始功能表捷徑已刪除")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("setup", type=Path, help="build_exe.py --installer 產出的安裝程式")
+    args = ap.parse_args()
+    sys.stdout.reconfigure(errors="replace")
+    setup = args.setup.resolve()
+    data = LOCAL / "fileatlas"
+    config, db = data / "fileatlas.yaml", data / "fileatlas.db"
+
+    if any(k.startswith("FILEATLAS_") for k in os.environ):
+        raise SystemExit("請先清掉 FILEATLAS_* 環境變數：會蓋掉要驗證的預設位置")
+    for p in (APP, data):
+        if p.exists():
+            raise SystemExit(f"{p} 已存在：為了不動到既有資料，不執行測試")
+    if key_exists(UNINSTALL_KEY) or task_target() or responding():
+        raise SystemExit(f"已經有安裝版、排程工作 {TASK}，或 {PORT} 埠上有 FileAtlas：不執行測試")
+    tray_ours = add_tray_setting("fileatlas-smoke-ours", APP / "fileatlasw.exe")
+    tray_other = add_tray_setting("fileatlas-smoke-other", LOCAL / "Programs" / "FileAtlasOther" / "fileatlasw.exe")
+
+    try:
+        step("全新安裝（不勾自動啟動）")
+        install(setup)
+        check((APP / "fileatlas.exe").is_file() and (APP / "fileatlasw.exe").is_file(), "程式檔")
+        check(not any((APP / n).exists() for n in ("portable", "data", "fileatlas.yaml")), "不是攜帶模式、沒有夾帶資料")
+        check(SHORTCUT.is_file() and key_exists(UNINSTALL_KEY), "捷徑與「應用程式與功能」的項目")
+        check("targets: []" in config.read_text(encoding="utf-8"), "建立起始設定檔")
+        check(db.is_file(), "資料庫已建立")
+        check(task_target() is None, "沒勾選就不建立排程工作")
+
+        step("再次安裝並勾選自動啟動：設定保留、服務有回應")
+        sample = Path(tempfile.mkdtemp(prefix="fileatlas-smoke-"))
+        (sample / "a.txt").write_text("FileAtlas\n", encoding="utf-8")
+        config.write_text(f"targets:\n  - name: smoke\n    root: {json.dumps(str(sample))}\n", encoding="utf-8")
+        edited = config.read_bytes()
+        res = subprocess.run([str(APP / "fileatlas.exe"), "scan", "smoke"], capture_output=True, check=False)
+        check(res.returncode == 0, "安裝版讀得到這份設定檔裡的 target")
+        install(setup, "/TASKS=resident")
+        check(config.read_bytes() == edited, "設定檔沒有被覆蓋")
+        check(Path(task_target() or "") == APP / "fileatlasw.exe", "排程工作指向安裝資料夾")
+        wait_for(responding, "常駐服務有回應")
+
+        step("服務執行中升級：換掉檔案後自動啟動回來")
+        before = processes()
+        stale = APP / "_internal" / "old-version-only.txt"
+        stale.write_text("舊版才有的檔案", encoding="utf-8")
+        install(setup)
+        check(not stale.exists(), "舊版的程式庫檔案已清掉")
+        check(config.read_bytes() == edited, "設定檔沒有被覆蓋")
+        wait_for(responding, "服務重新啟動")
+        check(before and not set(before) & set(processes()), "是新的行程")
+
+        step("移除（預設保留資料）")
+        uninstall()
+        check_removed()
+        check(not responding(), "服務已停止")
+        check(config.read_bytes() == edited and db.is_file(), "設定與資料庫保留")
+        check(not key_exists(tray_ours), "這個程式的系統匣設定已刪除")
+        check(key_exists(tray_other), "其他程式的系統匣設定沒有動到")
+
+        step("別份 FileAtlas 的排程工作不受安裝與移除影響；/DELETEDATA 刪除資料")
+        other = r"C:\Windows\System32\where.exe"  # 只是用來辨識，不會執行
+        subprocess.run(["schtasks", "/Create", "/TN", TASK, "/TR", other, "/SC", "ONCE", "/ST", "00:00", "/F"],
+                       check=True, capture_output=True)
+        install(setup)
+        uninstall("/DELETEDATA")
+        check(task_target() == other, "別份的排程工作還在")
+        subprocess.run(["schtasks", "/Delete", "/TN", TASK, "/F"], check=True, capture_output=True)
+        check_removed()
+        check(not data.exists(), "設定與資料已刪除")
+    finally:
+        for k in (tray_ours, tray_other):
+            if key_exists(k):
+                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, k)
+    step("全部通過")
+
+
+if __name__ == "__main__":
+    main()
