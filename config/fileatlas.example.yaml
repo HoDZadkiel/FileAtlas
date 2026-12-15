@@ -40,9 +40,14 @@ targets:
     exclude: []                    # 額外排除的樣式
     max_depth: null                # null = 不限深度
     follow_symlinks: false
-    inode_stable: true             # SMB 掛載若 inode 不穩定請設 false
+    inode_stable: true             # SMB 掛載若 inode 不穩定請設 false（Windows 上也省掉逐檔 lstat）
     # case_sensitive: false        # 省略 = 依 profile，否則掃描時實測
     delete_threshold: 0.30         # 單次刪除比例超過 30% 視為異常，需人工 runs approve
+    # 網路檔案系統（掛載的 NAS 共享等）
+    network_error_limit: 20        # 網路錯誤連續達此次數就中止掃描，不做刪除
+    list_timeout_seconds: 120      # 單一目錄列舉逾時就中止掃描；只在網路檔案系統上生效
+    clock_skew_seconds: 0          # NAS 時鐘比本機慢時設定，避免把剛寫入的檔案當成穩定
+    # read_limit_mib_s: 20         # 擷取特徵的讀取速度上限（MiB/s），避免占滿 NAS 頻寬；省略 = 不限
     hash_sha256: false             # 預設只算 xxh3-128
     partial_hash_threshold_mib: 256  # 超過此大小只 hash 頭 / 中 / 尾，重複檔結果會標 partial
     text_snippet: false            # 文字檔摘要預設關閉
@@ -56,6 +61,8 @@ targets:
     min_display: clear
     auto_approve_organize: false
     quarantine_days: 30            # remove 的項目在隔離區保留天數；到期只提醒，不會自動刪除
+    quarantine_dir: .fileatlas-quarantine  # 隔離區位置（相對於根目錄，必須在同一個共享內）；其他能存取共享的人看得到
+    min_idle_minutes: 0            # 最近 N 分鐘內修改過的項目不能被操作（資料夾看整棵子樹）；共享給多人時建議 30；0 = 不檢查
     history_days: 365              # 變更歷史保留天數，worker 每天清掉更舊的紀錄；0 = 永久保留
     max_remove_per_plan: 200       # 每份 Plan 移除與取代合計的上限（資料夾以底下的檔案數計）
     remove_confirm_files: 20       # 超過這個數量或 remove_confirm_bytes，核准時要輸入「REMOVE <數量>」

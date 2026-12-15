@@ -79,6 +79,9 @@ class ScanRun(Base):
     vanished: Mapped[int] = mapped_column(Integer, default=0)
     pending_deletions: Mapped[int] = mapped_column(Integer, default=0)
     notes: Mapped[str | None] = mapped_column(Text)
+    # 掃描開始時偵測的檔案系統（D35）；None = 無法判斷
+    fs_type: Mapped[str | None] = mapped_column(String(32))
+    fs_network: Mapped[bool | None] = mapped_column(Boolean)
 
     __table_args__ = (Index("ix_scan_runs_target_status", "target_id", "status"),)
 
@@ -321,7 +324,7 @@ class PlanOp(Base):
     replace_size: Mapped[int | None] = mapped_column(BigInteger)
     replace_mtime_ns: Mapped[int | None] = mapped_column(BigInteger)
     replace_hash: Mapped[str | None] = mapped_column(String(64))
-    # pending / running（正在動檔案，中斷復原依此判斷）/ done / failed / skipped / undone
+    # pending / running（正在動檔案，中斷復原依此判斷；executed_at 已有值表示正在 undo）/ done / failed / skipped / undone
     status: Mapped[str] = mapped_column(String(10), default="pending")
     error: Mapped[str | None] = mapped_column(Text)
     executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -329,7 +332,7 @@ class PlanOp(Base):
 
 
 class QuarantineItem(Base):
-    """被 remove 的項目：搬進 <root>/.fileatlas-quarantine/<plan_id>/<原路徑>，到期也不會自動刪除。"""
+    """被 remove 的項目：搬進 <root>/<quarantine_dir>/<plan_id>/<原路徑>，到期也不會自動刪除。"""
 
     __tablename__ = "quarantine_items"
 

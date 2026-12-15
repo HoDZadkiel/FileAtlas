@@ -197,10 +197,10 @@ def test_unreadable_directory_keeps_its_entries_and_records_error(tree, make_atl
     atlas.scan()
     real = runner_mod.list_dir
 
-    def flaky(os_dir, follow=False):
+    def flaky(os_dir, follow=False, *args):
         if os.path.basename(os_dir) == "photos":
             raise PermissionError(13, "Permission denied", os_dir)
-        return real(os_dir, follow)
+        return real(os_dir, follow, *args)
 
     monkeypatch.setattr(runner_mod, "list_dir", flaky)
     run = atlas.scan()

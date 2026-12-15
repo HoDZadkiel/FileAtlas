@@ -184,11 +184,26 @@ class PlanBuilder:
             raise BadRequest("不能對根目錄操作")
         if e.is_sensitive:
             raise Forbidden("敏感檔不能成為 Plan 的操作對象")
+        self._check_idle(e)
         if e.id in self.touched:
             raise BadRequest("同一個項目只能出現在一個操作中")
         self.touched.add(e.id)
         self.sources.append((seq, e.rel_path))
         return e
+
+    def _check_idle(self, e: Entry) -> None:
+        """min_idle_minutes：最近被修改過的項目不動（可能有人正在上傳或編輯）；資料夾看整棵子樹的索引。"""
+        cutoff = self.cfg.idle_cutoff_ns()
+        if cutoff is None:
+            return
+        latest = e.mtime_ns
+        if e.kind == "dir":
+            latest = self.s.scalar(select(func.max(Entry.mtime_ns)).where(
+                Entry.target_id == self.acc.target_id,
+                (Entry.rel_path == e.rel_path) | Entry.rel_path.startswith(e.rel_path + "/", autoescape=True)))
+        if latest is not None and latest > cutoff:
+            raise BadRequest(f"{self._show(e.rel_path)} 在最近 {self.cfg.min_idle_minutes} 分鐘內有修改，"
+                             "可能有人正在使用，暫時不能操作")
 
     def _expect(self, op: PlanOp, e: Entry) -> None:
         op.entry_id, op.kind, op.src_rel_path = e.id, e.kind, e.rel_path
@@ -217,6 +232,7 @@ class PlanBuilder:
             raise BadRequest(f"只能以檔案取代檔案：{self._show(dst)}")
         if old.is_sensitive:
             raise Forbidden("敏感檔不能被取代")
+        self._check_idle(old)
         if old.id in self.touched:
             raise BadRequest("要被取代的檔案也在同一份 Plan 的其他操作中")
         identical = self.cfg.replace_identical and old.hash_xx and old.hash_xx == src.hash_xx

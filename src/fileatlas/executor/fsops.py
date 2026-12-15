@@ -44,6 +44,22 @@ def make_parents(path: str) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
 
 
+_FILE_ATTRIBUTE_HIDDEN = 0x2
+
+
+def make_quarantine_root(path: str) -> None:
+    """建立隔離區根目錄。Windows 上設隱藏屬性：檔案總管預設不顯示，但其他能存取共享的人仍看得到、打得開。
+    設定屬性失敗不影響隔離本身，所以不引發例外。"""
+    if os.path.isdir(path):
+        return
+    os.makedirs(path, exist_ok=True)
+    if sys.platform == "win32":
+        k32 = ctypes.windll.kernel32
+        attrs = k32.GetFileAttributesW(path)
+        if attrs != 0xFFFFFFFF:
+            k32.SetFileAttributesW(path, attrs | _FILE_ATTRIBUTE_HIDDEN)
+
+
 def is_case_variant(src: str, dst: str) -> bool:
     """dst 是否只是 src 換了大小寫、且在磁碟上就是同一個項目（不分大小寫的檔案系統）。
     以檔案系統實況判斷，不依平台：macOS 的 os.path.normcase 不轉小寫，但 APFS 預設不分大小寫。"""

@@ -5,8 +5,10 @@ from __future__ import annotations
 import errno
 import functools
 import os
+import shutil
 import stat as st_mod
 import sys
+import threading
 from dataclasses import dataclass
 from itertools import islice
 from typing import BinaryIO
@@ -35,7 +37,22 @@ def to_os_path(path: str) -> str:
     return "\\\\?\\" + p
 
 
+# 只會來自網路連線的錯誤（D35）。本機磁碟不會產生這些，所以不論 target 在哪都歸類為 network；
+# EIO 本機磁碟也會發生，不列入
+NETWORK_ERRNOS = frozenset(
+    getattr(errno, n) for n in (
+        "ETIMEDOUT", "ENOTCONN", "EHOSTDOWN", "EHOSTUNREACH", "ENETDOWN", "ENETUNREACH",
+        "ENETRESET", "ECONNRESET", "ECONNABORTED", "ECONNREFUSED", "ESTALE",
+    ) if hasattr(errno, n)
+)
+# ERROR_REM_NOT_LIST、BAD_NETPATH、UNEXP_NET_ERR、NETNAME_DELETED、BAD_NET_NAME、SEM_TIMEOUT、
+# NETWORK_UNREACHABLE、CONNECTION_ABORTED
+NETWORK_WINERRORS = frozenset({51, 53, 59, 64, 67, 121, 1231, 1236})
+
+
 def classify_os_error(exc: OSError) -> str:
+    if getattr(exc, "winerror", None) in NETWORK_WINERRORS or exc.errno in NETWORK_ERRNOS:
+        return "network"
     if isinstance(exc, PermissionError):
         return "permission"
     if isinstance(exc, FileNotFoundError):
@@ -221,12 +238,16 @@ def stat_path(os_path: str) -> os.stat_result:
     return os.stat(os_path, follow_symlinks=False)
 
 
-def list_dir(os_dir: str, follow_symlinks: bool = False) -> tuple[list[FsEntry], list[EntryError]]:
+def list_dir(os_dir: str, follow_symlinks: bool = False,
+             need_inode: bool = True) -> tuple[list[FsEntry], list[EntryError]]:
     """列出單一目錄的子項。目錄本身無法列舉時直接拋出 OSError，由呼叫端標記 unknown 子樹。
 
     單一子項的錯誤（權限、途中消失等）收集在第二個回傳值，不中斷整個目錄。
     junction 與 symlink 預設以 kind=symlink 記錄且不展開；follow_symlinks=True 時改用目標的 metadata。
+    need_inode=False 時，Windows 直接用列舉時取得的 metadata（沒有 inode），不逐檔 lstat；
+    在 SMB 共享上每次 lstat 都是一次網路往返（D35）。其他平台不受影響。
     """
+    per_entry_stat = IS_WINDOWS and need_inode
     entries: list[FsEntry] = []
     errors: list[EntryError] = []
     dir_fd = None
@@ -248,8 +269,8 @@ def list_dir(os_dir: str, follow_symlinks: bool = False) -> tuple[list[FsEntry],
         if dir_fd is not None:
             return os.stat(de.name, dir_fd=dir_fd, follow_symlinks=follow)
         try:
-            # Windows 的 DirEntry.stat() 不含 inode / 建立時間，直接 lstat
-            return os.stat(de.path, follow_symlinks=follow) if IS_WINDOWS or follow else de.stat(follow_symlinks=False)
+            # Windows 的 DirEntry.stat() 不含 inode（建立時間與屬性有），需要 inode 時才逐檔 lstat
+            return os.stat(de.path, follow_symlinks=follow) if per_entry_stat or follow else de.stat(follow_symlinks=False)
         except OSError as exc:
             if not _too_long(exc):
                 raise
@@ -277,6 +298,38 @@ def list_dir(os_dir: str, follow_symlinks: bool = False) -> tuple[list[FsEntry],
         if dir_fd is not None:
             os.close(dir_fd)  # scandir(fd) 不會替我們關閉
     return entries, errors
+
+
+class ListTimeout(Exception):
+    """目錄列舉超過時限（D35）。卡住的列舉無法取消，呼叫端應中止整個 run。"""
+
+
+def list_dir_timeout(os_dir: str, timeout: float, follow_symlinks: bool = False,
+                     need_inode: bool = True) -> tuple[list[FsEntry], list[EntryError]]:
+    """在背景執行緒執行 list_dir，超過 timeout 秒拋出 ListTimeout。
+    用 daemon 執行緒：卡在網路 I/O 的執行緒收不回來，不能讓它擋住行程結束。"""
+    done = threading.Event()
+    box: list = []
+
+    def work() -> None:
+        try:
+            box.append(list_dir(os_dir, follow_symlinks, need_inode))
+        except BaseException as exc:  # noqa: BLE001 — 交回呼叫端的執行緒再拋出
+            box.append(exc)
+        finally:
+            done.set()
+
+    threading.Thread(target=work, name="list-dir", daemon=True).start()
+    if not done.wait(timeout):
+        raise ListTimeout(f"目錄列舉超過 {timeout:g} 秒：{os_dir}")
+    if isinstance(box[0], BaseException):
+        raise box[0]
+    return box[0]
+
+
+def disk_total_bytes(path: str) -> int:
+    """path 所在檔案系統的總容量。掛載消失時常見的症狀是讀不到或為 0（D35 掃描前檢查）。"""
+    return shutil.disk_usage(path).total
 
 
 # ---- 大小寫實測與網路檔案系統（D34、D35）-----------------------------------
@@ -353,6 +406,12 @@ def fstype_from_mountinfo(path: str, mountinfo: str) -> str | None:
 
 
 def _darwin_is_local(path: str) -> bool | None:
+    r = _darwin_statfs(path)
+    return None if r is None else bool(r[0] & 0x00001000)  # MNT_LOCAL
+
+
+def _darwin_statfs(path: str) -> tuple[int, str] | None:
+    """回傳 (f_flags, f_fstypename)；失敗時 None。"""
     import ctypes
     import ctypes.util
 
@@ -367,7 +426,6 @@ def _darwin_is_local(path: str) -> bool | None:
             ("f_flags_ext", ctypes.c_uint32), ("f_reserved", ctypes.c_uint32 * 7),
         ]
 
-    mnt_local = 0x00001000
     libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
     for symbol in ("statfs$INODE64", "statfs"):  # x86_64 需要 $INODE64 版本；arm64 只有 statfs
         try:
@@ -377,8 +435,37 @@ def _darwin_is_local(path: str) -> bool | None:
         buf = _Statfs()
         if fn(os.fsencode(path), ctypes.byref(buf)) != 0:
             return None
-        return bool(buf.f_flags & mnt_local)
+        return buf.f_flags, buf.f_fstypename.decode("ascii", "replace")
     return None
+
+
+def filesystem_type(path: str) -> str | None:
+    """path 所在檔案系統的類型名稱（Linux 為 mountinfo 的 fstype，macOS 為 f_fstypename，
+    Windows 為磁碟區的檔案系統名稱；SMB 共享在 Windows 上通常也回報 NTFS）。無法判斷時回傳 None。"""
+    p = _existing_ancestor(path)
+    try:
+        if IS_WINDOWS:
+            import ctypes
+
+            plain = p[8:] if p.startswith("\\\\?\\UNC\\") else p[4:] if p.startswith("\\\\?\\") else p
+            if plain.startswith("\\\\"):
+                parts = plain[2:].split("\\")
+                vol = "\\\\" + "\\".join(parts[:2]) + "\\"
+            else:
+                drive = os.path.splitdrive(plain)[0]
+                if not drive:
+                    return None
+                vol = drive + "\\"
+            buf = ctypes.create_unicode_buffer(64)
+            ok = ctypes.windll.kernel32.GetVolumeInformationW(vol, None, 0, None, None, None, buf, len(buf))
+            return (buf.value or None) if ok else None
+        if sys.platform == "darwin":
+            r = _darwin_statfs(p)
+            return None if r is None else r[1] or None
+        with open("/proc/self/mountinfo", encoding="utf-8", errors="surrogateescape") as f:
+            return fstype_from_mountinfo(p, f.read())
+    except OSError:
+        return None
 
 
 def is_network_path(path: str) -> bool | None:

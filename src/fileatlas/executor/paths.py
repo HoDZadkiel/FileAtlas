@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import stat
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -64,6 +65,28 @@ def mount_mismatch(root: str, exec_root: str) -> str | None:
     if a != b:
         diff = sorted(set(a) ^ set(b)) or sorted(k for k in a if a[k] != b[k])
         return f"root 與 exec_root 的內容不一致（例如：{', '.join(diff[:3])}），請確認兩個掛載指向同一個共享資料夾"
+    return None
+
+
+def item_mismatch(a: str, b: str, compare_inode: bool) -> str | None:
+    """同一個項目在 root（a）與 exec_root（b）的狀態是否一致（D33、M12）：存在與否、類型；
+    檔案再比大小與修改時間；兩邊都取得到 inode 且 compare_inode 時再比 inode。只讀不寫。"""
+    try:
+        sa = os.stat(a, follow_symlinks=False)
+    except FileNotFoundError:
+        sa = None
+    try:
+        sb = os.stat(b, follow_symlinks=False)
+    except FileNotFoundError:
+        sb = None
+    if sa is None or sb is None:
+        return None if sa is sb else "只在其中一個掛載中存在"
+    if stat.S_IFMT(sa.st_mode) != stat.S_IFMT(sb.st_mode):
+        return "類型不同"
+    if stat.S_ISREG(sa.st_mode) and (sa.st_size, sa.st_mtime_ns) != (sb.st_size, sb.st_mtime_ns):
+        return "大小或修改時間不同"
+    if compare_inode and sa.st_ino and sb.st_ino and sa.st_ino != sb.st_ino:
+        return "inode 不同"
     return None
 
 

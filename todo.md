@@ -21,7 +21,7 @@
 
 ## 測試與工具
 
-- [ ] cp950 主控台下 PowerShell 腳本測試失敗，修正在 PR HoDZadkiel/FileAtlas#15 待合併（來源：DEVLOG 2026-10-23）
+- [x] cp950 主控台下 PowerShell 腳本測試失敗，已由 PR HoDZadkiel/FileAtlas#15 修正並合併（來源：DEVLOG 2026-10-23）
 - [ ] `uvx ruff` 0.17.2 對既有程式碼報 `_cli` 的 PLW1510、`_console` 的 RUF100，確認專案鎖定的 ruff 版本是否也會報（來源：DEVLOG 2026-10-24）
 - [x] `examples/` 目錄不存在卻列在文件中：改為 `src/examples/`（範例資料產生器的輸出位置），文件已說明（來源：DEVLOG 2026-10-21）
 
@@ -39,7 +39,10 @@
 
 ## 里程碑規劃
 
-- [ ] M12：共享儲存的穩健性與 Executor 安全：網路檔案系統偵測與穩健性、Samba 整合測試、掛載指南、`min_idle_minutes`、兩個掛載的一致性檢查、隔離區可見性、斷線中止後的復原（來源：architecture.md §8）
+- [x] M12：共享儲存的穩健性與 Executor 安全：網路檔案系統偵測與穩健性、Samba 整合測試、掛載指南、`min_idle_minutes`、兩個掛載的一致性檢查、隔離區可見性、斷線中止後的復原（來源：architecture.md §8）
+- [ ] 使用者檢查 M12 並合併分支 `claude/m12-shared-storage`（來源：DEVLOG 2026-12-13）
+- [ ] M12 實機驗收：依 `docs/nas-mount.md` §7 在 Windows、Linux 各跑一次（macOS 併入 M14）（來源：architecture.md §12.4）
+- [x] undo 中途共享斷線比照 execute 停下待復原（來源：DEVLOG 2026-12-13）
 - [ ] M13：Windows 免安裝 exe：PyInstaller onedir、攜帶模式、工作排程器常駐、CI 建置與冒煙測試（來源：architecture.md §8）
 - [ ] M14：macOS 原生：D7 實機驗證、TCC 權限指南、launchd 常駐、打包成執行檔或 `.app`（來源：architecture.md §8）
 - [ ] M15a：權限細分、目錄白名單、`.fileatlasdelete`、永久移除（人工核准）、agent 紀錄補齊與 `audit list`、臨時模式（來源：architecture.md §13）

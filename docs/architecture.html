@@ -308,7 +308,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>M9</td><td>網頁前端改用 Vue 3＋Vite＋TypeScript：功能與 M8 相同、後端 API 不變；建置產物 commit、CI 檢查產物一致、瀏覽器 E2E 測試——已實作</td></tr>
 <tr><td>M10</td><td>部署共通基礎：exec_root、部署 profile、資料目錄與攜帶模式、內建排除、大小寫實測、DB 位置檢查；CI 加入 macOS——已實作</td></tr>
 <tr><td>M11</td><td><s>NAS 管理</s>——已取消（2026-12-13）：改由使用者自行把 NAS 掛載到個人電腦；網路穩健性併入 M12</td></tr>
-<tr><td>M12</td><td>共享儲存的穩健性與 Executor 安全：網路檔案系統穩健性、Samba 整合測試、min_idle_minutes、兩個掛載一致性檢查、隔離區可見性、斷線復原——規劃中</td></tr>
+<tr><td>M12</td><td>共享儲存的穩健性與 Executor 安全：網路檔案系統穩健性、Samba 整合測試、min_idle_minutes、兩個掛載一致性檢查、隔離區可見性、斷線復原——已實作，待使用者檢查與實機驗收（掛載指南見 docs/nas-mount.md）</td></tr>
 <tr><td>M13</td><td>Windows 免安裝 exe：PyInstaller onedir、攜帶模式、工作排程器常駐、CI 冒煙測試——規劃中</td></tr>
 <tr><td>M14</td><td>macOS 原生：D7 實機驗證、TCC 權限指南、launchd 常駐、打包——規劃中</td></tr>
 <tr><td>M15</td><td>Agent 權限與本機設定：常駐／臨時模式、權限細分（改名、安全移除、永久移除、真實檔名）、目錄白名單、agent 紀錄補齊、<code>.fileatlasdelete</code>；本機設定 App——規劃中，待確認</td></tr>

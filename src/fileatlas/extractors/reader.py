@@ -6,6 +6,8 @@ extractor 不得自行開檔；檔案由 pipeline 以唯讀方式開啟後包成
 from __future__ import annotations
 
 import io
+import threading
+import time
 from typing import BinaryIO
 
 
@@ -13,12 +15,33 @@ class ReadLimitExceeded(Exception):
     """extractor 讀取量超過上限。"""
 
 
+class Throttle:
+    """多個擷取執行緒共用的讀取速度上限（D35）。每讀 n bytes 就把下一次可讀的時間往後排 n/rate 秒，
+    呼叫端睡到輪到自己為止；鎖只保護排程，睡眠在鎖外。"""
+
+    def __init__(self, bytes_per_s: float) -> None:
+        self._rate = bytes_per_s
+        self._lock = threading.Lock()
+        self._next = time.monotonic()
+
+    def consume(self, n: int) -> None:
+        if n <= 0:
+            return
+        with self._lock:
+            now = time.monotonic()
+            start = max(now, self._next)
+            self._next = start + n / self._rate
+        if start > now:
+            time.sleep(start - now)
+
+
 class BoundedReader(io.RawIOBase):
-    def __init__(self, f: BinaryIO, size: int, limit: int) -> None:
+    def __init__(self, f: BinaryIO, size: int, limit: int, throttle: Throttle | None = None) -> None:
         super().__init__()
         self._f = f
         self.size = size
         self._limit = limit
+        self._throttle = throttle
         self.bytes_read = 0
         f.seek(0)
 
@@ -45,6 +68,8 @@ class BoundedReader(io.RawIOBase):
             raise ReadLimitExceeded(f"讀取量超過上限 {self._limit} bytes")
         n = self._f.readinto(memoryview(b)[: min(want, allowed)])
         self.bytes_read += n or 0
+        if self._throttle is not None:
+            self._throttle.consume(n or 0)
         return n or 0
 
     def close(self) -> None:

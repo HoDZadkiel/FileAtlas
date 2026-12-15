@@ -1,5 +1,5 @@
 # 每次 push（任何分支）：Windows、Linux、macOS 原生跑全部測試（SQLite），Linux 另外連 PostgreSQL 16 跑一次；
-# 另有前端 web job（lint、型別檢查、Vitest、建置後比對產物）與瀏覽器 e2e job（Playwright＋Chromium）。
+# 另有 samba job（真正的 cifs 掛載與斷線，M12）、前端 web job（lint、型別檢查、Vitest、建置後比對產物）與瀏覽器 e2e job（Playwright＋Chromium）。
 # 私人 repo 沒有 fork PR，PR 上顯示的就是 head commit 的這組結果，所以不另外掛 pull_request 以免重複執行。
 name: CI
 
@@ -63,6 +63,48 @@ jobs:
         run: uv sync --locked --extra pg
       - name: Test (SQLite + PostgreSQL)
         run: uv run pytest -q
+
+  # 網路檔案系統（M12，D35）：在 runner 上起 Samba，把同一個共享掛成唯讀（root）與可寫（exec_root）兩份，
+  # 以停止／啟動 smbd 模擬斷線。不用容器：smbd 直接以 systemctl 控制，斷線與恢復的時間點較好掌握
+  samba:
+    name: samba (cifs mount, ubuntu-latest, py3.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FILEATLAS_TEST_CIFS_RO: /mnt/fa-ro
+      FILEATLAS_TEST_CIFS_RW: /mnt/fa-rw
+      FILEATLAS_TEST_CIFS_DOWN: sudo systemctl stop smbd
+      FILEATLAS_TEST_CIFS_UP: sudo systemctl start smbd
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Samba share and cifs mounts
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q samba cifs-utils
+          sudo mkdir -p /srv/fa && sudo chown "$USER" /srv/fa
+          printf '[fa]\n  path = /srv/fa\n  read only = no\n  valid users = %s\n' "$USER" | sudo tee -a /etc/samba/smb.conf
+          pw="$(openssl rand -hex 16)"  # 只存在這個 job 裡
+          printf '%s\n%s\n' "$pw" "$pw" | sudo smbpasswd -a -s "$USER"
+          sudo systemctl restart smbd
+          sudo mkdir -p /mnt/fa-ro /mnt/fa-rw
+          # soft：斷線時操作回傳錯誤而不是無限等待；actimeo=0：唯讀掛載立刻看到可寫掛載的變更
+          opts="username=$USER,password=$pw,uid=$(id -u),gid=$(id -g),soft,echo_interval=2,actimeo=0"
+          sudo mount -t cifs //127.0.0.1/fa /mnt/fa-rw -o "$opts"
+          sudo mount -t cifs //127.0.0.1/fa /mnt/fa-ro -o "$opts,ro"
+          findmnt -t cifs
+      - name: Install
+        run: uv sync --locked
+      - name: cifs 整合測試（skip 視為失敗）
+        shell: bash
+        run: |
+          uv run pytest -m "cifs and not pg" src/tests/integration/test_cifs.py -q -rs | tee cifs.log
+          ! grep -q SKIPPED cifs.log
+      - name: bench_scan（只記錄耗時，不設門檻）
+        run: uv run python src/scripts/bench_scan.py /mnt/fa-rw/bench --generate 3000
 
   # 網頁前端（D31，architecture.md §11.5）：建置產物必須與原始碼一致
   web:

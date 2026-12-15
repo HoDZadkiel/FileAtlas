@@ -28,9 +28,9 @@ def count_jobs(monkeypatch) -> list:
     calls = []
     real = runner_mod.run_job
 
-    def spy(job, extractors, opts):
+    def spy(job, extractors, opts, *args):
         calls.append(job.meta.rel_path)
-        return real(job, extractors, opts)
+        return real(job, extractors, opts, *args)
 
     monkeypatch.setattr(runner_mod, "run_job", spy)
     return calls
@@ -124,8 +124,8 @@ def test_full_scan_after_option_change_does_not_report_false_changes(tree, make_
 def test_cloud_placeholder_is_never_read(tree, make_atlas, monkeypatch):
     real = runner_mod.list_dir
 
-    def as_placeholder(os_dir, follow=False):
-        entries, errs = real(os_dir, follow)
+    def as_placeholder(os_dir, follow=False, *args):
+        entries, errs = real(os_dir, follow, *args)
         return [dataclasses.replace(e, is_placeholder=e.name == "p1.jpg") for e in entries], errs
 
     monkeypatch.setattr(runner_mod, "list_dir", as_placeholder)
@@ -154,7 +154,7 @@ def test_failed_open_clears_stale_features_and_next_scan_recovers(tree, make_atl
     write_file(tree / "docs" / "a.txt", "changed", mtime_ns=1_700_000_000 * 10**9)
     real = runner_mod.run_job
 
-    def locked(job, extractors, opts):
+    def locked(job, extractors, opts, *args):
         if job.meta.rel_path == "docs/a.txt":
             return dataclasses.replace(real(job, [], opts), open_error=("permission", "locked"), features=[])
         return real(job, extractors, opts)

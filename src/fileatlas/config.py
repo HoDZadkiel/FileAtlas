@@ -10,6 +10,7 @@ import os
 import sys
 from datetime import time
 from pathlib import Path
+from time import time_ns
 from typing import Literal
 
 from platformdirs import user_config_dir, user_data_dir
@@ -165,6 +166,13 @@ class TargetConfig(BaseModel):
     case_sensitive: bool | None = None  # None = 依 profile，否則掃描時實測，尚未實測前依平台推定
     inode_stable: bool = True
     delete_threshold: float = Field(default=0.30, gt=0, le=1)
+    # 網路檔案系統（D35）
+    network_error_limit: int = Field(default=20, ge=1)  # 網路錯誤連續達此次數就中止 run，不做刪除
+    list_timeout_seconds: float = Field(default=120, gt=0)  # 單一目錄列舉逾時；只在網路檔案系統上生效
+    clock_skew_seconds: float = Field(default=0, ge=0)  # 伺服器與本機的時鐘誤差，加進 needs_recheck 的時間窗口
+    read_limit_mib_s: float | None = Field(default=None, gt=0)  # 擷取特徵的讀取速度上限；None = 不限
+    # 最近 N 分鐘內被修改的項目不能成為 Plan 的操作對象（資料夾看整棵子樹），避免動到別人正在上傳或編輯的檔案；0 = 不檢查
+    min_idle_minutes: int = Field(default=0, ge=0)
     # 特徵擷取（敏感檔與雲端佔位檔一律不讀內容）
     hash_sha256: bool = False
     partial_hash_threshold_mib: int = Field(default=256, ge=1)  # 超過此大小改算部分 hash
@@ -180,6 +188,8 @@ class TargetConfig(BaseModel):
     min_display: DisplayMode = "clear"
     auto_approve_organize: bool = False
     quarantine_days: int = Field(default=30, ge=1)  # 隔離區保留天數；到期只提醒，不自動刪除
+    # 隔離區位置：相對於根目錄的路徑（必須在同一個共享內，搬移不跨裝置）；Surveyor 不掃描這個資料夾
+    quarantine_dir: str = QUARANTINE_DIR
     history_days: int = Field(default=365, ge=0)  # 變更歷史保留天數（D10）；0 = 永久保留
     # 移除門檻（D27）：移除與取代合計的項目數（資料夾以底下的檔案數計）
     max_remove_per_plan: int = Field(default=200, ge=1)  # 超過就拒絕提出
@@ -191,6 +201,21 @@ class TargetConfig(BaseModel):
     def effective_case_sensitive(self) -> bool:
         """不經 DB 時的推定值（設定或平台）；實際生效的值在 scan_targets.case_sensitive（含 profile 與實測）。"""
         return default_case_sensitive() if self.case_sensitive is None else self.case_sensitive
+
+    @field_validator("quarantine_dir")
+    @classmethod
+    def _relative_dir(cls, v: str) -> str:
+        parts = v.replace("\\", "/").strip("/").split("/")
+        if v.startswith(("/", "\\")) or ":" in v or any(p in ("", ".", "..") for p in parts):
+            raise ValueError("quarantine_dir 必須是根目錄底下的相對路徑，不能含 .. 或磁碟代號")
+        return "/".join(parts)
+
+    def idle_cutoff_ns(self) -> int | None:
+        """mtime 晚於此時間（epoch ns）的項目視為仍在使用（min_idle_minutes，含 clock_skew_seconds）；
+        未設定時回傳 None。"""
+        if not self.min_idle_minutes:
+            return None
+        return time_ns() - int((self.min_idle_minutes * 60 + self.clock_skew_seconds) * 1e9)
 
     @property
     def write_root(self) -> str:

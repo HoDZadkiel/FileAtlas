@@ -477,3 +477,92 @@
 - 合併時 DEVLOG 衝突：捨棄原 PR 的 2026-10-23 條目（接在檔尾會破壞時間順序），改寫成本條
 - 本機驗證（cp950 主控台）：兩個 PowerShell 測試 SQLite 版通過，PG 版因無 `FILEATLAS_TEST_PG_URL` 跳過
 - 操作失誤：在主工作目錄下 `git checkout` 因分支被 worktree 占用而失敗，後續 `git rebase origin/main` 改作用在本機 `claude/cancel-m11-nas`，只是快轉到 main（該分支已合併，無遺失）
+
+### 修改內容（Changes）— 合併 PR #15、開 M12 分支
+- PR #15 CI 9 個 job 全部通過後合併（`84d4b6d`）
+- 從 main 開 `claude/m12-shared-storage`；`todo.md` 勾選 #15，重產 `todo.html`（尚未 commit，併入 M12 第一個 commit）
+
+### 待辦事項（TODO）
+- M12 分 A（掃描端網路檔案系統）／B（Executor 安全）／C（測試、Samba CI）／D（文件）四段；目錄列舉逾時與「容量檢查」的解讀待使用者確認後動工
+### 修改內容（Changes）— M12 A 段：掃描端的網路檔案系統穩健性
+- `platform/fs.py`：`classify_os_error` 新增 `network`（連線類 errno 與 WinError）；`list_dir(need_inode=)`（Windows 在 `inode_stable: false` 時不逐檔 lstat）；`list_dir_timeout`（daemon 執行緒＋`ListTimeout`）；`filesystem_type`；`disk_total_bytes`；macOS statfs 改為 `_darwin_statfs` 共用
+- `extractors/reader.py`：`Throttle`（多執行緒共用的讀取速度上限），`BoundedReader`／`run_job` 多一個選用參數
+- `surveyor/runner.py`：掃描前 `_check_mount`（容量為 0、掛載類型由網路變本機就中止）；記錄 `fs_type`／`fs_network`；網路檔案系統上用 `list_dir_timeout`，逾時中止；`_error` 累計連續網路錯誤，達門檻中止；`needs_recheck` 窗口加 `clock_skew_seconds`
+- `config.py`：target 新增 `network_error_limit`、`list_timeout_seconds`、`clock_skew_seconds`、`read_limit_mib_s`；`config/fileatlas.example.yaml` 同步
+- `store/models.py`＋`migrations/versions/0013_run_filesystem.py`：`scan_runs.fs_type`、`fs_network`
+- 測試：新增 `src/tests/unit/test_network_errors.py`、`src/tests/integration/test_network_fs.py`；既有 4 個替換 `list_dir`／`run_job` 的測試替身改為接受額外參數
+- 文件：`architecture.md` §8、§12.4 記錄已實作內容；`architecture.html` 里程碑表
+
+### 問題與解法（Problems & Solutions）
+- 與 D35 字面的差異：`network` 分類與連續中止不限網路檔案系統（這些 errno 只會來自網路）；`clock_skew_seconds` 也不限；逾時只在網路檔案系統上（避免本機每個目錄多開執行緒）
+- 中途中止時已 commit 的批次會保留、不做刪除與移動配對；被搬移的檔案下一次可能記為刪除＋新增
+- 單元與整合測試檔同名（`test_network_fs.py`）造成 pytest 匯入衝突 → 單元測試改名 `test_network_errors.py`
+- 用 PowerShell `Replace` 改測試時一處因換行符號不符沒改到，跑全套才發現，改用 Edit
+- 驗證：全套 unit＋integration 通過（PG 測試因無 `FILEATLAS_TEST_PG_URL` 跳過）；`uvx ruff` 新增 1 項 FURB188，與相鄰既有寫法一致，未改
+
+### 待辦事項（TODO）
+- M12 B（Executor 安全）、C（Samba CI、bench_scan）、D（文件）
+### 修改內容（Changes）— M12 B 段：Executor 安全
+- 開工前與使用者確認四項：閒置檢查在提出與執行都做；inode 兩邊都有值才比；隔離區可設定但限根目錄內；執行中斷線停下留待復原
+- `config.py`：target 新增 `min_idle_minutes`（預設 0）、`quarantine_dir`（相對路徑驗證）、`idle_cutoff_ns()`；`config/fileatlas.example.yaml` 同步
+- `services/plans.py`：`PlanBuilder._check_idle`，來源與被取代檔案以索引 mtime 檢查，資料夾看子樹最大 mtime
+- `executor/runner.py`：`_check_idle`（執行時實測 stat）；`check_items` 逐項比對 root／exec_root；`_check_available` 併入 `check_mounts`（根目錄可存取、容量不為 0、網路→本機）；`_suspend`：network 錯誤時保留 running、清空心跳交給 recover
+- `executor/paths.py`：`item_mismatch`；`executor/fsops.py`：`make_quarantine_root`（Windows 隱藏屬性）
+- `executor/quarantine.py`：purge 邊界改取自項目移入時的路徑；`executor/export.py`、`surveyor/rules.py` 改用 `quarantine_dir`
+- 測試：新增 `src/tests/integration/test_executor_m12.py`（16 個 SQLite 版）
+- 文件：`architecture.md` §8、§12.4，`architecture.html` 里程碑表；`store/models.py` QuarantineItem docstring
+
+### 問題與解法（Problems & Solutions）
+- §12.4 列的 `renameat2(RENAME_NOREPLACE)` 其實 M7 已在 `fsops.py` 實作，文件補註
+- 復原在掛載未恢復時會把來源與目的地都「不存在」誤判為需人工處理 → recover 前先做掛載存在檢查，未恢復就跳過
+- 改過 `quarantine_dir` 後舊隔離項目無法 purge → 邊界改從 `quarantine_rel_path` 去掉 `/<plan_id>/<原路徑>` 推得
+- 驗證：全套 unit＋integration 402 passed（PG 跳過）；把逐項比對與掛載檢查暫時拿掉時，恰好對應的 4 個測試失敗；`uvx ruff` 只剩既有 RUF100
+- 第一次 `uv run` 找不到 venv：本分支要用 `UV_PROJECT_ENVIRONMENT=~/.venvs/fileatlas-main`（`~/.venvs/fileatlas` 指向舊 worktree）
+
+### 待辦事項（TODO）
+- M12 C（Samba 容器 CI：掃描斷線中止、Executor 斷線復原；`bench_scan.py`）、D（掛載指南，含隔離區可見性與 `min_idle_minutes` 建議值）
+- 執行中斷線目前只處理 execute；undo 中途斷線仍當一般失敗（狀態 partially_done，可再 undo）
+
+### 修改內容（Changes）— M12 C 段：Samba CI、bench_scan
+- `.github/workflows/ci.yml`：新增 `samba` job（runner 上裝 smbd，同一共享掛成唯讀 `/mnt/fa-ro` 與可寫 `/mnt/fa-rw`，`soft,actimeo=0`；密碼於 job 內以 openssl 產生；skip 視為失敗；最後跑 bench_scan）
+- `src/tests/integration/test_cifs.py`：5 個測試（記錄 cifs、掃描前共享消失／掃描中途斷線都中止且不記刪除、兩掛載逐項比對含 inode、執行中斷線等恢復才復原）；`pyproject.toml` 新增 marker `cifs`
+- `src/scripts/bench_scan.py`：暫存 SQLite 上跑首次／無變更增量／全量掃描並印耗時；`--generate N` 只寫空資料夾
+- `docs/architecture.md` §12.4 記錄實作方式
+
+### 問題與解法（Problems & Solutions）
+- 本機沒有 Docker／Samba → 測試以 `FILEATLAS_TEST_CIFS_*` 控制，只在 CI 執行；推送後驗證
+- 規格寫「Samba 容器」，改為 runner 上直接裝 smbd：以 systemctl 控制斷線時間點較單純，不依賴外部映像
+- 分支 upstream 被設為 `origin/main`，`git push` 會推進 main → 明確推到 `origin/claude/m12-shared-storage` 並改正 upstream
+- 再次誤在專案內建立 `.venv`（`uv run` 沒帶 `UV_PROJECT_ENVIRONMENT`），已刪除
+- 驗證：CI run 49072226591 全部 10 個 job 通過；samba job 5 passed（未 skip），掛載顯示 `serverino`；bench（3030 項、cifs on localhost）：首次 7.3 秒、增量 1.3 秒、全量 7.5 秒
+
+### 待辦事項（TODO）
+- M12 D：使用者自行掛載 NAS 的指南（Windows／macOS／Linux；唯讀＋可寫兩帳號搭配 `exec_root`、`soft` 等掛載參數、隔離區對其他人可見、`min_idle_minutes` 建議值、NAS 快照）與實機驗收檢查清單
+
+### 修改內容（Changes）— M12 D 段：掛載指南與驗收清單
+- 新增 `docs/nas-mount.md`：NAS 帳號（ro／rw）、Windows（cmdkey＋UNC）、Linux（fstab、credentials 檔、`soft`／`ro`／`serverino`／`actimeo`）、Docker、macOS（`mount_smbfs`）、設定檔範例、隔離區可見性、實機驗收檢查清單（掛載與掃描、斷線、Executor、效能）
+- `src/fileatlas/cli.py`：`runs show` 顯示掃描時偵測到的檔案系統（例：`檔案系統：cifs（網路）`），驗收用；`src/tests/integration/test_network_fs.py` 新增對應測試
+- 連結與狀態：`README.md` 文件表、`docs/usage.md`（部署與隔離區兩節）、`architecture.md` §8／§12.4、`architecture.html` 里程碑表、`todo.md`（M12 勾選，新增檢查合併、實機驗收、undo 斷線三項）、重產 `todo.html`
+
+### 問題與解法（Problems & Solutions）
+- Windows／macOS 同一使用者不能以兩組帳號連同一伺服器名稱（Windows 錯誤 1219）→ 指南改以主機名稱與 IP 分開兩個掛載
+- 驗收需要確認 FileAtlas 看到的是共享而非本機資料夾，但 CLI 原本不顯示 `fs_type` → 加到 `runs show`
+- 指南中各平台指令（cmdkey、mount_smbfs `rdonly`、fstab）未在實機上跑過，由使用者驗收時確認
+- `cli.py` 的 ruff I001 是既有問題，未處理
+
+### 待辦事項（TODO）
+- 使用者檢查 M12、合併分支；依 `docs/nas-mount.md` §7 在 Windows、Linux 實機驗收
+- 決定 undo 中途斷線是否比照 execute 停下待復原
+
+### 修改內容（Changes）— M12 追加：undo 中途斷線比照 execute（使用者決定）
+- `src/fileatlas/executor/runner.py`：undo 每一步動檔案前先標成 `running`（`executed_at` 已有值，以此與執行中斷區分）；遇 `network` 錯誤呼叫 `_suspend`（新增 `action` 參數：執行／還原）停下待復原；一般失敗把該步放回 `done`。新增 `_Context.recover_undo()`，`recover()` 依實況判斷還原了沒有：已回原位 → 補記索引並標 `undone`；仍在執行後位置 → 回 `done`；取代只還原一半 → 把舊檔從隔離區放回；其餘不一致 → 維持 `done` 並註明需要人工確認
+- `src/fileatlas/store/models.py`：PlanOp.status 註解補上 undo 中的 `running`
+- `src/tests/integration/test_executor_m12.py`：新增 4 個測試（斷線後可再 undo、伺服器已完成的還原被補記、取代還原一半、remove 還原已完成）；`_drop_share_on_move` 加 `moved` 參數模擬「伺服器做完、回應沒回來」
+- `docs/architecture.md` §12.4、`docs/nas-mount.md` §7（新增一項驗收）、`todo.md` 同步更新
+
+### 問題與解法（Problems & Solutions）
+- 原本 undo 只在每步成功後才寫入，行程在 undo 中途當掉時 `recover()` 無從判斷；比照 execute 先標 `running` 一併補上這個 D26 漏洞
+- 不新增 op 狀態值（避免前端 labels 與重建），以 `running`＋`executed_at` 區分執行與還原
+
+### 待辦事項（TODO）
+- 實機驗收時一併測 undo 中途斷線（nas-mount.md §7 B）

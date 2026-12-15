@@ -6,7 +6,7 @@ import os
 from dataclasses import dataclass, field, replace
 
 from fileatlas.extractors.base import ENTRY_FIELDS, ExtractOptions, Extractor, FileMeta
-from fileatlas.extractors.reader import BoundedReader
+from fileatlas.extractors.reader import BoundedReader, Throttle
 from fileatlas.platform.fs import classify_os_error, open_readonly
 
 
@@ -36,7 +36,8 @@ class JobResult:
     open_error: tuple[str, str] | None = None  # (error_type, message)
 
 
-def run_job(job: Job, extractors: list[Extractor], opts: ExtractOptions) -> JobResult:
+def run_job(job: Job, extractors: list[Extractor], opts: ExtractOptions,
+            throttle: Throttle | None = None) -> JobResult:
     result = JobResult(job.entry_id)
     try:
         f = open_readonly(job.os_path)
@@ -50,7 +51,7 @@ def run_job(job: Job, extractors: list[Extractor], opts: ExtractOptions) -> JobR
                 continue
             limit = meta.size if ex.max_read is None else ex.max_read
             try:
-                res = ex.extract(BoundedReader(f, meta.size, limit), meta, opts)
+                res = ex.extract(BoundedReader(f, meta.size, limit, throttle), meta, opts)
             except Exception as exc:  # noqa: BLE001 — 單一 extractor 失敗不影響其他
                 result.features.append(FeatureOut(ex.name, ex.version, None, f"{type(exc).__name__}: {exc}"))
                 continue

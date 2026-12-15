@@ -26,7 +26,19 @@ from fileatlas.extractors.base import ENTRY_FIELDS, ExtractOptions, FileMeta
 from fileatlas.extractors.pipeline import Job, JobResult, run_job
 from fileatlas.extractors.plugins.mime import guess_by_extension
 from fileatlas.extractors.registry import active_extractors, load_extractors, signature
-from fileatlas.platform.fs import FsEntry, classify_os_error, list_dir, probe_case_sensitive, to_os_path
+from fileatlas.extractors.reader import Throttle
+from fileatlas.platform.fs import (
+    FsEntry,
+    ListTimeout,
+    classify_os_error,
+    disk_total_bytes,
+    filesystem_type,
+    is_network_path,
+    list_dir,
+    list_dir_timeout,
+    probe_case_sensitive,
+    to_os_path,
+)
 from fileatlas.platform.names import split_ext
 from fileatlas.store.models import (
     Entry,
@@ -192,7 +204,13 @@ class _Scan:
         self.run = run
         self.rules = Rules(cfg, target.case_sensitive)
         self.full = run.mode == "full"
-        self.racy_cutoff_ns = time.time_ns() - int(settings.mtime_granularity_s * 1_000_000_000)
+        # 伺服器時鐘比本機慢時，剛寫入的檔案 mtime 看起來比實際舊：加上 clock_skew_seconds，
+        # 避免把仍在寫入的檔案當成穩定（D35）
+        window_s = settings.mtime_granularity_s + cfg.clock_skew_seconds
+        self.racy_cutoff_ns = time.time_ns() - int(window_s * 1_000_000_000)
+        self.network = False  # 掃描開始時偵測（_check_mount）
+        self.net_streak = 0  # 連續的網路錯誤數；成功列舉目錄或開檔就歸零
+        self.throttle = Throttle(cfg.read_limit_mib_s * 1024 * 1024) if cfg.read_limit_mib_s else None
         self.unknown: list[str] = []
         self.candidates: dict[str, int] = {}  # rel_path -> entry id（最上層的刪除候選）
         self.visited_dirs: set[tuple[str | None, str | None]] = set()
@@ -229,7 +247,29 @@ class _Scan:
             self.target.case_sensitive, self.target.case_source = found, "detected"
             self.rules = Rules(self.cfg, found)
 
+    def _check_mount(self, root: str) -> None:
+        """掃描前確認掛載還在（D35）：記錄檔案系統類型；容量讀不到或為 0、或上次是網路檔案系統
+        這次卻是本機（共享沒掛上，看到的是底下的空資料夾）就中止，不做任何刪除。"""
+        try:
+            total = disk_total_bytes(root)
+        except OSError as exc:
+            raise ScanAborted(f"根目錄無法存取，疑似掛載消失：{exc}") from exc
+        if total <= 0:
+            raise ScanAborted("根目錄所在磁碟容量為 0，疑似掛載消失；本次不做任何刪除")
+        self.run.fs_type, self.run.fs_network = filesystem_type(root), is_network_path(root)
+        self.network = self.run.fs_network is True
+        prev = self.s.scalar(
+            select(ScanRun).where(ScanRun.target_id == self.target.id, ScanRun.id != self.run.id,
+                                  ScanRun.fs_network.is_not(None)).order_by(ScanRun.id.desc()).limit(1)
+        )
+        if prev is not None and prev.fs_network and self.run.fs_network is False:
+            raise ScanAborted(
+                f"掛載類型改變：上次是網路檔案系統（{prev.fs_type or '未知'}），這次是本機"
+                f"（{self.run.fs_type or '未知'}），疑似共享沒有掛上；本次不做任何刪除"
+            )
+
     def execute(self) -> None:
+        self._check_mount(str(Path(self.cfg.root)))
         self._detect_case(to_os_path(str(Path(self.cfg.root))))
         root = self._root_entry()
         total_before = self.s.scalar(
@@ -264,13 +304,21 @@ class _Scan:
 
     def _process_dir(self, d: _Dir) -> list[_Dir]:
         try:
-            fs_list, errs = list_dir(d.os_path, self.cfg.follow_symlinks)
+            if self.network:
+                fs_list, errs = list_dir_timeout(d.os_path, self.cfg.list_timeout_seconds,
+                                                 self.cfg.follow_symlinks, self.cfg.inode_stable)
+            else:
+                fs_list, errs = list_dir(d.os_path, self.cfg.follow_symlinks, self.cfg.inode_stable)
+        except ListTimeout as exc:
+            # 卡住的列舉收不回來，繼續往下掃只會越卡越多（D35）
+            raise ScanAborted(f"{exc}；本次不做任何刪除") from exc
         except OSError as exc:
             if d.rel_path == "":
                 raise ScanAborted(f"根目錄無法列舉：{exc}") from exc
-            self._error(d.rel_path, classify_os_error(exc), str(exc))
             self.unknown.append(d.rel_path)
+            self._error(d.rel_path, classify_os_error(exc), str(exc))
             return []
+        self.net_streak = 0
         if d.rel_path == "":
             if not fs_list and not errs:
                 raise ScanAborted("根目錄為空，疑似掛載點消失；本次不做任何刪除")
@@ -492,7 +540,7 @@ class _Scan:
         if not self.jobs:
             return
         jobs, self.jobs = self.jobs, []
-        results = self.pool.map(lambda j: run_job(j, self.extractors, self.opts), jobs)
+        results = self.pool.map(lambda j: run_job(j, self.extractors, self.opts, self.throttle), jobs)
         for res in results:  # 執行緒只做檔案 I/O；DB 寫入一律在主執行緒
             e = self.s.get(Entry, res.entry_id)
             if e is None:
@@ -508,6 +556,7 @@ class _Scan:
                     self._drop_content(e.id)
                 e.hash_xx, e.hash_sha256, e.hash_partial, e.extract_sig = None, None, False, None
                 continue
+            self.net_streak = 0
             # 擷取設定沒變時 hash 才可比較；不同就是內容變了但大小與 mtime 沒變（只有重讀時才看得到）
             comparable = e.extract_sig == self.sig and e.id not in self.pending_hist and e.hash_xx is not None
             old_hash = e.hash_xx
@@ -553,6 +602,10 @@ class _Scan:
     def _error(self, rel_path: str, error_type: str, message: str) -> None:
         self.s.add(ScanError(run_id=self.run.id, rel_path=rel_path, error_type=error_type, message=message))
         self.run.errors += 1
+        if error_type == "network":
+            self.net_streak += 1
+            if self.net_streak >= self.cfg.network_error_limit:
+                raise ScanAborted(f"網路錯誤連續 {self.net_streak} 次，疑似連線中斷；本次不做任何刪除")
 
     def _delete_subtrees(self, rel_paths: list[str]) -> int:
         return delete_subtrees(self.s, self.target.id, self.run.id, rel_paths)
