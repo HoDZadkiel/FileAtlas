@@ -521,6 +521,8 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 
 ### 11.5 CI 與測試
 
+> **2026-12-15 起 GitHub Actions 已停用**（使用者決定；`CI` 與 `Release` workflow 以 `gh workflow disable` 停用，`.github/workflows/` 的檔案保留，`gh workflow enable` 可恢復）。之後直接 push 到 `main`、不開 PR；本節與其他章節描述的 CI job 目前都不會自動執行，改為 push 前在本機跑測試（改了前端另外 `npm run build` 並確認產物已 commit）。
+
 - CI 新增 `web` job（ubuntu）：`npm ci` → `lint` → `typecheck` → `test` → `build` → `git diff --exit-code src/fileatlas/ui/static`（產物必須與原始碼一致）。Python 的 job 不需要 Node，維持不變。
 - `src/tests/integration/test_web_ui.py`：改為檢查 `index.html` 引用的 `assets/*` 都能取得、安全標頭與快取標頭正確、產物中沒有外部網址；其餘既有測試（登入、session、唯讀、masked、target 限制、audit）照舊。
 - Vitest：格式化工具（大小、時間）、API client（401 處理、POST 帶 `X-FileAtlas`）。

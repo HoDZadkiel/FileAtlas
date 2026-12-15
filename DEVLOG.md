@@ -671,3 +671,4 @@
 ### 待辦事項（TODO）
 - M15a 手動驗收（見 todo.md）
 - 專案 CLAUDE.md 的「版控」段落還沒寫入「直接 push 到 main、CI 已停用」；`architecture.md` §11.5 仍描述 CI，若長期停用需要註記
+- 補上 ↑ 待辦：專案 CLAUDE.md「版控」寫入直接 push 到 main、GitHub Actions 已停用與 push 前本機檢查；`architecture.md` §11.5 開頭註記 CI 已停用（只是 CI 現況，不是架構變更，`architecture.html`／`.drawio` 沒有 CI 細節，不改）
