@@ -221,7 +221,10 @@ class ApiKey(Base):
     key_prefix: Mapped[str] = mapped_column(String(16), index=True)
     key_hash: Mapped[str] = mapped_column(String(64))
     allowed_targets: Mapped[list | None] = mapped_column(JSON)  # NULL = 全部 target
-    op_mode: Mapped[str] = mapped_column(String(10))
+    scope: Mapped[dict | None] = mapped_column(JSON)  # D39 目錄白名單：{target 名稱: [相對目錄, ...]}；沒列的 target＝整個
+    op_mode: Mapped[str] = mapped_column(String(10))  # 權限的預設組合名稱，不是預設組合時為 custom（只供顯示）
+    can_rename: Mapped[bool] = mapped_column(Boolean)  # D38：mkdir、move、rename
+    remove_level: Mapped[str] = mapped_column(String(10))  # D38：none / safe / permanent
     display_mode: Mapped[str] = mapped_column(String(10))
     can_trigger_scan: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -265,7 +268,7 @@ class AuditLog(Base):
     ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     api_key_id: Mapped[int | None] = mapped_column(BigInteger)
     caller: Mapped[str | None] = mapped_column(String(100))
-    interface: Mapped[str] = mapped_column(String(10))  # rest / mcp-stdio / mcp-http / cli / web
+    interface: Mapped[str] = mapped_column(String(10))  # rest / mcp-stdio / mcp-http / cli / web / executor
     tool: Mapped[str] = mapped_column(String(50))
     params: Mapped[dict | None] = mapped_column(JSON)
     result_count: Mapped[int | None] = mapped_column(Integer)
@@ -288,7 +291,9 @@ class Plan(Base):
     target_id: Mapped[int] = mapped_column(ForeignKey("scan_targets.id"))
     api_key_id: Mapped[int | None] = mapped_column(BigInteger, index=True)
     caller: Mapped[str | None] = mapped_column(String(100))
-    mode_at_submit: Mapped[str] = mapped_column(String(10))
+    mode_at_submit: Mapped[str] = mapped_column(String(10))  # 權限的預設組合名稱或 custom（只供顯示）
+    rename_at_submit: Mapped[bool] = mapped_column(Boolean)  # 提交時的生效權限（D38）；執行時再與 target 上限比較
+    remove_at_submit: Mapped[str] = mapped_column(String(10))
     display_at_submit: Mapped[str] = mapped_column(String(10))
     title: Mapped[str] = mapped_column(String(200))
     rationale: Mapped[str | None] = mapped_column(Text)
@@ -321,6 +326,8 @@ class PlanOp(Base):
     expect_hash: Mapped[str | None] = mapped_column(String(64))
     # 目的地取代（D25）：被取代的既有檔案與其前置條件；執行時先移入隔離區
     replace_entry_id: Mapped[int | None] = mapped_column(BigInteger)
+    # D42：真正刪除（不經隔離區、不可 undo）；只有 remove 可以設定
+    permanent: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     replace_size: Mapped[int | None] = mapped_column(BigInteger)
     replace_mtime_ns: Mapped[int | None] = mapped_column(BigInteger)
     replace_hash: Mapped[str | None] = mapped_column(String(64))
@@ -351,7 +358,7 @@ class QuarantineItem(Base):
     purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     hash: Mapped[str | None] = mapped_column(String(64))  # 移入時的內容 hash；purge 前重算比對（資料夾為 NULL）
     hash_partial: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
-    reason: Mapped[str] = mapped_column(String(8), default="remove", server_default="remove")  # remove / replace
+    reason: Mapped[str] = mapped_column(String(8), default="remove", server_default="remove")  # remove / replace / delete（D42）
 
 
 class ScanPendingDeletion(Base):

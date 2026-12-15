@@ -89,7 +89,7 @@ def test_purge_refuses_quarantined_file_that_was_swapped(ws):
     atlas, root, plan, ex = ws
     pid = plan([{"op": "remove", "source": "inbox/b.txt"}])
     ex.execute(pid)
-    q = root / ".fileatlas-quarantine" / str(pid) / "inbox" / "b.txt"
+    q = root / ".fileatlasdelete" / str(pid) / "inbox" / "b.txt"
     write_file(q, "BBBB")  # 隔離區中的檔案被換掉（同大小）
     with atlas.sf() as s:
         item = s.scalar(select(QuarantineItem))
@@ -196,7 +196,7 @@ def test_replace_moves_old_file_to_quarantine_and_undo_restores_both(ws):
         assert s.get(Plan, pid).status == "approved"  # fixture 已人工核准（取代一律需要核准）
     assert ex.execute(pid) == "succeeded"
     assert (root / "a.txt").read_text() == "aaa"
-    assert (root / ".fileatlas-quarantine" / str(pid) / "a.txt").read_text() == "old!"
+    assert (root / ".fileatlasdelete" / str(pid) / "a.txt").read_text() == "old!"
     with atlas.sf() as s:
         item = s.scalar(select(QuarantineItem))
         assert (item.reason, item.entry_id, item.original_rel_path) == ("replace", old_id, "a.txt")
@@ -217,7 +217,7 @@ def test_replace_needs_full_mode_and_matching_file(ws, make_atlas):
     svc = AtlasService(atlas.sf, Masker(b"k" * 32))
     with atlas.sf() as s:
         _, organize = create_key(s, "org", None, "organize", "clear", False)
-    with pytest.raises(Forbidden, match="full"):
+    with pytest.raises(Forbidden, match="移除權限"):
         svc.invoke("propose_plan", organize, "test", target="t", title="t",
                    ops=[{"op": "move", "source": "inbox/a.txt", "dest_dir": "", "replace": True}])
     with pytest.raises(BadRequest, match="只能以檔案取代檔案"):
@@ -315,7 +315,7 @@ def test_exported_script_replaces_via_quarantine(ws, tmp_path):
     r = subprocess.run(["sh", str(script)], capture_output=True, check=False)
     assert r.returncode == 0, r.stderr.decode()
     assert (root / "a.txt").read_text() == "aaa"
-    assert (root / ".fileatlas-quarantine" / str(pid) / "a.txt").read_text() == "old!"
+    assert (root / ".fileatlasdelete" / str(pid) / "a.txt").read_text() == "old!"
 
 
 # ---- 移除門檻（D27）-------------------------------------------------------------
@@ -407,11 +407,11 @@ def test_purge_requires_typing_the_item_count(cli):
     with atlas.sf() as s:
         item_id = s.scalar(select(QuarantineItem.id))
     assert run("quarantine", "purge", str(item_id), input="2\n").exit_code == 1
-    assert (root / ".fileatlas-quarantine" / str(pid) / "inbox" / "b.txt").exists()
+    assert (root / ".fileatlasdelete" / str(pid) / "inbox" / "b.txt").exists()
     assert run("quarantine", "purge", "--yes", str(item_id)).exit_code != 0  # 沒有 --yes 這個選項
     r = run("quarantine", "purge", str(item_id), input="1\n")
     assert r.exit_code == 0, r.output
-    assert not (root / ".fileatlas-quarantine" / str(pid) / "inbox" / "b.txt").exists()
+    assert not (root / ".fileatlasdelete" / str(pid) / "inbox" / "b.txt").exists()
     assert [t for _, t, st in audit_rows(atlas) if st == "ok"] == ["quarantine.purge"]
 
 

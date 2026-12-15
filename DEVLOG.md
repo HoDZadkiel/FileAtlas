@@ -614,3 +614,50 @@
 ### 待辦事項（TODO）
 - 使用者檢查 M14；M13 合併後把 M14 的 PR 目標改為 main
 - M14 實機驗收（需要 Mac）：Gatekeeper 放行、TCC、iCloud `SF_DATALESS`（D7）、登入後自動啟動
+
+## 2026-12-15
+
+### 修改內容（Changes）— M15 設計確認（分支 `claude/m15-design`，疊在 M14 上）
+- 使用者決定：先 M15a 再 M15b（各自一個里程碑）；D38 `rename` 權限涵蓋 rename／move／mkdir；D43 本機設定 App 用 pywebview＋現有 Vue（系統匣 pystray）
+- `docs/architecture.md`：D38、D43、§8 M15 列、§13 標題與 §13.4 改為「已確認」；`architecture.html` M15 列同步；drawio 沒有 M15 內容，不用改
+- `todo.md`／`todo.html`：M15 設計確認打勾
+
+### 待辦事項（TODO）
+- 使用者說開始後進行 M15a
+
+### 修改內容（Changes）— M15a Agent 權限（分支 `claude/m15a-permissions`，疊在 `claude/m15-design` 上）
+- (A) D38 權限細分：`fileatlas/perms.py`（`Perms(rename, remove)`、預設組合、`cap`）；`api_keys.can_rename／remove_level`、`plans.rename_at_submit／remove_at_submit`（migration 0014，依原 op_mode 換算）；target `max_rename`／`max_remove`／`allow_permanent_remove`；`apikey create --rename --remove`、新增 `apikey edit`
+- (B) D39 目錄白名單：`services/scope.py`；`api_keys.scope`（0015）；`AtlasService` 的解析、樹、搜尋、重複檔、變更、統計、掃描狀態都只看白名單內，白名單外回 not_found；Plan 來源或目的地在白名單外拒絕；`--scope`／`--clear-scope`
+- (C) D41：安全移除目錄預設 `.fileatlasdelete`；舊 `.fileatlas-quarantine` 永遠排除掃描、照舊可還原與 purge
+- (D) D42 永久移除：remove 加 `permanent`（`plan_ops.permanent`，0016）；需 key `permanent`＋target 開啟；`plan_admin.approve` 要求 `DELETE <數量>`、CLI 一律詢問（含 `--yes`）；Executor 重驗權限、比對 hash、資料夾逐檔比對索引，移入 `.fileatlasdelete` 後立即刪除；undo 回報不可還原；中斷復原不自動刪除
+- (E) D40：`store/audit.py`；Executor 每一步寫 audit（連到提出的 key，masked 不記路徑）；`fileatlas audit list`；`audit_days`（預設 365）由 worker 每天清除
+- (F) D37：`fileatlas/idle.py`；`serve --run-mode ephemeral`／`run_mode`、`ephemeral_idle_minutes`；有待處理的掃描或 Plan 時不結束；臨時模式不跑 cron；stdio MCP 一律閒置結束；啟動與結束寫 audit
+- (G) 文件：CLAUDE.md 禁止事項（刪除路徑改為兩條）、`docs/usage.md`（權限、白名單、audit、永久移除、隔離區目錄、臨時模式）、README、`architecture.md`（D37～D42 已實作、§13 實作紀錄）／`.html`、todo；drawio 沒有 M15 內容，不用改
+
+### 問題與解法（Problems & Solutions）
+- `config` 不能 import `services.auth`（循環）→ `Perms` 放在獨立的 `fileatlas/perms.py`
+- 永久刪除中斷：移入後、刪除前被終止 → 先移入 `.fileatlasdelete` 再刪，recover 看到項目留在那裡就記成已移入、提示人工 purge，不自動刪除
+- stdio MCP 的 stdin 讀取卡在背景執行緒，無法從監看執行緒中斷 → 寫 audit、flush 日誌後 `os._exit(0)`（每次呼叫都已 commit，沒有要收尾的狀態）
+- 驗證：本機 469 passed；以「拿掉檢查」的變異測試確認白名單、資料夾逐檔比對、確認字串、masked audit、忙碌判斷的測試會失敗；實際啟動 `serve --run-mode ephemeral` 與 stdio MCP，都在閒置後以結束代碼 0 結束
+
+### 待辦事項（TODO）
+- 使用者檢查 M15a；前面的分支合併後把 PR 目標改為 main
+- M15a 手動驗收：真實 agent 用白名單 key、CLI 核准永久移除、臨時模式閒置結束
+- 之後進行 M15b（本機設定 App）
+
+### 修改內容（Changes）— M15a 審查修正（PR #21）
+- `services/plans.py`：永久移除時，檔案或資料夾底下有任何沒有 hash 的檔案就拒絕（`_check_hashed`）；`resolve_dir` 把白名單外的資料夾視同不存在；`_claim` 先檢查白名單、再檢查目的地是否已存在（`SCOPE_DENIED`）
+- `executor/runner.py`：永久刪除時，檔案沒有 `expect_hash`、或資料夾內的檔案沒有 `hash_xx`，那一步失敗（不再略過比對）
+- 測試：`test_scope.py` 新增「錯誤訊息不透露白名單外是否存在」；`test_executor_m15.py` 新增「沒有 hash 不能提出永久移除」與「Executor 執行當下沒有 hash 就停止」（檔案、資料夾）
+- 文件：`architecture.md`（D39、D42、Executor：Quarantine、`quarantine_dir` 預設）、`architecture.html`（移除語意）、`architecture.drawio`（被管理目錄改標 `.fileatlasdelete`）、`usage.md`（永久移除需要 hash）、CLAUDE.md（D37～D42 已實作）
+
+### 問題與解法（Problems & Solutions）
+- 審查發現：索引沒有 hash 的檔案（尚未擷取或擷取失敗）可以被永久刪除，只比對大小與修改時間 → 提出時與執行時都要求 hash
+- 審查發現：白名單 key 提出「搬到 X」時，X 存在回 Forbidden、不存在回 NotFound，可探出白名單外的資料夾；在根目錄 mkdir 同名資料夾也會因「已存在」露出名稱 → 上面兩處修正
+- 修正 ↑ 2026-12-15：原結論「drawio 沒有 M15 內容，不用改」→ drawio 的被管理目錄標了 `.fileatlas-quarantine`，D41 改名後要同步
+- 驗證：新增測試在拿掉修正時 4 個全部失敗；全部測試 473 passed（本機，不含 e2e）；ruff 最新版本在修改前就有 241 項（CI 不跑 ruff），新增的 4 項與既有測試寫法相同，沒有修改
+- 本次審查時 `uv run` 誤在專案目錄建了 `.venv`，已立即刪除；之後一律用 `~/.venvs/fileatlas`
+
+### 待辦事項（TODO）
+- M15a 手動驗收：真實 agent 用白名單 key、CLI 核准永久移除、臨時模式閒置結束
+- 次要問題：同時有永久刪除與大量安全移除的 Plan，CLI 只要求 `DELETE n`；`max_remove_per_plan` 的錯誤訊息寫「移入隔離區」；SQLite `lower()` 只處理 ASCII，與 Python 的白名單比對可能不一致；縮小白名單後 `get_plan` 仍顯示舊 Plan 的路徑

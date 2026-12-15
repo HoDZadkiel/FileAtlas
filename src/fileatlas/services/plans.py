@@ -34,11 +34,7 @@ from fileatlas.surveyor.rules import Rules
 from fileatlas.surveyor.tags import match_rule
 
 MAX_OPS = 1000
-ALLOWED_OPS = {
-    "observe": {"mkdir", "move", "rename", "remove"},  # observe 的 Plan 只是建議，由使用者自行執行
-    "organize": {"mkdir", "move", "rename"},
-    "full": {"mkdir", "move", "rename", "remove"},
-}
+SCOPE_DENIED = "來源或目的地不在這把 key 的目錄白名單內"
 TEMPLATE_FIELDS = {"name", "ext", "seq", "mtime", "exif_date", "parent"}
 WIN_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
 BAD_CHARS = set('<>:"/\\|?*')
@@ -60,6 +56,11 @@ class PlanOpIn(BaseModel):
         default=False,
         description=("move / rename 的目的地已有檔案時取代它（舊檔移入隔離區，可還原）。需要可移除的模式（full），"
                      "且舊檔必須符合 target 的可取代規則，否則整份 Plan 被拒絕"),
+    )
+    permanent: bool = Field(
+        default=False,
+        description=("只用於 remove：真正刪除，不移入隔離區、無法復原。需要 remove 權限為 permanent；"
+                     "每份含永久移除的 Plan 都要使用者在 CLI 輸入確認字串才會執行"),
     )
 
 
@@ -164,6 +165,8 @@ class PlanBuilder:
         rel = ""
         for seg in segs:
             child = self._child(cur, seg) if cur is not None else None
+            if child is not None and self.acc.scope is not None and not self.acc.scope.visible(child.rel_path):
+                child = None  # 白名單外的資料夾對這把 key 不存在（D39），與真的不存在回同樣的錯誤
             if child is not None:
                 cur, rel = child, child.rel_path
                 continue
@@ -191,6 +194,18 @@ class PlanBuilder:
         self.sources.append((seq, e.rel_path))
         return e
 
+    def _check_hashed(self, e: Entry) -> None:
+        """永久移除（D42）：每個檔案都要有索引中的 hash，Executor 才能在刪除前比對內容。"""
+        if e.kind == "file":
+            missing = e.hash_xx is None
+        else:
+            missing = self.s.scalar(select(Entry.id).where(
+                Entry.target_id == self.acc.target_id, Entry.kind == "file", Entry.hash_xx.is_(None),
+                Entry.rel_path.startswith(e.rel_path + "/", autoescape=True)).limit(1)) is not None
+        if missing:
+            raise BadRequest(f"{self._show(e.rel_path)} 有檔案還沒有內容 hash（尚未擷取或擷取失敗），"
+                             "不能永久移除；請等擷取完成後再提出，或改用一般 remove")
+
     def _check_idle(self, e: Entry) -> None:
         """min_idle_minutes：最近被修改過的項目不動（可能有人正在上傳或編輯）；資料夾看整棵子樹的索引。"""
         cutoff = self.cfg.idle_cutoff_ns()
@@ -211,10 +226,13 @@ class PlanBuilder:
             op.expect_size, op.expect_mtime_ns, op.expect_hash = e.size, e.mtime_ns, e.hash_xx
 
     def _claim(self, dst: str, src: str | None = None, replace: tuple[PlanOp, Entry] | None = None) -> None:
+        if self.acc.scope is not None and not self.acc.scope.contains(dst):
+            # 先於「目的地已存在」檢查：否則可以從錯誤訊息推出白名單外有哪些名稱（D39）
+            raise Forbidden(SCOPE_DENIED)
         if self.occupied(dst, ignore=src):
             if replace is None:
                 raise BadRequest(f"目的地已存在或與其他操作衝突：{self._show(dst)}"
-                                 "（要取代既有檔案請設 replace: true，需要 full 模式與可取代規則）")
+                                 "（要取代既有檔案請設 replace: true，需要移除權限與可取代規則）")
             self._replace(dst, *replace)
         if src is not None:
             self.vacated.add(self.key(src))
@@ -224,8 +242,8 @@ class PlanBuilder:
         """目的地上的既有檔案可以被取代嗎（D25）？可以就記下它與前置條件。"""
         if self.key(dst) in self.created:
             raise BadRequest(f"目的地與同一份 Plan 的其他操作衝突：{self._show(dst)}")
-        if "remove" not in ALLOWED_OPS[self.acc.op_mode]:
-            raise Forbidden("取代既有檔案等同移除，需要 full 模式")
+        if not self.acc.perms.suggest_only and not self.acc.perms.allows("remove"):
+            raise Forbidden("取代既有檔案等同移除，需要移除權限")
         col = Entry.rel_path if self.case_sensitive else func.lower(Entry.rel_path)
         old = self.s.scalar(select(Entry).where(Entry.target_id == self.acc.target_id, col == self.key(dst)))
         if old is None or old.kind != "file" or src.kind != "file":
@@ -281,7 +299,10 @@ class PlanBuilder:
         self._expect(op, e)
         if o.op == "remove":
             self.removal += (e.subtree_files or 0) if e.kind == "dir" else 1
-            return _Built(op, {})
+            op.permanent = o.permanent
+            if o.permanent:
+                self._check_hashed(e)
+            return _Built(op, {"permanent": True} if o.permanent else {})
         if o.op == "move":
             dest = self.resolve_dir(o.dest_dir)
             if self.key(dest) == self.key(_parent(e.rel_path)):
@@ -335,9 +356,15 @@ def propose(s: Session, ctx: AuthContext, acc: TargetAccess, masker: Masker, tit
         raise BadRequest("rationale 不超過 2000 字")
     if not 1 <= len(ops) <= MAX_OPS:
         raise BadRequest(f"操作數需介於 1 ~ {MAX_OPS}")
-    disallowed = {o.op for o in ops} - ALLOWED_OPS[acc.op_mode]
+    disallowed = {o.op for o in ops if not acc.perms.allows(o.op)}
+    if any(o.permanent for o in ops):
+        if any(o.permanent and o.op != "remove" for o in ops):
+            raise BadRequest("permanent 只能用在 remove")
+        if acc.perms.remove != "permanent":
+            # 只能提建議的 key 也不行：匯出的腳本只做安全移除，不能讓人以為會真的刪除
+            disallowed.add("permanent remove")
     if disallowed:
-        raise Forbidden(f"目前的操作模式 {acc.op_mode} 不允許：{', '.join(sorted(disallowed))}")
+        raise Forbidden(f"目前的權限（{acc.perms.describe()}）不允許：{', '.join(sorted(disallowed))}")
 
     target = s.get(ScanTarget, acc.target_id)
     cfg = target_config(target)
@@ -349,11 +376,16 @@ def propose(s: Session, ctx: AuthContext, acc: TargetAccess, masker: Masker, tit
         except (BadRequest, NotFound, Forbidden) as exc:
             raise type(exc)(f"第 {i} 個操作（{o.op}）：{exc}") from exc
     builder.check_ancestors()
+    if acc.scope is not None:  # D39：來源與目的地都要在白名單內（上層資料夾只能瀏覽，不能當來源或目的地）
+        for b in built:
+            for rel in (b.op.src_rel_path, b.op.dst_rel_path):
+                if rel is not None and not acc.scope.contains(rel):
+                    raise Forbidden(f"第 {b.op.seq} 個操作（{b.op.op}）：{SCOPE_DENIED}")
     if builder.removal > cfg.max_remove_per_plan:
         raise BadRequest(f"這份 Plan 會移入隔離區 {builder.removal} 個檔案（移除 + 取代），"
                          f"超過上限 {cfg.max_remove_per_plan}；請分成多份 Plan")
 
-    if acc.op_mode == "observe":
+    if acc.perms.suggest_only:
         status = "suggested"
     elif any(b.op.op == "remove" or b.op.replace_entry_id for b in built) or not target.auto_approve_organize:
         status = "pending_approval"
@@ -361,6 +393,7 @@ def propose(s: Session, ctx: AuthContext, acc: TargetAccess, masker: Masker, tit
         status = "approved"
     plan = Plan(
         target_id=acc.target_id, api_key_id=ctx.key_id, caller=ctx.caller, mode_at_submit=acc.op_mode,
+        rename_at_submit=acc.perms.rename, remove_at_submit=acc.perms.remove,
         display_at_submit=acc.display_mode, title=title, rationale=rationale, status=status,
     )
     s.add(plan)
@@ -400,6 +433,8 @@ def plan_view(s: Session, plan: Plan, acc: TargetAccess, masker: Masker,
             item["dest"] = o.dst_rel_path
         if extra and o.seq in extra:
             item.update(extra[o.seq])
+        if o.permanent:
+            item["permanent"] = True
         if o.error:
             item["error"] = o.error if not acc.masked else "(masked)"
         items.append(item)

@@ -4,7 +4,7 @@
 - 不含 / 的樣式比對檔名本身（MATCHBASE），例如 ".env*" 會比對任何層級的 .env.local
 - exclude 對檔案與資料夾都有效；被排除的資料夾不會展開
 - include 只套用在檔案上（資料夾一律展開，才能找到底下符合的檔案）
-- 隔離區 .fileatlas-quarantine 永遠排除；builtin_exclude（預設開啟）時另外套用 BUILTIN_EXCLUDE
+- 安全移除目錄（quarantine_dir，預設 .fileatlasdelete）與舊的 .fileatlas-quarantine 永遠排除；builtin_exclude（預設開啟）時另外套用 BUILTIN_EXCLUDE
 - 大小寫：呼叫端傳入 scan_targets.case_sensitive（含 profile 與實測）；未傳入時依設定或平台推定
 """
 
@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from wcmatch import glob
 
-from fileatlas.config import BUILTIN_EXCLUDE, TargetConfig
+from fileatlas.config import BUILTIN_EXCLUDE, LEGACY_QUARANTINE_DIRS, QUARANTINE_DIR, TargetConfig
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,7 +33,8 @@ class Rules:
         self._exclude = (list(BUILTIN_EXCLUDE) if target.builtin_exclude else []) + list(target.exclude)
         self._sensitive = list(target.sensitive)
         self._fold = bool(flags & glob.IGNORECASE)
-        self._quarantine = target.quarantine_dir.casefold() if self._fold else target.quarantine_dir
+        dirs = {target.quarantine_dir, QUARANTINE_DIR, *LEGACY_QUARANTINE_DIRS}
+        self._quarantine = tuple(d.casefold() for d in dirs) if self._fold else tuple(dirs)
 
     def matches(self, rel_path: str, patterns: list[str]) -> bool:
         """rel_path 是否符合任一樣式（語法與大小寫規則同 include / exclude）。"""
@@ -41,7 +42,7 @@ class Rules:
 
     def evaluate(self, rel_path: str, kind: str) -> Verdict:
         rel = rel_path.casefold() if self._fold else rel_path
-        if rel == self._quarantine or rel.startswith(self._quarantine + "/"):
+        if any(rel == q or rel.startswith(q + "/") for q in self._quarantine):
             return Verdict(excluded=True)
         if self.matches(rel_path, self._exclude):
             return Verdict(excluded=True)

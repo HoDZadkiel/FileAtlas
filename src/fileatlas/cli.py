@@ -18,7 +18,7 @@ from fileatlas.config import Settings, load_settings
 from fileatlas.store.db import create_db_engine, migration_status, session_factory, upgrade
 from fileatlas.executor.export import export_script
 from fileatlas.services import plan_admin, webauth
-from fileatlas.services.auth import DISPLAY_ORDER, OP_ORDER, create_key, revoke_key
+from fileatlas.services.auth import DISPLAY_ORDER, create_key, edit_key, key_perms, parse_scope, revoke_key
 from fileatlas.services.errors import ServiceError
 from fileatlas.services.factory import DatabaseNotReady, build_service
 from fileatlas.store.history import count_prunable, prune_history
@@ -55,6 +55,8 @@ app.add_typer(index_app, name="index")
 app.add_typer(runs_app, name="runs")
 history_app = typer.Typer(no_args_is_help=True, help="變更歷史保留（D10）")
 app.add_typer(history_app, name="history")
+audit_app = typer.Typer(no_args_is_help=True, help="agent 行為紀錄（D40）：每次 REST／MCP 呼叫、CLI 操作與 Executor 的每一步")
+app.add_typer(audit_app, name="audit")
 app.add_typer(apikey_app, name="apikey")
 user_app = typer.Typer(no_args_is_help=True, help="唯讀網頁介面的帳號（只在本機 CLI 管理）")
 app.add_typer(user_app, name="user")
@@ -173,6 +175,42 @@ def index_rebuild(
 # ---- history -----------------------------------------------------------
 
 
+@audit_app.command("list")
+def audit_list(
+    ctx: typer.Context,
+    since: Annotated[str | None, typer.Option(help="起始時間（ISO 8601，例如 2026-12-01 或 2026-12-01T08:00:00Z）")] = None,
+    until: Annotated[str | None, typer.Option(help="結束時間（不含）")] = None,
+    key: Annotated[str | None, typer.Option(help="API key 名稱（Executor 的紀錄也算在提出 Plan 的 key）")] = None,
+    tool: Annotated[str | None, typer.Option(help="tool 或動作名稱的開頭，例如 search、propose_plan、execute")] = None,
+    status: Annotated[str | None, typer.Option(help="ok / unauthorized / forbidden / bad_request / not_found / error")] = None,
+    interface: Annotated[str | None, typer.Option(help="rest / mcp-stdio / mcp-http / web / cli / executor")] = None,
+    limit: Annotated[int, typer.Option(min=1, max=10000)] = 100,
+    params: Annotated[bool, typer.Option("--params", help="也顯示呼叫參數")] = False,
+) -> None:
+    """列出 audit_log（新的在前）。"""
+    import json
+
+    from fileatlas.services.errors import BadRequest
+    from fileatlas.services.shaping import parse_iso
+    from fileatlas.store.audit import list_audit
+
+    try:
+        since_dt, until_dt = parse_iso(since, "since"), parse_iso(until, "until")
+    except BadRequest as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    with _sessions(ctx.obj)() as s:
+        rows = list_audit(s, since_dt, until_dt, key, tool, status, interface, limit)
+        for r in rows:
+            count = "" if r.result_count is None else f"\t{r.result_count} 筆"
+            err = f"\t{r.error[:200]}" if r.error else ""
+            typer.echo(f"{r.ts:%Y-%m-%d %H:%M:%S}\t{r.interface}\t{r.caller or '-'}\t{r.tool}\t{r.status}{count}{err}")
+            if params and r.params:
+                typer.echo("    " + json.dumps(r.params, ensure_ascii=False))
+    if not rows:
+        typer.echo("沒有符合的紀錄")
+
+
 @history_app.command("prune")
 @_audit("history.prune")
 def history_prune(
@@ -220,7 +258,7 @@ def targets_list(ctx: typer.Context) -> None:
     with _sessions(ctx.obj)() as s:
         for t in s.scalars(select(ScanTarget).order_by(ScanTarget.name)):
             flag = "" if t.enabled else "（停用）"
-            typer.echo(f"{t.name}{flag}\t{t.root_path}\tcron={t.cron}\tmode≤{t.max_mode}\tdisplay≥{t.min_display}")
+            typer.echo(f"{t.name}{flag}\t{t.root_path}\tcron={t.cron}\tmode≤{target_config(t).max_perms.describe()}\tdisplay≥{t.min_display}")
             cfg = target_config(t)
             case = "區分" if t.case_sensitive else "不分"
             typer.echo(f"  大小寫={case}（{sources.get(t.case_source, t.case_source)}）"
@@ -325,26 +363,72 @@ def apikey_create(
     ctx: typer.Context,
     name: Annotated[str, typer.Option(help="識別名稱，會出現在 audit_log")],
     targets: Annotated[str | None, typer.Option(help="可存取的 target，逗號分隔；省略 = 全部")] = None,
-    mode: Annotated[str, typer.Option(help="observe / organize / full")] = "observe",
+    mode: Annotated[str, typer.Option(help="權限的預設組合：observe / organize / full")] = "observe",
+    rename: Annotated[bool | None, typer.Option("--rename/--no-rename", help="覆寫：可否 mkdir、move、rename")] = None,
+    remove: Annotated[str | None, typer.Option(help="覆寫：none / safe（移入隔離區）/ permanent（真正刪除）")] = None,
     display: Annotated[str, typer.Option(help="clear / masked")] = "clear",
     can_trigger_scan: Annotated[bool, typer.Option("--can-trigger-scan", help="允許觸發掃描")] = False,
+    scope: Annotated[str | None, typer.Option(help="目錄白名單：target:相對目錄，逗號分隔（key 只有一個 target 時可省略 target:）；白名單外的項目對這把 key 不存在")] = None,
 ) -> None:
     """發行 API key。明文只顯示這一次，請立即保存。"""
     target_list = [t.strip() for t in targets.split(",")] if targets else None
     with _sessions(ctx.obj)() as s:
         try:
-            _, plaintext = create_key(s, name, target_list, mode, display, can_trigger_scan)
+            scope_map = parse_scope(_split(scope), target_list) if scope else None
+            row, plaintext = create_key(s, name, target_list, mode, display, can_trigger_scan, rename, remove,
+                                        scope_map)
         except ServiceError as exc:
             typer.echo(str(exc), err=True)
             raise typer.Exit(1) from exc
-        rows = s.scalars(select(ScanTarget).where(ScanTarget.enabled.is_(True))).all()
-        for t in rows:
-            if target_list and t.name not in target_list:
-                continue
-            if OP_ORDER[mode] > OP_ORDER[t.max_mode] or DISPLAY_ORDER[display] < DISPLAY_ORDER[t.min_display]:
-                typer.echo(f"注意：target {t.name} 的上限為 {t.max_mode} / {t.min_display}，這把 key 在該處會被降級",
-                           err=True)
+        _warn_downgrade(s, row)
     typer.echo(plaintext)
+
+
+def _split(value: str) -> list[str]:
+    return [v.strip() for v in value.split(",") if v.strip()]
+
+
+def _scope_text(row: ApiKey) -> str:
+    if not row.scope:
+        return ""
+    return "｜白名單 " + "; ".join(f"{t}: {', '.join(p or '/' for p in paths)}" for t, paths in sorted(row.scope.items()))
+
+
+def _warn_downgrade(s, row: ApiKey) -> None:  # noqa: ANN001
+    """target 上限較嚴格時，key 在該處的權限或顯示會被降級：提醒使用者。"""
+    perms = key_perms(row)
+    for t in s.scalars(select(ScanTarget).where(ScanTarget.enabled.is_(True))).all():
+        if row.allowed_targets and t.name not in row.allowed_targets:
+            continue
+        limit = target_config(t).max_perms
+        if perms.cap(limit) != perms or DISPLAY_ORDER[row.display_mode] < DISPLAY_ORDER[t.min_display]:
+            typer.echo(f"注意：target {t.name} 的上限為 {limit.describe()} / display≥{t.min_display}，"
+                       "這把 key 在該處會被降級", err=True)
+
+
+@apikey_app.command("edit")
+@_audit("apikey.edit")
+def apikey_edit(
+    ctx: typer.Context,
+    name: Annotated[str, typer.Argument(help="key 名稱")],
+    mode: Annotated[str | None, typer.Option(help="改成預設組合：observe / organize / full")] = None,
+    rename: Annotated[bool | None, typer.Option("--rename/--no-rename", help="可否 mkdir、move、rename")] = None,
+    remove: Annotated[str | None, typer.Option(help="none / safe / permanent")] = None,
+    display: Annotated[str | None, typer.Option(help="clear / masked")] = None,
+    scope: Annotated[str | None, typer.Option(help="以新的目錄白名單取代整份（格式同 create --scope）")] = None,
+    clear_scope: Annotated[bool, typer.Option("--clear-scope", help="取消目錄白名單（恢復整個 target）")] = False,
+) -> None:
+    """修改 API key 的權限（key 明文不變）。未指定的項目維持原值。"""
+    with _sessions(ctx.obj)() as s:
+        try:
+            existing = s.scalar(select(ApiKey).where(ApiKey.name == name))
+            scope_map = parse_scope(_split(scope), existing.allowed_targets if existing else None) if scope else None
+            row = edit_key(s, name, mode, rename, remove, display, scope_map, clear_scope)
+        except ServiceError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from exc
+        typer.echo(f"{row.name}：{key_perms(row).describe()} display={row.display_mode}{_scope_text(row)}")
+        _warn_downgrade(s, row)
 
 
 @apikey_app.command("list")
@@ -355,7 +439,7 @@ def apikey_list(ctx: typer.Context) -> None:
             state = "已撤銷" if k.revoked_at else "有效"
             targets = ",".join(k.allowed_targets) if k.allowed_targets else "全部"
             scan = "｜可觸發掃描" if k.can_trigger_scan else ""
-            typer.echo(f"{k.name}\t{k.key_prefix}…\t{state}\ttargets={targets}\t{k.op_mode}/{k.display_mode}{scan}")
+            typer.echo(f"{k.name}\t{k.key_prefix}…\t{state}\ttargets={targets}\t{key_perms(k).describe()}/{k.display_mode}{scan}{_scope_text(k)}")
 
 
 @apikey_app.command("revoke")
@@ -547,7 +631,20 @@ def plan_approve(
             cfg = ctx.obj.settings.target(target.name)  # 門檻以 YAML 為準（D4），不用 DB 中可能過時的副本
         except KeyError:
             cfg = target_config(target)
-        if plan_admin.needs_typed_confirmation(summary, cfg):
+        permanent_confirm = None
+        if any(o.permanent for o in ops):
+            # 永久移除（D42）：不論數量與 --yes，一律要輸入確認字串
+            perm = plan_admin.permanent_summary(s, ops)
+            phrase = plan_admin.permanent_phrase(perm)
+            typer.echo(f"！這份 Plan 會永久刪除 {perm.files} 個檔案（共 {_size(perm.bytes)}），刪除後無法復原，"
+                       "也不能 undo：", err=True)
+            for rel, size in perm.largest:
+                typer.echo(f"    {_size(size):>10}  {rel}", err=True)
+            permanent_confirm = typer.prompt(f"確定要永久刪除，請輸入「{phrase}」", default="").strip()
+            if permanent_confirm != phrase:
+                typer.echo("輸入不符，未核准", err=True)
+                raise typer.Exit(1)
+        elif plan_admin.needs_typed_confirmation(summary, cfg):
             phrase = f"REMOVE {summary.files}"
             if typer.prompt(f"移除量超過門檻，請輸入「{phrase}」確認核准", default="").strip() != phrase:
                 typer.echo("輸入不符，未核准", err=True)
@@ -555,7 +652,7 @@ def plan_approve(
         elif not yes:
             typer.confirm(f"確認核准 plan {plan_id}？核准後 Executor 會實際改動檔案", abort=True)
         try:
-            plan_admin.approve(s, plan_id)
+            plan_admin.approve(s, plan_id, permanent_confirm)
         except plan_admin.PlanStateError as exc:
             typer.echo(str(exc), err=True)
             raise typer.Exit(1) from exc
@@ -786,7 +883,7 @@ def _describe_op(o: PlanOp) -> str:
     if o.op == "mkdir":
         return f"建立資料夾 {o.dst_rel_path}"
     if o.op == "remove":
-        return f"移到隔離區 {o.src_rel_path}"
+        return f"永久刪除（無法復原）{o.src_rel_path}" if o.permanent else f"移到隔離區 {o.src_rel_path}"
     replaced = "（取代既有檔案，舊檔移到隔離區）" if o.replace_entry_id else ""
     return f"{o.src_rel_path} → {o.dst_rel_path}{replaced}"
 
@@ -830,8 +927,23 @@ def serve_mcp(
     from fileatlas.mcp.server import create_mcp
 
     configure_logging(ctx.obj.settings.log)
-    mcp = create_mcp(_service(ctx.obj))
+    svc = _service(ctx.obj)
+    mcp = create_mcp(svc)
     if transport == "stdio":
+        # stdio 由 agent 啟動、隨 agent 結束；閒置太久（agent 忘了關）也自行結束（D37）
+        import logging
+        import os
+
+        from fileatlas.idle import IdleWatcher
+
+        def _exit() -> None:
+            _write_audit(ctx.obj, "mcp.idle_exit", {"transport": "stdio"}, "ok", None, time.perf_counter())
+            logging.shutdown()
+            os._exit(0)  # stdin 讀取卡在背景執行緒，無法從這裡中斷；沒有需要收尾的狀態（每次呼叫都已 commit）
+
+        watcher = IdleWatcher(svc._sf, ctx.obj.settings.ephemeral_idle_minutes, _exit, watch_work=False)
+        svc.on_activity = watcher.touch
+        watcher.start()
         mcp.run(transport="stdio", show_banner=False)
     elif transport == "http":
         mcp.run(transport="http", host=host, port=port, show_banner=False,
@@ -849,8 +961,11 @@ def serve(
     port: Annotated[int, typer.Option(help="REST（/）、網頁（/ui）、MCP（/mcp）、/healthz、/metrics 共用的埠")] = 8765,
     metrics_port: Annotated[int, typer.Option(help="只啟動 worker 時，/metrics 使用的埠")] = 9108,
     poll_seconds: Annotated[float, typer.Option(help="worker 檢查佇列的間隔")] = 10,
+    run_mode: Annotated[str | None, typer.Option(
+        "--run-mode", help="resident（常駐）/ ephemeral（臨時：閒置 ephemeral_idle_minutes 後結束、不跑 cron）；"
+                           "預設取設定檔 run_mode")] = None,
 ) -> None:
-    """常駐服務：worker（排程 + 掃描 + Executor）與 HTTP（REST + 唯讀網頁 + MCP）。可用 --only 拆分部署。"""
+    """服務：worker（排程 + 掃描 + Executor）與 HTTP（REST + 唯讀網頁 + MCP）。可用 --only 拆分部署。"""
     import logging
     import signal
     import threading
@@ -866,6 +981,11 @@ def serve(
         typer.echo("--only 只能是 worker、api、mcp 的組合", err=True)
         raise typer.Exit(1)
     settings = ctx.obj.settings
+    mode = run_mode or settings.run_mode
+    if mode not in ("resident", "ephemeral"):
+        typer.echo("--run-mode 只能是 resident 或 ephemeral", err=True)
+        raise typer.Exit(1)
+    ephemeral = mode == "ephemeral"
     try:
         sf = build_sessions(settings)
     except DatabaseNotReady as exc:
@@ -887,27 +1007,55 @@ def serve(
 
         worker = Worker(sf, settings)
         try:
-            sched = worker.start(poll_seconds)
+            sched = worker.start(poll_seconds, cron=not ephemeral)
         except LeaseHeld as exc:
             log.error("%s", exc)
             raise typer.Exit(2) from exc
+    watcher = None
+    stop_worker_only = threading.Event()
+    stoppers: list = [stop_worker_only.set]
+    if ephemeral:
+        from fileatlas.idle import IdleWatcher
+
+        def _idle() -> None:
+            _write_audit(ctx.obj, "serve.idle_exit", {"idle_minutes": settings.ephemeral_idle_minutes},
+                         "ok", None, time.perf_counter())
+            for stop in stoppers:
+                stop()
+
+        # 只開 api／mcp 時，掃描與 Plan 由另一個 worker 處理，這個行程只看呼叫
+        watcher = IdleWatcher(sf, settings.ephemeral_idle_minutes, _idle, watch_work="worker" in parts)
+        _write_audit(ctx.obj, "serve.ephemeral_start", {"only": sorted(parts)}, "ok", None, time.perf_counter())
+        log.info("臨時模式：%s 分鐘沒有 agent 呼叫且沒有待處理的掃描或 Plan 時結束；不跑 cron",
+                 f"{settings.ephemeral_idle_minutes:g}")
     try:
         if parts & {"api", "mcp"}:
             import uvicorn
 
             from fileatlas.web import build_web_app
 
-            app = build_web_app(build_service(settings, sf), rest="api" in parts, mcp="mcp" in parts)
-            uvicorn.run(app, host=host, port=port, **uvicorn_kwargs(settings.log))
+            svc = build_service(settings, sf)
+            if watcher is not None:
+                svc.on_activity = watcher.touch
+            app = build_web_app(svc, rest="api" in parts, mcp="mcp" in parts)
+            server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, **uvicorn_kwargs(settings.log)))
+            stoppers.append(lambda: setattr(server, "should_exit", True))
+            if watcher is not None:
+                watcher.start()
+            server.run()
         else:
             from prometheus_client import start_http_server
 
             start_http_server(metrics_port, addr=host, registry=REGISTRY)
             log.info("worker 執行中；metrics：http://%s:%s/metrics（Ctrl+C 結束）", host, metrics_port)
-            threading.Event().wait()
+            if watcher is not None:
+                watcher.start()
+            stop_worker_only.wait()
     except KeyboardInterrupt:
         pass
     finally:
+        if watcher is not None:
+            watcher.stop()
         if sched is not None:
             worker.stop(sched)
 

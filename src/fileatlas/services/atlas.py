@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from pydantic import ValidationError
-from sqlalchemy import BigInteger, Integer, and_, cast, desc, func, or_, select
+from sqlalchemy import BigInteger, Integer, and_, cast, desc, func, or_, select, true
 from sqlalchemy.orm import Session, sessionmaker
 
 from fileatlas.config import FullScanPolicy, WebConfig
@@ -74,6 +74,7 @@ class AtlasService:
         self._sf = sf
         self._masker = masker
         self.web = web or WebConfig()
+        self.on_activity: Callable[[], None] | None = None  # 臨時模式（D37）：每次通過驗證的 REST／MCP 呼叫
         self._tools: dict[str, Callable[..., dict]] = {
             "whoami": self._whoami,
             "list_targets": self._list_targets,
@@ -113,6 +114,8 @@ class AtlasService:
                         raise Forbidden("網頁介面是唯讀的，不能執行這個操作")
                 else:
                     ctx = authenticate(s, api_key, interface)
+                    if self.on_activity is not None:
+                        self.on_activity()
                 call = _Call(s, ctx)
                 try:
                     inspect.signature(fn).bind(call, **params)
@@ -184,6 +187,13 @@ class AtlasService:
         return effective_access(c.ctx, t)
 
     def _resolve(self, c: _Call, acc: TargetAccess, path: str | None = None, entry_id: int | None = None) -> Entry:
+        e = self._resolve_any(c, acc, path, entry_id)
+        if acc.scope is not None and not acc.scope.visible(e.rel_path):
+            # 白名單外的項目對這把 key 不存在（D39）：與真的不存在回同樣的錯誤
+            raise NotFound(f"找不到 entry {entry_id}" if entry_id is not None else f"找不到路徑：{path}")
+        return e
+
+    def _resolve_any(self, c: _Call, acc: TargetAccess, path: str | None, entry_id: int | None) -> Entry:
         if entry_id is not None:
             e = c.s.scalar(select(Entry).where(Entry.target_id == acc.target_id, Entry.id == entry_id))
             if e is None:
@@ -235,35 +245,59 @@ class AtlasService:
     def _name(self, acc: TargetAccess, e: Entry) -> str:
         return self._masker.name(acc.target_id, e.id, e.kind, e.ext) if acc.masked else e.name
 
-    def _view(self, acc: TargetAccess, e: Entry, path: str) -> dict:
+    def _totals(self, c: _Call, acc: TargetAccess, e: Entry) -> tuple[int, int, int]:
+        """資料夾的 (大小, 檔案數, 資料夾數)。白名單目錄的上層資料夾只計算底下白名單目錄的部分（D39）。"""
+        sc = acc.scope
+        if sc is None or not sc.is_ancestor(e.rel_path):
+            return e.subtree_size or 0, e.subtree_files or 0, e.subtree_dirs or 0
+        k = (lambda x: x) if sc.case_sensitive else str.lower
+        roots = [k(p) for p in sc.paths if e.rel_path == "" or k(p).startswith(k(e.rel_path) + "/")]
+        if not roots:
+            return 0, 0, 0
+        col = Entry.rel_path if sc.case_sensitive else func.lower(Entry.rel_path)
+        size, files, dirs, n = c.s.execute(
+            select(func.coalesce(_sum(Entry.subtree_size), 0), func.coalesce(_sum(Entry.subtree_files), 0),
+                   func.coalesce(_sum(Entry.subtree_dirs), 0), func.count())
+            .where(Entry.target_id == acc.target_id, Entry.kind == "dir", col.in_(roots))
+        ).one()
+        return int(size), int(files), int(dirs) + int(n)
+
+    def _view(self, c: _Call, acc: TargetAccess, e: Entry, path: str) -> dict:
         v = {
             "id": e.id,
             "name": self._name(acc, e),
             "path": path,
             "kind": e.kind,
-            "size": e.subtree_size if e.kind == "dir" else e.size,
+            "size": e.size,
             "modified": ns_to_iso(e.mtime_ns),
         }
         if e.kind == "file":
             v.update(ext=e.ext, mime=e.mime)
         else:
-            v.update(files=e.subtree_files, dirs=e.subtree_dirs)
+            v["size"], files, dirs = self._totals(c, acc, e)
+            v.update(files=files, dirs=dirs)
         return v
+
+    @staticmethod
+    def _scoped(acc: TargetAccess):  # noqa: ANN205
+        """白名單內（不含只供導覽的上層資料夾）的條件；沒有白名單時不限制。"""
+        return acc.scope.sql_contains(Entry.rel_path) if acc.scope is not None else true()
 
     def _views(self, c: _Call, acc: TargetAccess, entries: list[Entry]) -> list[dict]:
         paths = self._display_paths(c, acc, entries)
-        return [self._view(acc, e, paths[e.id]) for e in entries]
+        return [self._view(c, acc, e, paths[e.id]) for e in entries]
 
     @staticmethod
     def _access_info(acc: TargetAccess) -> dict:
-        return {"target": acc.name, "op_mode": acc.op_mode, "display": acc.display_mode}
+        return {"target": acc.name, "op_mode": acc.op_mode, "rename": acc.perms.rename, "remove": acc.perms.remove,
+                "display": acc.display_mode}
 
-    @staticmethod
-    def _under(acc: TargetAccess, base: Entry):  # noqa: ANN205
-        """base 底下（不含自己）的條件。"""
+    def _under(self, acc: TargetAccess, base: Entry):  # noqa: ANN202
+        """base 底下（不含自己）、且在白名單內的條件。"""
         if base.rel_path == "":
-            return and_(Entry.target_id == acc.target_id, Entry.rel_path != "")
-        return and_(Entry.target_id == acc.target_id, Entry.rel_path.startswith(base.rel_path + "/", autoescape=True))
+            return and_(Entry.target_id == acc.target_id, Entry.rel_path != "", self._scoped(acc))
+        return and_(Entry.target_id == acc.target_id, Entry.rel_path.startswith(base.rel_path + "/", autoescape=True),
+                    self._scoped(acc))
 
     # ---- tools --------------------------------------------------------
 
@@ -278,13 +312,16 @@ class AtlasService:
             acc = effective_access(c.ctx, t)
             root = c.s.scalar(select(Entry).where(Entry.target_id == t.id, Entry.rel_path == ""))
             last = c.s.scalar(select(ScanRun).where(ScanRun.target_id == t.id).order_by(ScanRun.id.desc()).limit(1))
+            size, files, dirs = self._totals(c, acc, root) if root else (0, 0, 0)
             item = {
                 "name": t.name,
                 "op_mode": acc.op_mode,
+                "rename": acc.perms.rename,
+                "remove": acc.perms.remove,
                 "display": acc.display_mode,
-                "files": root.subtree_files if root else 0,
-                "dirs": root.subtree_dirs if root else 0,
-                "size": root.subtree_size if root else 0,
+                "files": files,
+                "dirs": dirs,
+                "size": size,
                 "last_scan": {"status": last.status, "finished": dt_to_iso(last.finished_at)} if last else None,
             }
             if not acc.masked:
@@ -307,14 +344,17 @@ class AtlasService:
         def node(e: Entry, display_path: str, level: int) -> dict:
             nonlocal count
             count += 1
-            n = self._view(acc, e, display_path)
+            n = self._view(c, acc, e, display_path)
             if e.kind != "dir" or level >= depth:
                 return n
             kids = list(c.s.scalars(select(Entry).where(Entry.parent_id == e.id)))
+            if acc.scope is not None:
+                kids = [k for k in kids if acc.scope.visible(k.rel_path)]
             if dirs_only:
                 kids = [k for k in kids if k.kind == "dir"]
             # 資料夾在前，各自依大小遞減：對 agent 最有資訊量的先出現
-            kids.sort(key=lambda k: (k.kind != "dir", -((k.subtree_size if k.kind == "dir" else k.size) or 0)))
+            size = {k.id: (self._totals(c, acc, k)[0] if k.kind == "dir" else k.size or 0) for k in kids}
+            kids.sort(key=lambda k: (k.kind != "dir", -size[k.id]))
             shown, hidden = kids[:max_children], kids[max_children:]
             n["children"] = [
                 node(k, f"{display_path}/{self._name(acc, k)}" if display_path else self._name(acc, k), level + 1)
@@ -323,7 +363,7 @@ class AtlasService:
             if hidden:
                 n["more"] = {
                     "count": len(hidden),
-                    "size": sum((k.subtree_size if k.kind == "dir" else k.size) or 0 for k in hidden),
+                    "size": sum(size[k.id] for k in hidden),
                 }
             return n
 
@@ -354,7 +394,7 @@ class AtlasService:
         limit = clamp_limit(limit)
         base = self._resolve(c, acc, path) if path else None
 
-        conds = [Entry.target_id == acc.target_id, Entry.rel_path != ""]
+        conds = [Entry.target_id == acc.target_id, Entry.rel_path != "", self._scoped(acc)]
         if base is not None:
             conds.append(self._under(acc, base))
         if kind != "any":
@@ -415,7 +455,7 @@ class AtlasService:
         if path is None and id is None:
             raise BadRequest("需要 path 或 id")
         e = self._resolve(c, acc, path, id)
-        info = self._view(acc, e, self._display_paths(c, acc, [e])[e.id])
+        info = self._view(c, acc, e, self._display_paths(c, acc, [e])[e.id])
         info.update(
             created=ns_to_iso(e.birthtime_ns),
             is_sensitive=e.is_sensitive,
@@ -446,7 +486,7 @@ class AtlasService:
         limit = clamp_limit(limit, 20)
         offset = int(decode_cursor(cursor).get("offset", 0)) if cursor else 0
         conds = [Entry.target_id == acc.target_id, Entry.kind == "file", Entry.hash_xx.is_not(None),
-                 Entry.size >= max(min_size, 0)]
+                 Entry.size >= max(min_size, 0), self._scoped(acc)]
         if path:
             conds.append(self._under(acc, self._resolve(c, acc, path)))
         n = func.count().label("n")
@@ -490,6 +530,10 @@ class AtlasService:
                  EntryHistory.changed_at < until_dt]
         if change_types:
             conds.append(EntryHistory.change_type.in_(change_types))
+        if acc.scope is not None:  # 以變更後的位置判斷；刪除的項目看原本的位置
+            sc = acc.scope
+            conds.append(or_(and_(EntryHistory.new_rel_path.is_not(None), sc.sql_contains(EntryHistory.new_rel_path)),
+                             and_(EntryHistory.new_rel_path.is_(None), sc.sql_contains(EntryHistory.old_rel_path))))
         summary = dict(c.s.execute(
             select(EntryHistory.change_type, func.count()).where(*conds).group_by(EntryHistory.change_type)
         ).all())
@@ -501,7 +545,8 @@ class AtlasService:
         has_more = len(rows) > limit
         rows = rows[:limit]
 
-        live = {e.id: e for e in c.s.scalars(select(Entry).where(Entry.id.in_({h.entry_id for h in rows})))}
+        live = {e.id: e for e in c.s.scalars(select(Entry).where(Entry.id.in_({h.entry_id for h in rows})))
+                if acc.scope is None or acc.scope.visible(e.rel_path)}  # 之後被移出白名單的，只顯示自己的假名
         paths = self._display_paths(c, acc, list(live.values()))
         items = []
         for h in rows:
@@ -512,13 +557,17 @@ class AtlasService:
                 # 已刪除項目的舊路徑無法以假名表示，只回傳該項目自己的假名
                 item["path"] = paths[e.id] if e else self._masker.name(acc.target_id, h.entry_id, h.kind, "")
             else:
-                item.update(path=h.new_rel_path or h.old_rel_path, old_path=h.old_rel_path)
+                old = h.old_rel_path
+                if acc.scope is not None and old is not None and not acc.scope.contains(old):
+                    old = None  # 從白名單外移入：不透露原本的位置
+                item.update(path=h.new_rel_path or h.old_rel_path, old_path=old)
             if h.change_type == "moved":
                 item["method"] = h.move_method
                 if h.kind == "dir" and not include_children:
                     item["children_moved"] = c.s.scalar(select(func.count()).select_from(EntryHistory).where(
                         EntryHistory.run_id == h.run_id, EntryHistory.via_parent_move.is_(True),
                         EntryHistory.new_rel_path.startswith(h.new_rel_path + "/", autoescape=True),
+                        *([acc.scope.sql_contains(EntryHistory.new_rel_path)] if acc.scope is not None else []),
                     ))
             items.append(item)
         return {
@@ -548,7 +597,7 @@ class AtlasService:
         stale_top = list(c.s.scalars(select(Entry).where(stale).order_by(Entry.size.desc(), Entry.id).limit(top)))
         return {
             "access": self._access_info(acc),
-            "summary": self._view(acc, base, self._display_paths(c, acc, [base])[base.id]),
+            "summary": self._view(c, acc, base, self._display_paths(c, acc, [base])[base.id]),
             "by_type": by_type,
             "largest": self._views(c, acc, largest),
             "stale": {"older_than_days": stale_days, "files": stale_n, "size": stale_size,
@@ -566,15 +615,19 @@ class AtlasService:
             item = {
                 "id": r.id, "status": r.status, "trigger": r.trigger, "mode": r.mode,
                 "started": dt_to_iso(r.started_at), "finished": dt_to_iso(r.finished_at),
-                "scanned": r.scanned, "added": r.added, "modified": r.modified, "moved": r.moved,
-                "deleted": r.deleted, "pending_deletions": r.pending_deletions, "errors": r.errors,
             }
-            if not acc.masked:
+            if acc.scope is None:  # 數量是整個 target 的，有白名單時不提供（D39）
+                item.update(scanned=r.scanned, added=r.added, modified=r.modified, moved=r.moved, deleted=r.deleted,
+                            pending_deletions=r.pending_deletions, errors=r.errors)
+            if not acc.masked and acc.scope is None:
                 item["notes"] = r.notes  # 可能含路徑或系統錯誤訊息
             out_runs.append(item)
         latest_errors = []
         if recent:
-            errs = list(c.s.scalars(select(ScanError).where(ScanError.run_id == recent[0].id).limit(min(errors, 50))))
+            q = select(ScanError).where(ScanError.run_id == recent[0].id)
+            if acc.scope is not None:
+                q = q.where(acc.scope.sql_contains(ScanError.rel_path))
+            errs = list(c.s.scalars(q.limit(min(errors, 50))))
             if acc.masked:
                 live = {e.rel_path: e for e in c.s.scalars(select(Entry).where(
                     Entry.target_id == acc.target_id, Entry.rel_path.in_([x.rel_path for x in errs])))}

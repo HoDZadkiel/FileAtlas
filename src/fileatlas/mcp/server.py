@@ -68,7 +68,8 @@ def create_mcp(svc: AtlasService) -> FastMCP:
     @mcp.tool(annotations=read_only)
     async def list_targets() -> dict:
         """列出你可以查詢的資料夾（target），以及每個資料夾的檔案數、總大小、最近一次掃描狀態，
-        和你在該資料夾的權限（op_mode：observe / organize / full）與顯示模式（display：clear / masked）。
+        和你在該資料夾的權限（rename：可否 mkdir／move／rename；remove：none／safe／permanent；op_mode 是這兩項的
+        預設組合名稱 observe / organize / full，或 custom）與顯示模式（display：clear / masked）。
         任何查詢前請先呼叫這個 tool。"""
         return await run("list_targets")
 
@@ -198,10 +199,12 @@ def create_mcp(svc: AtlasService) -> FastMCP:
     ) -> dict:
         """提交檔案整理計畫。你不能直接改動檔案；所有變更都要以計畫提出，由使用者決定。
 
-        能提交哪些操作取決於 list_targets 中的 op_mode：
-        - observe：任何操作都可提出，但只是「建議」；使用者會匯出成腳本自行檢查與執行。
-        - organize：mkdir / move / rename。是否需要使用者核准依資料夾設定（預設需要）。
-        - full：再加上 remove。remove 一律需要使用者核准，且只會移到隔離區，不會真正刪除。
+        能提交哪些操作取決於 list_targets 中的 rename 與 remove：
+        - 兩者都沒有（op_mode observe）：任何操作都可提出，但只是「建議」；使用者會匯出成腳本自行檢查與執行。
+        - rename：mkdir / move / rename。是否需要使用者核准依資料夾設定（預設需要）。
+        - remove 為 safe：可以 remove。remove 一律需要使用者核准，且只會移到隔離區（.fileatlasdelete），可以還原。
+        - remove 為 permanent：remove 可以加 "permanent": true 真正刪除（無法復原、不能 undo）。使用者核准時
+          必須輸入確認字串；請只在使用者明確要求刪除時使用，其他情況用一般 remove。
 
         操作格式（路徑皆為相對於資料夾根目錄、執行前的路徑）：
         - {"op":"mkdir","dest_dir":"上層資料夾","name":"新資料夾名"}

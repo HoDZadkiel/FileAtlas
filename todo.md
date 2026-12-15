@@ -4,7 +4,7 @@
 > 格式：`## 分類`、`- [ ]` 未完成、`- [x]` 已完成；行尾 `（來源：…）` 標出處。完成的項目勾選後保留一個里程碑，之後再刪除。
 > 里程碑細節以 `docs/architecture.md` §8、§12 為準；工作紀錄見 `DEVLOG.md`。
 
-更新日期：2026-12-13
+更新日期：2026-12-15
 
 ## M9 收尾（目前分支 `claude/m9-vue-ui`）
 
@@ -35,7 +35,7 @@
 
 - [ ] 交接文件中的使用者分類與使用頻率是推測，待確認（來源：DEVLOG 2026-10-24）
 - [ ] 容量 treemap 屬新功能，決定列入哪個里程碑（來源：DEVLOG 2026-10-24）
-- [ ] M15 設計確認：里程碑順序（M12 前或 M14 後）、「改名」權限是否含 move／mkdir、本機設定 App 技術選型（來源：architecture.md §13.4）
+- [x] M15 設計確認：里程碑順序（M12 前或 M14 後）、「改名」權限是否含 move／mkdir、本機設定 App 技術選型（來源：architecture.md §13.4）→ 先 M15a 再 M15b；rename 含 move／mkdir；App 用 pywebview＋Vue（2026-12-15）
 
 ## 里程碑規劃
 
@@ -50,7 +50,9 @@
 - [x] M14：macOS 原生：launchd 常駐、TCC 權限指南、Apple Silicon onedir 打包（tar.gz）、CI 建置與 launchd 冒煙測試、Release 同時發行兩個平台（來源：architecture.md §8）
 - [ ] 使用者檢查 M14；M13 合併後把 `claude/m14-macos` 的 PR 目標改為 main 再合併（來源：DEVLOG 2026-12-14）
 - [ ] M14 實機驗收（需要 Mac）：`xattr` 放行後能執行、TCC 未授權時「文件」記成 permission 錯誤、授權後掃得到、iCloud 只在雲端的檔案不觸發下載（D7）、登出再登入後 LaunchAgent 自動啟動、升級後重新授權；M12 掛載指南 §7 的 macOS 部分（來源：docs/usage.md「macOS 版」）
-- [ ] M15a：權限細分、目錄白名單、`.fileatlasdelete`、永久移除（人工核准）、agent 紀錄補齊與 `audit list`、臨時模式（來源：architecture.md §13）
+- [x] M15a：權限細分、目錄白名單、`.fileatlasdelete`、永久移除（人工核准）、agent 紀錄補齊與 `audit list`、臨時模式（來源：architecture.md §13）
+- [ ] 使用者檢查 M15a；M14 合併後把 `claude/m15a-permissions`（疊在 `claude/m15-design` 上）的 PR 目標改為 main 再合併（來源：DEVLOG 2026-12-15）
+- [ ] M15a 手動驗收：以真實 agent（Claude Desktop／Code）用白名單 key 查詢、提出永久移除並在 CLI 核准、`serve --run-mode ephemeral` 閒置結束（來源：docs/usage.md）
 - [ ] M15b：本機設定 App（模式切換、key 權限、白名單勾選、紀錄檢視；依賴 M13／M14）（來源：architecture.md §13）
 - [ ] M6b：LLM 摘要與標籤（暫緩）（來源：architecture.md §8）
 - [ ] M6c：Embedding 語意搜尋（暫緩）（來源：architecture.md §8）

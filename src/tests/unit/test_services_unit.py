@@ -2,18 +2,22 @@ from types import SimpleNamespace
 
 import pytest
 
+from fileatlas.config import TargetConfig
+from fileatlas.perms import PRESETS, Perms
 from fileatlas.services.auth import AuthContext, effective_access
 from fileatlas.services.errors import BadRequest
 from fileatlas.services.masking import Masker, filter_features
 from fileatlas.services.shaping import decode_cursor, encode_cursor, estimate_tokens
 
 
-def ctx(op="full", display="clear"):
-    return AuthContext(1, "k", "test", None, op, display, False)
+def ctx(op="full", display="clear", perms=None):
+    return AuthContext(1, "k", "test", None, perms or PRESETS[op], display, False)
 
 
-def target(max_mode, min_display):
-    return SimpleNamespace(id=1, name="t", root_path="/r", max_mode=max_mode, min_display=min_display)
+def target(max_mode, min_display, **caps):
+    cfg = TargetConfig(name="t", root="/r", max_mode=max_mode, min_display=min_display, **caps)
+    return SimpleNamespace(id=1, name="t", root_path="/r", max_mode=max_mode, min_display=min_display,
+                           config=cfg.model_dump(mode="json"))
 
 
 @pytest.mark.parametrize(
@@ -28,6 +32,30 @@ def target(max_mode, min_display):
 def test_effective_access_takes_the_stricter_side(key_op, key_disp, t_max, t_min, expected):
     acc = effective_access(ctx(key_op, key_disp), target(t_max, t_min))
     assert (acc.op_mode, acc.display_mode) == expected
+
+
+def test_each_permission_is_capped_separately():
+    # key 只能移除、不能改名；target 允許改名但只到安全移除：兩邊都要有才算
+    acc = effective_access(ctx(perms=Perms(False, "permanent")),
+                           target("full", "clear", max_remove="permanent", allow_permanent_remove=True))
+    assert acc.perms == Perms(False, "permanent") and acc.op_mode == "custom"
+    acc = effective_access(ctx(perms=Perms(True, "permanent")), target("full", "clear", max_rename=False))
+    assert acc.perms == Perms(False, "safe")
+
+
+def test_permanent_cap_needs_an_explicit_opt_in():
+    with pytest.raises(ValueError, match="allow_permanent_remove"):
+        TargetConfig(name="t", root="/r", max_mode="full", max_remove="permanent")
+
+
+@pytest.mark.parametrize(("perms", "allowed"), [
+    (Perms(False, "none"), {"mkdir", "move", "rename", "remove"}),  # 只是建議，什麼都能提
+    (Perms(True, "none"), {"mkdir", "move", "rename"}),
+    (Perms(False, "safe"), {"remove"}),
+    (Perms(True, "safe"), {"mkdir", "move", "rename", "remove"}),
+])
+def test_which_ops_each_permission_set_allows(perms, allowed):
+    assert {op for op in ("mkdir", "move", "rename", "remove") if perms.allows(op)} == allowed
 
 
 def test_pseudonyms_are_stable_keep_extension_and_differ_across_targets():

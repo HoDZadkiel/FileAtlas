@@ -1,7 +1,7 @@
 """把 observe 模式的 Plan 匯出成使用者自行執行的腳本（PowerShell / POSIX sh）。
 
 腳本的每一步：先確認來源未變更（檔案比對大小與修改時間）、目的地不存在 → 執行 → 任何一步失敗就停止。
-不覆寫任何檔案；「移除」是搬進 <root>/.fileatlas-quarantine/<plan_id>/，不會真正刪除；
+不覆寫任何檔案；「移除」是搬進 <root>/<quarantine_dir>/<plan_id>/（預設 .fileatlasdelete），不會真正刪除；
 「取代」是先把目的地的舊檔搬進隔離區，再搬入新檔。
 所有路徑都以單引號字串輸出並跳脫；agent 提供的文字只會出現在註解中，且已移除換行。
 指定 root 時以它取代 target 根目錄（例如在容器內匯出、到主機上執行）；ps1 以 Windows 路徑、sh 以 POSIX 路徑組合。

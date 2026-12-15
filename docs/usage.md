@@ -66,6 +66,33 @@ uv run fileatlas mcp --transport http         # MCP over HTTP，預設 http://12
 
 開發中直接從原始碼跑，可改成 `"command": "uv"`、`"args": ["run", "--project", "<專案路徑>", "fileatlas", "mcp"]`，並在 env 加上 `UV_PROJECT_ENVIRONMENT`。
 
+stdio MCP 隨 agent 啟動與結束；agent 忘了關時，閒置 `ephemeral_idle_minutes`（預設 5）分鐘沒有呼叫就自行結束，agent 下次使用時會重新啟動它。
+
+**權限（D38）**：`--mode` 是預設組合，`--rename`／`--remove` 可分別覆寫。
+
+| 權限 | 允許的操作 |
+|------|-----------|
+| `--rename` | mkdir、move、rename |
+| `--remove safe` | remove 移入安全移除目錄（`.fileatlasdelete`，可還原） |
+| `--remove permanent` | 另外可提出永久移除（見[永久移除](#永久移除)） |
+
+`observe` = 全關（只能提建議，由你匯出腳本自行執行）、`organize` = `--rename`、`full` = `--rename --remove safe`。每項權限都不能超過 target 的上限（`max_mode`，或分別設定 `max_rename`、`max_remove`），以較嚴的一方為準。
+
+**目錄白名單（D39）**：`--scope` 限定 key 只能看到 target 內的某些目錄（含其底下全部）。白名單外的項目對這把 key 完全不存在：樹狀結構、搜尋、重複檔、變更歷史與統計都只算白名單內，查詢白名單外的 id 或路徑一律回 not_found；Plan 的來源或目的地在白名單外整份拒絕。
+
+```powershell
+uv run fileatlas apikey create --name sorter --targets projects --mode organize --scope "inbox,photos/2026"
+uv run fileatlas apikey edit sorter --remove safe              # 只改指定的項目，其他保留
+uv run fileatlas apikey edit sorter --scope "projects:inbox"   # 以新的白名單取代整份；--clear-scope 恢復整個 target
+```
+
+**agent 行為紀錄（D40）**：每次 REST／MCP 呼叫（包括驗證失敗，不記 key 明文）、CLI 的人工操作、Executor 的每一步都寫入 `audit_log`；Executor 的紀錄連到提出 Plan 的 key。masked key 提出的 Plan，紀錄中不含真實路徑。紀錄保留 `audit_days` 天（預設 365，0 = 永久），由 worker 每天清除。
+
+```powershell
+uv run fileatlas audit list --key sorter --since 2026-12-01            # 新的在前；--params 一併顯示參數
+uv run fileatlas audit list --interface executor --status error        # Executor 失敗的步驟
+```
+
 MCP tools：`list_targets`、`get_tree`、`search_files`、`get_file_info`、`find_duplicates`、`get_changes`、`get_stats`、`get_scan_status`、`trigger_scan`、`propose_plan`、`get_plan`、`list_plans`。所有呼叫都會寫入 `audit_log`。
 
 ## 標籤與全文搜尋
@@ -90,9 +117,27 @@ uv run fileatlas oplog [--target t] [--plan id]    # 依時間列出 Executor �
 
 安全機制：Executor 動檔案前會重算 hash，與提出 Plan 時不同就不執行；目的地已有檔案時預設不覆寫，只有操作帶 `replace` 且舊檔符合 target 的 `replaceable` 規則（或內容相同且 `replace_identical: true`）才會取代，舊檔一樣先移入隔離區、可 undo；每份 Plan 的移除量有上限（`max_remove_per_plan`）；核准、還原、purge 等人工操作都寫入 `audit_log`。
 
+### 永久移除
+
+預設關閉。agent 的 remove 帶 `permanent: true` 時會真正刪除、**無法復原也不能 undo**。三個條件都成立才可提出與執行：
+
+1. key 的權限是 `--remove permanent`；
+2. target 設定 `max_remove: permanent` 與 `allow_permanent_remove: true`；
+3. 每份含永久移除的 Plan 都由你在 CLI 核准：`plan approve` 會列出要刪除的檔案並要求輸入 `DELETE <檔案數>`。即使加 `--yes` 或開了 `auto_approve_organize` 也一樣。
+
+```yaml
+targets:
+  - name: projects
+    max_mode: full
+    max_remove: permanent
+    allow_permanent_remove: true
+```
+
+Executor 刪除前會逐一比對 hash，所以還沒有 hash 的檔案（尚未擷取或擷取失敗）不能永久移除，請等擷取完成或改用一般 remove；刪除資料夾時，底下每個檔案都必須在索引中且內容沒變。提出 Plan 後才出現的檔案、連結或敏感檔都會讓那一步停止，不會刪除。核准後若把 target 的永久移除關掉，Plan 不會執行。執行中斷時，已移入 `.fileatlasdelete` 但還沒刪除的項目會留在那裡，`plan recover` 會說明，確認後用 `quarantine purge` 刪除。`observe` 模式匯出的腳本只做安全移除。
+
 ## 隔離區
 
-`remove` 只會搬進 `<root>/<quarantine_dir>/<plan_id>/`（`quarantine_dir` 預設 `.fileatlas-quarantine`，必須在同一個共享內），到期也不會自動刪除。隔離區對其他能存取共享的人是看得到的，見 [nas-mount.md](nas-mount.md#隔離區看得到嗎)：
+一般的 `remove` 只會搬進 `<root>/<quarantine_dir>/<plan_id>/<原相對路徑>`（`quarantine_dir` 預設 `.fileatlasdelete`，必須在同一個共享內），到期也不會自動刪除。升級前移入舊目錄 `.fileatlas-quarantine` 的項目留在原處，照樣可以還原與 purge；兩個目錄都不會被掃描。隔離區對其他能存取共享的人是看得到的，見 [nas-mount.md](nas-mount.md#隔離區看得到嗎)：
 
 ```powershell
 uv run fileatlas quarantine list
@@ -107,7 +152,10 @@ uv run fileatlas serve                            # worker + REST + MCP，同一
                                                   #   REST: /   唯讀網頁: /ui   MCP: /mcp   健康檢查: /healthz   Prometheus: /metrics
 uv run fileatlas serve --only worker              # 拆分部署：只跑排程 / 掃描 / Executor（metrics 在 :9108）
 uv run fileatlas serve --only api,mcp             # 拆分部署：只跑 HTTP（可多個）
+uv run fileatlas serve --run-mode ephemeral       # 臨時模式：閒置後自行結束
 ```
+
+**常駐／臨時模式（D37）**：預設常駐（`run_mode: resident`）。臨時模式（`--run-mode ephemeral` 或設定 `run_mode: ephemeral`）在 `ephemeral_idle_minutes`（預設 5）分鐘內沒有通過驗證的 REST／MCP 呼叫時自行結束；有排隊中或執行中的掃描、已核准或執行中的 Plan 時不結束，處理完才重新計時。臨時模式不跑 `cron` 排程，只處理 agent 觸發的掃描與已核准的 Plan。啟動與閒置結束都寫入 `audit_log`。
 
 日誌寫到 stderr，預設是純文字；要交給 Loki、ELK 等收集時，在 YAML 設定 `log.format: json`（或環境變數 `FILEATLAS_LOG__FORMAT=json`），每行一筆 JSON，含 `ts`、`level`、`logger`、`msg`，以及 `target`、`run_id`、HTTP 的 `method`／`path`／`status` 等欄位。
 

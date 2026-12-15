@@ -122,7 +122,7 @@ def test_mismatched_exec_root_fails_before_touching_anything(ws, tmp_path):
     assert ex.execute(pid) == "failed"
     status, notes = plan_status(atlas, pid)
     assert "exec_root" in notes
-    assert (root / "inbox" / "a.txt").exists() and not (other / ".fileatlas-quarantine").exists()
+    assert (root / "inbox" / "a.txt").exists() and not (other / ".fileatlasdelete").exists()
 
 
 def test_undo_and_quarantine_refuse_a_mismatched_exec_root_without_changing_state(ws, tmp_path):
