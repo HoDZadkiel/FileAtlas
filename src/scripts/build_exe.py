@@ -1,12 +1,14 @@
-"""建置免安裝版（M13，D36）：PyInstaller onedir → 加上攜帶模式標記與設定範例 → 打包成 zip。
+"""建置免安裝版（M13／M14，D36）：PyInstaller onedir → 加上攜帶模式標記與設定範例 → 打包。
 
 需要 build 依賴群組：
     uv sync --no-dev --group build --extra pg
     uv run python src/scripts/build_exe.py --out <輸出資料夾>
 
 產出：
-    <out>/fileatlas/                       解壓後的樣子（fileatlas.exe、fileatlasw.exe、_internal/、portable、範例設定）
-    <out>/fileatlas-<版本>-<平台>.zip
+    <out>/fileatlas/                       解壓後的樣子（執行檔、_internal/、portable、範例設定；
+                                           Windows 另有無視窗版 fileatlasw.exe）
+    <out>/fileatlas-<版本>-<平台>.zip      Windows
+    <out>/fileatlas-<版本>-<平台>.tar.gz   macOS（保留執行權限與符號連結，zip 會弄丟）
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import tarfile
 import zipfile
 from pathlib import Path
 
@@ -49,12 +52,19 @@ def build(out: Path) -> Path:
     (app / PORTABLE_MARKER).write_text("這個檔案讓 FileAtlas 以攜帶模式執行：設定與資料都放在這個資料夾。\n",
                                        encoding="utf-8")
     shutil.copy2(ROOT / "config" / "fileatlas.example.yaml", app / "fileatlas.example.yaml")
-    zpath = out / f"fileatlas-{version()}-{platform_tag()}.zip"
-    zpath.unlink(missing_ok=True)
-    with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        for f in sorted(app.rglob("*")):
-            z.write(f, f.relative_to(out).as_posix())
-    return zpath
+    stem = out / f"fileatlas-{version()}-{platform_tag()}"
+    if sys.platform == "win32":
+        path = stem.with_name(stem.name + ".zip")
+        path.unlink(missing_ok=True)
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+            for f in sorted(app.rglob("*")):
+                z.write(f, f.relative_to(out).as_posix())
+    else:
+        path = stem.with_name(stem.name + ".tar.gz")
+        path.unlink(missing_ok=True)
+        with tarfile.open(path, "w:gz", compresslevel=9) as t:
+            t.add(app, arcname=app.name)  # 符號連結照原樣存成連結
+    return path
 
 
 def main() -> None:

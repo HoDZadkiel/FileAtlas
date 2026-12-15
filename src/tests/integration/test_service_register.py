@@ -1,6 +1,6 @@
-"""背景常駐真的註冊到作業系統（Windows 工作排程器、Linux systemd --user）。
+"""背景常駐真的註冊到作業系統（Windows 工作排程器、macOS launchd、Linux systemd --user）。
 
-會改動執行者的排程工作／使用者服務，所以只在設定 FILEATLAS_TEST_SERVICE=1 時執行（CI 的 exe 與 systemd job）。
+會改動執行者的排程工作／使用者服務，所以只在設定 FILEATLAS_TEST_SERVICE=1 時執行（CI 的 exe、macos-exe 與 systemd job）。
 使用與正式名稱不同的工作名稱，不會動到使用者已安裝的 FileAtlas。
 """
 
@@ -46,3 +46,20 @@ def test_systemd_user_service_runs_and_is_removed(monkeypatch):
     finally:
         service.systemd_uninstall()
     assert service.systemd_state() is None
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="launchd")
+def test_launch_agent_runs_and_is_removed(tmp_path, monkeypatch):
+    monkeypatch.setattr(service, "AGENT_LABEL", "com.github.hodzadkiel.fileatlas-test")
+    monkeypatch.setattr(service, "data_dir", lambda: tmp_path)
+    try:
+        path = service.launchd_install(service.Command("/bin/sleep", ("300",)), start=True)
+        assert path.is_file()
+        for _ in range(20):
+            if service.launchd_state() == "running":
+                break
+            time.sleep(0.5)
+        assert service.launchd_state() == "running"
+    finally:
+        service.launchd_uninstall()
+    assert service.launchd_state() is None

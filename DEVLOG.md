@@ -594,3 +594,23 @@
 
 ### 問題與解法（Problems & Solutions）
 - `test_masked_dom_has_no_real_names` 在 CI 第二次偶發失敗：skeleton 消失後結果列還沒渲染 → 改用 `wait_for_function` 等假名出現（逾時 10 秒）
+
+## 2026-12-14
+
+### 修改內容（Changes）— M14 macOS 原生（分支 `claude/m14-macos`，疊在 M13 上）
+- 使用者決定：疊在 M13 分支；onedir＋tar.gz（不做 `.app`）；只做 Apple Silicon；使用者沒有 Mac，實機驗證留待之後
+- `src/fileatlas/platform/service.py`：launchd LaunchAgent（`com.github.hodzadkiel.fileatlas`；`RunAtLoad`、`KeepAlive.SuccessfulExit=false`、`ThrottleInterval=10`、輸出寫 `data/logs/fileatlas.log`）；`launchctl bootstrap／bootout／print gui/<uid>`；已載入時先 bootout 再載入
+- `src/fileatlas/cli.py`：`service` 支援 macOS；提示 launchd 不讀 shell 設定檔，機密用 `launchctl setenv`；其他平台訊息不再提 M14
+- 測試：`test_service_install.py` 加 launchd（FakeLaunchctl）與 macOS CLI 測試；`test_service_register.py` 加真實 LaunchAgent 註冊
+- `deploy/pyinstaller/fileatlas.spec`：`fileatlasw` 只在 Windows 建置；`build_exe.py`：macOS 產 tar.gz（保留執行權限與符號連結）；`smoke_exe.py`：macOS `--service` 真的由 launchd 啟動 serve，檢查 `/healthz` 與日誌
+- CI：`macos-exe` job（解開 tar.gz 後冒煙測試、LaunchAgent 註冊測試、上傳 artifact）；`release.yml` 改為 Windows／macOS matrix 建置後在一個 job 建立草稿 Release
+- 文件：`docs/usage.md`「macOS 版」（`xattr -dr com.apple.quarantine`、TCC 授權對象、升級後重新授權、iCloud）；README、`architecture.md` §12.6／`.html`、todo 同步
+
+### 問題與解法（Problems & Solutions）
+- 在 Windows 上把 `sys.platform` 換成 darwin 時 platformdirs 會 NotImplementedError → CLI 測試另外替換 `service.data_dir`
+- 不確定 GitHub macOS runner 有沒有 `gui/<uid>` domain → CI 實測可以 bootstrap，LaunchAgent 狀態為 running
+- 驗證：本機 432 passed；CI run 49133704549 13 個 job 全過；macOS artifact 44 MB
+
+### 待辦事項（TODO）
+- 使用者檢查 M14；M13 合併後把 M14 的 PR 目標改為 main
+- M14 實機驗收（需要 Mac）：Gatekeeper 放行、TCC、iCloud `SF_DATALESS`（D7）、登入後自動啟動

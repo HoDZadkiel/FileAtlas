@@ -2,7 +2,7 @@
 
 - Windows：工作排程器，觸發條件為目前使用者登入；以目前使用者身分、一般權限執行，不需要系統管理員。
 - Linux：systemd 使用者服務（`systemctl --user`）。
-- macOS（launchd）留到 M14。
+- macOS：launchd LaunchAgent（`~/Library/LaunchAgents`，登入時由 launchd 載入）。
 
 這裡只產生設定內容與要執行的指令；實際執行由 `run` 參數注入，測試可以換成假的。
 """
@@ -21,6 +21,7 @@ from fileatlas.config import data_dir
 
 TASK_NAME = "FileAtlas"
 UNIT_NAME = "fileatlas.service"
+AGENT_LABEL = "com.github.hodzadkiel.fileatlas"
 LOG_NAME = "fileatlas.log"
 LOG_MAX_BYTES = 10 * 1024 * 1024
 
@@ -196,6 +197,80 @@ def systemd_state(run: Runner = _run) -> str | None:
     if not systemd_unit_path().exists():
         return None
     return (run(["systemctl", "--user", "is-active", UNIT_NAME]).stdout or "").strip() or "unknown"
+
+
+# ---- macOS：launchd LaunchAgent ------------------------------------------------
+
+
+def launchd_plist(cmd: Command, log: Path) -> bytes:
+    """登入時啟動（RunAtLoad）；非正常結束時重啟，間隔至少 10 秒。launchd 的行程沒有主控台，
+    輸出直接寫到日誌檔。"""
+    import plistlib
+
+    return plistlib.dumps({
+        "Label": AGENT_LABEL,
+        "ProgramArguments": cmd.argv(),
+        "WorkingDirectory": str(Path(cmd.program).parent),
+        "RunAtLoad": True,
+        "KeepAlive": {"SuccessfulExit": False},
+        "ThrottleInterval": 10,
+        "ProcessType": "Background",
+        "StandardOutPath": str(log),
+        "StandardErrorPath": str(log),
+    })
+
+
+def launchd_plist_path() -> Path:
+    return Path.home() / "Library" / "LaunchAgents" / f"{AGENT_LABEL}.plist"
+
+
+def _gui_domain() -> str:
+    return f"gui/{os.getuid()}"
+
+
+def _launchd_loaded(run: Runner) -> bool:
+    return run(["launchctl", "print", f"{_gui_domain()}/{AGENT_LABEL}"]).returncode == 0
+
+
+def launchd_install(cmd: Command, start: bool, run: Runner = _run) -> Path:
+    """寫入 plist；start 時立即載入（RunAtLoad 會順便啟動），否則等下次登入才由 launchd 載入。
+    已經載入時先卸載，新設定才會生效。"""
+    path = launchd_plist_path()
+    log = log_path()
+    log.parent.mkdir(parents=True, exist_ok=True)  # launchd 不會建立日誌的上層資料夾
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if _launchd_loaded(run):
+        _check(run(["launchctl", "bootout", f"{_gui_domain()}/{AGENT_LABEL}"]), "卸載舊的 LaunchAgent")
+    path.write_bytes(launchd_plist(cmd, log))
+    if start:
+        _check(run(["launchctl", "bootstrap", _gui_domain(), str(path)]), "載入 LaunchAgent")
+    return path
+
+
+def launchd_uninstall(run: Runner = _run) -> bool:
+    path = launchd_plist_path()
+    loaded = _launchd_loaded(run)
+    if not path.exists() and not loaded:
+        return False
+    if loaded:
+        _check(run(["launchctl", "bootout", f"{_gui_domain()}/{AGENT_LABEL}"]), "卸載 LaunchAgent")
+    path.unlink(missing_ok=True)
+    return True
+
+
+def launchd_state(run: Runner = _run) -> str | None:
+    """running／waiting 等（`launchctl print` 的 state）；有 plist 但還沒載入時為 not loaded；
+    沒有安裝時回傳 None。"""
+    if not launchd_plist_path().exists():
+        return None
+    res = run(["launchctl", "print", f"{_gui_domain()}/{AGENT_LABEL}"])
+    if res.returncode != 0:
+        return "not loaded"
+    for line in (res.stdout or "").splitlines():
+        key, _, value = line.strip().partition(" = ")
+        if key == "state":
+            return value.strip()
+    return "unknown"
 
 
 # ---- 無主控台時的輸出 ------------------------------------------------------------
