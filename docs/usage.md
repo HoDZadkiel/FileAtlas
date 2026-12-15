@@ -10,6 +10,7 @@ README 只放最短路徑；本檔收錄完整的指令與設定說明。設計�
 - [變更計畫（Plan）](#變更計畫plan)
 - [隔離區](#隔離區)
 - [常駐服務](#常駐服務)
+- [Windows 免安裝版](#windows-免安裝版)
 - [唯讀網頁](#唯讀網頁)
 - [部署 profile 與讀寫分離](#部署-profile-與讀寫分離)
 - [Docker](#docker)
@@ -110,6 +111,70 @@ uv run fileatlas serve --only api,mcp             # 拆分部署：只跑 HTTP�
 日誌寫到 stderr，預設是純文字；要交給 Loki、ELK 等收集時，在 YAML 設定 `log.format: json`（或環境變數 `FILEATLAS_LOG__FORMAT=json`），每行一筆 JSON，含 `ts`、`level`、`logger`、`msg`，以及 `target`、`run_id`、HTTP 的 `method`／`path`／`status` 等欄位。
 
 worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選用）排程全量掃描（重讀所有檔案內容，抓出 mtime 沒變的內容變更；手動執行用 `fileatlas scan <target> --full`），並處理 `trigger_scan` 排入的掃描與已核准的 Plan。agent 可用 `trigger_scan(full=true)` 請求全量，但只是排程：worker 依各 target 的 `full_policy`（`min_interval_hours`、`window`）決定立即執行、延後到允許時段，或改做增量。同一個資料庫只能有一個 worker：第二個 worker 啟動時會被拒絕（以資料庫中的租約判斷；前一個 worker 異常結束時，約 2 分鐘後才能接手）。
+
+**登入時自動啟動（`fileatlas service`）**：以目前使用者身分執行，不需要系統管理員。
+
+```powershell
+fileatlas service install            # 建立並立即啟動；--port 改埠、--no-start 只建立不啟動；重複執行會覆蓋
+fileatlas service status             # 狀態；沒有安裝時結束代碼為 3
+fileatlas service uninstall          # 停止並移除
+```
+
+- Windows：建立工作排程器的工作「FileAtlas」，登入時啟動、不限執行時間、改用電池也不停止、失敗時每分鐘重試（最多 3 次）。執行的是無視窗版（免安裝版的 `fileatlasw.exe`，或 `pythonw.exe -m fileatlas`），所以不會跳出主控台視窗；日誌寫到資料目錄的 `logs/fileatlas.log`（超過 10 MB 時舊的改名為 `.log.1`）。
+- Linux：建立 systemd 使用者服務 `~/.config/systemd/user/fileatlas.service`（`Restart=on-failure`）；日誌用 `journalctl --user -u fileatlas.service`。要在登出後繼續執行，請執行一次 `loginctl enable-linger`。
+- macOS（launchd）預計在 M14 提供。
+- 設定檔以絕對路徑寫進排程（`--config` 或 `FILEATLAS_CONFIG` 指定的，否則為預設位置），改了設定檔位置要重新 install。機密（例如 `FILEATLAS_DATABASE_URL`）要設成**使用者層級**的環境變數，常駐的行程才讀得到。
+
+## Windows 免安裝版
+
+從 GitHub Releases 下載 `fileatlas-<版本>-windows-x64.zip`（私人 repo，需要有權限的帳號），解壓到任何資料夾，例如 `C:\Apps\fileatlas`。資料夾內容：
+
+| 檔案 | 用途 |
+|------|------|
+| `fileatlas.exe` | 主控台版：所有 CLI 指令，以及給 Claude Desktop 的 `mcp` |
+| `fileatlasw.exe` | 無視窗版：只給 `service install` 建立的排程使用 |
+| `portable` | 有這個檔案就是攜帶模式：設定檔為同資料夾的 `fileatlas.yaml`，DB、`mask_secret`、日誌放在 `data\`（D34）。刪掉它則改用使用者設定與資料目錄 |
+| `fileatlas.example.yaml` | 設定範例 |
+| `_internal\` | 程式庫，不要更動 |
+
+**解除封鎖**：執行檔沒有程式碼簽章，Windows 會標記為「從網際網路下載」。在 PowerShell 執行一次：
+
+```powershell
+Get-ChildItem C:\Apps\fileatlas -Recurse | Unblock-File
+```
+
+或在第一次執行時的 SmartScreen 畫面選「其他資訊 → 仍要執行」。公司電腦若有應用程式控制原則（AppLocker、WDAC）擋下，需要由管理者放行。
+
+**第一次設定**：
+
+```powershell
+cd C:\Apps\fileatlas
+copy fileatlas.example.yaml fileatlas.yaml     # 編輯 targets
+.\fileatlas.exe db migrate
+.\fileatlas.exe scan <target>
+.\fileatlas.exe apikey create --name claude-desktop --targets <target> --display masked
+.\fileatlas.exe service install               # 登入時自動啟動 serve：http://127.0.0.1:8765
+```
+
+**Claude Desktop（MCP，stdio）**：
+
+```json
+{
+  "mcpServers": {
+    "fileatlas": {
+      "command": "C:\\Apps\\fileatlas\\fileatlas.exe",
+      "args": ["mcp"],
+      "env": { "FILEATLAS_API_KEY": "fa_..." }
+    }
+  }
+}
+```
+
+攜帶模式下不需要 `FILEATLAS_CONFIG`：設定檔就在 exe 旁邊。
+
+**升級**：先 `.\fileatlas.exe service uninstall`（或結束常駐行程），用新版覆蓋 `fileatlas.exe`、`fileatlasw.exe` 與 `_internal\`（`fileatlas.yaml` 與 `data\` 保留），執行 `.\fileatlas.exe db migrate`，再 `service install`。
+
+**限制**：以 entry point 安裝的第三方 extractor plugin 在免安裝版中不會載入（只有內建 extractor）。
 
 ## 唯讀網頁
 

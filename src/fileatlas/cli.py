@@ -1,4 +1,4 @@
-"""fileatlas 指令列：db、targets、scan、runs、history、apikey、user（網頁帳號）、api（REST）、mcp。"""
+"""fileatlas 指令列：db、targets、scan、runs、history、apikey、user（網頁帳號）、api（REST）、mcp、service（背景常駐）。"""
 
 from __future__ import annotations
 
@@ -58,6 +58,8 @@ app.add_typer(history_app, name="history")
 app.add_typer(apikey_app, name="apikey")
 user_app = typer.Typer(no_args_is_help=True, help="唯讀網頁介面的帳號（只在本機 CLI 管理）")
 app.add_typer(user_app, name="user")
+service_app = typer.Typer(no_args_is_help=True, help="背景常駐：登入時自動啟動 serve（Windows 工作排程器、Linux systemd --user）")
+app.add_typer(service_app, name="service")
 
 
 @dataclass
@@ -921,3 +923,96 @@ def runs_reject(ctx: typer.Context, run_id: int) -> None:
             typer.echo(str(exc), err=True)
             raise typer.Exit(1) from exc
     typer.echo("已丟棄刪除候選")
+
+
+# ---- 背景常駐（D36）-------------------------------------------------------------
+
+
+def _service_platform() -> str:
+    if sys.platform == "win32":
+        return "windows"
+    if sys.platform.startswith("linux"):
+        return "linux"
+    typer.echo("這個平台還不支援 service（macOS 的 launchd 預計在 M14 提供）", err=True)
+    raise typer.Exit(1)
+
+
+def _join_argv(argv: list[str]) -> str:
+    import shlex
+    import subprocess
+
+    return subprocess.list2cmdline(argv) if sys.platform == "win32" else shlex.join(argv)
+
+
+def _config_path(state: _State) -> Path:
+    import os
+
+    from fileatlas.config import default_config_path
+
+    return Path(state.config or os.environ.get("FILEATLAS_CONFIG") or default_config_path()).resolve()
+
+
+@service_app.command("install")
+def service_install(
+    ctx: typer.Context,
+    port: Annotated[int, typer.Option(help="serve 使用的埠")] = 8765,
+    start: Annotated[bool, typer.Option("--start/--no-start", help="安裝後立即啟動")] = True,
+) -> None:
+    """登入時自動啟動 `fileatlas serve`（以目前使用者身分，不需要系統管理員）。重複執行會以新設定覆蓋。"""
+    import tempfile
+
+    from fileatlas.platform import service
+
+    plat = _service_platform()
+    config = _config_path(ctx.obj)
+    if not config.is_file():
+        typer.echo(f"找不到設定檔：{config}（請先建立，或以 --config 指定）", err=True)
+        raise typer.Exit(1)
+    cmd = service.serve_command(config, ["--port", str(port)])
+    try:
+        if plat == "windows":
+            with tempfile.TemporaryDirectory() as tmp:
+                service.windows_install(cmd, Path(tmp), start)
+            typer.echo(f"已建立排程工作「{service.TASK_NAME}」：登入時啟動")
+            typer.echo(f"日誌：{service.log_path()}")
+        else:
+            path = service.systemd_install(cmd, start)
+            typer.echo(f"已建立 systemd 使用者服務：{path}")
+            typer.echo("登出後仍要執行，請執行一次：loginctl enable-linger")
+    except service.ServiceError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(f"指令：{_join_argv(cmd.argv())}")
+    typer.echo("提醒：機密（如 FILEATLAS_DB__PASSWORD）要設成使用者層級的環境變數，常駐的行程才讀得到")
+
+
+@service_app.command("uninstall")
+def service_uninstall() -> None:
+    """停止並移除背景常駐。"""
+    from fileatlas.platform import service
+
+    plat = _service_platform()
+    try:
+        removed = service.windows_uninstall() if plat == "windows" else service.systemd_uninstall()
+    except service.ServiceError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    typer.echo("已移除背景常駐" if removed else "沒有安裝背景常駐")
+
+
+@service_app.command("status")
+def service_status() -> None:
+    """顯示背景常駐是否安裝、目前狀態。沒有安裝時結束代碼為 3。"""
+    from fileatlas.platform import service
+
+    plat = _service_platform()
+    state = service.windows_state() if plat == "windows" else service.systemd_state()
+    if state is None:
+        typer.echo("沒有安裝背景常駐")
+        raise typer.Exit(3)
+    if plat == "windows":
+        typer.echo(f"排程工作「{service.TASK_NAME}」：{state}")
+        typer.echo(f"日誌：{service.log_path()}")
+    else:
+        typer.echo(f"systemd 使用者服務 {service.UNIT_NAME}：{state}")
+        typer.echo(f"日誌：journalctl --user -u {service.UNIT_NAME}")

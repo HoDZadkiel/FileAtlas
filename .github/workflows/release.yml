@@ -1,0 +1,38 @@
+# 推送 v* tag（例如 v0.2.0）時：建置 Windows 免安裝版、冒煙測試，通過後把 zip 放進一個「草稿」Release。
+# 草稿只有 repo 的協作者看得到；由使用者在 GitHub 上確認內容後再按 Publish（M13，D36）。
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Windows 免安裝版 → 草稿 Release
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: tag 與套件版本一致
+        shell: bash
+        run: |
+          v=$(uv run --no-project python -c "import re,pathlib;print(re.search(r'__version__ = \"(.+?)\"', pathlib.Path('src/fileatlas/__init__.py').read_text()).group(1))")
+          test "v$v" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME 與 __version__ $v 不一致" >&2; exit 1; }
+      - name: Install
+        run: uv sync --locked --no-dev --group build --extra pg
+      - name: Build
+        run: uv run python src/scripts/build_exe.py --out dist
+      - name: Smoke test
+        run: uv run python src/scripts/smoke_exe.py dist/fileatlas
+      - name: 建立草稿 Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*.zip --draft --verify-tag --title "FileAtlas $GITHUB_REF_NAME" --generate-notes

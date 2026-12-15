@@ -1,0 +1,223 @@
+"""背景常駐（D36）：產生的排程工作／systemd 設定與呼叫順序。真正註冊到作業系統的測試在
+src/tests/integration/test_service_register.py（marker service，只在 CI 執行）。"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from fileatlas.cli import app
+from fileatlas.platform import service
+
+NS = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
+
+
+class FakeRun:
+    """記下呼叫的指令；依指令開頭決定回傳。"""
+
+    def __init__(self, fail: str | None = None, stdout: dict[str, str] | None = None) -> None:
+        self.calls: list[list[str]] = []
+        self.fail, self.stdout = fail, stdout or {}
+
+    def __call__(self, cmd):  # noqa: ANN001, ANN204
+        cmd = list(cmd)
+        self.calls.append(cmd)
+        key = " ".join(cmd[:2])
+        code = 1 if self.fail and key.startswith(self.fail) else 0
+        return subprocess.CompletedProcess(cmd, code, self.stdout.get(cmd[0], ""), "拒絕存取" if code else "")
+
+
+def _cmd(program: str = r"C:\Apps\File Atlas\fileatlasw.exe") -> service.Command:
+    return service.Command(program, ("--config", r"C:\Apps\File Atlas\fileatlas.yaml", "serve", "--port", "8765"))
+
+
+# ---- 要執行什麼 -----------------------------------------------------------------
+
+
+def test_packaged_windows_build_runs_the_windowless_exe(tmp_path, monkeypatch):
+    # 主控台版 fileatlas.exe 會在登入時跳出黑色視窗，關掉就停止服務；排程要用同資料夾的 fileatlasw.exe
+    (tmp_path / "fileatlas.exe").touch()
+    (tmp_path / "fileatlasw.exe").touch()
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "fileatlas.exe"))
+    monkeypatch.setattr(sys, "platform", "win32")
+    cmd = service.serve_command(tmp_path / "fileatlas.yaml", ["--port", "9000"])
+    assert cmd.program == str(tmp_path / "fileatlasw.exe")
+    assert cmd.args == ("--config", str(tmp_path / "fileatlas.yaml"), "serve", "--port", "9000")
+
+
+def test_installed_package_runs_through_pythonw_on_windows(tmp_path, monkeypatch):
+    (tmp_path / "python.exe").touch()
+    (tmp_path / "pythonw.exe").touch()
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "python.exe"))
+    monkeypatch.setattr(sys, "platform", "win32")
+    cmd = service.serve_command(tmp_path / "c.yaml")
+    assert cmd.program == str(tmp_path / "pythonw.exe")
+    assert cmd.args[:2] == ("-m", "fileatlas")
+
+
+def test_linux_uses_the_current_interpreter(tmp_path, monkeypatch):
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    monkeypatch.setattr(sys, "executable", "/home/u/.venv/bin/python")
+    monkeypatch.setattr(sys, "platform", "linux")
+    cmd = service.serve_command(tmp_path / "c.yaml")
+    assert Path(cmd.program) == Path("/home/u/.venv/bin/python")  # 在 Windows 上跑這個測試時分隔符號會不同
+    assert cmd.args[:2] == ("-m", "fileatlas")
+
+
+# ---- Windows 工作排程器 -----------------------------------------------------------
+
+
+def test_task_starts_at_logon_of_this_user_without_admin_and_never_times_out():
+    root = ET.fromstring(service.windows_task_xml(_cmd(), r"PC\alice").replace('encoding="UTF-16"', ""))
+    assert root.find("t:Triggers/t:LogonTrigger/t:UserId", NS).text == r"PC\alice"
+    assert root.find("t:Principals/t:Principal/t:RunLevel", NS).text == "LeastPrivilege"
+    assert root.find("t:Principals/t:Principal/t:LogonType", NS).text == "InteractiveToken"
+    # 預設 72 小時後強制結束、改用電池時停止：常駐服務都不能有
+    assert root.find("t:Settings/t:ExecutionTimeLimit", NS).text == "PT0S"
+    assert root.find("t:Settings/t:StopIfGoingOnBatteries", NS).text == "false"
+
+
+def test_task_quotes_paths_with_spaces_and_escapes_xml():
+    cmd = service.Command(r"C:\A & B\fileatlasw.exe", ("--config", r"C:\A & B\c.yaml", "serve"))
+    root = ET.fromstring(service.windows_task_xml(cmd, "u").replace('encoding="UTF-16"', ""))
+    assert root.find("t:Actions/t:Exec/t:Command", NS).text == r"C:\A & B\fileatlasw.exe"
+    assert root.find("t:Actions/t:Exec/t:Arguments", NS).text == r'--config "C:\A & B\c.yaml" serve'
+    assert root.find("t:Actions/t:Exec/t:WorkingDirectory", NS).text == r"C:\A & B"
+
+
+def test_windows_install_registers_from_a_utf16_xml_and_cleans_it_up(tmp_path, monkeypatch):
+    monkeypatch.setenv("USERDOMAIN", "PC")
+    monkeypatch.setenv("USERNAME", "alice")
+    run = FakeRun()
+    seen = {}
+
+    def spy(cmd):  # noqa: ANN001, ANN202
+        if cmd[1] == "/Create":
+            seen["xml"] = Path(cmd[cmd.index("/XML") + 1]).read_bytes()
+        return run(cmd)
+
+    service.windows_install(_cmd(), tmp_path, start=True, run=spy)
+    assert [c[1] for c in run.calls] == ["/Create", "/Run"]
+    assert "/F" in run.calls[0]  # 重複安裝時覆蓋
+    assert seen["xml"].startswith(b"\xff\xfe")  # schtasks 要求 UTF-16（含 BOM），宣告與實際編碼要一致
+    assert not list(tmp_path.iterdir())
+
+
+def test_windows_install_failure_is_reported_and_nothing_is_started(tmp_path, monkeypatch):
+    monkeypatch.setenv("USERNAME", "alice")
+    run = FakeRun(fail="schtasks /Create")
+    with pytest.raises(service.ServiceError, match="拒絕存取"):
+        service.windows_install(_cmd(), tmp_path, start=True, run=run)
+    assert len(run.calls) == 1
+
+
+def test_windows_uninstall_does_nothing_when_not_installed():
+    run = FakeRun()  # Get-ScheduledTask 沒輸出 = 沒有這個工作
+    assert service.windows_uninstall(run) is False
+    assert all(c[0] == "powershell" for c in run.calls)
+
+
+def test_windows_uninstall_stops_then_deletes():
+    run = FakeRun(stdout={"powershell": "Running\n"})
+    assert service.windows_uninstall(run) is True
+    assert [c[1] for c in run.calls[1:]] == ["/End", "/Delete"]
+
+
+# ---- systemd --user ---------------------------------------------------------------
+
+
+def test_systemd_unit_quotes_the_command_and_restarts_on_failure():
+    unit = service.systemd_unit(service.Command("/opt/fa/python", ("-m", "fileatlas", "--config", "/home/u/my cfg.yaml", "serve")))
+    assert "ExecStart=/opt/fa/python -m fileatlas --config '/home/u/my cfg.yaml' serve" in unit
+    assert "Restart=on-failure" in unit and "WantedBy=default.target" in unit
+
+
+def test_systemd_install_and_uninstall(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    run = FakeRun(stdout={"systemctl": "active\n"})
+    path = service.systemd_install(_cmd("/usr/bin/python3"), start=True, run=run)
+    assert path == tmp_path / "systemd" / "user" / "fileatlas.service" and path.is_file()
+    assert run.calls == [["systemctl", "--user", "daemon-reload"],
+                         ["systemctl", "--user", "enable", "--now", "fileatlas.service"]]
+    assert service.systemd_state(run) == "active"
+    assert service.systemd_uninstall(run) is True
+    assert not path.exists() and service.systemd_state(run) is None
+    assert service.systemd_uninstall(run) is False
+
+
+# ---- 無主控台時的輸出 ---------------------------------------------------------------
+
+
+def test_windowless_process_logs_to_a_file_instead_of_crashing(tmp_path, monkeypatch):
+    # pythonw.exe／fileatlasw.exe 的 sys.stderr 是 None，logging 與 uvicorn 寫入時會出錯
+    monkeypatch.setattr(service, "data_dir", lambda: tmp_path)
+    monkeypatch.setattr(sys, "stderr", None)
+    monkeypatch.setattr(sys, "stdout", None)
+    path = service.redirect_output_if_detached()
+    print("hello", file=sys.stderr)
+    sys.stderr.close()
+    assert path == tmp_path / "logs" / "fileatlas.log"
+    assert path.read_text(encoding="utf-8") == "hello\n"
+
+
+def test_big_log_is_rotated_once(tmp_path, monkeypatch):
+    monkeypatch.setattr(service, "data_dir", lambda: tmp_path)
+    monkeypatch.setattr(service, "LOG_MAX_BYTES", 3)
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs" / "fileatlas.log").write_text("old log")
+    monkeypatch.setattr(sys, "stderr", None)
+    service.redirect_output_if_detached()
+    sys.stderr.close()
+    assert (tmp_path / "logs" / "fileatlas.log.1").read_text() == "old log"
+
+
+def test_console_process_is_left_alone():
+    assert service.redirect_output_if_detached() is None
+
+
+# ---- CLI --------------------------------------------------------------------------
+
+
+@pytest.fixture
+def linux(monkeypatch):
+    """CLI 測試固定走 Linux 分支（實際的安裝函式都換成假的），在 macOS 上跑才不會被「尚未支援」擋下。"""
+    monkeypatch.setattr(sys, "platform", "linux")
+
+
+def test_install_refuses_a_missing_config(tmp_path, linux):
+    out = CliRunner().invoke(app, ["-c", str(tmp_path / "nope.yaml"), "service", "install"])
+    assert out.exit_code == 1 and "找不到設定檔" in out.output
+
+
+def test_install_points_the_service_at_the_absolute_config(tmp_path, monkeypatch, linux):
+    cfg = tmp_path / "fileatlas.yaml"
+    cfg.write_text("targets: []\n")
+    got = {}
+    monkeypatch.setattr(service, "windows_install", lambda cmd, workdir, start: got.update(cmd=cmd, start=start))
+    monkeypatch.setattr(service, "systemd_install", lambda cmd, start: got.update(cmd=cmd, start=start) or tmp_path)
+    monkeypatch.chdir(tmp_path)
+    out = CliRunner().invoke(app, ["-c", "fileatlas.yaml", "service", "install", "--port", "9000", "--no-start"])
+    assert out.exit_code == 0, out.output
+    # 排程啟動時的工作目錄不是這裡，相對路徑會找不到設定檔
+    assert got["cmd"].args[-5:] == ("--config", str(cfg.resolve()), "serve", "--port", "9000")
+    assert got["start"] is False
+
+
+def test_status_exit_code_tells_whether_it_is_installed(monkeypatch, linux):
+    monkeypatch.setattr(service, "systemd_state", lambda: None)
+    assert CliRunner().invoke(app, ["service", "status"]).exit_code == 3
+    monkeypatch.setattr(service, "systemd_state", lambda: "active")
+    assert CliRunner().invoke(app, ["service", "status"]).exit_code == 0
+
+
+def test_macos_is_told_to_wait_for_m14(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    out = CliRunner().invoke(app, ["service", "status"])
+    assert out.exit_code == 1 and "M14" in out.output
