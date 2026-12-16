@@ -47,6 +47,7 @@ from fileatlas.store.models import (
     ScanRun,
     ScanTarget,
 )
+from fileatlas.store.paths import under
 from fileatlas.store import search
 from fileatlas.surveyor.queue import describe, enqueue
 
@@ -296,7 +297,7 @@ class AtlasService:
         """base 底下（不含自己）、且在白名單內的條件。"""
         if base.rel_path == "":
             return and_(Entry.target_id == acc.target_id, Entry.rel_path != "", self._scoped(acc))
-        return and_(Entry.target_id == acc.target_id, Entry.rel_path.startswith(base.rel_path + "/", autoescape=True),
+        return and_(Entry.target_id == acc.target_id, under(Entry.rel_path, base.rel_path),
                     self._scoped(acc))
 
     # ---- tools --------------------------------------------------------
@@ -566,7 +567,7 @@ class AtlasService:
                 if h.kind == "dir" and not include_children:
                     item["children_moved"] = c.s.scalar(select(func.count()).select_from(EntryHistory).where(
                         EntryHistory.run_id == h.run_id, EntryHistory.via_parent_move.is_(True),
-                        EntryHistory.new_rel_path.startswith(h.new_rel_path + "/", autoescape=True),
+                        under(EntryHistory.new_rel_path, h.new_rel_path),
                         *([acc.scope.sql_contains(EntryHistory.new_rel_path)] if acc.scope is not None else []),
                     ))
             items.append(item)

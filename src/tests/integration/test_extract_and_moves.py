@@ -347,6 +347,20 @@ def test_linking_and_moving_a_file_together_keeps_features_on_both(tree, make_at
         assert "hash" in features(atlas, rel)
 
 
+def test_only_replaced_leftovers_need_no_confirmation(tree, make_atlas):
+    # 沒有任何項目要等確認時，不能還標成 suspicious 要使用者核准 0 筆
+    for i in range(10):
+        write_file(tree / "docs" / f"more{i}.txt", f"more {i}")
+    atlas = make_atlas(tree, delete_threshold=0.01)
+    atlas.scan()
+    os.rename(tree / "docs", tree / "papers")
+    (tree / "papers" / "a.txt").unlink()
+    os.rename(tree / "readme.txt", tree / "papers" / "a.txt")
+    run = atlas.scan()
+    assert (run.status, run.pending_deletions, run.notes) == ("succeeded", 0, None)
+    assert_paths_follow_parents(atlas)
+
+
 def test_sqlite_finds_children_and_subtrees_by_index(tree, make_atlas):
     # 沒用到索引時，每筆搬移都會掃過整張 entries，索引越大越慢（兩萬筆時慢六倍）
     atlas = make_atlas(tree)

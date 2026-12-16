@@ -32,6 +32,7 @@ from fileatlas.services.masking import Masker
 from fileatlas.services.shaping import dt_to_iso
 from fileatlas.store.models import Entry, Feature, Plan, PlanOp, ScanTarget
 from fileatlas.store.notify import notify_work
+from fileatlas.store.paths import under
 from fileatlas.store.targets import target_config
 from fileatlas.surveyor.rules import Rules
 from fileatlas.surveyor.tags import match_rule
@@ -210,7 +211,7 @@ class PlanBuilder:
         else:
             missing = self.s.scalar(select(Entry.id).where(
                 Entry.target_id == self.acc.target_id, Entry.kind == "file", Entry.hash_xx.is_(None),
-                Entry.rel_path.startswith(e.rel_path + "/", autoescape=True)).limit(1)) is not None
+                under(Entry.rel_path, e.rel_path)).limit(1)) is not None
         if missing:
             raise BadRequest(f"{self._show(e.rel_path)} 有檔案還沒有內容 hash（尚未擷取或擷取失敗），"
                              "不能永久移除；請等擷取完成後再提出，或改用一般 remove")
@@ -224,7 +225,7 @@ class PlanBuilder:
         if e.kind == "dir":
             latest = self.s.scalar(select(func.max(Entry.mtime_ns)).where(
                 Entry.target_id == self.acc.target_id,
-                (Entry.rel_path == e.rel_path) | Entry.rel_path.startswith(e.rel_path + "/", autoescape=True)))
+                (Entry.rel_path == e.rel_path) | under(Entry.rel_path, e.rel_path)))
         if latest is not None and latest > cutoff:
             raise BadRequest(f"{self._show(e.rel_path)} 在最近 {self.cfg.min_idle_minutes} 分鐘內有修改，"
                              "可能有人正在使用，暫時不能操作")
@@ -362,7 +363,7 @@ class PlanBuilder:
 
     def _deepest(self, e: Entry) -> str:
         rels = self.s.scalars(select(Entry.rel_path).where(
-            Entry.target_id == e.target_id, Entry.rel_path.startswith(e.rel_path + "/", autoescape=True)))
+            Entry.target_id == e.target_id, under(Entry.rel_path, e.rel_path)))
         return max(rels, key=lambda r: len(os.fsencode(r)), default=e.rel_path)
 
     def check_ancestors(self) -> None:

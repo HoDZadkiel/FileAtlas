@@ -33,6 +33,7 @@
 - [x] 大量搬移改為整批寫入，並修正沒用到索引的查詢：搬一萬個檔案的處理時間 107.9 秒 → 4.9 秒（2026-12-16；來源：DEVLOG 2026-10-21）
 - [x] 在 PostgreSQL 16 實跑測試：295 項通過、0 失敗；有資料的資料庫升級與降級 migration 0017 正常（2026-12-16；來源：DEVLOG 2026-12-16）
 - [x] 掃描收尾不再逐一查詢每個消失檔案的子樹，刪除歷史改為整批寫入：PostgreSQL 索引兩萬筆時，搬一千個檔案的收尾 12.0 → 0.3 秒、刪一千個 9.0 → 0.2 秒（2026-12-16；來源：DEVLOG 2026-12-16）
+- [x] SQLite 上只差大小寫的資料夾被當成同一個（`docs` 與 `Docs`，只影響區分大小寫的系統）：白名單會看到名單外的檔案、Executor 搬移會改錯索引；改用 `store/paths.py` 的 `under`（2026-12-16；來源：DEVLOG 2026-12-16）
 - [x] 資料夾搬走、裡面的檔案同時被刪且待人工確認時，之後的掃描或核准會失敗：待刪列改為跟著資料夾更新路徑，已卡住的資料庫在下次掃描自動恢復（2026-12-16；來源：DEVLOG 2026-12-16）
 - [x] 首次掃描的 puremagic 成本：實測 6000 個小檔佔 CPU 15%（每檔 0.42 ms），換成 python-magic 最多省這些卻要另裝 libmagic，決定不做（2026-12-16；來源：DEVLOG 2026-10-04）
 - [x] 確認 Executor 是否已支援 POSIX 超長路徑：不支援，決定維持（2026-12-16），改為提出 Plan 時就拒絕並說明原因（來源：DEVLOG 2026-10-21）
@@ -59,6 +60,8 @@
 - [x] M15a：權限細分、目錄白名單、`.fileatlasdelete`、永久移除（人工核准）、agent 紀錄補齊與 `audit list`、臨時模式（來源：architecture.md §13）
 - [x] 使用者檢查 M15a；M14 合併後把 `claude/m15a-permissions`（疊在 `claude/m15-design` 上）的 PR 目標改為 main 再合併（來源：DEVLOG 2026-12-15）→ 審查修正後 PR HoDZadkiel/FileAtlas#21 已合併（2026-12-15）
 - [ ] M15a 手動驗收：以真實 agent（Claude Desktop／Code）用白名單 key 查詢、提出永久移除並在 CLI 核准、`serve --run-mode ephemeral` 閒置結束（來源：docs/usage.md）
+  - [x] 免安裝版 `fileatlas.exe mcp`（MCP client，2026-12-16）：白名單外查詢回 not_found、提出永久移除、核准輸入錯誤時不核准、audit 記錄完整；stdio 與 `serve --run-mode ephemeral` 閒置 1 分鐘後都自行結束
+  - [ ] 以 Claude Code／Desktop 實際連線（這台機器的 Claude Code 命令列登入已過期，需使用者重新登入），並由使用者在 CLI 輸入 `DELETE <數量>` 核准執行
 - [x] M15b：本機設定 App（模式切換、key 權限、白名單勾選、紀錄檢視；依賴 M13／M14）（來源：architecture.md §13）→ `fileatlas app`（2026-12-15）
 - [ ] 使用者檢查 M15b（來源：DEVLOG 2026-12-15）
 - [ ] M15b 實機驗收：Windows 從免安裝版 `fileatlasw.exe app` 開啟（系統匣、關閉視窗只隱藏、啟用／停用常駐）；macOS 視窗與選單列圖示（需要 Mac）；Linux `fileatlas app` 以瀏覽器開啟（來源：docs/usage.md「設定 App」）

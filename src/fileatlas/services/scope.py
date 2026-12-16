@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from sqlalchemy import false, func, or_
 
 from fileatlas.services.errors import BadRequest
+from fileatlas.store.paths import under
 
 
 def normalize_scope_path(raw: str) -> str:
@@ -68,7 +69,7 @@ class Scope:
         conds = []
         for p in self.paths:
             k = self._k(p)
-            conds += [c == k, c.startswith(k + "/", autoescape=True)]
+            conds += [c == k, under(c, k)]
         return or_(*conds) if conds else false()
 
     def sql_visible(self, col):  # noqa: ANN001, ANN201

@@ -933,3 +933,17 @@
 - 沒有改程式碼；以 `62d3e06` 重新建置安裝程式與免安裝版，放到使用者的「下載」資料夾供晚上實機驗收
 - `smoke_exe.py` 全部通過；舊版建立的資料庫換新版後會提示先執行 `db migrate`，升級後掃描正常
 - 沒有重跑 `smoke_installer.py`（會在本機真的安裝）；`deploy/inno/fileatlas.iss` 自上次通過後沒有修改
+
+### 修改內容（Changes）— 審核掃描器修改、M15a 驗收
+- `src/fileatlas/store/paths.py`：新增 `under`（在某個資料夾底下，區分大小寫）；`services/scope.py`、`services/atlas.py`、`services/plans.py`、`executor/runner.py`、`surveyor/runner.py` 共 8 處前綴比對改用它
+- `src/fileatlas/surveyor/runner.py`：待刪列全因新位置被佔用而移除時，run 直接完成，不再標 `suspicious` 要求核准 0 筆
+- 新增 3 個測試，修改前都失敗
+
+### 問題與解法（Problems & Solutions）— 審核掃描器修改、M15a 驗收
+- SQLite 的 LIKE 對英文字母不分大小寫：白名單只有 `docs` 的 key 看得到 `Docs/` 底下的檔案，改名 `docs` 也會改到 `Docs/` 的索引。既有問題，審核時發現；在 WSL 的 Linux 檔案系統重現，修改後正確。PostgreSQL 與不分大小寫的系統（Windows）不受影響
+- M15a：以 MCP client 操作免安裝版通過；Claude Code 命令列因登入過期沒有測到
+- 驗證：SQLite 與 PostgreSQL 16 完整測試 0 失敗
+
+### 待辦事項（TODO）— 審核掃描器修改、M15a 驗收
+- 使用者重新登入 Claude Code 後完成 M15a 的 agent 連線與人工核准
+- 「下載」資料夾的建置不含這次修改

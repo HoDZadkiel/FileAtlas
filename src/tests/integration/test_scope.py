@@ -6,8 +6,10 @@ import json
 import shutil
 
 import pytest
+from sqlalchemy import select
 
 from fileatlas.services.errors import BadRequest, Forbidden, NotFound
+from fileatlas.store.models import Entry, ScanTarget
 from tests.integration.test_service import env  # noqa: F401 — env 是 fixture
 
 HIDDEN = ["人事資料", "薪資", "併購", "acquisition", "2024.pdf", "員工名冊"]
@@ -53,6 +55,23 @@ def test_items_outside_the_scope_do_not_exist(env):
             call(svc, "get_file_info", k, target="t", **kw)
     with pytest.raises(NotFound):
         call(svc, "get_tree", k, target="t", path="人事資料")
+
+
+def test_folder_differing_only_in_case_is_outside_the_scope(env):
+    # 區分大小寫的系統上 public 與 Public 是兩個資料夾；SQLite 的 LIKE 不分大小寫，不能只靠它判斷
+    atlas, svc, key = env
+    with atlas.sf() as s:  # Windows 建不出這兩個資料夾，直接改索引
+        s.scalar(select(ScanTarget)).case_sensitive = True
+        for e in s.scalars(select(Entry)):
+            if e.rel_path.startswith("人事資料"):
+                e.rel_path = e.rel_path.replace("人事資料", "Public", 1)
+        s.commit()
+    k = key("pub", scope={"t": ["public"]})
+    dump = everything(svc, k)
+    assert not [h for h in HIDDEN if h in dump]
+    assert "readme.txt" in dump
+    full = call(svc, "search_files", key("all"), target="t", path="public", kind="any", limit=200)
+    assert {i["path"].split("/")[0] for i in full["items"]} == {"public"}  # 限定資料夾的搜尋也一樣
 
 
 def test_parent_folders_are_only_for_navigation(env):

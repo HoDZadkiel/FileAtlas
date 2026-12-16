@@ -53,6 +53,7 @@ from fileatlas.store.models import (
     ScanTarget,
     utcnow,
 )
+from fileatlas.store.paths import under
 from fileatlas.store.targets import resolve_case
 from fileatlas.surveyor.moves import Match, Rec, match_moves
 from fileatlas.surveyor.reconcile import Known, Observed, diff_dir
@@ -721,10 +722,12 @@ class _Scan:
         cands = [rel for rel in cands if rel not in self.moved_files]  # 資料夾要留著：底下可能還有沒配對到的子項
         self._finish_prematched()
         deleted_total = count_subtrees(self.s, self.target.id, cands)
+        pending: dict[str, int] = {}
         if is_suspicious(deleted_total, total_before, self.cfg.delete_threshold):
             merged = set(self.merged.values())  # 已配對成搬移的不在原路徑了，不列入待刪
             pending = {rel: self.candidates[rel] for rel in cands if self.candidates[rel] not in merged}
             pending |= self._reattach_strays()
+        if pending:
             for rel, entry_id in pending.items():
                 self.s.add(ScanPendingDeletion(run_id=self.run.id, entry_id=entry_id, rel_path=rel))
             deleted_total = count_subtrees(self.s, self.target.id, list(pending))
@@ -749,7 +752,7 @@ class _Scan:
 
 def _subtree_filter(s: Session, target_id: int, rel: str):
     cond = (Entry.target_id == target_id) & (
-        (Entry.rel_path == rel) | Entry.rel_path.startswith(rel + "/", autoescape=True)
+        (Entry.rel_path == rel) | under(Entry.rel_path, rel)
     )
     if s.get_bind().dialect.name == "sqlite":
         # SQLite 的 LIKE 用不到索引，會掃過整個 target；加上範圍（"0" 是 "/" 的下一個字元）才用得到路徑索引。

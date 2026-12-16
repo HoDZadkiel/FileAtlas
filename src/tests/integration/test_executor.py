@@ -14,7 +14,7 @@ from fileatlas.services import plan_admin
 from fileatlas.services.atlas import AtlasService
 from fileatlas.services.auth import create_key
 from fileatlas.services.masking import Masker
-from fileatlas.store.models import EntryHistory, PlanOp, QuarantineItem, ScanRun
+from fileatlas.store.models import Entry, EntryHistory, PlanOp, QuarantineItem, ScanRun
 from tests.conftest import OLD_NS, write_file
 
 
@@ -77,6 +77,19 @@ def test_execute_all_operation_kinds_and_index_follows(ws):
                                                     EntryHistory.new_rel_path == "done/sub"))
     assert ("quarantined", "inbox/b.txt") in hist and ("added", "done") in hist
     assert moved.move_method == "executor"
+
+
+def test_moving_a_folder_leaves_one_differing_only_in_case_alone(ws):
+    # 區分大小寫的系統上 inbox 與 Inbox 是兩個資料夾；搬前者不能改到後者底下的索引
+    atlas, root, plan, ex = ws
+    other = atlas.entry("keep.txt").id
+    with atlas.sf() as s:  # Windows 建不出這兩個資料夾，直接改索引
+        s.get(Entry, other).rel_path = "Inbox/keep.txt"
+        s.commit()
+    assert ex.execute(plan([{"op": "rename", "source": "inbox", "name": "done"}])) == "succeeded"
+    assert atlas.entry("done/a.txt") is not None
+    with atlas.sf() as s:
+        assert s.get(Entry, other).rel_path == "Inbox/keep.txt"
 
 
 def test_rescan_after_execution_finds_nothing_to_change(ws):

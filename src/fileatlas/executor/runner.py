@@ -44,6 +44,7 @@ from fileatlas.store.models import (
     utcnow,
 )
 from fileatlas.surveyor.rules import Rules
+from fileatlas.store.paths import under
 from fileatlas.surveyor.runner import delete_subtrees, recompute_aggregates
 from fileatlas.surveyor.tags import recompute_rule_tags
 
@@ -70,7 +71,7 @@ def _aware(dt):  # noqa: ANN001, ANN202 — SQLite 讀回的時間沒有時區
 def _subtree(s: Session, target_id: int, rel: str) -> list[Entry]:
     return list(s.scalars(select(Entry).where(
         Entry.target_id == target_id,
-        (Entry.rel_path == rel) | Entry.rel_path.startswith(rel + "/", autoescape=True),
+        (Entry.rel_path == rel) | under(Entry.rel_path, rel),
     )))
 
 
