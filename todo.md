@@ -83,7 +83,9 @@
 - [x] 網頁的 Plan 頁與列表標示「取代既有檔案」（`replace`，舊檔會移入隔離區）（2026-12-16）
 - [x] 設定 App：API key 改成永久移除時多一道確認，後端以 `confirm_permanent` 檢查（2026-12-16；使用者要求）
 - [x] CLI（`plan execute`、`plan show`）顯示 Plan 失敗的原因，包括第一步之前就停下的情況（來源：DEVLOG 2026-12-16）
-- [ ] `plan undo`、`plan execute` 被拒絕時，audit 只記 `exit 1`，看不到原因（`plan approve` 已修正；訊息可能含路徑，masked 的 Plan 要遮蔽）（來源：DEVLOG 2026-12-16）
+- [x] Plan 指令與 `quarantine restore` 被拒絕時，audit 記下原因；masked 的 Plan 只記 `(masked)`（2026-12-17）
+- [x] `propose_plan`／`get_plan` 的 `next_step` 寫出 Plan 編號與 `DELETE <數量>`（2026-12-17）
+- [ ] `quarantine purge` 有項目刪除失敗時，畫面會列出，但結束碼是 0、audit 記為成功（來源：DEVLOG 2026-12-17）
 - [ ] M6b：LLM 摘要與標籤（暫緩）（來源：architecture.md §8）
 - [ ] M6c：Embedding 語意搜尋（暫緩）（來源：architecture.md §8）
 

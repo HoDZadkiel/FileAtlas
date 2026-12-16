@@ -30,7 +30,7 @@ from fileatlas.services.auth import AuthContext, TargetAccess
 from fileatlas.services.errors import BadRequest, Forbidden, NotFound
 from fileatlas.services.masking import Masker
 from fileatlas.services.shaping import dt_to_iso
-from fileatlas.services.plan_admin import permanent_summary
+from fileatlas.services.plan_admin import permanent_phrase, permanent_summary
 from fileatlas.store.models import Entry, Feature, Plan, PlanOp, ScanTarget
 from fileatlas.store.notify import notify_work
 from fileatlas.store.paths import under
@@ -441,10 +441,12 @@ def propose(s: Session, ctx: AuthContext, acc: TargetAccess, masker: Masker, tit
     return plan_view(s, plan, acc, masker, display_paths, extra={b.op.seq: b.display for b in built})
 
 
-def _next_step(status: str) -> str:
+def _next_step(status: str, plan_id: int, phrase: str | None) -> str:
+    """phrase：含永久移除時，使用者核准要輸入的確認字串。"""
+    typed = f"，並輸入「{phrase}」確認永久刪除（無法復原）" if phrase else ""
     return {
-        "suggested": "observe 模式：請使用者以 `fileatlas plan export` 匯出腳本，檢查後自行執行",
-        "pending_approval": "等待使用者以 `fileatlas plan approve` 核准",
+        "suggested": f"observe 模式：請使用者以 `fileatlas plan export {plan_id}` 匯出腳本，檢查後自行執行",
+        "pending_approval": f"等待使用者以 `fileatlas plan approve {plan_id}` 核准{typed}",
         "approved": "已核准，等待 Executor 執行",
     }.get(status, "")
 
@@ -474,13 +476,15 @@ def plan_view(s: Session, plan: Plan, acc: TargetAccess, masker: Masker,
         if o.error:
             item["error"] = o.error if not acc.masked else "(masked)"
         items.append(item)
+    permanent = permanent_summary(s, ops) if any(o.permanent for o in ops) else None
     view = {
         "plan_id": plan.id, "status": plan.status, "title": plan.title, "rationale": plan.rationale,
         "mode": plan.mode_at_submit, "created": dt_to_iso(plan.created_at),
-        "next_step": _next_step(plan.status), "ops": items, "count": len(items),
+        "next_step": _next_step(plan.status, plan.id, permanent_phrase(permanent) if permanent else None),
+        "ops": items, "count": len(items),
     }
-    if any(o.permanent for o in ops):  # 與核准時要輸入的 DELETE <數量> 同一個算法（D42）
-        view["permanent_files"] = permanent_summary(s, ops).files
+    if permanent:  # 與核准時要輸入的 DELETE <數量> 同一個算法（D42）
+        view["permanent_files"] = permanent.files
     return view
 
 

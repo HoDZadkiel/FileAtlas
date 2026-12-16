@@ -1016,3 +1016,17 @@
 - `plan undo` 被拒絕時，audit 只記 `exit 1`
 - agent 只說要「輸入確認字串」，沒有說出 `DELETE <數量>`：`propose_plan` 的 `next_step` 沒有提供；CLI 會提示，不影響安全
 - WSL 的 `~/fa-m15a`、`~/fa-src`、`~/fa-steps`、`~/.venvs/fa-m15a` 保留到使用者確認後再刪
+
+## 2026-12-17
+
+### 修改內容（Changes）
+- `cli.py`：`plan approve`／`reject`／`export`／`execute`／`undo` 與 `quarantine restore` 被拒絕時，audit 記下原因（原本只有 `exit 1`）；masked 的 Plan 只記 `(masked)`，畫面照樣顯示真實路徑；purge 輸入不符也記下原因
+- `services/plans.py`：`next_step` 加上 Plan 編號；含永久移除時寫出要輸入的 `DELETE <數量>`，與核准時同一個算法
+- `tests/integration/test_executor_m15.py`：新增 3 個測試，修正前失敗、修正後通過
+
+### 問題與解法（Problems & Solutions）
+- 驗證：SQLite 完整測試 549 項通過（這次沒有重跑 PostgreSQL，沒有改查詢）；WSL 的真實 Claude Code 提出永久刪除後，會告訴使用者 `fileatlas plan approve 6` 與 `DELETE 1`
+
+### 待辦事項（TODO）
+- `quarantine purge` 有項目刪除失敗時，結束碼是 0、audit 記為成功
+- 「下載」資料夾的 Windows 版（`788209a`）不含 M15a 驗收後的修正

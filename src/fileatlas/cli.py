@@ -67,12 +67,12 @@ app.add_typer(service_app, name="service")
 
 
 class _Refused(typer.Exit):
-    """印出原因後結束；原因也寫入 audit_log，所以不可含真實路徑（masked 的 Plan）或使用者輸入的內容。"""
+    """印出原因後結束；原因也寫入 audit_log，所以不可含使用者輸入的內容。masked 的 Plan 不記原因（可能含真實路徑）。"""
 
-    def __init__(self, reason: str, code: int = 1) -> None:
+    def __init__(self, reason: str, code: int = 1, plan: Plan | None = None) -> None:
         typer.echo(reason, err=True)
         super().__init__(code)
-        self.reason = reason
+        self.reason = "(masked)" if plan is not None and plan.display_at_submit == "masked" else reason
 
 
 def _config_error(exc: ValidationError | YAMLError) -> str:
@@ -665,8 +665,7 @@ def plan_approve(
         try:
             plan, target, ops = plan_admin.get_plan(s, plan_id)
         except plan_admin.PlanStateError as exc:
-            typer.echo(str(exc), err=True)
-            raise typer.Exit(1) from exc
+            raise _Refused(str(exc), plan=s.get(Plan, plan_id)) from exc
         if plan.status != "pending_approval":  # 先檢查再列出移除摘要，免得看起來像要動檔案了
             raise _Refused(f"plan {plan_id} 狀態為 {plan.status}，不能核准")
         summary = plan_admin.removal_summary(s, ops)
@@ -693,8 +692,7 @@ def plan_approve(
         try:
             plan_admin.approve(s, plan_id, permanent_confirm)
         except plan_admin.PlanStateError as exc:
-            typer.echo(str(exc), err=True)
-            raise typer.Exit(1) from exc
+            raise _Refused(str(exc), plan=s.get(Plan, plan_id)) from exc
     typer.echo(f"plan {plan_id} 已核准")
 
 
@@ -706,8 +704,7 @@ def plan_reject(ctx: typer.Context, plan_id: int, reason: Annotated[str | None, 
         try:
             plan_admin.reject(s, plan_id, reason)
         except plan_admin.PlanStateError as exc:
-            typer.echo(str(exc), err=True)
-            raise typer.Exit(1) from exc
+            raise _Refused(str(exc), plan=s.get(Plan, plan_id)) from exc
     typer.echo(f"plan {plan_id} 已拒絕")
 
 
@@ -729,8 +726,7 @@ def plan_export(
         try:
             data = export_script(s, plan_id, fmt, root)
         except plan_admin.PlanStateError as exc:
-            typer.echo(str(exc), err=True)
-            raise typer.Exit(1) from exc
+            raise _Refused(str(exc), plan=s.get(Plan, plan_id)) from exc
         if out.exists():
             typer.echo(f"{out} 已存在，請指定其他 --out", err=True)
             raise typer.Exit(1)
@@ -777,8 +773,8 @@ def plan_execute(ctx: typer.Context, plan_id: int) -> None:
     try:
         status = Executor(sf, ctx.obj.settings).execute(plan_id)
     except ExecutorError as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(1) from exc
+        with sf() as s:
+            raise _Refused(str(exc), plan=s.get(Plan, plan_id)) from exc
     _print_plan_result(sf, plan_id, status)
     if status != "succeeded":
         raise _Refused(f"plan {plan_id} 沒有全部完成（{status}）")
@@ -802,8 +798,8 @@ def plan_undo(
     try:
         status = Executor(sf, ctx.obj.settings).undo(plan_id, op_seq=op)
     except ExecutorError as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(1) from exc
+        with sf() as s:
+            raise _Refused(str(exc), plan=s.get(Plan, plan_id)) from exc
     _print_plan_result(sf, plan_id, status)
 
 
@@ -842,12 +838,15 @@ def quarantine_restore(ctx: typer.Context, item_id: int) -> None:
     """把隔離項目搬回原路徑（原路徑已有東西時中止），並重新掃描。"""
     from fileatlas.executor import quarantine
     from fileatlas.executor.runner import OpFailed
+    from fileatlas.store.models import QuarantineItem
 
+    sf = _sessions(ctx.obj)
     try:
-        quarantine.restore(_sessions(ctx.obj), ctx.obj.settings, item_id)
+        quarantine.restore(sf, ctx.obj.settings, item_id)
     except (OpFailed, OSError) as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(1) from exc
+        with sf() as s:
+            item = s.get(QuarantineItem, item_id)
+            raise _Refused(str(exc), plan=s.get(Plan, item.plan_id) if item else None) from exc
     typer.echo(f"#{item_id} 已還原")
 
 
@@ -880,8 +879,7 @@ def quarantine_purge(
             typer.echo(f"  #{i.id} {i.original_rel_path}（{i.size or 0} bytes）")
         answer = typer.prompt(f"永久刪除以上 {len(items)} 個項目，無法復原。請輸入項目數 {len(items)} 確認", default="")
         if answer.strip() != str(len(items)):
-            typer.echo("輸入不符，已取消", err=True)
-            raise typer.Exit(1)
+            raise _Refused("輸入不符，已取消")
         for i in items:
             try:
                 quarantine.purge(s, ctx.obj.settings, i)

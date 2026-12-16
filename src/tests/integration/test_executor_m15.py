@@ -329,3 +329,41 @@ def test_bad_config_is_explained_in_one_line_without_values(cli, tmp_path):
     r = CliRunner().invoke(app, ["-c", str(bad), "plan", "approve", "1"])
     assert r.exit_code == 2 and "YAML" in r.output and "hunter2" not in r.output
     assert len(r.output.strip().splitlines()) == 1
+
+
+def test_every_refused_plan_command_says_why_in_the_audit_log(pws, cli):
+    # 只記 exit 1 的話，事後查紀錄看不出是狀態不對、檔案變了，還是根本沒有這份 Plan
+    atlas, root, propose, approve, ex = pws
+    gone = propose([{"op": "remove", "source": "inbox/a.txt", "permanent": True}])["plan_id"]
+    approve(gone, "DELETE 1")
+    ex.execute(gone)
+    for args, why in ((("undo", gone, "--yes"), "已永久刪除"), (("execute", gone), "succeeded"),
+                      (("reject", gone), "不能拒絕"), (("export", gone), str(gone)), (("approve", 999), "找不到")):
+        assert cli("plan", *args).exit_code == 1
+        with atlas.sf() as s:
+            row = list_audit(s, tool=f"plan.{args[0]}")[0]
+        assert row.status == "error" and why in row.error, (args, row.error)
+
+
+def test_refusals_of_masked_plans_leave_no_path_in_the_audit_log(pws, cli):
+    atlas, root, propose, approve, ex = pws
+    with atlas.sf() as s:
+        _, key = create_key(s, "hidden", None, "full", "masked", False)
+    eid = atlas.entry("inbox/a.txt").id
+    pid = AtlasService(atlas.sf, Masker(b"k" * 32)).invoke(
+        "propose_plan", key, "test", target="t", title="t", ops=[{"op": "remove", "source_id": eid}])["plan_id"]
+    (root / "inbox" / "a.txt").write_text("changed", encoding="utf-8")
+    atlas.scan()
+    r = cli("plan", "approve", pid, "--yes")
+    assert r.exit_code == 1 and "inbox/a.txt" in r.output  # 畫面給本人看，照樣顯示真實路徑
+    with atlas.sf() as s:
+        assert list_audit(s, tool="plan.approve")[0].error == "(masked)"
+
+
+def test_agent_is_told_what_the_user_has_to_type(pws):
+    # agent 才能告訴使用者要輸入什麼；數字必須和核准時要求的一致
+    atlas, root, propose, approve, ex = pws
+    r = propose([{"op": "remove", "source": "inbox/sub", "permanent": True}])
+    assert f"plan approve {r['plan_id']}`" in r["next_step"] and "DELETE 2" in r["next_step"]
+    approve(r["plan_id"], "DELETE 2")
+    assert "DELETE" not in propose([{"op": "remove", "source": "inbox/a.txt"}])["next_step"]
