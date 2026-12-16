@@ -61,6 +61,7 @@
 - [x] 使用者檢查 M15a；M14 合併後把 `claude/m15a-permissions`（疊在 `claude/m15-design` 上）的 PR 目標改為 main 再合併（來源：DEVLOG 2026-12-15）→ 審查修正後 PR HoDZadkiel/FileAtlas#21 已合併（2026-12-15）
 - [ ] M15a 手動驗收：以真實 agent（Claude Desktop／Code）用白名單 key 查詢、提出永久移除並在 CLI 核准、`serve --run-mode ephemeral` 閒置結束（來源：docs/usage.md）
   - [x] 免安裝版 `fileatlas.exe mcp`（MCP client，2026-12-16）：白名單外查詢回 not_found、提出永久移除、核准輸入錯誤時不核准、audit 記錄完整；stdio 與 `serve --run-mode ephemeral` 閒置 1 分鐘後都自行結束
+  - [ ] 使用者以 Claude duet 依 `docs/m15a-test-plan.md` 測試（來源：DEVLOG 2026-12-16）
   - [ ] 以 Claude Code／Desktop 實際連線（這台機器的 Claude Code 命令列登入已過期，需使用者重新登入），並由使用者在 CLI 輸入 `DELETE <數量>` 核准執行
 - [x] M15b：本機設定 App（模式切換、key 權限、白名單勾選、紀錄檢視；依賴 M13／M14）（來源：architecture.md §13）→ `fileatlas app`（2026-12-15）
 - [ ] 使用者檢查 M15b（來源：DEVLOG 2026-12-15）
@@ -78,6 +79,7 @@
 - [x] UI/UX 驗證報告 19 項（2026-12-16）：永久刪除的 Plan 不再寫成「移入隔離區」、警告移到核准指令之前、服務狀態、變更篩選、錯誤說明、鍵盤焦點、agent 紀錄分頁等（來源：DEVLOG 2026-12-16）
 - [x] 網頁的 Plan 頁與列表標示「取代既有檔案」（`replace`，舊檔會移入隔離區）（2026-12-16）
 - [x] 設定 App：API key 改成永久移除時多一道確認，後端以 `confirm_permanent` 檢查（2026-12-16；使用者要求）
+- [ ] Plan 因 target 上限調降等原因在第一步之前就失敗時，CLI（`plan execute`、`plan show`）看不到原因（來源：DEVLOG 2026-12-16）
 - [ ] M6b：LLM 摘要與標籤（暫緩）（來源：architecture.md §8）
 - [ ] M6c：Embedding 語意搜尋（暫緩）（來源：architecture.md §8）
 
