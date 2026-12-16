@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 建立或修改 API key（D38 權限、D39 白名單）。建立後 key 能存取哪些 target、可否觸發掃描就不能再改
 // （與 CLI `apikey edit` 相同），要改請撤銷後重建。
-import { computed, reactive, ref } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import Icon from '@/components/Icon.vue'
 import { REMOVE_LEVEL } from '@/utils/labels'
 import { api, type ApiKeyInfo, type Scope, type TargetInfo } from '../api'
@@ -56,21 +56,41 @@ function limited(t: TargetInfo): string[] {
   return out
 }
 
+// 永久移除多一道確認（D42），避免在選單誤選：第一次送出只顯示確認區塊，後端也會檢查 confirm_permanent
+const confirming = ref(false)
+const confirmBox = ref<HTMLElement | null>(null)
+const needsConfirm = computed(() => form.remove === 'permanent' && e?.remove !== 'permanent')
+watch(() => JSON.stringify(form), () => (confirming.value = false)) // 內容改了就要重新確認
+
+function useSafe(): void {
+  form.remove = 'safe'
+}
+
 async function submit(): Promise<void> {
+  if (needsConfirm.value) { // 在欄位按 Enter 也只會走到這裡；真正儲存要按確認區塊的按鈕
+    confirming.value = true
+    await nextTick()
+    confirmBox.value?.focus()
+    return
+  }
+  await save()
+}
+
+async function save(): Promise<void> {
   busy.value = true
   error.value = null
   const scope = Object.fromEntries(Object.entries(form.scope).filter(([t]) => visibleTargets.value.some((x) => x.name === t)))
   try {
     if (e) {
       const r = await api.post<{ key: ApiKeyInfo }>(`/keys/${encodeURIComponent(e.name)}`, undefined, {
-        rename: form.rename, remove: form.remove, display: form.display, scope,
+        rename: form.rename, remove: form.remove, display: form.display, scope, confirm_permanent: confirming.value,
       })
       emit('saved', r.key, null)
     } else {
       const r = await api.post<{ key: ApiKeyInfo; plaintext: string }>('/keys', undefined, {
         name: form.name.trim(), targets: form.allTargets ? null : form.targets, preset: 'observe',
         rename: form.rename, remove: form.remove, display: form.display, can_trigger_scan: form.canScan,
-        scope: Object.keys(scope).length ? scope : null,
+        scope: Object.keys(scope).length ? scope : null, confirm_permanent: confirming.value,
       })
       emit('saved', r.key, r.plaintext)
     }
@@ -152,7 +172,18 @@ async function submit(): Promise<void> {
         </div>
       </fieldset>
     </div>
-    <div class="card-foot form-actions">
+    <div v-if="confirming" ref="confirmBox" class="card-foot stack-sm" role="group" aria-labelledby="confirm-permanent" tabindex="-1">
+      <div class="alert alert-danger">
+        <Icon name="alert" :size="16" />
+        <span><strong id="confirm-permanent">確定要讓「{{ e ? e.name : form.name.trim() }}」可以提出永久刪除？</strong>永久刪除不經過隔離區，核准執行後無法復原。只是要整理檔案的話，安全移除就夠了，而且可以還原。</span>
+      </div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" :disabled="busy" @click="confirming = false">返回修改</button>
+        <button type="button" class="btn btn-secondary" :disabled="busy" @click="save">確定允許永久刪除</button>
+        <button type="button" class="btn" :disabled="busy" @click="useSafe">改用安全移除</button>
+      </div>
+    </div>
+    <div v-else class="card-foot form-actions">
       <button type="button" class="btn btn-ghost" :disabled="busy" @click="emit('cancel')">取消</button>
       <button type="submit" class="btn" :disabled="busy || (!e && !form.name.trim()) || (!form.allTargets && !form.targets.length)">{{ e ? '儲存' : '建立' }}</button>
     </div>

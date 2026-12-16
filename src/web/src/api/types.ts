@@ -159,6 +159,7 @@ export interface PlanSummary {
   created: string | null
   ops: Record<string, number>
   permanent?: number
+  replace?: number
 }
 
 export interface PlansResponse {
@@ -173,6 +174,7 @@ export interface PlanOpView {
   source?: string
   dest?: string
   permanent?: boolean
+  replace?: boolean
   error?: string
 }
 

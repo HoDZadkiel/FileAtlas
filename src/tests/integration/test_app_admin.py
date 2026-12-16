@@ -138,6 +138,21 @@ def test_invalid_input_is_rejected_and_the_failure_is_audited(app_env):
     assert [x.status for x in audits(atlas, "app.apikey.create")] == ["error", "error"]
 
 
+def test_permanent_remove_needs_a_second_confirmation(app_env):
+    # 選單誤選不能直接給出無法復原的權限；只在「變成永久移除」時問，已經是的不再問
+    atlas, client, _ = app_env
+    login(client)
+    body = {"name": "p", "remove": "permanent"}
+    r = client.post("/api/keys", headers=POST, json=body)
+    assert r.status_code == 400 and "再確認一次" in r.json()["detail"]
+    assert client.get("/api/keys").json()["items"] == []
+    client.post("/api/keys", headers=POST, json={"name": "p", "remove": "safe"})
+    assert client.post("/api/keys/p", headers=POST, json={"remove": "permanent"}).status_code == 400
+    assert client.get("/api/keys").json()["items"][0]["remove"] == "safe"
+    assert client.post("/api/keys/p", headers=POST, json={"remove": "permanent", "confirm_permanent": True}).status_code == 200
+    assert client.post("/api/keys/p", headers=POST, json={"remove": "permanent", "display": "masked"}).status_code == 200
+
+
 def test_directory_tree_reads_the_index(app_env):
     atlas, client, _ = app_env
     login(client)

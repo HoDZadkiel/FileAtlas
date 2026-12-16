@@ -60,6 +60,7 @@ export const OPS = table({
   rename: ['改名', 'info'],
   remove: ['移除（入隔離區）', 'danger'],
   remove_permanent: ['永久刪除（無法復原）', 'danger'], // 後端是 op=remove、permanent=true（D42）
+  replace: ['取代既有檔案', 'warning'], // 搬移／改名的 replace=true：舊檔移入隔離區（D25）
 })
 
 export const opKey = (o: { op: string; permanent?: boolean }): string => (o.op === 'remove' && o.permanent ? 'remove_permanent' : o.op)

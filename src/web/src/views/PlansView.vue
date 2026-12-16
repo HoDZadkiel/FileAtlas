@@ -34,6 +34,7 @@ function opCounts(p: PlanSummary): [string, number][] {
   const n = p.permanent ?? 0
   const out = Object.entries(p.ops).map(([op, c]): [string, number] => [op, op === 'remove' ? c - n : c])
   if (n) out.unshift(['remove_permanent', n])
+  if (p.replace) out.push(['replace', p.replace])
   return out.filter(([, c]) => c > 0)
 }
 
@@ -80,7 +81,7 @@ const columns: Column[] = [
       </template>
       <template #cell-ops="{ row }">
         <span class="row">
-          <span v-for="[op, n] in opCounts(row)" :key="op" class="chip" :class="`tone-${label(OPS, op).tone === 'danger' ? 'danger' : 'neutral'}`">{{ label(OPS, op).text }} {{ formatNumber(n) }}</span>
+          <span v-for="[op, n] in opCounts(row)" :key="op" class="chip" :class="`tone-${['danger', 'warning'].includes(label(OPS, op).tone) ? label(OPS, op).tone : 'neutral'}`">{{ label(OPS, op).text }} {{ formatNumber(n) }}</span>
           <span v-if="!Object.keys(row.ops).length" class="muted">—</span>
         </span>
       </template>

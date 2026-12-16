@@ -38,7 +38,7 @@ ALLOWED_BUTTONS = re.compile(r"^(登入|登入中…|登出|開啟選單|關閉�
 STALE_NAME = "old-report-2000.pdf"  # t2 中唯一超過 365 天未修改的檔案
 SUSPICIOUS_DELETES = 8  # t2 第二次掃描刪除 8 / 10 項，超過預設門檻 30%
 PAGES = ["browse", "browse?path=機密專案", "search?run=1&sort=size&order=desc", "dups", "changes?days=30&first=1", "stats",
-         "plans", "plan?id=1", "plan?id=2"]
+         "plans", "plan?id=1", "plan?id=2", "plan?id=3"]
 
 
 def _free_port() -> int:
@@ -93,6 +93,9 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     (root / "z-cache" / "a.log").write_bytes(b"log a")
     (root / "z-cache" / "b.log").write_bytes(b"log b!")
     (root / "z-empty").mkdir()
+    (root / "z-keep").mkdir()  # 取代既有檔案的 Plan：同名、內容不同
+    (root / "z-keep" / "db.bak").write_bytes(b"older backup")
+    (root / "db.bak").write_bytes(b"newer backup!")
     (root / "z-old.txt").write_bytes(b"renamed later")
     # 第二個 target：一個久未修改的檔案，以及一次超過安全閥門檻、被擋下的刪除（suspicious run）
     arch = tmp / "archive"
@@ -104,7 +107,7 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     db = f"sqlite:///{(tmp / 'atlas.db').as_posix()}"
     cfg = tmp / "fa.yaml"
     cfg.write_text(f"database_url: {db}\ntargets:\n  - name: t\n    root: {root.as_posix()}\n    max_mode: full\n"
-                   f"    max_remove: permanent\n    allow_permanent_remove: true\n"
+                   f"    max_remove: permanent\n    allow_permanent_remove: true\n    replaceable:\n      - ext: [bak]\n"
                    f"  - name: t2\n    root: {arch.as_posix()}\n    max_mode: full\n", encoding="utf-8")
     _cli(cfg, "db", "migrate")
     _cli(cfg, "scan", "t")
@@ -148,6 +151,9 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         status, plan = _http("POST", f"{base}/targets/t/plans", key=deleter, body={
             "title": "清掉快取", "ops": [{"op": "remove", "source": "z-cache", "permanent": True}]})
         assert status == 201 and plan["plan_id"] == 2, plan
+        status, plan = _http("POST", f"{base}/targets/t/plans", key=key, body={
+            "title": "更新備份", "ops": [{"op": "move", "source": "db.bak", "dest_dir": "z-keep", "replace": True}]})
+        assert status == 201 and plan["plan_id"] == 3, plan
         yield base
     finally:
         proc.terminate()
@@ -239,7 +245,21 @@ def test_permanent_delete_is_never_presented_as_quarantine(browser, server):
         s.close()
 
 
-@pytest.mark.parametrize("route", ["plan?id=1", "plan?id=2"])
+def test_replacing_an_existing_file_is_announced(browser, server):
+    """搬移看起來無害，但帶 replace 時目的地的舊檔會被移走：核准前要看得到。"""
+    s = Session(browser, server, "clear")
+    try:
+        s.visit("plan?id=3")
+        assert "取代既有檔案" in s.page.inner_text("tr:has-text('z-keep/db.bak')")
+        assert "目的地的舊檔會移入隔離區" in s.page.inner_text(".alert-danger")
+        s.visit("plans")
+        assert "取代既有檔案 1" in s.page.inner_text("tr:has-text('更新備份')")
+        assert "取代" not in s.page.inner_text("tr:has-text('整理機密專案')")
+    finally:
+        s.close()
+
+
+@pytest.mark.parametrize("route", ["plan?id=1", "plan?id=2", "plan?id=3"])
 def test_the_removal_warning_comes_before_the_approve_command(browser, server, route):
     s = Session(browser, server, "clear")
     try:
@@ -300,15 +320,15 @@ def test_mobile_menu_keeps_the_keyboard_focus(browser, server):
 def test_errors_say_what_happened_and_what_to_do(browser, server):
     s = Session(browser, server, "clear")
     try:
-        for route, back in [("plan?id=999", "返回 Plan 列表"), ("plan?id=abc", "返回 Plan 列表"), ("file?id=99999", "回到瀏覽"),
-                            ("browse?path=沒有這個資料夾", "回到最上層")]:
-            s.goto(route)
-            s.page.wait_for_selector(".page .empty")
-            text = s.page.inner_text(".page")
-            assert "找不到" in text and back in text and "重試" not in text, f"{route}: {text}"
         s.visit("dups")  # 頁面程式是用到才下載，先載入過才測得到資料的斷線
         s.visit("browse?path=z-empty")
         assert "回上一層" in s.page.inner_text(".page")
+        for route, back in [("plan?id=999", "返回 Plan 列表"), ("plan?id=abc", "返回 Plan 列表"), ("file?id=99999", "回到瀏覽"),
+                            ("browse?path=沒有這個資料夾", "回到最上層")]:
+            s.goto(route)
+            s.page.wait_for_selector(f".page .empty >> text={back}")  # 換頁前舊頁面還在，等這一頁的內容
+            text = s.page.inner_text(".page")
+            assert "找不到" in text and back in text and "重試" not in text, f"{route}: {text}"
         s.ctx.set_offline(True)
         s.page.click(".nav a:has-text('重複檔')")
         s.page.wait_for_selector("text=連不上 FileAtlas")

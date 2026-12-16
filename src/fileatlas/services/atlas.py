@@ -704,10 +704,15 @@ class AtlasService:
         permanent = dict(c.s.execute(
             select(PlanOp.plan_id, func.count()).where(PlanOp.plan_id.in_([p.id for p in rows]), PlanOp.permanent)
             .group_by(PlanOp.plan_id)).all())
+        replaces = dict(c.s.execute(
+            select(PlanOp.plan_id, func.count())
+            .where(PlanOp.plan_id.in_([p.id for p in rows]), PlanOp.replace_entry_id.is_not(None))
+            .group_by(PlanOp.plan_id)).all())
         hide = web and acc.masked
         items = [{"plan_id": p.id, "status": p.status, "title": "(masked)" if hide else p.title,
                   "created": dt_to_iso(p.created_at), "ops": ops.get(p.id, {})}
-                 | ({"permanent": permanent[p.id]} if p.id in permanent else {}) for p in rows]
+                 | ({"permanent": permanent[p.id]} if p.id in permanent else {})
+                 | ({"replace": replaces[p.id]} if p.id in replaces else {}) for p in rows]
         return {"access": self._access_info(acc), "items": items, "count": len(items)}
 
     def _trigger_scan(self, c: _Call, target: str, full: bool = False) -> dict:

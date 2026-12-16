@@ -967,3 +967,12 @@
 ### 待辦事項（TODO）— UI/UX 驗證報告 19 項
 - 網頁的 Plan 頁沒有標示「取代既有檔案」，目前只有 CLI 看得到
 - 「下載」資料夾的建置不含這次修改
+
+### 修改內容（Changes）— 取代標示與永久移除確認
+- `/ui` Plan 頁與列表標示「取代既有檔案」，並說明目的地的舊檔會移入隔離區；`get_plan`、`list_plans` 加 `replace`
+- 設定 App：API key 變成永久移除時要再確認一次（`KeyForm.vue`；`app/server.py` 的 `confirm_permanent`，沒有就回 400）。主要按鈕是「改用安全移除」；在欄位按 Enter 不會送出
+- CLI 的 `--remove permanent` 是明確輸入的，沒有加確認
+- 以這次的程式碼重新建置 Windows 安裝程式與免安裝版，放到「下載」資料夾
+
+### 問題與解法（Problems & Solutions）— 取代標示與永久移除確認
+- 完整測試有一項 E2E 失敗：換頁前舊頁面的錯誤訊息還在，測試就開始檢查；調整測試順序與等待條件後，E2E 連跑 3 次都通過

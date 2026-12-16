@@ -35,7 +35,7 @@ const commands = computed<{ text: string; cmd: string }[]>(() => {
       return [{ text: '匯出腳本，檢查後自行執行', cmd: `fileatlas plan export ${n}` }]
     case 'pending_approval':
       return [
-        ...(removeCount.value || permanentCount.value ? [{ text: '先在主機上看清楚會刪除哪些檔案', cmd: `fileatlas plan show ${n}` }] : []),
+        ...(removeCount.value || permanentCount.value || replaceCount.value ? [{ text: '先在主機上看清楚會動到哪些檔案', cmd: `fileatlas plan show ${n}` }] : []),
         { text: permanentCount.value ? `核准（要輸入 DELETE ${plan.permanent_files} 才會生效）` : '核准', cmd: `fileatlas plan approve ${n}` },
         { text: '拒絕', cmd: `fileatlas plan reject ${n}` },
       ]
@@ -53,6 +53,7 @@ const opCounts = computed(() => {
   return out
 })
 const removeCount = computed(() => opCounts.value.remove ?? 0)
+const replaceCount = computed(() => p.value?.ops.filter((o) => o.replace).length ?? 0)
 const permanentCount = computed(() => opCounts.value.remove_permanent ?? 0)
 // 還沒執行：刪除都還沒發生，後端算得出會刪除幾個檔案
 const undecided = computed(() => ['suggested', 'pending_approval', 'approved'].includes(p.value?.status ?? ''))
@@ -91,9 +92,12 @@ const rowClass = (o: PlanOpView) => (o.op === 'remove' ? 'op-remove' : undefined
       </span>
       <span v-else>這個 Plan 含 {{ formatNumber(permanentCount) }} 個永久刪除操作：不經過隔離區，已刪除的檔案無法復原。</span>
     </div>
-    <div v-if="removeCount" class="alert alert-danger" role="note">
+    <div v-if="removeCount || replaceCount" class="alert alert-danger" role="note">
       <Icon name="alert" :size="16" />
-      <span>這個 Plan 含 {{ formatNumber(removeCount) }} 個移除操作：檔案會移入隔離區（不會直接刪除），remove 一律需要人工核准。</span>
+      <span>
+        這個 Plan 含
+        <template v-if="removeCount">{{ formatNumber(removeCount) }} 個移除操作</template><template v-if="removeCount && replaceCount">、</template><template v-if="replaceCount">{{ formatNumber(replaceCount) }} 個取代既有檔案的操作</template>：{{ removeCount ? (replaceCount ? '被移除的檔案與被取代的舊檔' : '檔案') : '目的地的舊檔' }}會移入隔離區（不會直接刪除），一律需要人工核准。
+      </span>
     </div>
 
     <div class="grid-main-side">
@@ -143,6 +147,7 @@ const rowClass = (o: PlanOpView) => (o.op === 'remove' ? 'op-remove' : undefined
           <span class="chip" :class="`tone-${label(OPS, opKey(row)).tone}`">
             <Icon v-if="row.op === 'remove'" name="alert" :size="13" />{{ label(OPS, opKey(row)).text }}
           </span>
+          <span v-if="row.replace" class="chip tone-warning"><Icon name="alert" :size="13" />{{ label(OPS, 'replace').text }}</span>
         </template>
         <template #cell-source="{ row }"><span class="path">{{ row.source || '—' }}</span></template>
         <template #cell-dest="{ row }">

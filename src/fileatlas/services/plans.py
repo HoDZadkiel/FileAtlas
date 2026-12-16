@@ -469,6 +469,8 @@ def plan_view(s: Session, plan: Plan, acc: TargetAccess, masker: Masker,
             item.update(extra[o.seq])
         if o.permanent:
             item["permanent"] = True
+        if o.replace_entry_id is not None:  # 目的地的舊檔會移入隔離區（D25）
+            item["replace"] = True
         if o.error:
             item["error"] = o.error if not acc.masked else "(masked)"
         items.append(item)

@@ -76,7 +76,8 @@
 - [x] 刪除 M16 驗收留下的 `%LOCALAPPDATA%\fileatlas`、`%APPDATA%\fileatlas`，再用最終版安裝程式重跑一次 `smoke_installer.py`（來源：DEVLOG 2026-12-16）
 - [ ] 恢復 GitHub Actions 時：`release.yml` 加上 `--installer` 並發行 setup.exe（來源：architecture.md §14.4）
 - [x] UI/UX 驗證報告 19 項（2026-12-16）：永久刪除的 Plan 不再寫成「移入隔離區」、警告移到核准指令之前、服務狀態、變更篩選、錯誤說明、鍵盤焦點、agent 紀錄分頁等（來源：DEVLOG 2026-12-16）
-- [ ] 網頁的 Plan 頁沒有標示「取代既有檔案」（`replace`，舊檔會移入隔離區）；目前只有 CLI `plan show` 看得到（來源：DEVLOG 2026-12-16）
+- [x] 網頁的 Plan 頁與列表標示「取代既有檔案」（`replace`，舊檔會移入隔離區）（2026-12-16）
+- [x] 設定 App：API key 改成永久移除時多一道確認，後端以 `confirm_permanent` 檢查（2026-12-16；使用者要求）
 - [ ] M6b：LLM 摘要與標籤（暫緩）（來源：architecture.md §8）
 - [ ] M6c：Embedding 語意搜尋（暫緩）（來源：architecture.md §8）
 

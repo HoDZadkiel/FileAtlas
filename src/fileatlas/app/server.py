@@ -31,7 +31,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from fileatlas.app.control import ControlError, Controller
 from fileatlas.config import Settings
 from fileatlas.services.auth import create_key, edit_key, key_perms, parse_scope, revoke_key
-from fileatlas.services.errors import ServiceError
+from fileatlas.services.errors import BadRequest, ServiceError
 from fileatlas.services.shaping import dt_to_iso, parse_iso
 from fileatlas.store.audit import list_audit
 from fileatlas.store.models import ApiKey, AuditLog, Entry, ScanTarget
@@ -65,6 +65,7 @@ class KeyIn(BaseModel):
     remove: Literal["none", "safe", "permanent"] | None = None
     display: Literal["clear", "masked"] = "clear"
     can_trigger_scan: bool = False
+    confirm_permanent: bool = False  # 給永久移除權限時必須為 true：使用者在畫面上多確認過一次
     scope: dict[str, list[str]] | None = None
 
 
@@ -74,6 +75,13 @@ class KeyEdit(BaseModel):
     display: Literal["clear", "masked"] | None = None
     scope: dict[str, list[str]] | None = None  # 取代整份白名單；{} 或 null 搭配 clear_scope
     clear_scope: bool = False
+    confirm_permanent: bool = False
+
+
+def _check_permanent(remove: str | None, before: str | None, confirmed: bool) -> None:
+    """把 key 改成永久移除（D42）前要再確認一次，避免在選單誤選；原本就是永久移除的不再問。"""
+    if remove == "permanent" and before != "permanent" and not confirmed:
+        raise BadRequest("永久移除會真正刪除檔案、無法復原，必須再確認一次才能給這個權限")
 
 
 def _scope_map(scope: dict[str, list[str]] | None, targets: list[str] | None) -> dict[str, list[str]] | None:
@@ -235,6 +243,7 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
         require(fa_app)
 
         def run() -> dict:
+            _check_permanent(body.remove, None, body.confirm_permanent)
             with sf() as s:
                 scope = _scope_map(body.scope, body.targets)
                 row, plaintext = create_key(s, body.name, body.targets, body.preset, body.display,
@@ -251,6 +260,7 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
         def run() -> dict:
             with sf() as s:
                 row = s.scalar(select(ApiKey).where(ApiKey.name == name))
+                _check_permanent(body.remove, row.remove_level if row else None, body.confirm_permanent)
                 scope = _scope_map(body.scope, row.allowed_targets if row else None)
                 clear = body.clear_scope or (body.scope is not None and scope is None)
                 row = edit_key(s, name, None, body.rename, body.remove, body.display, scope, clear)
