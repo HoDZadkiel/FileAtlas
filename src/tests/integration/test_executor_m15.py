@@ -240,3 +240,29 @@ def test_cli_approve_always_asks_for_the_phrase_even_with_yes(pws, tmp_path, mon
     assert out.exit_code == 1 and "無法復原" in out.output
     out = run("plan", "approve", str(pid), "--yes", input="DELETE 1\n")
     assert out.exit_code == 0, out.output
+
+
+def test_cli_says_why_a_plan_failed(pws, tmp_path, monkeypatch):
+    # 只寫 failed 的話，使用者分不出是設定擋下還是檔案變了，也不知道該改什麼
+    atlas, root, propose, approve, ex = pws
+    blocked = propose([{"op": "remove", "source": "inbox/a.txt", "permanent": True}])["plan_id"]
+    approve(blocked, "DELETE 1")
+    cfg = tmp_path / "fa.yaml"
+    monkeypatch.delenv("FILEATLAS_DATABASE_URL", raising=False)
+
+    def run(*args, limits):
+        cfg.write_text(f"database_url: {atlas.db_url}\ntargets:\n  - name: t\n    root: {root.as_posix()}\n"
+                       f"    max_mode: full\n{limits}", encoding="utf-8")
+        return CliRunner().invoke(app, ["-c", str(cfg), *args]).output
+
+    allowed = "    max_remove: permanent\n    allow_permanent_remove: true\n"
+    run("targets", "sync", limits="")  # 核准後關掉永久移除：第一步之前就停下
+    for out in (run("plan", "execute", str(blocked), limits=""), run("plan", "show", str(blocked), limits="")):
+        assert "不允許：permanent remove" in out, out
+
+    run("targets", "sync", limits=allowed)  # 檔案在核准後變了：停在某一步
+    changed = propose([{"op": "remove", "source": "inbox/a.txt", "permanent": True}])["plan_id"]
+    approve(changed, "DELETE 1")
+    (root / "inbox" / "a.txt").write_text("changed after approval", encoding="utf-8")
+    assert "來源內容已變更" in run("plan", "execute", str(changed), limits=allowed)
+    assert "來源內容已變更" in run("plan", "show", str(changed), limits=allowed)

@@ -583,9 +583,11 @@ def plan_show(ctx: typer.Context, plan_id: int) -> None:
         typer.echo(f"標題：{plan.title}")
         if plan.rationale:
             typer.echo(f"理由：{plan.rationale}")
+        _echo_plan_notes(plan)
         for o in ops:
             tpl = f"（樣板 {o.rename_template}）" if o.rename_template else ""
-            typer.echo(f"  #{o.seq} {o.op:<6} [{o.status}] {_describe_op(o)}{tpl}")
+            err = f"｜{o.error}" if o.error else ""
+            typer.echo(f"  #{o.seq} {o.op:<6} [{o.status}] {_describe_op(o)}{tpl}{err}")
         _echo_removal(plan_admin.removal_summary(s, ops))
         problems = plan_admin.check_preconditions(s, target, ops)
         if problems:
@@ -594,6 +596,12 @@ def plan_show(ctx: typer.Context, plan_id: int) -> None:
                 typer.echo(f"  ! {p}")
         else:
             typer.echo("與目前索引一致")
+
+
+def _echo_plan_notes(plan: Plan) -> None:
+    """Plan 層級的說明：沒有執行的原因、拒絕理由、中斷與還原的紀錄。"""
+    if plan.notes:
+        typer.echo(f"說明：{plan.notes.lstrip('｜')}")
 
 
 def _echo_removal(summary: plan_admin.RemovalSummary) -> None:
@@ -769,6 +777,7 @@ def plan_undo(
 def _print_plan_result(sf, plan_id: int, status: str) -> None:  # noqa: ANN001
     typer.echo(f"plan {plan_id}：{status}")
     with sf() as s:
+        _echo_plan_notes(s.get(Plan, plan_id))
         for o in s.scalars(select(PlanOp).where(PlanOp.plan_id == plan_id).order_by(PlanOp.seq)):
             err = f"｜{o.error}" if o.error else ""
             typer.echo(f"  #{o.seq} {o.op:<6} [{o.status}]{err}")

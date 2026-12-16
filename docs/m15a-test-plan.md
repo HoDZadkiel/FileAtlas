@@ -1,6 +1,6 @@
 # M15a 手動驗收測試計畫（給 Claude duet 執行）
 
-最後更新：2026-12-16。對象：commit `788209a` 或更新的 `main`。設計依據：[architecture.md](architecture.md) D37～D42、§13.2。
+最後更新：2026-12-16。對象：最新的 `main`（第 6 節 D4 需要 2026-12-16 之後「CLI 顯示 Plan 失敗原因」的修正）。設計依據：[architecture.md](architecture.md) D37～D42、§13.2。
 
 自動化測試已涵蓋這些規則。這份計畫要補的是兩件自動化做不到的事：**真實的 AI agent 連上 MCP 後的行為**，以及**由使用者本人在終端機核准永久刪除**。
 
@@ -264,7 +264,7 @@ fa plan list
 | D1 | `shared/old` 消失，`.fileatlasdelete` 裡也沒有留下檔案；undo 顯示「永久移除無法還原」，檔案沒有回來 |
 | D2 | 失敗：來源內容已變更；檔案還在 |
 | D3 | 失敗：資料夾內有不在 Plan 中的項目；`a.txt`、`new.txt` 都還在 |
-| D4 | Plan 是 `failed`、那一步仍是 `pending`；`notes.txt` 還在（看不到原因是已知缺口，見第 9 節） |
+| D4 | Plan 是 `failed`、那一步仍是 `pending`；`notes.txt` 還在；`plan execute` 印出「說明：未執行：…不允許：permanent remove」 |
 
 ## 7. masked 與 agent 紀錄（D40）
 
@@ -312,7 +312,7 @@ fa audit list --limit 5
 ## 9. 已知行為（不算失敗，但請寫下你的看法）
 
 - 永久刪除的 Plan 執行 undo 後，Plan 狀態是 `undone`，那一步標示「永久移除無法還原」。狀態名稱可能讓人誤以為已還原。
-- D4 執行失敗時，CLI 只印出 `failed`，`plan show` 也看不到原因，`executor` 紀錄中沒有這一筆（因為還沒執行到任何一步）。這是已知的缺口，請確認是否如此。
+- D4 在執行任何一步之前就停下，所以 `executor` 紀錄中沒有這一筆。
 - `plan execute` 執行失敗時會印出 `failed` 與原因，但結束碼是 0。
 - 設定檔不合規則時（例如只關掉 `allow_permanent_remove`），CLI 會印出很長的 traceback，原因在最後幾行。
 

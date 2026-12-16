@@ -983,3 +983,9 @@
 
 ### 待辦事項（TODO）— M15a 測試計畫
 - 試跑時發現：核准後把 target 的永久移除關掉，Plan 正確地不執行，但 CLI 看不到失敗原因
+
+### 修改內容（Changes）— CLI 顯示 Plan 失敗原因
+- `src/fileatlas/cli.py`：`plan execute`、`plan undo`、`plan show` 印出 Plan 的說明（未執行的原因、拒絕理由、中斷與還原紀錄）；`plan show` 另外顯示每一步的失敗原因
+- `tests/integration/test_executor_m15.py`：新增測試，修正前失敗、修正後通過；完整測試 542 項通過（SQLite）
+- `docs/m15a-test-plan.md`：D4 的預期結果改為看得到原因，並移除對應的已知行為
+- 「下載」資料夾的 Windows 版（`788209a`）不含這次修正
