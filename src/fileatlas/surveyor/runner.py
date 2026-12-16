@@ -18,8 +18,8 @@ from itertools import islice
 from datetime import timedelta
 from pathlib import Path
 
-from sqlalchemy import bindparam, delete, func, insert, select, update
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import bindparam, case, delete, func, insert, select, update
+from sqlalchemy.orm import Session, aliased, sessionmaker
 
 from fileatlas.config import Settings, TargetConfig
 from fileatlas.extractors.base import ENTRY_FIELDS, ExtractOptions, FileMeta
@@ -272,6 +272,7 @@ class _Scan:
         self._check_mount(str(Path(self.cfg.root)))
         self._detect_case(to_os_path(str(Path(self.cfg.root))))
         root = self._root_entry()
+        self._reattach_strays()  # 舊版留下的不一致會讓掃描每次都失敗，先修好
         total_before = self.s.scalar(
             select(func.count()).select_from(Entry).where(Entry.target_id == self.target.id, Entry.rel_path != "")
         )
@@ -677,14 +678,51 @@ class _Scan:
                 history.append(common | dict(change_type="modified", move_method=None, via_parent_move=False))
         conn.execute(insert(hist), history)
 
+    def _reattach_strays(self) -> dict[str, int]:
+        """讓「路徑＝父資料夾的路徑＋名稱」重新成立，回傳改過路徑的最上層項目（rel_path -> id）。
+
+        資料夾搬走時沒有跟著配對到的子項（已被刪除），刪除若要等人工確認就會留在索引裡：父資料夾的路徑變了，
+        它的還是舊的。留著舊路徑會擋住之後在該處新增的項目，刪除父資料夾時也會漏掉它。"""
+        parent = aliased(Entry)
+        expected = case((parent.rel_path == "", Entry.name), else_=parent.rel_path + "/" + Entry.name)
+        strays = self.s.execute(
+            select(Entry.id, Entry.rel_path, expected.label("new"))
+            .join(parent, Entry.parent_id == parent.id)
+            .where(Entry.target_id == self.target.id, Entry.rel_path != expected)
+            .order_by(Entry.depth.desc(), Entry.id)  # 由深到淺：先移出較深的，改上層路徑時才不會動到它們
+        ).all()
+        moved: dict[str, int] = {}
+        for stray in strays:
+            if self.s.scalar(select(Entry.id).where(Entry.target_id == self.target.id, Entry.rel_path == stray.new)):
+                self._delete_subtrees([stray.rel_path])  # 位置已被別的項目佔用，比照同路徑被換掉的項目
+                continue
+            for e in self.s.scalars(select(Entry).where(_subtree_filter(self.s, self.target.id, stray.rel_path))
+                                    .order_by(Entry.depth, Entry.id)).all():
+                old = e.rel_path
+                e.rel_path = stray.new + old[len(stray.rel_path):]
+                e.depth = e.rel_path.count("/") + 1
+                e.last_changed_run_id = self.run.id
+                h = self._history(e.id, "moved", e.kind, old_path=old, new_path=e.rel_path, old_size=e.size,
+                                  new_size=e.size, old_mtime=e.mtime_ns, new_mtime=e.mtime_ns,
+                                  old_hash=e.hash_xx, new_hash=e.hash_xx)
+                h.move_method, h.via_parent_move = "parent", True
+                self.run.moved += 1
+            self.s.flush()
+            moved[stray.new] = stray.id
+        return moved
+
     def _finalize(self, total_before: int) -> None:
         cands = drop_unknown(sorted(self.candidates), self.unknown)
         self._detect_moves(cands)
         self._finish_prematched()
         deleted_total = count_subtrees(self.s, self.target.id, cands)
         if is_suspicious(deleted_total, total_before, self.cfg.delete_threshold):
-            for rel in cands:
-                self.s.add(ScanPendingDeletion(run_id=self.run.id, entry_id=self.candidates[rel], rel_path=rel))
+            merged = set(self.merged.values())  # 已配對成搬移的不在原路徑了，不列入待刪
+            pending = {rel: self.candidates[rel] for rel in cands if self.candidates[rel] not in merged}
+            pending |= self._reattach_strays()
+            for rel, entry_id in pending.items():
+                self.s.add(ScanPendingDeletion(run_id=self.run.id, entry_id=entry_id, rel_path=rel))
+            deleted_total = count_subtrees(self.s, self.target.id, list(pending))
             self.run.pending_deletions = deleted_total
             self.run.status = "suspicious"
             self.run.notes = (

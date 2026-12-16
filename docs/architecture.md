@@ -233,7 +233,7 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
     4. 跟著父目錄：父目錄已配對，且舊父目錄下有同名、同 kind 的項目，一起判定為搬移（涵蓋空目錄、沒有 hash 的檔案、搬移同時被修改的檔案）。
     5. 配對成功時，新列併入舊列：沿用原本的 entry id 與 first_seen，features 一併轉移，本輪的 added 歷史改寫成 moved（記錄 move_method；父目錄同為搬移時標 `via_parent_move`）；內容也不同時，另記一筆 modified。
     6. 預配對（第 8 步）的檔案併入的正是來源那一列時，features 直接留在舊列上；沒有併入來源（硬連結，或以 hash 配到另一筆舊列）時，從來源複製 features 與內文。搬移同時被修改、改了副檔名、全量掃描、`inode_stable: false` 的 target，仍照常重新擷取。
-12. SafetyValve 先剔除 unknown 子樹下的刪除候選。刪除比例超過門檻時，run 標 `suspicious`，刪除暫存，等待 approve。
+12. SafetyValve 先剔除 unknown 子樹下的刪除候選。刪除比例超過門檻時，run 標 `suspicious`，刪除暫存，等待 approve。暫存的項目若原本位在已搬走的資料夾裡，路徑改為跟著該資料夾（記一筆 moved、`via_parent_move`），維持「路徑＝父目錄的路徑＋名稱」；新位置已被別的項目佔用時直接移除。每次掃描開始時也先檢查並修復這個關係。
 13. 套用刪除並寫入 `entry_history`。
 14. 由下而上重算目錄的 subtree 彙總。
 15. run 標為 `succeeded`，寫入統計與 metrics。

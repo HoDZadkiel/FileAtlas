@@ -44,7 +44,7 @@ def pending_paths(s: Session, run_id: int) -> list[str]:
 def approve_run(s: Session, run_id: int) -> int:
     """套用暫存的刪除，回傳實際刪除筆數。"""
     run = _suspicious_latest(s, run_id)
-    # 依路徑前綴刪除：最上層項目可能已被配對成搬移而不在原路徑，但其底下未配對的子項仍需移除
+    # 依路徑前綴刪除：待刪項目只記最上層，底下的子項一併移除
     removed = delete_subtrees(s, run.target_id, run.id, pending_paths(s, run_id))
     recompute_aggregates(s, run.target_id)
     s.execute(delete(ScanPendingDeletion).where(ScanPendingDeletion.run_id == run_id))

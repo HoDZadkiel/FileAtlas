@@ -11,6 +11,7 @@ from sqlalchemy import delete, event, select, update
 
 from fileatlas.store.models import Entry, EntryHistory, Feature, ScanError
 from fileatlas.surveyor import runner as runner_mod
+from fileatlas.surveyor.runs import approve_run, pending_paths, reject_run
 from tests.conftest import write_file
 
 
@@ -331,6 +332,94 @@ def test_sqlite_finds_children_and_subtrees_by_index(tree, make_atlas):
             sql = str(q.compile(atlas.engine, compile_kwargs={"literal_binds": True}))
             plan = [r[3] for r in s.connection().exec_driver_sql("EXPLAIN QUERY PLAN " + sql)]
             assert "parent_id=?" in plan[0] or "rel_path>?" in plan[0], (sql, plan)
+
+
+# ---- 資料夾搬走，裡面的檔案同時被刪，刪除還在等人工確認 -------------------
+
+
+def move_docs_and_lose_a_file(tree, make_atlas):
+    """docs 搬成 papers，其中 a.txt 被刪；門檻很低，所以刪除要等人工確認。"""
+    atlas = make_atlas(tree, delete_threshold=0.01)
+    atlas.scan()
+    file_id = atlas.entry("docs/a.txt").id
+    os.rename(tree / "docs", tree / "papers")
+    (tree / "papers" / "a.txt").unlink()
+    run = atlas.scan()
+    assert (run.status, run.pending_deletions) == ("suspicious", 1)
+    return atlas, run, file_id
+
+
+def assert_paths_follow_parents(atlas) -> None:
+    with atlas.sf() as s:
+        rows = {e.id: e for e in s.scalars(select(Entry))}
+    for e in rows.values():
+        if e.parent_id is not None:
+            parent = rows[e.parent_id].rel_path
+            assert e.rel_path == (f"{parent}/{e.name}" if parent else e.name)
+            assert e.depth == e.rel_path.count("/") + 1
+
+
+def test_pending_deletion_follows_its_moved_folder(tree, make_atlas):
+    atlas, run, file_id = move_docs_and_lose_a_file(tree, make_atlas)
+    assert_paths_follow_parents(atlas)
+    assert atlas.entry("papers/a.txt").id == file_id
+    (h,) = [h for h in history(atlas, run.id) if h.entry_id == file_id]
+    assert (h.change_type, h.old_rel_path, h.new_rel_path) == ("moved", "docs/a.txt", "papers/a.txt")
+    with atlas.sf() as s:
+        assert pending_paths(s, run.id) == ["papers/a.txt"]  # 人工確認時看到的是真正會刪的項目
+        assert approve_run(s, run.id) == 1
+    assert atlas.entry("papers/a.txt") is None and atlas.entry("papers/b.md") is not None
+
+
+def test_file_returning_to_its_old_path_does_not_break_scanning(tree, make_atlas):
+    # 待刪列若還佔著舊路徑，新增同路徑的檔案會撞到唯一限制，之後每次掃描都失敗
+    atlas, _, _ = move_docs_and_lose_a_file(tree, make_atlas)
+    write_file(tree / "docs" / "a.txt", "a different file")
+    assert atlas.scan().status == "suspicious"
+    assert atlas.entry("docs/a.txt") is not None
+    assert_paths_follow_parents(atlas)
+
+
+def test_moved_folder_with_a_pending_deletion_can_itself_be_removed(tree, make_atlas):
+    # 待刪列的路徑不在資料夾底下時，刪資料夾會漏掉它而違反外鍵
+    atlas, run, _ = move_docs_and_lose_a_file(tree, make_atlas)
+    with atlas.sf() as s:
+        reject_run(s, run.id)
+    shutil.rmtree(tree / "papers")
+    run = atlas.scan()
+    with atlas.sf() as s:
+        approve_run(s, run.id)
+    assert not [p for p in atlas.paths() if p.startswith(("docs", "papers"))]
+
+
+def test_index_already_stuck_in_this_state_recovers_on_the_next_scan(tree, make_atlas):
+    atlas, _, file_id = move_docs_and_lose_a_file(tree, make_atlas)
+    with atlas.sf() as s:  # 舊版程式留下的狀態
+        s.execute(update(Entry).where(Entry.id == file_id).values(rel_path="docs/a.txt"))
+        s.commit()
+    write_file(tree / "docs" / "a.txt", "a different file")
+    assert atlas.scan().status == "suspicious"
+    assert_paths_follow_parents(atlas)
+
+
+def test_pending_deletion_gives_way_when_its_new_path_is_taken(tree, make_atlas):
+    # 另一個檔案已經佔了「資料夾的新位置＋同檔名」：舊列無處可去，比照同路徑被換掉的項目直接移除
+    for i in range(10):  # 夠多檔案一起搬，才會判定成整個資料夾搬移
+        write_file(tree / "docs" / f"more{i}.txt", f"more {i}")
+    atlas = make_atlas(tree, delete_threshold=0.01)
+    atlas.scan()
+    old_id, readme_id = atlas.entry("docs/a.txt").id, atlas.entry("readme.txt").id
+    os.rename(tree / "docs", tree / "papers")
+    (tree / "papers" / "a.txt").unlink()
+    os.rename(tree / "readme.txt", tree / "papers" / "a.txt")
+    (tree / "photos" / "p1.jpg").unlink()
+    run = atlas.scan()
+    assert run.status == "suspicious"
+    assert atlas.entry("papers/a.txt").id == readme_id
+    assert [h.change_type for h in history(atlas, run.id) if h.entry_id == old_id] == ["deleted"]
+    with atlas.sf() as s:
+        assert pending_paths(s, run.id) == ["photos/p1.jpg"]
+    assert_paths_follow_parents(atlas)
 
 
 # ---- 搬移預配對：搬過去的檔案不再重讀 -----------------------------------------
