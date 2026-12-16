@@ -219,6 +219,25 @@ def test_old_m8_bookmarks_still_work(browser, server):
         s.close()
 
 
+@pytest.mark.parametrize("route", ["file?id=2", "plan?id=1"])
+def test_switching_target_on_a_detail_page_does_not_look_up_the_old_id(browser, server, route):
+    # 編號只在原本的 target 有效；先換 target 才換頁，會拿舊編號去問新 target
+    s = Session(browser, server, "clear")
+    s.use_target("t")
+    s.visit(route)
+    asked: list[str] = []
+    s.page.on("request", lambda r: asked.append(r.url.split("/ui/api", 1)[-1]))
+    s.page.select_option("#target-select", "t2")
+    s.page.wait_for_url("**/#/browse")
+    s.page.wait_for_selector(f"text={STALE_NAME}")
+    s.page.wait_for_load_state("networkidle")
+    api = [u for u in asked if u.startswith("/targets/")]
+    assert api and all(u.startswith("/targets/t2/") for u in api), api  # 也不會多載入一次舊 target 的瀏覽頁
+    assert not [u for u in api if "/file" in u or "/plans" in u], api
+    assert s.problems == []
+    s.close()
+
+
 def test_masked_dom_has_no_real_names(browser, server):
     s = Session(browser, server, "masked")
     try:

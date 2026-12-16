@@ -13,7 +13,7 @@
 - [x] 手動驗收：Windows、Linux 以 `uv run fileatlas serve` 原生執行（不裝 Node）開 `/ui`，含深色模式與手機寬度（來源：architecture.md §11.5）
   - [x] Windows（2026-12-16，Chromium）：1440px／390px × 淺色／深色 × clear／masked 共 80 個畫面，無破版、無對比不足、無 CSP 違規；E2E 6 項通過
   - [x] Linux（2026-12-16，WSL2 Ubuntu 26.04，Windows 的 Chromium 經 localhost 連入）：84 個畫面，另含 Linux 特有檔名（`:`、`?`、反斜線、大小寫同名、非 UTF-8、HTML 標籤）；完整測試 509 項通過
-- [ ] 在檔案詳情／Plan 內容頁切換 target 時，會先用舊編號查新 target（多一次 404）再回到瀏覽頁；畫面不受影響（來源：DEVLOG 2026-12-16）
+- [x] 在檔案詳情／Plan 內容頁切換 target 時，不再用舊編號查新 target（原本多一次 404）（2026-12-16；來源：DEVLOG 2026-12-16）
 - [ ] Nextcloud 用戶端的「忽略的檔案」加入 `node_modules`（來源：DEVLOG 2026-10-24）
 - [x] CI 補上 `web`、`e2e` job（來源：DEVLOG 2026-12-12）
 
@@ -25,7 +25,7 @@
 ## 測試與工具
 
 - [x] cp950 主控台下 PowerShell 腳本測試失敗，已由 PR HoDZadkiel/FileAtlas#15 修正並合併（來源：DEVLOG 2026-10-23）
-- [ ] `uvx ruff` 0.17.2 對既有程式碼報 `_cli` 的 PLW1510、`_console` 的 RUF100，確認專案鎖定的 ruff 版本是否也會報（來源：DEVLOG 2026-10-24）
+- [x] 確認 ruff 版本：專案沒有鎖定 ruff，也沒有 ruff 設定，`uvx ruff` 會用當時最新版的預設規則，所以報告隨版本改變；0.17.7 對 `fileatlas`、`scripts`、`migrations` 報 56 項，都是寫法類，沒有錯誤類規則（2026-12-16；來源：DEVLOG 2026-10-24）
 - [x] `examples/` 目錄不存在卻列在文件中：改為 `src/examples/`（範例資料產生器的輸出位置），文件已說明（來源：DEVLOG 2026-10-21）
 
 ## 效能與技術債
@@ -33,7 +33,7 @@
 - [x] 大量搬移改為整批寫入，並修正沒用到索引的查詢：搬一萬個檔案的處理時間 107.9 秒 → 4.9 秒（2026-12-16；來源：DEVLOG 2026-10-21）
 - [ ] 搬移效能修改（migration 0017）在 PostgreSQL 上實跑一次測試：本機沒有 PG，目前只確認 SQL 能編譯（來源：DEVLOG 2026-12-16）
 - [x] 資料夾搬走、裡面的檔案同時被刪且待人工確認時，之後的掃描或核准會失敗：待刪列改為跟著資料夾更新路徑，已卡住的資料庫在下次掃描自動恢復（2026-12-16；來源：DEVLOG 2026-12-16）
-- [ ] 首次掃描受 puremagic 純 Python 成本限制，大量檔案太慢時可考慮 python-magic（需 libmagic）作為選用加速（來源：DEVLOG 2026-10-04）
+- [x] 首次掃描的 puremagic 成本：實測 6000 個小檔佔 CPU 15%（每檔 0.42 ms），換成 python-magic 最多省這些卻要另裝 libmagic，決定不做（2026-12-16；來源：DEVLOG 2026-10-04）
 - [x] 確認 Executor 是否已支援 POSIX 超長路徑：不支援，決定維持（2026-12-16），改為提出 Plan 時就拒絕並說明原因（來源：DEVLOG 2026-10-21）
 
 ## 待使用者決定

@@ -28,7 +28,11 @@ watch(() => route.fullPath, () => (navOpen.value = false))
 watch(title, (t) => (document.title = t ? `${t} · FileAtlas` : 'FileAtlas'), { immediate: true })
 
 function onTarget(name: string): void {
-  selectTarget(name)
+  // 換頁完成的同一刻才換 target：先換的話，還沒離開的詳情頁會拿舊編號去查新 target（404）
+  const off = router.afterEach(() => {
+    off()
+    selectTarget(name)
+  })
   router.push({ name: 'browse' })
 }
 </script>

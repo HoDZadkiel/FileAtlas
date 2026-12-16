@@ -897,3 +897,13 @@
 - 120 組隨機情境（每組最多 8 輪，混合核准／拒絕／不處理）：修正前 25 次核准失敗、1 次掃描失敗、5 次核准後索引與磁碟不符；修正後全部為 0
 - 取捨：待刪列的新位置已被別的檔案佔用時，直接移除並寫入歷史，不等人工確認（與同路徑的項目換成另一種類型時相同）
 - 驗證：完整測試 522 項通過；8 組不觸發門檻的情境與修正前逐筆相同；PostgreSQL 仍未實跑
+
+### 修改內容（Changes）— 切換 target 的 404、清單盤點
+- `src/web/src/components/AppShell.vue`：換頁完成時才切換 target；重新建置 `src/fileatlas/ui/static`（在暫存區建置，專案內不放 `node_modules`）
+- `src/tests/e2e/test_ui_e2e.py`：新增檔案詳情與 Plan 內容頁切換 target 的測試，修正前失敗
+- `todo.md`：關閉 ruff 版本與 puremagic 兩項
+
+### 問題與解法（Problems & Solutions）— 切換 target 的 404、清單盤點
+- 原因：先換 target、後換頁，而換頁是非同步的，中間詳情頁會拿舊編號查新 target
+- 修正 ↑ 2026-10-04：原結論「首次掃描受 puremagic 限制」→ 實測只佔 CPU 15%（原始檔為混合格式的 4 KB 小檔），不引入 libmagic
+- 驗證：完整測試 524 項通過（含 E2E 8 項）；前端型別檢查、ESLint、單元測試通過
