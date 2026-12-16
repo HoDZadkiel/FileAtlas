@@ -907,3 +907,15 @@
 - 原因：先換 target、後換頁，而換頁是非同步的，中間詳情頁會拿舊編號查新 target
 - 修正 ↑ 2026-10-04：原結論「首次掃描受 puremagic 限制」→ 實測只佔 CPU 15%（原始檔為混合格式的 4 KB 小檔），不引入 libmagic
 - 驗證：完整測試 524 項通過（含 E2E 8 項）；前端型別檢查、ESLint、單元測試通過
+
+### 修改內容（Changes）— PostgreSQL 實跑
+- 沒有改程式碼；WSL 的 Docker 以 `postgres:16`（16.16）開暫時容器，測完已移除，映像保留
+- `pytest -m pg`：295 項通過、8 項略過（cifs 掛載、symlink、POSIX 長路徑、SQLite 查詢計畫）、0 失敗
+- 有資料的資料庫：migration 0017 降級再升級正常
+- 索引另有兩萬筆時搬一千個檔案：搬移處理 12.4 → 4.2 秒（修改前為 `befde10`）
+
+### 問題與解法（Problems & Solutions）— PostgreSQL 實跑
+- WSL 閒置會自動關閉，容器跟著消失：測試期間要另開一個 `wsl.exe -- sleep` 讓它保持開啟
+
+### 待辦事項（TODO）— PostgreSQL 實跑
+- 剩下的 4.2 秒中有 3.3 秒是逐一查詢消失項目的子樹，記在 `todo.md`

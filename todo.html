@@ -17,8 +17,8 @@ a{color:var(--accent)}details{color:var(--muted);font-size:13px;margin:0 0 20px}
 </style></head><body><main>
 <h1>FileAtlas 待辦清單</h1>
 <p class="meta">更新日期：2026-12-16</p>
-<p class="meta">完成 32 / 53（60%）</p>
-<div class="bar" role="progressbar" aria-valuenow="60" aria-valuemin="0" aria-valuemax="100"><span style="width:60%"></span></div>
+<p class="meta">完成 33 / 54（61%）</p>
+<div class="bar" role="progressbar" aria-valuenow="61" aria-valuemin="0" aria-valuemax="100"><span style="width:61%"></span></div>
 <details><summary>給 agent 的格式說明</summary>
 <p>給 agent 讀的正式版本；人看的 <code>todo.html</code> 由 <code>uv run python src/scripts/todo_to_html.py</code> 產生，不要手改 HTML。</p>
 <p>格式：<code>## 分類</code>、<code>- [ ]</code> 未完成、<code>- [x]</code> 已完成；行尾 <code>（來源：…）</code> 標出處。完成的項目勾選後保留一個里程碑，之後再刪除。</p>
@@ -43,9 +43,10 @@ a{color:var(--accent)}details{color:var(--muted);font-size:13px;margin:0 0 20px}
 <li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">確認 ruff 版本：專案沒有鎖定 ruff，也沒有 ruff 設定，<code>uvx ruff</code> 會用當時最新版的預設規則，所以報告隨版本改變；0.17.7 對 <code>fileatlas</code>、<code>scripts</code>、<code>migrations</code> 報 56 項，都是寫法類，沒有錯誤類規則（2026-12-16；來源：DEVLOG 2026-10-24）</span></span></li>
 <li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t"><code>examples/</code> 目錄不存在卻列在文件中：改為 <code>src/examples/</code>（範例資料產生器的輸出位置），文件已說明</span><span class="src">來源：DEVLOG 2026-10-21</span></span></li>
 </ul></section>
-<section><h2><span>效能與技術債</span><small>4 / 5</small></h2><ul>
+<section><h2><span>效能與技術債</span><small>5 / 6</small></h2><ul>
 <li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">大量搬移改為整批寫入，並修正沒用到索引的查詢：搬一萬個檔案的處理時間 107.9 秒 → 4.9 秒（2026-12-16；來源：DEVLOG 2026-10-21）</span></span></li>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">搬移效能修改（migration 0017）在 PostgreSQL 上實跑一次測試：本機沒有 PG，目前只確認 SQL 能編譯</span><span class="src">來源：DEVLOG 2026-12-16</span></span></li>
+<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">在 PostgreSQL 16 實跑測試：295 項通過、0 失敗；有資料的資料庫升級與降級 migration 0017 正常（2026-12-16；來源：DEVLOG 2026-12-16）</span></span></li>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t">PostgreSQL 的搬移仍逐一查詢每個消失項目的子樹（每筆約 3 ms，索引兩萬筆時）；檔案沒有子項，可改為一次查完、只有資料夾才查子樹</span><span class="src">來源：DEVLOG 2026-12-16</span></span></li>
 <li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">資料夾搬走、裡面的檔案同時被刪且待人工確認時，之後的掃描或核准會失敗：待刪列改為跟著資料夾更新路徑，已卡住的資料庫在下次掃描自動恢復（2026-12-16；來源：DEVLOG 2026-12-16）</span></span></li>
 <li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">首次掃描的 puremagic 成本：實測 6000 個小檔佔 CPU 15%（每檔 0.42 ms），換成 python-magic 最多省這些卻要另裝 libmagic，決定不做（2026-12-16；來源：DEVLOG 2026-10-04）</span></span></li>
 <li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">確認 Executor 是否已支援 POSIX 超長路徑：不支援，決定維持（2026-12-16），改為提出 Plan 時就拒絕並說明原因</span><span class="src">來源：DEVLOG 2026-10-21</span></span></li>
