@@ -168,7 +168,9 @@ def authenticate(s: Session, plaintext: str | None, interface: str) -> AuthConte
     for row in s.scalars(select(ApiKey).where(ApiKey.key_prefix == plaintext[:PREFIX_LEN])):
         if hmac.compare_digest(row.key_hash, digest):
             if row.revoked_at is not None:
-                raise Unauthorized("API key 已撤銷")
+                exc = Unauthorized("API key 已撤銷")
+                exc.key_id, exc.caller = row.id, row.name
+                raise exc
             return AuthContext(
                 key_id=row.id, caller=row.name, interface=interface,
                 allowed_targets=frozenset(row.allowed_targets) if row.allowed_targets else None,

@@ -22,7 +22,7 @@ from fileatlas.config import FullScanPolicy, WebConfig
 from fileatlas.metrics import TOOL_CALLS
 from fileatlas.services import plans
 from fileatlas.services.auth import AuthContext, TargetAccess, authenticate, effective_access
-from fileatlas.services.errors import BadRequest, Forbidden, NotFound, ServiceError
+from fileatlas.services.errors import BadRequest, Forbidden, NotFound, ServiceError, Unauthorized
 from fileatlas.services.masking import Masker, filter_features
 from fileatlas.services.plans import PlanOpIn
 from fileatlas.services import webauth
@@ -110,6 +110,7 @@ class AtlasService:
         t0 = time.perf_counter()
         ctx: AuthContext | None = None
         status, error, result = "ok", None, None
+        revoked: Unauthorized | None = None
         try:
             fn = self._tools.get(tool)
             if fn is None:
@@ -133,12 +134,15 @@ class AtlasService:
             return result
         except ServiceError as exc:
             status, error = exc.status, str(exc)
+            if isinstance(exc, Unauthorized):
+                revoked = exc
             raise
         except Exception as exc:
             status, error = "error", f"{type(exc).__name__}: {exc}"
             raise
         finally:
-            self._audit(tool, ctx, interface, params, result, status, error, t0)
+            self._audit(tool, ctx, interface, params, result, status, error, t0,
+                        caller=revoked.caller if revoked else None, key_id=revoked.key_id if revoked else None)
 
     # ---- 網頁登入（D30）-------------------------------------------------
 
@@ -166,7 +170,8 @@ class AtlasService:
             webauth.logout(s, token)
         self._audit("web.logout", None, "web", {}, None, "ok", None, t0, caller=caller)
 
-    def _audit(self, tool, ctx, interface, params, result, status, error, t0, caller=None) -> None:  # noqa: ANN001
+    def _audit(self, tool, ctx, interface, params, result, status, error, t0, caller=None,  # noqa: ANN001
+               key_id=None) -> None:  # noqa: ANN001
         def jsonable(v):  # noqa: ANN001, ANN202
             return v.model_dump(exclude_none=True) if hasattr(v, "model_dump") else str(v)
 
@@ -176,7 +181,7 @@ class AtlasService:
         TOOL_CALLS.labels(tool, interface, status).inc()
         with self._sf() as s:
             s.add(AuditLog(
-                api_key_id=ctx.key_id if ctx else None, caller=ctx.caller if ctx else caller,
+                api_key_id=ctx.key_id if ctx else key_id, caller=ctx.caller if ctx else caller,
                 interface=interface, tool=tool, params=clean,
                 result_count=result.get("count") if result else None,
                 est_tokens=result.get("estimated_tokens") if result else None,

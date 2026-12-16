@@ -12,7 +12,9 @@ from typing import Annotated
 
 import click
 import typer
+from pydantic import ValidationError
 from sqlalchemy import func, select
+from yaml import YAMLError
 
 from fileatlas.config import Settings, load_settings
 from fileatlas.store.db import create_db_engine, migration_status, session_factory, upgrade
@@ -64,15 +66,38 @@ service_app = typer.Typer(no_args_is_help=True, help="背景常駐：登入時�
 app.add_typer(service_app, name="service")
 
 
+class _Refused(typer.Exit):
+    """印出原因後結束；原因也寫入 audit_log，所以不可含真實路徑（masked 的 Plan）或使用者輸入的內容。"""
+
+    def __init__(self, reason: str, code: int = 1) -> None:
+        typer.echo(reason, err=True)
+        super().__init__(code)
+        self.reason = reason
+
+
+def _config_error(exc: ValidationError | YAMLError) -> str:
+    """一行說明，不含設定值（可能有資料庫密碼）。"""
+    if isinstance(exc, ValidationError):
+        return "；".join(f"{'.'.join(map(str, e['loc'])) or '設定'}：{e['msg'].removeprefix('Value error, ')}"
+                        for e in exc.errors())
+    mark = getattr(exc, "problem_mark", None)
+    return f"YAML 格式不正確{f'（第 {mark.line + 1} 行）' if mark else ''}"
+
+
 @dataclass
 class _State:
     config: Path | None
     _settings: Settings | None = None
+    invalid: bool = False
 
     @property
     def settings(self) -> Settings:
         if self._settings is None:
-            self._settings = load_settings(self.config)
+            try:
+                self._settings = load_settings(self.config)
+            except (ValidationError, YAMLError) as exc:
+                self.invalid = True
+                raise _Refused(f"設定檔有錯誤：{_config_error(exc)}", code=2) from exc
         return self._settings
 
 
@@ -98,7 +123,7 @@ def _audit(action: str):  # noqa: ANN202
                 return fn(*args, **kwargs)
             except (click.exceptions.Exit, typer.Exit) as exc:
                 if exc.exit_code:
-                    status, error = "error", f"exit {exc.exit_code}"
+                    status, error = "error", getattr(exc, "reason", None) or f"exit {exc.exit_code}"
                 raise
             except (click.exceptions.Abort, typer.Abort):
                 status = "cancelled"
@@ -107,7 +132,8 @@ def _audit(action: str):  # noqa: ANN202
                 status, error = "error", f"{type(exc).__name__}: {exc}"
                 raise
             finally:
-                _write_audit(state, action, params, status, error, t0)
+                if not state.invalid:  # 設定檔有錯就不知道資料庫在哪裡，錯誤已經印出
+                    _write_audit(state, action, params, status, error, t0)
 
         return wrapper
 
@@ -589,6 +615,8 @@ def plan_show(ctx: typer.Context, plan_id: int) -> None:
             err = f"｜{o.error}" if o.error else ""
             typer.echo(f"  #{o.seq} {o.op:<6} [{o.status}] {_describe_op(o)}{tpl}{err}")
         _echo_removal(plan_admin.removal_summary(s, ops))
+        if plan.status in ("suggested", "pending_approval", "approved") and any(o.permanent for o in ops):
+            _echo_permanent(plan_admin.permanent_summary(s, ops))
         problems = plan_admin.check_preconditions(s, target, ops)
         if problems:
             typer.echo("與目前索引的差異：")
@@ -612,6 +640,12 @@ def _echo_removal(summary: plan_admin.RemovalSummary) -> None:
         typer.echo(f"    {_size(size):>10}  {rel}")
 
 
+def _echo_permanent(summary: plan_admin.RemovalSummary) -> None:
+    typer.echo(f"！這份 Plan 會永久刪除 {summary.files} 個檔案（共 {_size(summary.bytes)}），刪除後無法復原，也不能 undo：")
+    for rel, size in summary.largest:
+        typer.echo(f"    {_size(size):>10}  {rel}")
+
+
 def _size(n: int) -> str:
     for unit in ("B", "KiB", "MiB", "GiB"):
         if n < 1024 or unit == "GiB":
@@ -629,10 +663,12 @@ def plan_approve(
     """核准 Plan（organize / full 模式），之後由 Executor 執行。請先用 plan show 檢查。"""
     with _sessions(ctx.obj)() as s:
         try:
-            _, target, ops = plan_admin.get_plan(s, plan_id)
+            plan, target, ops = plan_admin.get_plan(s, plan_id)
         except plan_admin.PlanStateError as exc:
             typer.echo(str(exc), err=True)
             raise typer.Exit(1) from exc
+        if plan.status != "pending_approval":  # 先檢查再列出移除摘要，免得看起來像要動檔案了
+            raise _Refused(f"plan {plan_id} 狀態為 {plan.status}，不能核准")
         summary = plan_admin.removal_summary(s, ops)
         _echo_removal(summary)
         try:
@@ -644,19 +680,14 @@ def plan_approve(
             # 永久移除（D42）：不論數量與 --yes，一律要輸入確認字串
             perm = plan_admin.permanent_summary(s, ops)
             phrase = plan_admin.permanent_phrase(perm)
-            typer.echo(f"！這份 Plan 會永久刪除 {perm.files} 個檔案（共 {_size(perm.bytes)}），刪除後無法復原，"
-                       "也不能 undo：", err=True)
-            for rel, size in perm.largest:
-                typer.echo(f"    {_size(size):>10}  {rel}", err=True)
+            _echo_permanent(perm)
             permanent_confirm = typer.prompt(f"確定要永久刪除，請輸入「{phrase}」", default="").strip()
             if permanent_confirm != phrase:
-                typer.echo("輸入不符，未核准", err=True)
-                raise typer.Exit(1)
+                raise _Refused("輸入不符，未核准")
         elif plan_admin.needs_typed_confirmation(summary, cfg):
             phrase = f"REMOVE {summary.files}"
             if typer.prompt(f"移除量超過門檻，請輸入「{phrase}」確認核准", default="").strip() != phrase:
-                typer.echo("輸入不符，未核准", err=True)
-                raise typer.Exit(1)
+                raise _Refused("輸入不符，未核准")
         elif not yes:
             typer.confirm(f"確認核准 plan {plan_id}？核准後 Executor 會實際改動檔案", abort=True)
         try:
@@ -739,7 +770,7 @@ def _print_run_by_id(sf, run_id: int) -> None:  # noqa: ANN001
 @plan_app.command("execute")
 @_audit("plan.execute")
 def plan_execute(ctx: typer.Context, plan_id: int) -> None:
-    """立即執行已核准的 Plan（不必等 worker）。"""
+    """立即執行已核准的 Plan（不必等 worker）。沒有全部完成時結束碼為 1。"""
     from fileatlas.executor.runner import Executor, ExecutorError
 
     sf = _sessions(ctx.obj)
@@ -749,6 +780,8 @@ def plan_execute(ctx: typer.Context, plan_id: int) -> None:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
     _print_plan_result(sf, plan_id, status)
+    if status != "succeeded":
+        raise _Refused(f"plan {plan_id} 沒有全部完成（{status}）")
 
 
 @plan_app.command("undo")

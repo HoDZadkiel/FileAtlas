@@ -155,6 +155,7 @@ const AUDIT_TOOL: Record<string, string> = {
   'plan.export': '匯出 Plan 腳本',
   'plan.execute': '執行 Plan',
   'plan.undo': '還原 Plan',
+  'plan.blocked': '擋下 Plan（未執行）',
   'plan.recover': '修復中斷的 Plan',
   'quarantine.restore': '從隔離區還原',
   'quarantine.purge': '清除隔離區',

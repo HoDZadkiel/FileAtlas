@@ -93,6 +93,11 @@ def test_revoked_key_stops_working(env):
         assert revoke_key(s, "temp")
     with pytest.raises(Unauthorized):
         call(svc, "list_targets", k)
+    with pytest.raises(Unauthorized):
+        call(svc, "list_targets", k[:-4] + "xxxx")  # 開頭相同但不是這把 key：不能記成它
+    with atlas.sf() as s:  # 撤銷後還有人在用，要看得出是哪一把
+        rows = list(s.scalars(select(AuditLog).where(AuditLog.status == "unauthorized").order_by(AuditLog.id)))
+    assert [(r.caller, r.api_key_id is not None) for r in rows] == [("temp", True), (None, False)]
 
 
 def test_key_limited_to_other_target_cannot_see_this_one(env):

@@ -61,7 +61,8 @@
 - [x] 使用者檢查 M15a；M14 合併後把 `claude/m15a-permissions`（疊在 `claude/m15-design` 上）的 PR 目標改為 main 再合併（來源：DEVLOG 2026-12-15）→ 審查修正後 PR HoDZadkiel/FileAtlas#21 已合併（2026-12-15）
 - [ ] M15a 手動驗收：以真實 agent（Claude Desktop／Code）用白名單 key 查詢、提出永久移除並在 CLI 核准、`serve --run-mode ephemeral` 閒置結束（來源：docs/usage.md）
   - [x] 免安裝版 `fileatlas.exe mcp`（MCP client，2026-12-16）：白名單外查詢回 not_found、提出永久移除、核准輸入錯誤時不核准、audit 記錄完整；stdio 與 `serve --run-mode ephemeral` 閒置 1 分鐘後都自行結束
-  - [ ] 使用者以 Claude duet 依 `docs/m15a-test-plan.md` 測試（來源：DEVLOG 2026-12-16）
+  - [x] Claude duet 第一輪（2026-12-16，`cdb71cf`，雲端容器）：第 1、2、4、7、8 節通過，沒有失敗；8 項疑點與建議已修正
+  - [ ] 使用者在自己的機器上補跑第 3、5、6 節與 F3、F4（來源：`docs/m15a-test-plan.md`「補跑」）
   - [ ] 以 Claude Code／Desktop 實際連線（這台機器的 Claude Code 命令列登入已過期，需使用者重新登入），並由使用者在 CLI 輸入 `DELETE <數量>` 核准執行
 - [x] M15b：本機設定 App（模式切換、key 權限、白名單勾選、紀錄檢視；依賴 M13／M14）（來源：architecture.md §13）→ `fileatlas app`（2026-12-15）
 - [ ] 使用者檢查 M15b（來源：DEVLOG 2026-12-15）

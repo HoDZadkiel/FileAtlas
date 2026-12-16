@@ -17,7 +17,7 @@ a{color:var(--accent)}details{color:var(--muted);font-size:13px;margin:0 0 20px}
 </style></head><body><main>
 <h1>FileAtlas 待辦清單</h1>
 <p class="meta">更新日期：2026-12-16</p>
-<p class="meta">完成 40 / 62（65%）</p>
+<p class="meta">完成 41 / 63（65%）</p>
 <div class="bar" role="progressbar" aria-valuenow="65" aria-valuemin="0" aria-valuemax="100"><span style="width:65%"></span></div>
 <details><summary>給 agent 的格式說明</summary>
 <p>給 agent 讀的正式版本；人看的 <code>todo.html</code> 由 <code>uv run python src/scripts/todo_to_html.py</code> 產生，不要手改 HTML。</p>
@@ -57,7 +57,7 @@ a{color:var(--accent)}details{color:var(--muted);font-size:13px;margin:0 0 20px}
 <li><span class="box" aria-hidden="true">☐</span><span><span class="t">容量 treemap 屬新功能，決定列入哪個里程碑</span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
 <li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">M15 設計確認：里程碑順序（M12 前或 M14 後）、「改名」權限是否含 move／mkdir、本機設定 App 技術選型（來源：architecture.md §13.4）→ 先 M15a 再 M15b；rename 含 move／mkdir；App 用 pywebview＋Vue（2026-12-15）</span></span></li>
 </ul></section>
-<section><h2><span>里程碑規劃</span><small>21 / 36</small></h2><ul>
+<section><h2><span>里程碑規劃</span><small>22 / 37</small></h2><ul>
 <li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">M12：共享儲存的穩健性與 Executor 安全：網路檔案系統偵測與穩健性、Samba 整合測試、掛載指南、<code>min_idle_minutes</code>、兩個掛載的一致性檢查、隔離區可見性、斷線中止後的復原</span><span class="src">來源：architecture.md §8</span></span></li>
 <li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">使用者檢查 M12 並合併分支 <code>claude/m12-shared-storage</code>（來源：DEVLOG 2026-12-13）→ PR HoDZadkiel/FileAtlas#18 已合併（2026-12-15）</span></span></li>
 <li><span class="box" aria-hidden="true">☐</span><span><span class="t">M12 實機驗收：依 <code>docs/nas-mount.md</code> §7 在 Windows、Linux 各跑一次（macOS 併入 M14）</span><span class="src">來源：architecture.md §12.4</span></span></li>
@@ -73,7 +73,8 @@ a{color:var(--accent)}details{color:var(--muted);font-size:13px;margin:0 0 20px}
 <li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">使用者檢查 M15a；M14 合併後把 <code>claude/m15a-permissions</code>（疊在 <code>claude/m15-design</code> 上）的 PR 目標改為 main 再合併（來源：DEVLOG 2026-12-15）→ 審查修正後 PR HoDZadkiel/FileAtlas#21 已合併（2026-12-15）</span></span></li>
 <li><span class="box" aria-hidden="true">☐</span><span><span class="t">M15a 手動驗收：以真實 agent（Claude Desktop／Code）用白名單 key 查詢、提出永久移除並在 CLI 核准、<code>serve --run-mode ephemeral</code> 閒置結束</span><span class="src">來源：docs/usage.md</span></span></li>
 <li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">免安裝版 <code>fileatlas.exe mcp</code>（MCP client，2026-12-16）：白名單外查詢回 not_found、提出永久移除、核准輸入錯誤時不核准、audit 記錄完整；stdio 與 <code>serve --run-mode ephemeral</code> 閒置 1 分鐘後都自行結束</span></span></li>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">使用者以 Claude duet 依 <code>docs/m15a-test-plan.md</code> 測試</span><span class="src">來源：DEVLOG 2026-12-16</span></span></li>
+<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">Claude duet 第一輪（2026-12-16，<code>cdb71cf</code>，雲端容器）：第 1、2、4、7、8 節通過，沒有失敗；8 項疑點與建議已修正</span></span></li>
+<li><span class="box" aria-hidden="true">☐</span><span><span class="t">使用者在自己的機器上補跑第 3、5、6 節與 F3、F4</span><span class="src">來源：<code>docs/m15a-test-plan.md</code>「補跑」</span></span></li>
 <li><span class="box" aria-hidden="true">☐</span><span><span class="t">以 Claude Code／Desktop 實際連線（這台機器的 Claude Code 命令列登入已過期，需使用者重新登入），並由使用者在 CLI 輸入 <code>DELETE &lt;數量&gt;</code> 核准執行</span></span></li>
 <li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">M15b：本機設定 App（模式切換、key 權限、白名單勾選、紀錄檢視；依賴 M13／M14）（來源：architecture.md §13）→ <code>fileatlas app</code>（2026-12-15）</span></span></li>
 <li><span class="box" aria-hidden="true">☐</span><span><span class="t">使用者檢查 M15b</span><span class="src">來源：DEVLOG 2026-12-15</span></span></li>

@@ -989,3 +989,18 @@
 - `tests/integration/test_executor_m15.py`：新增測試，修正前失敗、修正後通過；完整測試 542 項通過（SQLite）
 - `docs/m15a-test-plan.md`：D4 的預期結果改為看得到原因，並移除對應的已知行為
 - 「下載」資料夾的 Windows 版（`788209a`）不含這次修正
+
+### 修改內容（Changes）— M15a duet 第一輪報告
+- 報告對象 `cdb71cf`（雲端容器）：沒有失敗；第 3、5、6 節未執行，由使用者在自己的機器上補跑
+- `cli.py`：`plan show` 列出永久刪除的檔案數與大小；`plan approve` 先檢查狀態再列摘要；核准輸入不符時 audit 寫明原因（不含輸入內容）；`plan execute` 沒有全部完成時結束碼 1；設定檔或 YAML 有錯時只印一行原因，不含設定值
+- `executor/runner.py`：整份都是永久移除的 Plan，undo 直接拒絕、狀態不變（原本會變成 `undone`）；混合的 Plan 在說明中註明永久刪除的部分無法還原；第一步之前被擋下時寫 `plan.blocked`
+- `services/auth.py`、`services/atlas.py`：使用已撤銷的 key 時，audit 記下是哪一把；開頭相同但不符的 key 不會記成它
+- 設定 App 的紀錄頁加上 `plan.blocked` 的中文名稱；`docs/usage.md`、`docs/m15a-test-plan.md` 同步更新，計畫加上「補跑」的順序
+
+### 問題與解法（Problems & Solutions）— M15a duet 第一輪報告
+- 驗證：SQLite 完整測試 546 項通過；相關整合測試在 PostgreSQL 16 有 130 項通過；在 WSL 依文件的指令重跑第 1、4、6、7 節，結果與更新後的預期一致
+- `plan execute` 的結束碼由 0 改為 1 會影響依賴舊行為的腳本；專案內沒有這樣的用法
+
+### 待辦事項（TODO）— M15a duet 第一輪報告
+- 使用者補跑第 3、5、6 節與 F3、F4
+- 「下載」資料夾的 Windows 版（`788209a`）不含這些修正

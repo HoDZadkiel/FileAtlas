@@ -28,6 +28,15 @@ def record_op(s: Session, plan: Plan, op: PlanOp, action: str, status: str, erro
     ))
 
 
+def record_blocked(s: Session, plan: Plan, error: str) -> None:
+    """整份 Plan 在第一步之前就被擋下（權限上限調低、掛載或檔案不符）：沒有任何一步可記，另記一筆。"""
+    s.add(AuditLog(
+        api_key_id=plan.api_key_id, caller=plan.caller, interface="executor", tool="plan.blocked",
+        params={"plan_id": plan.id}, duration_ms=0, status="error",
+        error="(masked)" if plan.display_at_submit == "masked" else error,
+    ))
+
+
 def list_audit(s: Session, since: datetime | None = None, until: datetime | None = None, key: str | None = None,
                tool: str | None = None, status: str | None = None, interface: str | None = None,
                limit: int = 100, before: int | None = None) -> list[AuditLog]:

@@ -32,7 +32,7 @@ from fileatlas.platform.fs import (
     open_readonly,
 )
 from fileatlas.platform.names import split_ext
-from fileatlas.store.audit import record_op
+from fileatlas.store.audit import record_blocked, record_op
 from fileatlas.store.models import (
     Entry,
     EntryHistory,
@@ -119,6 +119,7 @@ class Executor:
                 ctx.check_items(ops)
             except (ExecutorError, KeyError) as exc:
                 plan.status, plan.notes = "failed", f"未執行：{exc}"
+                record_blocked(s, plan, str(exc))
                 s.commit()
                 return plan.status
             done = 0
@@ -196,6 +197,11 @@ class Executor:
                 s.commit()
                 self._settle(s, plan)
                 raise ExecutorError(f"plan {plan_id} 沒有已完成、可還原的第 {op_seq} 步")
+            if any(o.permanent for o in ops) and all(o.permanent or o.op == "mkdir" for o in ops):
+                plan.status = "partially_done"  # 同上；不標成 undone，免得以為檔案回來了（D42）
+                s.commit()
+                self._settle(s, plan)
+                raise ExecutorError(f"plan {plan_id} 的檔案已永久刪除，沒有可還原的操作")
             failed = False
             for op in ops:
                 plan.heartbeat_at = utcnow()
@@ -230,7 +236,9 @@ class Executor:
                 plan.notes = (plan.notes or "") + (f"｜第 {op_seq} 步 undo 失敗" if failed else f"｜已 undo 第 {op_seq} 步")
             else:
                 plan.status = "partially_done" if failed else "undone"
-                plan.notes = (plan.notes or "") + ("｜undo 中途失敗" if failed else "｜已 undo")
+                plan.notes = (plan.notes or "") + (
+                    "｜undo 中途失敗" if failed else
+                    "｜已 undo，但永久刪除的部分無法還原" if any(o.permanent for o in ops) else "｜已 undo")
             recompute_aggregates(s, target.id)
             recompute_rule_tags(s, target.id, ctx.cfg)  # 搬移或改名可能改變依路徑的標籤
             s.commit()

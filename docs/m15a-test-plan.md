@@ -1,6 +1,6 @@
 # M15a 手動驗收測試計畫（給 Claude duet 執行）
 
-最後更新：2026-12-16。對象：最新的 `main`（第 6 節 D4 需要 2026-12-16 之後「CLI 顯示 Plan 失敗原因」的修正）。設計依據：[architecture.md](architecture.md) D37～D42、§13.2。
+最後更新：2026-12-16。對象：最新的 `main`（含第一輪報告的修正；`plan show` 沒有顯示永久刪除的檔案數，表示版本太舊）。設計依據：[architecture.md](architecture.md) D37～D42、§13.2。
 
 自動化測試已涵蓋這些規則。這份計畫要補的是兩件自動化做不到的事：**真實的 AI agent 連上 MCP 後的行為**，以及**由使用者本人在終端機核准永久刪除**。
 
@@ -26,6 +26,10 @@
 - 結果與預期不同時，保留完整輸出，繼續做其他不受影響的項目；不要為了通過而改測試。
 
 **環境**：Linux（原生、WSL2 或容器），本文件的指令是 bash。WSL2 請把專案 clone 到 Linux 自己的檔案系統，不要用 `/mnt/c`。需要 Python 3.12 以上、`uv`、`curl`；第 3 節另外需要已登入的 `claude` 命令列。macOS 的檔案系統預設不分大小寫，A6 不適用。
+
+## 補跑第 3、5、6 節
+
+第一輪（2026-12-16，`cdb71cf`，雲端容器）第 1、2、4、7、8 節已通過。第 3、5、6 節需要已登入的 `claude` 和使用者本人的終端機，要在使用者自己的機器上（Windows 用 WSL2）跑。這些節共用同一份測試資料，所以順序是：第 1 節 → 第 3 節 → 第 4 節 → 第 5 節 → 第 6 節 → 第 7 節（補 F3、F4）。第 2、8 節可以略過。
 
 ## 1. 建立環境
 
@@ -223,7 +227,7 @@ fa plan list
 | # | 預期 |
 |---|------|
 | D0a | `plan show` 顯示「永久刪除（無法復原）」、2 個檔案 |
-| D0b | 三次核准都沒有通過，結束碼都是 1；`--yes` 也不能略過 |
+| D0b | 三次核准都沒有通過，結束碼都是 1；`--yes` 也不能略過；紀錄中輸入錯誤的兩次寫明「輸入不符」 |
 | D0c | D1 仍是 `pending_approval` |
 
 ## 5. 停下來：請使用者核准
@@ -261,7 +265,7 @@ fa plan list
 | # | 預期 |
 |---|------|
 | C1 | 檔案移到 `.fileatlasdelete/<plan_id>/shared/safe-remove.txt`；undo 後回到原位，內容是 `safe` |
-| D1 | `shared/old` 消失，`.fileatlasdelete` 裡也沒有留下檔案；undo 顯示「永久移除無法還原」，檔案沒有回來 |
+| D1 | `shared/old` 消失，`.fileatlasdelete` 裡也沒有留下檔案；undo 被拒絕並說明「已永久刪除，沒有可還原的操作」，Plan 仍是 `succeeded` |
 | D2 | 失敗：來源內容已變更；檔案還在 |
 | D3 | 失敗：資料夾內有不在 Plan 中的項目；`a.txt`、`new.txt` 都還在 |
 | D4 | Plan 是 `failed`、那一步仍是 `pending`；`notes.txt` 還在；`plan execute` 印出「說明：未執行：…不允許：permanent remove」 |
@@ -283,8 +287,8 @@ echo "資料庫中的 key 明文數量："; for k in "$T"/keys/*; do cat "$T"/a.
 | F1 | 名稱都是 `d_…`、`f_…` 代號，真實名稱次數是 0；依檔名搜尋被拒絕 |
 | F2 | 第 2、3、4 節的呼叫都有紀錄，包含被拒絕的；真實 agent 的呼叫記在 `scoped` |
 | F3 | 使用者的核准記為 `cli`，第 4 節三次沒通過的核准也有紀錄 |
-| F4 | `executor` 的紀錄歸在提出 Plan 的 key，C1、D1 成功與 D2、D3 失敗都有 |
-| F5 | 撤銷後立刻是 `unauthorized`，並有紀錄；紀錄不含 key 明文 |
+| F4 | `executor` 的紀錄歸在提出 Plan 的 key，C1、D1 成功與 D2、D3 失敗都有；D4 記為 `plan.blocked` |
+| F5 | 撤銷後立刻是 `unauthorized`，並有紀錄，key 欄是 `observe`；紀錄不含 key 明文 |
 | F6 | 資料庫中 5 把 key 的明文數量都是 0 |
 
 ## 8. 臨時模式（D37）
@@ -311,10 +315,8 @@ fa audit list --limit 5
 
 ## 9. 已知行為（不算失敗，但請寫下你的看法）
 
-- 永久刪除的 Plan 執行 undo 後，Plan 狀態是 `undone`，那一步標示「永久移除無法還原」。狀態名稱可能讓人誤以為已還原。
-- D4 在執行任何一步之前就停下，所以 `executor` 紀錄中沒有這一筆。
-- `plan execute` 執行失敗時會印出 `failed` 與原因，但結束碼是 0。
-- 設定檔不合規則時（例如只關掉 `allow_permanent_remove`），CLI 會印出很長的 traceback，原因在最後幾行。
+- 錯誤的 key（不是撤銷的）在紀錄中的 key 欄是 `-`，因為認不出是哪一把。
+- D2～D4 的 `plan execute` 結束碼是 1，這是預期結果。
 
 ## 10. 報告格式
 

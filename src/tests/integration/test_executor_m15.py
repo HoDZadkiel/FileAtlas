@@ -17,7 +17,8 @@ from fileatlas.services.atlas import AtlasService
 from fileatlas.services.auth import create_key
 from fileatlas.services.errors import BadRequest, Forbidden
 from fileatlas.services.masking import Masker
-from fileatlas.store.models import Entry, EntryHistory, PlanOp, QuarantineItem
+from fileatlas.store.audit import list_audit
+from fileatlas.store.models import Entry, EntryHistory, Plan, PlanOp, QuarantineItem
 from tests.conftest import OLD_NS, write_file
 from tests.integration.test_executor import op_states
 from tests.integration.test_executor_m12 import ws  # noqa: F401 — ws 是 fixture
@@ -128,10 +129,24 @@ def test_permanent_remove_deletes_for_real_and_cannot_be_undone(pws):
         hist = {h.change_type for h in s.scalars(select(EntryHistory).where(EntryHistory.plan_id == pid))}
         item = s.scalar(select(QuarantineItem).where(QuarantineItem.plan_id == pid))
     assert "deleted" in hist and item.reason == "delete" and item.purged_at is not None
-    assert ex.undo(pid) == "undone"
-    assert dict(op_states(atlas, pid)) == {"mkdir": "skipped", "remove": "skipped"}
+    with pytest.raises(ExecutorError, match="已永久刪除"):  # 不標成 undone：使用者會以為檔案回來了
+        ex.undo(pid)
+    with atlas.sf() as s:
+        assert s.get(Plan, pid).status == "succeeded"
     with pytest.raises(ExecutorError):
         ex.undo(pid, op_seq=2)
+
+
+def test_undo_restores_the_rest_and_says_what_is_gone(pws):
+    atlas, root, propose, approve, ex = pws
+    pid = propose([{"op": "remove", "source": "inbox/a.txt"},
+                   {"op": "remove", "source": "inbox/sub", "permanent": True}])["plan_id"]
+    approve(pid, "DELETE 2")
+    assert ex.execute(pid) == "succeeded"
+    assert ex.undo(pid) == "undone"
+    assert (root / "inbox" / "a.txt").exists() and not (root / "inbox" / "sub").exists()
+    with atlas.sf() as s:
+        assert "永久刪除的部分無法還原" in s.get(Plan, pid).notes
 
 
 def test_content_changed_with_same_size_and_mtime_stops_the_delete(pws):
@@ -242,27 +257,75 @@ def test_cli_approve_always_asks_for_the_phrase_even_with_yes(pws, tmp_path, mon
     assert out.exit_code == 0, out.output
 
 
-def test_cli_says_why_a_plan_failed(pws, tmp_path, monkeypatch):
-    # 只寫 failed 的話，使用者分不出是設定擋下還是檔案變了，也不知道該改什麼
-    atlas, root, propose, approve, ex = pws
-    blocked = propose([{"op": "remove", "source": "inbox/a.txt", "permanent": True}])["plan_id"]
-    approve(blocked, "DELETE 1")
+@pytest.fixture
+def cli(pws, tmp_path, monkeypatch):
+    """run(*args, limits=…)：以 CLI 執行；limits 是 target 的權限設定，預設允許永久移除。"""
+    atlas, root, *_ = pws
     cfg = tmp_path / "fa.yaml"
     monkeypatch.delenv("FILEATLAS_DATABASE_URL", raising=False)
+    allowed = "    max_remove: permanent\n    allow_permanent_remove: true\n"
 
-    def run(*args, limits):
+    def run(*args, limits=allowed, input=None):  # noqa: A002
         cfg.write_text(f"database_url: {atlas.db_url}\ntargets:\n  - name: t\n    root: {root.as_posix()}\n"
                        f"    max_mode: full\n{limits}", encoding="utf-8")
-        return CliRunner().invoke(app, ["-c", str(cfg), *args]).output
+        return CliRunner().invoke(app, ["-c", str(cfg), *map(str, args)], input=input)
 
-    allowed = "    max_remove: permanent\n    allow_permanent_remove: true\n"
-    run("targets", "sync", limits="")  # 核准後關掉永久移除：第一步之前就停下
-    for out in (run("plan", "execute", str(blocked), limits=""), run("plan", "show", str(blocked), limits="")):
-        assert "不允許：permanent remove" in out, out
+    return run
 
-    run("targets", "sync", limits=allowed)  # 檔案在核准後變了：停在某一步
-    changed = propose([{"op": "remove", "source": "inbox/a.txt", "permanent": True}])["plan_id"]
+
+def test_cli_says_why_a_plan_failed(pws, cli):
+    # 只寫 failed 的話，使用者分不出是設定擋下還是檔案變了；腳本則要靠結束碼知道沒有完成
+    atlas, root, propose, approve, ex = pws
+    op = [{"op": "remove", "source": "inbox/a.txt", "permanent": True}]
+    blocked = propose(op)["plan_id"]
+    approve(blocked, "DELETE 1")
+    cli("targets", "sync", limits="")  # 核准後關掉永久移除：第一步之前就停下
+    r = cli("plan", "execute", blocked, limits="")
+    assert r.exit_code == 1 and "不允許：permanent remove" in r.output
+    assert "不允許：permanent remove" in cli("plan", "show", blocked, limits="").output
+    with atlas.sf() as s:  # 沒有任何一步可記，也要留下這次嘗試，並算在提出 Plan 的 key
+        [row] = list_audit(s, key="deleter", interface="executor")
+        assert (row.tool, row.status) == ("plan.blocked", "error") and "permanent remove" in row.error
+
+    cli("targets", "sync")  # 檔案在核准後變了：停在某一步
+    changed = propose(op)["plan_id"]
     approve(changed, "DELETE 1")
     (root / "inbox" / "a.txt").write_text("changed after approval", encoding="utf-8")
-    assert "來源內容已變更" in run("plan", "execute", str(changed), limits=allowed)
-    assert "來源內容已變更" in run("plan", "show", str(changed), limits=allowed)
+    r = cli("plan", "execute", changed)
+    assert r.exit_code == 1 and "來源內容已變更" in r.output
+    assert "來源內容已變更" in cli("plan", "show", changed).output
+
+
+def test_plan_show_tells_how_many_files_will_be_gone(pws, cli):
+    # 網頁請使用者先看 plan show 再核准：資料夾會刪掉幾個檔案必須在這裡就看得到
+    atlas, root, propose, approve, ex = pws
+    pid = propose([{"op": "remove", "source": "inbox/sub", "permanent": True}])["plan_id"]
+    assert "永久刪除 2 個檔案" in cli("plan", "show", pid).output
+    approve(pid, "DELETE 2")
+    ex.execute(pid)
+    assert "會永久刪除" not in cli("plan", "show", pid).output  # 已經刪除，不再是預告
+
+
+def test_refused_approvals_say_why_in_the_audit_log(pws, cli):
+    atlas, root, propose, approve, ex = pws
+    pid = propose([{"op": "remove", "source": "inbox/a.txt", "permanent": True}])["plan_id"]
+    assert cli("plan", "approve", pid, input="my-typo\n").exit_code == 1
+    suggested = propose([{"op": "remove", "source": "inbox/a.txt"}], "observer")["plan_id"]
+    r = cli("plan", "approve", suggested, "--yes")
+    assert r.exit_code == 1 and "不能核准" in r.output
+    assert "隔離區" not in r.output  # 先檢查狀態，免得看起來像已經要動檔案
+    with atlas.sf() as s:
+        late, typo = list_audit(s, tool="plan.approve")
+    assert "狀態為 suggested" in late.error
+    assert "輸入不符" in typo.error and "my-typo" not in typo.error
+
+
+def test_bad_config_is_explained_in_one_line_without_values(cli, tmp_path):
+    r = cli("plan", "list", limits="    max_remove: permanent\n    allow_permanent_remove: false\n")
+    assert r.exit_code == 2 and "allow_permanent_remove" in r.output
+    assert len(r.output.strip().splitlines()) == 1 and "Traceback" not in r.output
+    bad = tmp_path / "bad.yaml"
+    bad.write_text("database_url: postgresql://u:hunter2@h/db\n  targets: [\n", encoding="utf-8")
+    r = CliRunner().invoke(app, ["-c", str(bad), "plan", "approve", "1"])
+    assert r.exit_code == 2 and "YAML" in r.output and "hunter2" not in r.output
+    assert len(r.output.strip().splitlines()) == 1

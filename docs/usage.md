@@ -88,7 +88,7 @@ uv run fileatlas apikey edit sorter --remove safe              # 只改指定的
 uv run fileatlas apikey edit sorter --scope "projects:inbox"   # 以新的白名單取代整份；--clear-scope 恢復整個 target
 ```
 
-**agent 行為紀錄（D40）**：每次 REST／MCP 呼叫（包括驗證失敗，不記 key 明文）、CLI 的人工操作、Executor 的每一步都寫入 `audit_log`；Executor 的紀錄連到提出 Plan 的 key。masked key 提出的 Plan，紀錄中不含真實路徑。紀錄保留 `audit_days` 天（預設 365，0 = 永久），由 worker 每天清除。
+**agent 行為紀錄（D40）**：每次 REST／MCP 呼叫（包括驗證失敗，不記 key 明文）、CLI 的人工操作、Executor 的每一步都寫入 `audit_log`；Executor 的紀錄連到提出 Plan 的 key；在第一步之前就被擋下的 Plan 記為 `plan.blocked`。使用已撤銷的 key 時記下是哪一把；認不出來的 key 名稱顯示為 `-`。masked key 提出的 Plan，紀錄中不含真實路徑。紀錄保留 `audit_days` 天（預設 365，0 = 永久），由 worker 每天清除。
 
 ```powershell
 uv run fileatlas audit list --key sorter --since 2026-12-01            # 新的在前；--params 一併顯示參數
@@ -110,7 +110,7 @@ uv run fileatlas plan list --status suggested      # observe 模式的建議
 uv run fileatlas plan show <id>                    # 以真實路徑檢視，並與目前索引比對
 uv run fileatlas plan export <id> --format ps1     # 匯出腳本，檢查後自行執行（Linux / macOS 用 --format sh；--root 可替換根目錄）
 uv run fileatlas plan approve <id>                 # organize / full 模式：核准後由 worker 的 Executor 執行（移除量大時要輸入 REMOVE <數量>）
-uv run fileatlas plan execute <id>                 # 不等 worker，立即執行已核准的 Plan
+uv run fileatlas plan execute <id>                 # 不等 worker，立即執行已核准的 Plan；沒有全部完成時結束碼為 1
 uv run fileatlas plan undo <id> [--op <序號>]      # 逆序還原（mkdir 建立的資料夾會保留）；--op 只還原單一步
 uv run fileatlas plan recover [<id>]               # 執行中斷而卡住的 Plan：判斷中斷那一步是否完成、解除鎖定並重新掃描
 uv run fileatlas plan reject <id> --reason "..."
@@ -121,7 +121,7 @@ uv run fileatlas oplog [--target t] [--plan id]    # 依時間列出 Executor �
 
 ### 永久移除
 
-預設關閉。agent 的 remove 帶 `permanent: true` 時會真正刪除、**無法復原也不能 undo**。三個條件都成立才可提出與執行：
+預設關閉。agent 的 remove 帶 `permanent: true` 時會真正刪除、**無法復原也不能 undo**（整份都是永久移除的 Plan 執行 `plan undo` 會被拒絕，狀態不變；混合的 Plan 只還原其他步驟）。三個條件都成立才可提出與執行：
 
 1. key 的權限是 `--remove permanent`；
 2. target 設定 `max_remove: permanent` 與 `allow_permanent_remove: true`；
