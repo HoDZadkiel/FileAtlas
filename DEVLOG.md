@@ -919,3 +919,12 @@
 
 ### 待辦事項（TODO）— PostgreSQL 實跑
 - 剩下的 4.2 秒中有 3.3 秒是逐一查詢消失項目的子樹，記在 `todo.md`
+
+### 修改內容（Changes）— 掃描收尾的查詢
+- `src/fileatlas/surveyor/runner.py`：新增 `_non_dirs`，搬移配對、刪除計數、刪除都先把檔案整批查完，只有資料夾才逐一查子樹；已配對成搬移的檔案不再進入計數與刪除；刪除歷史改為整批寫入
+- `src/tests/integration/test_extract_and_moves.py`：新增收尾語句數不隨檔案數增加的測試，修改前失敗（55 對 335 句）
+- 索引兩萬筆、搬一千個檔案的收尾時間：PostgreSQL 12.0 → 0.3 秒，SQLite 1.1 → 0.3 秒；刪一千個：PostgreSQL 9.0 → 0.2 秒，SQLite 1.4 → 0.2 秒
+
+### 問題與解法（Problems & Solutions）— 掃描收尾的查詢
+- 修正 ↑ 2026-12-16：原先只量搬移配對（PostgreSQL 4.2 秒）→ 同樣的逐一查詢在計數與刪除也各有一次，收尾共 12 秒，一併修改
+- 驗證：32 組隨機情境共 96 輪，新舊版所有資料表逐筆相同（含歷史順序）；SQLite 與 PostgreSQL 16 一起跑完整測試，821 項通過、26 項略過、0 失敗

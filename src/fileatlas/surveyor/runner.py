@@ -18,7 +18,7 @@ from itertools import islice
 from datetime import timedelta
 from pathlib import Path
 
-from sqlalchemy import bindparam, case, delete, func, insert, select, update
+from sqlalchemy import Row, bindparam, case, delete, func, insert, select, update
 from sqlalchemy.orm import Session, aliased, sessionmaker
 
 from fileatlas.config import Settings, TargetConfig
@@ -224,6 +224,7 @@ class _Scan:
         self.pool: ThreadPoolExecutor | None = None
         self.prematched: dict[int, int] = {}  # 搬移預配對：新 entry id -> 沿用擷取結果的來源 entry id
         self.merged: dict[int, int] = {}  # 移動配對：新 entry id -> 併入的舊 entry id
+        self.moved_files: set[str] = set()  # 已配對成搬移的檔案的舊路徑
 
     # ---- 主流程 -------------------------------------------------------
 
@@ -620,9 +621,11 @@ class _Scan:
         self.s.flush()
         cols = (Entry.id, Entry.rel_path, Entry.name, Entry.kind, Entry.size, Entry.mtime_ns,
                 Entry.hash_xx, Entry.device, Entry.inode)
+        files = _non_dirs(self.s, self.target.id, cands, *cols)
         deleted = [Rec(*r) for rel in cands
-                   for r in self.s.execute(select(*cols).where(_subtree_filter(self.s, self.target.id, rel))
-                                           .order_by(Entry.parent_id, Entry.id))]
+                   for r in ([files[rel]] if rel in files else self.s.execute(
+                       select(*cols).where(_subtree_filter(self.s, self.target.id, rel))
+                       .order_by(Entry.parent_id, Entry.id)))]
         added = [Rec(*r) for i in range(0, len(self.added_ids), DELETE_CHUNK)
                  for r in self.s.execute(select(*cols).where(Entry.id.in_(self.added_ids[i : i + DELETE_CHUNK])))]
         matches = match_moves(deleted, added, self.target.inode_stable)
@@ -630,6 +633,7 @@ class _Scan:
             return
         old_by_id = {r.id: r for r in deleted}
         new_by_id = {r.id: r for r in added}
+        self.moved_files = {o.rel_path for m in matches if (o := old_by_id[m.old_id]).kind != "dir"}
         # 由淺到深：父資料夾先併入，子項的 parent_id 才會指到沿用的舊 id
         ordered = sorted(matches, key=lambda m: new_by_id[m.new_id].rel_path.count("/"))
         for i in range(0, len(ordered), DELETE_CHUNK):
@@ -714,6 +718,7 @@ class _Scan:
     def _finalize(self, total_before: int) -> None:
         cands = drop_unknown(sorted(self.candidates), self.unknown)
         self._detect_moves(cands)
+        cands = [rel for rel in cands if rel not in self.moved_files]  # 資料夾要留著：底下可能還有沒配對到的子項
         self._finish_prematched()
         deleted_total = count_subtrees(self.s, self.target.id, cands)
         if is_suspicious(deleted_total, total_before, self.cfg.delete_threshold):
@@ -753,9 +758,20 @@ def _subtree_filter(s: Session, target_id: int, rel: str):
     return cond
 
 
+def _non_dirs(s: Session, target_id: int, rel_paths: list[str], *cols) -> dict[str, Row]:
+    """這些路徑中不是資料夾的列（rel_path -> 列，cols 要含 rel_path）。檔案沒有子項，整批查完就不必逐一查子樹。"""
+    out: dict[str, Row] = {}
+    for i in range(0, len(rel_paths), DELETE_CHUNK):
+        for r in s.execute(select(*cols).where(Entry.target_id == target_id, Entry.kind != "dir",
+                                               Entry.rel_path.in_(rel_paths[i : i + DELETE_CHUNK]))):
+            out[r.rel_path] = r
+    return out
+
+
 def count_subtrees(s: Session, target_id: int, rel_paths: list[str]) -> int:
-    total = 0
-    for rel in rel_paths:
+    files = _non_dirs(s, target_id, rel_paths, Entry.rel_path)
+    total = len(files)
+    for rel in (p for p in rel_paths if p not in files):
         total += s.scalar(select(func.count()).select_from(Entry).where(_subtree_filter(s, target_id, rel)))
     return total
 
@@ -764,27 +780,29 @@ def delete_subtrees(s: Session, target_id: int, run_id: int | None, rel_paths: l
                     change_type: str = "deleted", plan_id: int | None = None) -> int:
     """從索引移除多棵子樹並寫入歷史（掃描：deleted；Executor 移入隔離區：quarantined）。
     由深到淺刪除以滿足 parent 外鍵。"""
-    removed = 0
+    cols = (Entry.id, Entry.kind, Entry.rel_path, Entry.size, Entry.mtime_ns, Entry.hash_xx, Entry.depth)
+    files = _non_dirs(s, target_id, rel_paths, *cols)
+    ids: list[int] = []
+    history: list[dict] = []
     for rel in rel_paths:
-        rows = s.execute(
-            select(Entry.id, Entry.kind, Entry.rel_path, Entry.size, Entry.mtime_ns, Entry.hash_xx, Entry.depth)
+        rows = [files[rel]] if rel in files else s.execute(
+            select(*cols)
             .where(_subtree_filter(s, target_id, rel))
             .order_by(Entry.depth.desc(), Entry.parent_id, Entry.id)
         ).all()
-        s.add_all(
-            EntryHistory(
-                entry_id=r.id, target_id=target_id, run_id=run_id, plan_id=plan_id, change_type=change_type,
-                kind=r.kind,
-                old_rel_path=r.rel_path, old_size=r.size, old_mtime_ns=r.mtime_ns, old_hash=r.hash_xx,
-            )
+        history += [
+            {"entry_id": r.id, "target_id": target_id, "run_id": run_id, "plan_id": plan_id,
+             "change_type": change_type, "kind": r.kind, "old_rel_path": r.rel_path, "old_size": r.size,
+             "old_mtime_ns": r.mtime_ns, "old_hash": r.hash_xx}
             for r in rows
-        )
-        ids = [r.id for r in rows]
-        for i in range(0, len(ids), DELETE_CHUNK):
-            s.execute(delete(Entry).where(Entry.id.in_(ids[i : i + DELETE_CHUNK])))
-        removed += len(ids)
-    s.flush()
-    return removed
+        ]
+        ids += [r.id for r in rows]
+    s.flush()  # 先寫入 session 中較早的歷史，流水號才會依發生順序
+    if history:
+        s.connection().execute(insert(EntryHistory.__table__), history)
+    for i in range(0, len(ids), DELETE_CHUNK):
+        s.execute(delete(Entry).where(Entry.id.in_(ids[i : i + DELETE_CHUNK])))
+    return len(ids)
 
 
 def recompute_aggregates(s: Session, target_id: int) -> None:

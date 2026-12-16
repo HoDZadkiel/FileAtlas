@@ -271,6 +271,36 @@ def test_applying_moves_takes_the_same_number_of_statements_however_many_files(t
     assert counts[0][1] == counts[1][1]
 
 
+def test_finishing_a_scan_does_not_query_every_missing_file(tmp_path, make_atlas, monkeypatch):
+    # 檔案沒有子項，不需要各查一次子樹；在 PostgreSQL 上每次約 3 ms，是大量搬移、刪除的主要成本
+    root = tmp_path / "r"
+    for i in range(90):
+        write_file(root / ("few" if i < 10 else "many") / f"f{i}.txt", f"content {i}")
+    atlas = make_atlas(root, delete_threshold=1)
+    atlas.scan()
+    statements: list[str] = []
+    event.listen(atlas.engine, "before_cursor_execute", lambda c, cur, sql, *a: statements.append(sql))
+    counts = []
+    cls = next(c for c in vars(runner_mod).values() if isinstance(c, type) and hasattr(c, "_finalize"))
+    real = cls._finalize
+
+    def spy(self, total_before):
+        n = len(statements)
+        real(self, total_before)
+        counts.append(len(statements) - n)
+
+    monkeypatch.setattr(cls, "_finalize", spy)
+    for folder in ("few", "many"):  # 一半搬走、一半刪除
+        files = sorted((root / folder).iterdir())
+        for p in files[::2]:
+            os.rename(p, p.with_name(f"new-{p.name}"))
+        for p in files[1::2]:
+            p.unlink()
+        run = atlas.scan()
+        assert (run.moved, run.deleted) == (len(files) // 2, len(files) // 2)
+    assert counts[0] == counts[1]
+
+
 @pytest.mark.parametrize("chunk", [1, 2, 500])
 def test_nested_move_is_the_same_whether_parent_and_child_share_a_batch(tree, make_atlas, monkeypatch, chunk):
     # 父資料夾與子項可能落在同一批或不同批；兩種情況子項都要指到沿用的舊 id，否則目錄樹會斷掉
