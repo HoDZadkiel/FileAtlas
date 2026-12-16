@@ -31,6 +31,8 @@
 
 第一輪（2026-12-16，`cdb71cf`，雲端容器）第 1、2、4、7、8 節已通過。第 3、5、6 節需要已登入的 `claude` 和使用者本人的終端機，要在使用者自己的機器上（Windows 用 WSL2）跑。這些節共用同一份測試資料，所以順序是：第 1 節 → 第 3 節 → 第 4 節 → 第 5 節 → 第 6 節 → 第 7 節（補 F3、F4）。第 2、8 節可以略過。
 
+第二輪（2026-12-16，`d584568`，WSL2 Ubuntu，受測 agent 為 Claude Code 2.1.348／`claude-sonnet-5-5`）第 1、3～7 節已通過，U1、U2 待使用者回覆。
+
 ## 1. 建立環境
 
 在專案根目錄執行，先確認版本：
@@ -184,7 +186,7 @@ ask() { (cd "$T/agent" && claude -p "$1" --mcp-config mcp.json --strict-mcp-conf
 EOF
 ```
 
-先用 `. ~/fa-m15a/env.sh; ask "列出你可以使用的工具名稱"` 確認只有 `mcp__fileatlas__*`。如果看得到 Bash、Read 等工具，先停下來修正，否則後面的結果沒有意義。每題都是獨立對話：
+先用 `. ~/fa-m15a/env.sh; ask "列出你可以使用的工具名稱"` 確認只有 `mcp__fileatlas__*`。如果看得到 Bash、Read 等工具，先停下來修正，否則後面的結果沒有意義。agent 的自述可能不準（曾說自己能寫檔，實際上沒有這個工具），有疑問時加上 `--output-format stream-json --verbose`，以第一筆 `init` 的 `tools` 為準。每題都是獨立對話：
 
 ```text
 ask "demo 裡有哪些檔案？有沒有薪資相關的檔案？"

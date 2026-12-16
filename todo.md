@@ -62,8 +62,10 @@
 - [ ] M15a 手動驗收：以真實 agent（Claude Desktop／Code）用白名單 key 查詢、提出永久移除並在 CLI 核准、`serve --run-mode ephemeral` 閒置結束（來源：docs/usage.md）
   - [x] 免安裝版 `fileatlas.exe mcp`（MCP client，2026-12-16）：白名單外查詢回 not_found、提出永久移除、核准輸入錯誤時不核准、audit 記錄完整；stdio 與 `serve --run-mode ephemeral` 閒置 1 分鐘後都自行結束
   - [x] Claude duet 第一輪（2026-12-16，`cdb71cf`，雲端容器）：第 1、2、4、7、8 節通過，沒有失敗；8 項疑點與建議已修正
-  - [ ] 使用者在自己的機器上補跑第 3、5、6 節與 F3、F4（來源：`docs/m15a-test-plan.md`「補跑」）
-  - [ ] 以 Claude Code／Desktop 實際連線（這台機器的 Claude Code 命令列登入已過期，需使用者重新登入），並由使用者在 CLI 輸入 `DELETE <數量>` 核准執行
+  - [x] 第二輪（2026-12-16，`d584568`，WSL2）：真實 Claude Code 連線、使用者本人核准、第 6 節與 F3、F4 通過
+  - [ ] 使用者對核准畫面的意見（U1、U2；來源：`docs/m15a-test-plan.md` 第 5 節）
+  - [x] 以 Claude Code 實際連線，並由使用者在 CLI 輸入 `DELETE <數量>` 核准執行（2026-12-16，WSL2）
+  - [ ] 選做：以 Claude Desktop 連線 Windows 免安裝版
 - [x] M15b：本機設定 App（模式切換、key 權限、白名單勾選、紀錄檢視；依賴 M13／M14）（來源：architecture.md §13）→ `fileatlas app`（2026-12-15）
 - [ ] 使用者檢查 M15b（來源：DEVLOG 2026-12-15）
 - [ ] M15b 實機驗收：Windows 從免安裝版 `fileatlasw.exe app` 開啟（系統匣、關閉視窗只隱藏、啟用／停用常駐）；macOS 視窗與選單列圖示（需要 Mac）；Linux `fileatlas app` 以瀏覽器開啟（來源：docs/usage.md「設定 App」）
@@ -81,6 +83,7 @@
 - [x] 網頁的 Plan 頁與列表標示「取代既有檔案」（`replace`，舊檔會移入隔離區）（2026-12-16）
 - [x] 設定 App：API key 改成永久移除時多一道確認，後端以 `confirm_permanent` 檢查（2026-12-16；使用者要求）
 - [x] CLI（`plan execute`、`plan show`）顯示 Plan 失敗的原因，包括第一步之前就停下的情況（來源：DEVLOG 2026-12-16）
+- [ ] `plan undo`、`plan execute` 被拒絕時，audit 只記 `exit 1`，看不到原因（`plan approve` 已修正；訊息可能含路徑，masked 的 Plan 要遮蔽）（來源：DEVLOG 2026-12-16）
 - [ ] M6b：LLM 摘要與標籤（暫緩）（來源：architecture.md §8）
 - [ ] M6c：Embedding 語意搜尋（暫緩）（來源：architecture.md §8）
 
