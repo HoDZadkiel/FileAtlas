@@ -6,9 +6,10 @@ import dataclasses
 import os
 import shutil
 
-from sqlalchemy import select
+import pytest
+from sqlalchemy import delete, event, select, update
 
-from fileatlas.store.models import EntryHistory, Feature, ScanError
+from fileatlas.store.models import Entry, EntryHistory, Feature, ScanError
 from fileatlas.surveyor import runner as runner_mod
 from tests.conftest import write_file
 
@@ -237,6 +238,99 @@ def test_sensitive_file_moves_with_its_folder(tmp_path, make_atlas):
     run = atlas.scan()
     assert atlas.entry("config/.env").id == env_id  # 沒有 hash，靠父資料夾一起認出
     assert run.deleted == 0
+
+
+# ---- 大量搬移：整批寫入 --------------------------------------------------
+
+
+def test_applying_moves_takes_the_same_number_of_statements_however_many_files(tmp_path, make_atlas, monkeypatch):
+    # 每筆搬移各自往返資料庫時，搬一萬個檔案要多等一分鐘；語句數不能隨檔案數增加
+    root = tmp_path / "r"
+    for i in range(45):
+        write_file(root / ("few" if i < 5 else "many") / f"f{i}.txt", f"content {i}")
+    atlas = make_atlas(root)
+    atlas.scan()
+    statements: list[str] = []
+    event.listen(atlas.engine, "before_cursor_execute", lambda c, cur, sql, *a: statements.append(sql))
+    counts = []
+    cls = next(c for c in vars(runner_mod).values() if isinstance(c, type) and hasattr(c, "_apply_moves"))
+    real = cls._apply_moves
+
+    def spy(self, moves):
+        n = len(statements)
+        real(self, moves)
+        counts.append((len(moves), len(statements) - n))
+
+    monkeypatch.setattr(cls, "_apply_moves", spy)
+    for folder in ("few", "many"):
+        for p in list((root / folder).iterdir()):
+            os.rename(p, p.with_name(f"new-{p.name}"))
+        assert atlas.scan().deleted == 0
+    assert [moved for moved, _ in counts] == [5, 40]
+    assert counts[0][1] == counts[1][1]
+
+
+@pytest.mark.parametrize("chunk", [1, 2, 500])
+def test_nested_move_is_the_same_whether_parent_and_child_share_a_batch(tree, make_atlas, monkeypatch, chunk):
+    # 父資料夾與子項可能落在同一批或不同批；兩種情況子項都要指到沿用的舊 id，否則目錄樹會斷掉
+    monkeypatch.setattr(runner_mod, "DELETE_CHUNK", chunk)
+    atlas = make_atlas(tree)
+    atlas.scan()
+    rels = ["docs", "docs/a.txt", "docs/deep", "docs/deep/c.txt"]
+    ids = [atlas.entry(r).id for r in rels]
+    os.rename(tree / "docs", tree / "papers")
+    run = atlas.scan()
+    assert run.deleted == 0 and run.added == 0
+    moved = [atlas.entry(r.replace("docs", "papers", 1)) for r in rels]
+    assert [e.id for e in moved] == ids
+    assert [e.parent_id for e in moved[1:]] == [ids[0], ids[0], ids[2]]
+    assert {h.change_type for h in history(atlas, run.id)} == {"moved"}
+
+
+def test_swapping_two_folders_leaves_the_index_matching_the_disk(tree, make_atlas):
+    # 兩邊的檔案同時搬到對方的資料夾；整批更新不能撞到路徑的唯一限制
+    atlas = make_atlas(tree)
+    atlas.scan()
+    a, b, tmp = tree / "docs", tree / "photos", tree / "swap"
+    os.rename(a, tmp)
+    os.rename(b, a)
+    os.rename(tmp, b)
+    run = atlas.scan()
+    assert run.status == "succeeded"
+    with atlas.sf() as s:
+        indexed = {r for r in s.scalars(select(Entry.rel_path)) if r}
+    on_disk = {p.relative_to(tree).as_posix() for p in tree.rglob("*")}
+    assert indexed == {r for r in on_disk if not r.startswith("node_modules")}  # 預設排除
+
+
+def test_linking_and_moving_a_file_together_keeps_features_on_both(tree, make_atlas):
+    # 複製特徵的來源要選舊列：選到本輪新增、稍後被併掉的那一列，另一個名稱就會少掉特徵直到下一輪
+    atlas = make_atlas(tree)
+    atlas.scan()
+    os.rename(tree / "docs" / "a.txt", tree / "docs" / "m1.txt")
+    os.link(tree / "docs" / "m1.txt", tree / "photos" / "m2.txt")
+    run = atlas.scan()
+    assert (run.moved, run.added, run.deleted) == (1, 1, 0)
+    for rel in ("docs/m1.txt", "photos/m2.txt"):
+        assert atlas.entry(rel).extract_sig is not None
+        assert "hash" in features(atlas, rel)
+
+
+def test_sqlite_finds_children_and_subtrees_by_index(tree, make_atlas):
+    # 沒用到索引時，每筆搬移都會掃過整張 entries，索引越大越慢（兩萬筆時慢六倍）
+    atlas = make_atlas(tree)
+    if atlas.engine.dialect.name != "sqlite":
+        pytest.skip("檢查 SQLite 的查詢計畫")
+    with atlas.sf() as s:
+        queries = [
+            select(Entry.id).where(runner_mod._subtree_filter(s, 1, "docs")),
+            update(Entry.__table__).where(Entry.__table__.c.parent_id == 1).values(parent_id=2),
+            delete(Entry.__table__).where(Entry.__table__.c.parent_id == 1),
+        ]
+        for q in queries:
+            sql = str(q.compile(atlas.engine, compile_kwargs={"literal_binds": True}))
+            plan = [r[3] for r in s.connection().exec_driver_sql("EXPLAIN QUERY PLAN " + sql)]
+            assert "parent_id=?" in plan[0] or "rel_path>?" in plan[0], (sql, plan)
 
 
 # ---- 搬移預配對：搬過去的檔案不再重讀 -----------------------------------------

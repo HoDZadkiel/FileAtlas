@@ -18,7 +18,7 @@ from itertools import islice
 from datetime import timedelta
 from pathlib import Path
 
-from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy import bindparam, delete, func, insert, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from fileatlas.config import Settings, TargetConfig
@@ -482,7 +482,7 @@ class _Scan:
                 Entry.target_id == self.target.id, Entry.inode.in_(inodes[i : i + DELETE_CHUNK]),
                 Entry.kind == "file", Entry.extract_sig == self.sig, Entry.hash_xx.is_not(None),
                 Entry.is_sensitive.is_(False), Entry.needs_recheck.is_(False),
-            )).mappings():
+            ).order_by(Entry.id)).mappings():  # 舊列優先：本輪新增的列可能稍後被併掉，不能當複製來源
                 e = want.get((src["device"], src["inode"], src["size"], src["mtime_ns"], src["ext"]))
                 if e is None or e.id == src["id"] or e.id in reused:
                     continue
@@ -620,7 +620,8 @@ class _Scan:
         cols = (Entry.id, Entry.rel_path, Entry.name, Entry.kind, Entry.size, Entry.mtime_ns,
                 Entry.hash_xx, Entry.device, Entry.inode)
         deleted = [Rec(*r) for rel in cands
-                   for r in self.s.execute(select(*cols).where(_subtree_filter(self.target.id, rel)))]
+                   for r in self.s.execute(select(*cols).where(_subtree_filter(self.s, self.target.id, rel))
+                                           .order_by(Entry.parent_id, Entry.id))]
         added = [Rec(*r) for i in range(0, len(self.added_ids), DELETE_CHUNK)
                  for r in self.s.execute(select(*cols).where(Entry.id.in_(self.added_ids[i : i + DELETE_CHUNK])))]
         matches = match_moves(deleted, added, self.target.inode_stable)
@@ -629,37 +630,52 @@ class _Scan:
         old_by_id = {r.id: r for r in deleted}
         new_by_id = {r.id: r for r in added}
         # 由淺到深：父資料夾先併入，子項的 parent_id 才會指到沿用的舊 id
-        for m in sorted(matches, key=lambda m: new_by_id[m.new_id].rel_path.count("/")):
-            self._apply_move(m, old_by_id[m.old_id], new_by_id[m.new_id])
+        ordered = sorted(matches, key=lambda m: new_by_id[m.new_id].rel_path.count("/"))
+        for i in range(0, len(ordered), DELETE_CHUNK):
+            self._apply_moves([(m, old_by_id[m.old_id], new_by_id[m.new_id]) for m in ordered[i : i + DELETE_CHUNK]])
         n = len(matches)
         self.s.expire_all()  # 上面用 core 語句改了 entries，ORM 快取已過時
         self.run.moved += n
         self.run.added -= n
 
-    def _apply_move(self, m: Match, old: Rec, new: Rec) -> None:
-        t = Entry.__table__
-        new_row = self.s.execute(select(t).where(t.c.id == new.id)).mappings().one()
-        self.s.execute(update(t).where(t.c.parent_id == new.id).values(parent_id=old.id))
-        self.merged[new.id] = old.id
-        if self.prematched.get(new.id) != old.id:  # 預配對的檔案沒有自己的擷取結果，舊列上的就是正確的
+    def _apply_moves(self, moves: list[tuple[Match, Rec, Rec]]) -> None:
+        """把一批新列併入舊列。逐步整批執行（executemany），不逐筆往返；步驟的先後有意義。"""
+        conn = self.s.connection()
+        t, hist = Entry.__table__, EntryHistory.__table__
+        ids = [{"old": old.id, "new": new.id} for _, old, new in moves]
+        new_ids = [new.id for _, _, new in moves]
+        conn.execute(update(t).where(t.c.parent_id == bindparam("new")).values(parent_id=bindparam("old")), ids)
+        # 上面先改完父層才讀：同一批裡的子項，parent_id 已經指到沿用的舊 id
+        new_rows = {r["id"]: r for r in conn.execute(select(t).where(t.c.id.in_(new_ids))).mappings()}
+        self.merged.update((new.id, old.id) for _, old, new in moves)
+        # 預配對的檔案沒有自己的擷取結果，舊列上的就是正確的
+        content = [x for x in ids if self.prematched.get(x["new"]) != x["old"]]
+        if content:
             for model in (Feature, EntryText, EntryTag):  # 擷取結果與標籤跟著沿用的舊 id
-                self.s.execute(delete(model).where(model.entry_id == old.id))
-                self.s.execute(update(model).where(model.entry_id == new.id).values(entry_id=old.id))
-        self.s.execute(delete(EntryHistory).where(EntryHistory.entry_id == new.id, EntryHistory.run_id == self.run.id))
-        self.s.execute(delete(t).where(t.c.id == new.id))
-        values = {k: v for k, v in new_row.items() if k not in ("id", "first_seen_run_id")}
-        values["last_changed_run_id"] = self.run.id
-        self.s.execute(update(t).where(t.c.id == old.id).values(**values))
-        common = dict(entry_id=old.id, target_id=self.target.id, run_id=self.run.id, kind=new.kind,
-                      old_rel_path=old.rel_path, new_rel_path=new.rel_path, old_size=old.size, new_size=new.size,
-                      old_mtime_ns=old.mtime_ns, new_mtime_ns=new.mtime_ns, old_hash=old.hash_xx, new_hash=new.hash_xx)
-        self.s.execute(insert(EntryHistory).values(
-            change_type="moved", move_method=m.method, via_parent_move=m.via_parent_move, changed_at=utcnow(), **common,
-        ))
-        if new.kind == "file" and (old.size != new.size or (old.hash_xx and new.hash_xx and old.hash_xx != new.hash_xx)):
-            self.s.execute(insert(EntryHistory).values(
-                change_type="modified", via_parent_move=False, changed_at=utcnow(), **common,
-            ))
+                mt = model.__table__
+                conn.execute(delete(mt).where(mt.c.entry_id == bindparam("old")), content)
+                conn.execute(update(mt).where(mt.c.entry_id == bindparam("new")).values(entry_id=bindparam("old")),
+                             content)
+        conn.execute(delete(hist).where(hist.c.entry_id.in_(new_ids), hist.c.run_id == self.run.id))
+        conn.execute(delete(t).where(t.c.id.in_(new_ids)))  # 先刪新列，舊列才能改成同一個路徑
+        cols = [c.name for c in t.c if c.name not in ("id", "first_seen_run_id", "last_changed_run_id")]
+        conn.execute(
+            update(t).where(t.c.id == bindparam("old"))
+            .values(last_changed_run_id=self.run.id, **{c: bindparam(f"v_{c}") for c in cols}),
+            [{"old": old.id, **{f"v_{c}": new_rows[new.id][c] for c in cols}} for _, old, new in moves],
+        )
+        history = []
+        for m, old, new in moves:
+            common = dict(entry_id=old.id, target_id=self.target.id, run_id=self.run.id, kind=new.kind,
+                          old_rel_path=old.rel_path, new_rel_path=new.rel_path, old_size=old.size, new_size=new.size,
+                          old_mtime_ns=old.mtime_ns, new_mtime_ns=new.mtime_ns, old_hash=old.hash_xx,
+                          new_hash=new.hash_xx, changed_at=utcnow())
+            history.append(common | dict(change_type="moved", move_method=m.method, via_parent_move=m.via_parent_move))
+            if new.kind == "file" and (
+                old.size != new.size or (old.hash_xx and new.hash_xx and old.hash_xx != new.hash_xx)
+            ):
+                history.append(common | dict(change_type="modified", move_method=None, via_parent_move=False))
+        conn.execute(insert(hist), history)
 
     def _finalize(self, total_before: int) -> None:
         cands = drop_unknown(sorted(self.candidates), self.unknown)
@@ -688,16 +704,21 @@ class _Scan:
 # ---- 可重用的 DB 操作（runs approve 也會用到） ---------------------------
 
 
-def _subtree_filter(target_id: int, rel: str):
-    return (Entry.target_id == target_id) & (
+def _subtree_filter(s: Session, target_id: int, rel: str):
+    cond = (Entry.target_id == target_id) & (
         (Entry.rel_path == rel) | Entry.rel_path.startswith(rel + "/", autoescape=True)
     )
+    if s.get_bind().dialect.name == "sqlite":
+        # SQLite 的 LIKE 用不到索引，會掃過整個 target；加上範圍（"0" 是 "/" 的下一個字元）才用得到路徑索引。
+        # PG 的排序規則可能不是逐位元組比較，不能這樣寫
+        cond &= (Entry.rel_path >= rel) & (Entry.rel_path < rel + "0")
+    return cond
 
 
 def count_subtrees(s: Session, target_id: int, rel_paths: list[str]) -> int:
     total = 0
     for rel in rel_paths:
-        total += s.scalar(select(func.count()).select_from(Entry).where(_subtree_filter(target_id, rel)))
+        total += s.scalar(select(func.count()).select_from(Entry).where(_subtree_filter(s, target_id, rel)))
     return total
 
 
@@ -709,8 +730,8 @@ def delete_subtrees(s: Session, target_id: int, run_id: int | None, rel_paths: l
     for rel in rel_paths:
         rows = s.execute(
             select(Entry.id, Entry.kind, Entry.rel_path, Entry.size, Entry.mtime_ns, Entry.hash_xx, Entry.depth)
-            .where(_subtree_filter(target_id, rel))
-            .order_by(Entry.depth.desc())
+            .where(_subtree_filter(s, target_id, rel))
+            .order_by(Entry.depth.desc(), Entry.parent_id, Entry.id)
         ).all()
         s.add_all(
             EntryHistory(
@@ -733,7 +754,7 @@ def recompute_aggregates(s: Session, target_id: int) -> None:
     rows = s.execute(
         select(Entry.id, Entry.parent_id, Entry.kind, Entry.size, Entry.depth)
         .where(Entry.target_id == target_id)
-        .order_by(Entry.depth.desc())
+        .order_by(Entry.depth.desc(), Entry.parent_id, Entry.id)
     ).all()
     agg: dict[int, list[int]] = {r.id: [0, 0, 0] for r in rows if r.kind == "dir"}
     for r in rows:

@@ -868,3 +868,20 @@
 
 ### 待辦事項（TODO）— Linux 驗收
 - WSL 沒有驗證到的：真正的 Linux 桌面瀏覽器、登出再登入後 systemd 服務自動啟動
+
+### 修改內容（Changes）— 大量搬移的效能
+- `src/fileatlas/surveyor/runner.py`：`_apply_move` 改為 `_apply_moves`，每 500 筆一批執行；子樹查詢在 SQLite 加上路徑範圍，才用得到索引；移動候選、刪除、彙總、預配對的查詢加上固定順序
+- `migrations/versions/0017_entries_parent_index.py`、`store/models.py`：索引 (target_id, parent_id) 改為 (parent_id, target_id)
+- `src/tests/integration/test_extract_and_moves.py`：新增語句數不隨檔案數增加、跨批的巢狀搬移、資料夾互換、硬連結、查詢有用到索引的測試
+- 搬移處理時間（SQLite，同一台機器）：一萬個檔案各自改名 107.9 → 4.9 秒；搬一個含一萬個檔案的資料夾 43.0 → 1.7 秒；索引另有兩萬筆時搬一千個檔案 12.2 → 0.4 秒
+
+### 問題與解法（Problems & Solutions）— 大量搬移的效能
+- 修正 ↑ 2026-10-21：原結論「每筆約 6 ms，成本在多個 SQL 語句」→ 主要是兩種查詢掃過整張表，索引越大越慢；只批次化不夠
+- 以隨機產生的 60 組情境（種子 0～59，各 3 輪搬移／改名／刪除／硬連結）比對新舊版的所有資料表：除下一項外逐筆相同
+- 刻意不同的一項：同一輪把檔案搬走又建立硬連結時，舊版可能讓其中一個名稱少掉特徵，到下一輪才補上；現在優先以舊列為來源
+- 比對時發現修改前就有的錯誤：待確認刪除的列仍掛在已搬走的資料夾下，會讓之後的掃描失敗；未修，記在 `todo.md`
+- 驗證：完整測試 517 項通過；migration 0017 升級、降級都正常
+
+### 待辦事項（TODO）— 大量搬移的效能
+- PostgreSQL 沒有實跑（本機沒有 PG，GitHub Actions 停用）
+- 修正待刪列造成掃描失敗的錯誤

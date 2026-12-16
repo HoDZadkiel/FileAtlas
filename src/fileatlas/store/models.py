@@ -140,7 +140,7 @@ class Entry(Base):
 
     __table_args__ = (
         UniqueConstraint("target_id", "rel_path", name="uq_entries_target_path"),
-        Index("ix_entries_target_parent", "target_id", "parent_id"),
+        Index("ix_entries_parent_target", "parent_id", "target_id"),  # parent_id 在前：外鍵檢查也用得到
         Index("ix_entries_hash_size", "hash_xx", "size"),
         Index("ix_entries_target_ext", "target_id", "ext"),
         Index("ix_entries_target_mtime", "target_id", "mtime_ns"),
