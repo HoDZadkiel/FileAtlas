@@ -860,3 +860,11 @@
 
 ### 待辦事項（TODO）— M9
 - Linux 的網頁驗收
+
+### 修改內容（Changes）— Linux 驗收（M9 網頁、M15b 設定 App）
+- 沒有改程式碼；結果記在 `todo.md`
+- 環境：WSL2 Ubuntu 26.04、Python 3.12；原始碼以 `git archive` 經管線送進 WSL 的 `~/fileatlas-accept`，不使用 `/mnt/c`（使用者要求）
+- 完整測試 509 項通過（E2E 因 WSL 沒有瀏覽器而略過）；網頁 84 個畫面與設定 App 的操作由 Windows 的 Chromium 經 localhost 進行
+
+### 待辦事項（TODO）— Linux 驗收
+- WSL 沒有驗證到的：真正的 Linux 桌面瀏覽器、登出再登入後 systemd 服務自動啟動

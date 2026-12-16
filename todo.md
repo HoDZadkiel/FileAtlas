@@ -10,10 +10,10 @@
 
 - [x] 確認 CI 新增的 `web`、`e2e` job 第一次執行通過（來源：DEVLOG 2026-12-12）
 - [x] 使用者檢查 M9 並合併 PR HoDZadkiel/FileAtlas#16（來源：DEVLOG 2026-10-24）
-- [ ] 手動驗收：Windows、Linux 以 `uv run fileatlas serve` 原生執行（不裝 Node）開 `/ui`，含深色模式與手機寬度（來源：architecture.md §11.5）
+- [x] 手動驗收：Windows、Linux 以 `uv run fileatlas serve` 原生執行（不裝 Node）開 `/ui`，含深色模式與手機寬度（來源：architecture.md §11.5）
   - [x] Windows（2026-12-16，Chromium）：1440px／390px × 淺色／深色 × clear／masked 共 80 個畫面，無破版、無對比不足、無 CSP 違規；E2E 6 項通過
-  - [ ] Linux
-  - [ ] 在檔案詳情／Plan 內容頁切換 target 時，會先用舊編號查新 target（多一次 404）再回到瀏覽頁；畫面不受影響（來源：DEVLOG 2026-12-16）
+  - [x] Linux（2026-12-16，WSL2 Ubuntu 26.04，Windows 的 Chromium 經 localhost 連入）：84 個畫面，另含 Linux 特有檔名（`:`、`?`、反斜線、大小寫同名、非 UTF-8、HTML 標籤）；完整測試 509 項通過
+- [ ] 在檔案詳情／Plan 內容頁切換 target 時，會先用舊編號查新 target（多一次 404）再回到瀏覽頁；畫面不受影響（來源：DEVLOG 2026-12-16）
 - [ ] Nextcloud 用戶端的「忽略的檔案」加入 `node_modules`（來源：DEVLOG 2026-10-24）
 - [x] CI 補上 `web`、`e2e` job（來源：DEVLOG 2026-12-12）
 
@@ -62,7 +62,8 @@
   - [x] Windows（2026-12-16，本機建置的免安裝版）：`fileatlasw.exe app` 開出 WebView2 視窗與系統匣 helper；關閉視窗只隱藏、行程仍在；一次性 token、Host、`X-FileAtlas-App`、Origin 檢查；臨時服務啟動／停止／馬上重啟（兩輪）、閒置自行結束並釋放租約；埠被手動 `serve` 佔用時拒絕常駐；啟用常駐建立排程工作 `\FileAtlas` 並回應、常駐中拒絕臨時、停用後工作移除；以上都寫入 audit（`interface=app`）
   - [ ] Windows 系統匣選單（「開啟」重新顯示視窗、「結束 FileAtlas 設定」）與視窗內實際點擊：需要人工操作
   - [x] 修正：Windows 停用常駐（`schtasks /End`）是強制終止，worker 租約沒有釋放，120 秒內改用臨時模式會失敗（`service uninstall` 同樣）（來源：DEVLOG 2026-12-16）
-  - [ ] macOS 視窗與選單列圖示（需要 Mac）；Linux 以瀏覽器開啟
+  - [x] Linux（2026-12-16，WSL2 Ubuntu 26.04）：`fileatlas app` 自動開瀏覽器；systemd 常駐啟用／停用、臨時服務啟動／停止兩輪、白名單 key 建立與撤銷、Host 與一次性 token 檢查、audit；Ctrl+C 結束後沒有殘留
+  - [ ] macOS 視窗與選單列圖示（需要 Mac）
 - [x] 使用者確認 M16 設計（D44、architecture.md §14）後再實作（來源：DEVLOG 2026-12-16）
 - [x] M16：Windows 安裝與移除：Inno Setup 單一使用者安裝程式、移除時清除排程工作與系統匣設定、資料詢問後才刪（預設保留）、`smoke_installer.py`；免安裝 zip 保留（來源：architecture.md §14）
 - [ ] 使用者檢查 M16（來源：DEVLOG 2026-12-16）
