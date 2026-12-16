@@ -849,3 +849,14 @@
 - 第一次重測失敗：`DelTree` 的資料夾模式刪不掉單一檔案，留下的 `.old` 擋住下一次改名 → 依類型改用 `DeleteFile`
 - 暫存資料夾裡的建置環境少了 1522 個檔案（推測是暫存清理），PyInstaller 失敗 → 重建環境並依 RECORD 核對沒有缺檔後才建置
 - 驗證：重新建置後實機冒煙測試全部通過，結束後沒有殘留
+
+### 修改內容（Changes）— M9 Windows 網頁驗收
+- 以 `uv run fileatlas serve` 原生執行，檢查 1440px／390px × 淺色／深色 × clear／masked 共 80 個畫面（含超長路徑、emoji 檔名、待確認的掃描）
+- `services/plans.py`：Plan 內容的 `created` 補上時區（REST、MCP、網頁共用）；`test_web_ui.py` 檢查列表與內容頁時間一致
+
+### 問題與解法（Problems & Solutions）— M9 Windows 網頁驗收
+- 同一個 Plan 在列表是 09:23、內容頁是 01:23：SQLite 讀回的時間沒有時區，內容頁直接輸出，瀏覽器當成本地時間 → 改用既有的 `dt_to_iso`
+- 在檔案詳情頁切換 target 會多一次 404（先換 target 才換頁），畫面正常，未修，記在 `todo.md`
+
+### 待辦事項（TODO）— M9
+- Linux 的網頁驗收

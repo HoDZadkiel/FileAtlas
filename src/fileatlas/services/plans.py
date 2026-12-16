@@ -29,6 +29,7 @@ from fileatlas.config import TargetConfig
 from fileatlas.services.auth import AuthContext, TargetAccess
 from fileatlas.services.errors import BadRequest, Forbidden, NotFound
 from fileatlas.services.masking import Masker
+from fileatlas.services.shaping import dt_to_iso
 from fileatlas.store.models import Entry, Feature, Plan, PlanOp, ScanTarget
 from fileatlas.store.notify import notify_work
 from fileatlas.store.targets import target_config
@@ -471,7 +472,7 @@ def plan_view(s: Session, plan: Plan, acc: TargetAccess, masker: Masker,
         items.append(item)
     view = {
         "plan_id": plan.id, "status": plan.status, "title": plan.title, "rationale": plan.rationale,
-        "mode": plan.mode_at_submit, "created": plan.created_at.isoformat(timespec="seconds"),
+        "mode": plan.mode_at_submit, "created": dt_to_iso(plan.created_at),
         "next_step": _next_step(plan.status), "ops": items, "count": len(items),
     }
     return view

@@ -4,13 +4,16 @@
 > 格式：`## 分類`、`- [ ]` 未完成、`- [x]` 已完成；行尾 `（來源：…）` 標出處。完成的項目勾選後保留一個里程碑，之後再刪除。
 > 里程碑細節以 `docs/architecture.md` §8、§12 為準；工作紀錄見 `DEVLOG.md`。
 
-更新日期：2026-12-15
+更新日期：2026-12-16
 
 ## M9 收尾（目前分支 `claude/m9-vue-ui`）
 
 - [x] 確認 CI 新增的 `web`、`e2e` job 第一次執行通過（來源：DEVLOG 2026-12-12）
 - [x] 使用者檢查 M9 並合併 PR HoDZadkiel/FileAtlas#16（來源：DEVLOG 2026-10-24）
 - [ ] 手動驗收：Windows、Linux 以 `uv run fileatlas serve` 原生執行（不裝 Node）開 `/ui`，含深色模式與手機寬度（來源：architecture.md §11.5）
+  - [x] Windows（2026-12-16，Chromium）：1440px／390px × 淺色／深色 × clear／masked 共 80 個畫面，無破版、無對比不足、無 CSP 違規；E2E 6 項通過
+  - [ ] Linux
+  - [ ] 在檔案詳情／Plan 內容頁切換 target 時，會先用舊編號查新 target（多一次 404）再回到瀏覽頁；畫面不受影響（來源：DEVLOG 2026-12-16）
 - [ ] Nextcloud 用戶端的「忽略的檔案」加入 `node_modules`（來源：DEVLOG 2026-10-24）
 - [x] CI 補上 `web`、`e2e` job（來源：DEVLOG 2026-12-12）
 

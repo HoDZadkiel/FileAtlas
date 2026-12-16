@@ -266,7 +266,10 @@ def test_web_user_sees_all_plans_of_the_target(web):
     clear = client("alice")
     items = clear.get("/ui/api/targets/t/plans").json()["items"]
     assert [(i["plan_id"], i["title"], i["ops"]) for i in items] == [(plan["plan_id"], "整理薪資資料夾", {"mkdir": 1})]
-    assert clear.get(f"/ui/api/targets/t/plans/{plan['plan_id']}").json()["title"] == "整理薪資資料夾"
+    detail = clear.get(f"/ui/api/targets/t/plans/{plan['plan_id']}").json()
+    assert detail["title"] == "整理薪資資料夾"
+    # 沒標時區的話，瀏覽器會把 UTC 當成本地時間，列表與內容頁差 8 小時
+    assert detail["created"] == items[0]["created"] and detail["created"].endswith("+00:00")
     masked = client("guest")
     blob = json.dumps([masked.get("/ui/api/targets/t/plans").json(),
                        masked.get(f"/ui/api/targets/t/plans/{plan['plan_id']}").json()], ensure_ascii=False)
