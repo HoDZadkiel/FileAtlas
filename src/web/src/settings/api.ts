@@ -1,6 +1,6 @@
 // 本機設定 App 的 API（M15b，D43）：同源 cookie；寫入一律 POST 並帶 X-FileAtlas-App: 1。
 // 安全限制（只接受 127.0.0.1、一次性 token、不提供核准／purge）由後端 app/server.py 保證。
-import { HttpError } from '@/api/client'
+import { HttpError, send } from '@/api/client'
 
 type Params = Record<string, string | number | boolean | null | undefined>
 
@@ -17,7 +17,7 @@ async function request<T>(method: 'GET' | 'POST', path: string, params?: Params,
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (method === 'POST') headers['X-FileAtlas-App'] = '1'
   if (body !== undefined) headers['Content-Type'] = 'application/json'
-  const res = await fetch(buildUrl(path, params), {
+  const res = await send(buildUrl(path, params), {
     method,
     credentials: 'same-origin',
     headers,

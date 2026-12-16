@@ -6,17 +6,24 @@ import EmptyState from '@/components/EmptyState.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import Icon from '@/components/Icon.vue'
 import LoadingBlock from '@/components/LoadingBlock.vue'
+import Pager from '@/components/Pager.vue'
 import StatusChip from '@/components/StatusChip.vue'
-import { useLoader } from '@/composables/useLoader'
+import { useCursorList, useLoader } from '@/composables/useLoader'
 import { formatTime } from '@/utils/format'
-import { AUDIT_INTERFACE, AUDIT_STATUS, label } from '@/utils/labels'
+import { AUDIT_INTERFACE, AUDIT_STATUS, auditTool, label } from '@/utils/labels'
 import { api, buildUrl, type AuditItem } from '../api'
 
-const draft = reactive({ since: '', until: '', key: '', tool: '', status: '', interface: '' })
-const applied = ref({ ...draft })
-const { data, error, loading, reload } = useLoader(applied, () =>
-  api.get<{ items: AuditItem[]; count: number }>('/audit', { ...applied.value, limit: 500 }),
-)
+const EMPTY = { since: '', until: '', key: '', tool: '', status: '', interface: 'agent' } // 預設只看 agent 的呼叫（REST 與 MCP）
+const draft = reactive({ ...EMPTY })
+const applied = ref({ ...EMPTY })
+const fetchPage = (cursor: string | null) =>
+  api.get<{ items: AuditItem[]; next_cursor: string | null }>('/audit', { ...applied.value, limit: 50, cursor })
+const list = useCursorList<AuditItem>(fetchPage)
+const { data, error, loading, reload } = useLoader(applied, async () => {
+  const res = await fetchPage(null)
+  list.reset(res)
+  return res
+})
 const csvHref = computed(() => buildUrl('/audit.csv', applied.value))
 
 const columns: Column[] = [
@@ -40,7 +47,7 @@ function apply(): void {
 }
 
 function clear(): void {
-  Object.assign(draft, { since: '', until: '', key: '', tool: '', status: '', interface: '' })
+  Object.assign(draft, EMPTY)
   apply()
 }
 </script>
@@ -49,7 +56,7 @@ function clear(): void {
   <div class="page-head">
     <div>
       <h1>agent 紀錄</h1>
-      <p class="sub">每次 REST／MCP 呼叫（含驗證失敗）、CLI 與設定 App 的操作、Executor 的每一步。新的在前，最多顯示 500 筆。</p>
+      <p class="sub">每次 REST／MCP 呼叫（含驗證失敗）、CLI 與設定 App 的操作、Executor 的每一步。新的在前；預設只列出 agent 的呼叫（REST 與 MCP）。</p>
     </div>
     <div class="page-head-actions">
       <a class="btn btn-secondary btn-sm" :href="csvHref" download="fileatlas-audit.csv"><Icon name="file" :size="14" />匯出 CSV</a>
@@ -73,6 +80,7 @@ function clear(): void {
         <div class="field">
           <label for="a-if">來源</label>
           <select id="a-if" v-model="draft.interface" class="select">
+            <option value="agent">agent（REST 與 MCP）</option>
             <option value="">全部</option>
             <option v-for="(l, k) in AUDIT_INTERFACE" :key="k" :value="k">{{ l.text }}</option>
           </select>
@@ -88,14 +96,16 @@ function clear(): void {
   <LoadingBlock v-if="loading && !data" />
   <ErrorState v-else-if="error" :message="error" @retry="reload" />
   <section v-else-if="data" class="card">
-    <EmptyState v-if="!data.items.length" icon="history" title="沒有符合的紀錄" text="試著放寬條件或選擇更長的期間。" />
-    <DataTable v-else :columns="columns" :rows="data.items" :row-key="(r) => r.id" caption="agent 紀錄">
+    <EmptyState v-if="!list.items.value.length" icon="history" title="沒有符合的紀錄" :text="applied.interface === 'agent' ? '目前只看 agent 的呼叫；來源改成「全部」可以看到網頁、CLI 與設定 App 的操作。' : '試著放寬條件或選擇更長的期間。'" />
+    <DataTable v-else :columns="columns" :rows="list.items.value" :row-key="(r) => r.id" caption="agent 紀錄">
       <template #cell-ts="{ row }"><span class="path">{{ formatTime(row.ts) }}</span></template>
       <template #cell-interface="{ row }"><StatusChip :label="label(AUDIT_INTERFACE, row.interface)" /></template>
       <template #cell-caller="{ row }"><span class="nowrap">{{ row.caller ?? '—' }}</span></template>
-      <template #cell-tool="{ row }"><code>{{ row.tool }}</code></template>
+      <template #cell-tool="{ row }">{{ auditTool(row.tool) }}<div v-if="auditTool(row.tool) !== row.tool" class="mono xs muted">{{ row.tool }}</div></template>
       <template #cell-status="{ row }"><StatusChip :label="label(AUDIT_STATUS, row.status)" /></template>
       <template #cell-detail="{ row }"><span class="small prewrap">{{ detail(row) }}</span></template>
     </DataTable>
   </section>
+  <p v-if="list.moreError.value" class="alert alert-danger" role="alert">{{ list.moreError.value }}</p>
+  <Pager v-if="!loading && !error" :loading="list.loadingMore.value" :has-more="!!list.cursor.value" @more="list.more" />
 </template>

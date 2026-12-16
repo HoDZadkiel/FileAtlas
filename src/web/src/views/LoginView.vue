@@ -7,7 +7,8 @@ const { state, login } = useSession()
 const username = ref('')
 const password = ref('')
 const busy = ref(false)
-const error = ref<string | null>(state.loginMessage)
+const notice = ref<string | null>(state.loginMessage) // 已登出、逾時：說明而不是錯誤
+const error = ref<string | null>(null)
 const userInput = ref<HTMLInputElement | null>(null)
 
 onMounted(() => nextTick(() => userInput.value?.focus()))
@@ -15,6 +16,7 @@ onMounted(() => nextTick(() => userInput.value?.focus()))
 async function submit(): Promise<void> {
   busy.value = true
   error.value = null
+  notice.value = null
   try {
     await login(username.value, password.value)
     password.value = ''
@@ -48,10 +50,8 @@ async function submit(): Promise<void> {
         <input id="password" v-model="password" class="input" name="password" type="password" autocomplete="current-password" required />
       </div>
 
-      <div v-if="error" class="alert" :class="error === '已登出' ? 'alert-neutral' : 'alert-danger'" role="alert">
-        <Icon :name="error === '已登出' ? 'info' : 'alert'" :size="16" />
-        <span>{{ error }}</span>
-      </div>
+      <div v-if="notice" class="alert alert-neutral" role="status"><Icon name="info" :size="16" /><span>{{ notice }}</span></div>
+      <div v-if="error" class="alert alert-danger" role="alert"><Icon name="alert" :size="16" /><span>{{ error }}</span></div>
 
       <button class="btn btn-block" type="submit" :disabled="busy || !username || !password">
         <span v-if="busy" class="spinner" aria-hidden="true"></span>

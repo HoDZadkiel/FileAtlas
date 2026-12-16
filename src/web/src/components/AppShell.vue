@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSession } from '@/composables/useSession'
+import { useShellFocus } from '@/composables/useShellFocus'
 import Icon, { type IconName } from './Icon.vue'
 import TargetPicker from './TargetPicker.vue'
 import EmptyState from './EmptyState.vue'
@@ -24,7 +25,10 @@ const activeNav = computed(() => (route.meta.nav as string | undefined) ?? 'brow
 const title = computed(() => (route.meta.title as string | undefined) ?? '')
 const initial = computed(() => (state.me?.user ?? '?').slice(0, 1))
 
-watch(() => route.fullPath, () => (navOpen.value = false))
+const sidebar = ref<HTMLElement | null>(null)
+const menuBtn = ref<HTMLElement | null>(null)
+const mainEl = ref<HTMLElement | null>(null)
+const { close: closeNav } = useShellFocus(route, navOpen, { sidebar, menuBtn, main: mainEl })
 watch(title, (t) => (document.title = t ? `${t} · FileAtlas` : 'FileAtlas'), { immediate: true })
 
 function onTarget(name: string): void {
@@ -38,15 +42,15 @@ function onTarget(name: string): void {
 </script>
 
 <template>
-  <a class="skip-link" href="#main" @click.prevent="($refs.mainEl as HTMLElement | undefined)?.focus()">跳到主要內容</a>
+  <a class="skip-link" href="#main" :inert="navOpen" @click.prevent="mainEl?.focus()">跳到主要內容</a>
   <div class="shell">
-    <aside id="sidebar" class="sidebar" :class="{ open: navOpen }" aria-label="側邊欄">
+    <aside id="sidebar" ref="sidebar" class="sidebar" :class="{ open: navOpen }" aria-label="側邊欄">
       <div class="sidebar-head">
         <RouterLink :to="{ name: 'browse' }" class="brand">
           <span class="brand-mark"><Icon name="logo" :size="19" /></span>
           <span class="brand-name">FileAtlas</span>
         </RouterLink>
-        <button type="button" class="btn btn-ghost btn-icon sidebar-close" aria-label="關閉選單" @click="navOpen = false">
+        <button type="button" class="btn btn-ghost btn-icon sidebar-close" aria-label="關閉選單" @click="closeNav">
           <Icon name="x" />
         </button>
       </div>
@@ -65,11 +69,11 @@ function onTarget(name: string): void {
         <span>網頁只能查看。提出 Plan、核准、還原、purge 都不在網頁上：核准只能在主機的 CLI 執行。</span>
       </div>
     </aside>
-    <div v-if="navOpen" class="backdrop" aria-hidden="true" @click="navOpen = false"></div>
+    <div v-if="navOpen" class="backdrop" aria-hidden="true" @click="closeNav"></div>
 
-    <div class="main">
+    <div class="main" :inert="navOpen">
       <header class="topbar">
-        <button type="button" class="btn btn-ghost btn-icon menu-btn" aria-label="開啟選單" aria-controls="sidebar" :aria-expanded="navOpen" @click="navOpen = true">
+        <button ref="menuBtn" type="button" class="btn btn-ghost btn-icon menu-btn" aria-label="開啟選單" aria-controls="sidebar" :aria-expanded="navOpen" @click="navOpen = true">
           <Icon name="menu" />
         </button>
         <span class="topbar-title">{{ title }}</span>

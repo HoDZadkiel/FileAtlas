@@ -3,6 +3,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import Icon, { type IconName } from '@/components/Icon.vue'
+import { useShellFocus } from '@/composables/useShellFocus'
 
 const route = useRoute()
 const navOpen = ref(false)
@@ -12,20 +13,23 @@ const NAV: { name: string; label: string; icon: IconName }[] = [
   { name: 'audit', label: 'agent 紀錄', icon: 'history' },
 ]
 const title = computed(() => (route.meta.title as string | undefined) ?? '')
-watch(() => route.fullPath, () => (navOpen.value = false))
+const sidebar = ref<HTMLElement | null>(null)
+const menuBtn = ref<HTMLElement | null>(null)
+const mainEl = ref<HTMLElement | null>(null)
+const { close: closeNav } = useShellFocus(route, navOpen, { sidebar, menuBtn, main: mainEl })
 watch(title, (t) => (document.title = t ? `${t} · FileAtlas 設定` : 'FileAtlas 設定'), { immediate: true })
 </script>
 
 <template>
-  <a class="skip-link" href="#main" @click.prevent="($refs.mainEl as HTMLElement | undefined)?.focus()">跳到主要內容</a>
+  <a class="skip-link" href="#main" :inert="navOpen" @click.prevent="mainEl?.focus()">跳到主要內容</a>
   <div class="shell">
-    <aside id="sidebar" class="sidebar" :class="{ open: navOpen }" aria-label="側邊欄">
+    <aside id="sidebar" ref="sidebar" class="sidebar" :class="{ open: navOpen }" aria-label="側邊欄">
       <div class="sidebar-head">
         <RouterLink :to="{ name: 'service' }" class="brand">
           <span class="brand-mark"><Icon name="logo" :size="19" /></span>
           <span class="brand-name">FileAtlas 設定</span>
         </RouterLink>
-        <button type="button" class="btn btn-ghost btn-icon sidebar-close" aria-label="關閉選單" @click="navOpen = false">
+        <button type="button" class="btn btn-ghost btn-icon sidebar-close" aria-label="關閉選單" @click="closeNav">
           <Icon name="x" />
         </button>
       </div>
@@ -40,10 +44,10 @@ watch(title, (t) => (document.title = t ? `${t} · FileAtlas 設定` : 'FileAtla
         <span>只在這台電腦上使用。核准 Plan、purge 仍只能在 CLI 執行；target 的權限上限要改設定檔。</span>
       </div>
     </aside>
-    <div v-if="navOpen" class="backdrop" aria-hidden="true" @click="navOpen = false"></div>
-    <div class="main">
+    <div v-if="navOpen" class="backdrop" aria-hidden="true" @click="closeNav"></div>
+    <div class="main" :inert="navOpen">
       <header class="topbar">
-        <button type="button" class="btn btn-ghost btn-icon menu-btn" aria-label="開啟選單" aria-controls="sidebar" :aria-expanded="navOpen" @click="navOpen = true">
+        <button ref="menuBtn" type="button" class="btn btn-ghost btn-icon menu-btn" aria-label="開啟選單" aria-controls="sidebar" :aria-expanded="navOpen" @click="navOpen = true">
           <Icon name="menu" />
         </button>
         <span class="topbar-title">{{ title }}</span>

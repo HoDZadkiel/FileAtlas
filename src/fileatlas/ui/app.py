@@ -134,8 +134,9 @@ def create_ui(svc: AtlasService) -> FastAPI:
 
     @app.get("/api/targets/{target}/changes")
     def changes(target: str, fa_session: Session = None, since: str | None = None,
-                cursor: str | None = None) -> dict:
-        return run("get_changes", fa_session, target=target, since=since, limit=100, cursor=cursor)
+                change: str | None = None, first_scan: bool = False, cursor: str | None = None) -> dict:
+        return run("get_changes", fa_session, target=target, since=since, limit=100, cursor=cursor,
+                   change_types=[change] if change else None, include_first_scan=first_scan)
 
     @app.get("/api/targets/{target}/stats")
     def stats(target: str, fa_session: Session = None) -> dict:

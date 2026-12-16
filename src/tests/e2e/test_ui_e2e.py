@@ -31,13 +31,14 @@ sync_api = pytest.importorskip("playwright.sync_api", reason="未安裝 playwrig
 
 PW = "e2e-password-1"
 # 真實名稱：masked 帳號的畫面中一個都不能出現
-SECRET_NAMES = ["機密專案", "薪資-王小明-2026.xlsx", "Q3-merger-plan.pdf", "客戶名單", "notes-alpha.txt"]
+SECRET_NAMES = ["機密專案", "薪資-王小明-2026.xlsx", "Q3-merger-plan.pdf", "客戶名單", "notes-alpha.txt",
+                "z-cache", "z-new.txt"]
 # 允許出現的按鈕文字（全部是瀏覽或登入相關，沒有寫入操作）
 ALLOWED_BUTTONS = re.compile(r"^(登入|登入中…|登出|開啟選單|關閉選單|條件\d*|搜尋|清除條件|載入更多|載入中…|重試|複製|已複製)$")
 STALE_NAME = "old-report-2000.pdf"  # t2 中唯一超過 365 天未修改的檔案
 SUSPICIOUS_DELETES = 8  # t2 第二次掃描刪除 8 / 10 項，超過預設門檻 30%
-PAGES = ["browse", "browse?path=機密專案", "search?run=1&sort=size&order=desc", "dups", "changes?days=30", "stats",
-         "plans", "plan?id=1"]
+PAGES = ["browse", "browse?path=機密專案", "search?run=1&sort=size&order=desc", "dups", "changes?days=30&first=1", "stats",
+         "plans", "plan?id=1", "plan?id=2"]
 
 
 def _free_port() -> int:
@@ -88,6 +89,11 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     (root / "機密專案" / "客戶名單" / "notes-alpha.txt").write_bytes(b"hello\n")
     (root / "機密專案" / "客戶名單" / "copy.txt").write_bytes(b"hello\n")  # 與 notes-alpha 重複
     (root / ".env").write_bytes(b"TOKEN=abc\n")
+    (root / "z-cache").mkdir()  # 永久刪除的 Plan：一個操作、兩個檔案
+    (root / "z-cache" / "a.log").write_bytes(b"log a")
+    (root / "z-cache" / "b.log").write_bytes(b"log b!")
+    (root / "z-empty").mkdir()
+    (root / "z-old.txt").write_bytes(b"renamed later")
     # 第二個 target：一個久未修改的檔案，以及一次超過安全閥門檻、被擋下的刪除（suspicious run）
     arch = tmp / "archive"
     (arch / "batch").mkdir(parents=True)
@@ -98,8 +104,11 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     db = f"sqlite:///{(tmp / 'atlas.db').as_posix()}"
     cfg = tmp / "fa.yaml"
     cfg.write_text(f"database_url: {db}\ntargets:\n  - name: t\n    root: {root.as_posix()}\n    max_mode: full\n"
+                   f"    max_remove: permanent\n    allow_permanent_remove: true\n"
                    f"  - name: t2\n    root: {arch.as_posix()}\n    max_mode: full\n", encoding="utf-8")
     _cli(cfg, "db", "migrate")
+    _cli(cfg, "scan", "t")
+    (root / "z-old.txt").rename(root / "z-new.txt")
     _cli(cfg, "scan", "t")
     _cli(cfg, "scan", "t2")
     for i in range(SUSPICIOUS_DELETES):
@@ -108,6 +117,8 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     _cli(cfg, "user", "add", "clear", "--password-stdin", stdin=PW + "\n")
     _cli(cfg, "user", "add", "masked", "--display", "masked", "--password-stdin", stdin=PW + "\n")
     key = _cli(cfg, "apikey", "create", "--name", "agent", "--mode", "full").strip().splitlines()[-1].strip()
+    deleter = _cli(cfg, "apikey", "create", "--name", "deleter", "--mode", "full", "--remove", "permanent"
+                   ).strip().splitlines()[-1].strip()
 
     port = _free_port()
     env = {k: v for k, v in os.environ.items() if not k.startswith("FILEATLAS_")}
@@ -134,6 +145,9 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
                     {"op": "remove", "source": "機密專案/Q3-merger-plan.pdf"}],
         })
         assert status == 201 and plan["plan_id"] == 1, plan
+        status, plan = _http("POST", f"{base}/targets/t/plans", key=deleter, body={
+            "title": "清掉快取", "ops": [{"op": "remove", "source": "z-cache", "permanent": True}]})
+        assert status == 201 and plan["plan_id"] == 2, plan
         yield base
     finally:
         proc.terminate()
@@ -191,7 +205,7 @@ def test_all_pages_render_without_csp_or_console_errors(browser, server):
             s.visit(route)
         s.visit("browse?path=機密專案")
         s.page.click("text=薪資-王小明-2026.xlsx")
-        s.page.wait_for_selector("h1.entry-title")
+        s.page.wait_for_selector("h1:has-text('薪資-王小明')")
         assert "薪資-王小明-2026.xlsx" in s.page.inner_text("h1")
         s.visit("plan?id=1")
         assert "fileatlas plan approve 1" in s.page.inner_text(".page")
@@ -202,6 +216,109 @@ def test_all_pages_render_without_csp_or_console_errors(browser, server):
         s.page.wait_for_selector("text=共 1 筆")
         assert "Q3-merger-plan.pdf" in s.page.inner_text(".page")
         assert s.problems == []
+    finally:
+        s.close()
+
+
+def test_permanent_delete_is_never_presented_as_quarantine(browser, server):
+    """永久刪除無法復原：管理者核准前看的就是這一頁，不能寫成「移入隔離區、不會直接刪除」。"""
+    s = Session(browser, server, "clear")
+    try:
+        s.visit("plan?id=2")
+        text = s.page.inner_text(".page")
+        assert "隔離區" not in text.replace("不經過隔離區", "")
+        assert "永久刪除 2 個檔案" in text and "無法復原" in text  # 檔案數，不是操作數
+        assert "DELETE 2" in text and "無（直接刪除）" in text
+        assert "自訂權限" in text and "custom" not in text
+        s.visit("plans")
+        row = s.page.inner_text("tr:has-text('清掉快取')")
+        assert "永久刪除（無法復原） 1" in row and "隔離區" not in row
+        assert "移除（入隔離區） 1" in s.page.inner_text("tr:has-text('整理機密專案')")
+        assert s.problems == []
+    finally:
+        s.close()
+
+
+@pytest.mark.parametrize("route", ["plan?id=1", "plan?id=2"])
+def test_the_removal_warning_comes_before_the_approve_command(browser, server, route):
+    s = Session(browser, server, "clear")
+    try:
+        s.page.set_viewport_size({"width": 390, "height": 844})
+        s.visit(route)
+        warning = s.page.locator(".alert-danger").first.bounding_box()
+        assert warning["y"] + warning["height"] <= 844, "手機上不用捲動就要看得到警告"
+        cmds = s.page.locator(".cmd").all_inner_texts()
+        assert "plan show" in cmds[0] and "plan approve" in cmds[1]
+        assert warning["y"] < s.page.locator(".cmd").first.bounding_box()["y"]
+    finally:
+        s.close()
+
+
+def test_changes_hide_the_first_scan_and_filter_by_type(browser, server):
+    s = Session(browser, server, "clear")
+    try:
+        s.visit("changes?days=30")
+        text = s.page.inner_text(".page")
+        assert "已隱藏首次掃描建立的" in text and "notes-alpha.txt" not in text
+        assert "改名" in s.page.inner_text("tr:has-text('z-new.txt')")  # 同資料夾內的搬移
+        s.page.click("#first-scan")
+        s.page.wait_for_selector("text=notes-alpha.txt")
+        s.page.click("#type-moved")
+        s.page.wait_for_function("() => !document.body.innerText.includes('notes-alpha.txt')")
+        s.page.wait_for_selector("tr:has-text('z-new.txt')")
+        assert "新增" in s.page.inner_text("nav[aria-label=依類型篩選]")  # 其他類型的數量還在
+        s.page.wait_for_function("() => document.activeElement.id === 'type-moved'")  # 換條件不會弄丟鍵盤焦點
+        assert s.problems == []
+    finally:
+        s.close()
+
+
+def test_mobile_menu_keeps_the_keyboard_focus(browser, server):
+    s = Session(browser, server, "clear")
+    active = "document.activeElement.closest('#sidebar') ? 'menu' : document.activeElement.tagName + ':' + (document.activeElement.getAttribute('aria-label') || document.activeElement.innerText)"
+    try:
+        s.page.set_viewport_size({"width": 390, "height": 844})
+        s.visit("stats")
+        s.page.focus(".menu-btn")
+        s.page.keyboard.press("Enter")
+        s.page.wait_for_function("() => document.activeElement.innerText === '瀏覽'")
+        for key in ["Tab"] * 12 + ["Shift+Tab"] * 12:
+            s.page.keyboard.press(key)
+            assert s.page.evaluate(active) == "menu"
+        s.page.keyboard.press("Escape")
+        s.page.wait_for_function("() => document.activeElement.classList.contains('menu-btn')")
+        assert "open" not in s.page.get_attribute("#sidebar", "class")
+        s.page.keyboard.press("Enter")
+        s.page.focus(".nav a:has-text('Plan')")
+        s.page.keyboard.press("Enter")
+        s.page.wait_for_function("() => document.activeElement.tagName === 'H1'")
+        assert s.page.evaluate(active) == "H1:Plan"
+    finally:
+        s.close()
+
+
+def test_errors_say_what_happened_and_what_to_do(browser, server):
+    s = Session(browser, server, "clear")
+    try:
+        for route, back in [("plan?id=999", "返回 Plan 列表"), ("plan?id=abc", "返回 Plan 列表"), ("file?id=99999", "回到瀏覽"),
+                            ("browse?path=沒有這個資料夾", "回到最上層")]:
+            s.goto(route)
+            s.page.wait_for_selector(".page .empty")
+            text = s.page.inner_text(".page")
+            assert "找不到" in text and back in text and "重試" not in text, f"{route}: {text}"
+        s.visit("dups")  # 頁面程式是用到才下載，先載入過才測得到資料的斷線
+        s.visit("browse?path=z-empty")
+        assert "回上一層" in s.page.inner_text(".page")
+        s.ctx.set_offline(True)
+        s.page.click(".nav a:has-text('重複檔')")
+        s.page.wait_for_selector("text=連不上 FileAtlas")
+        assert "重試" in s.page.inner_text(".page")
+        s.ctx.set_offline(False)
+        s.ctx.clear_cookies()  # session 的 cookie 到期後瀏覽器就不再送出
+        s.page.click(".nav a:has-text('變更歷史')")
+        s.page.wait_for_selector("#username")
+        assert s.page.inner_text(".alert-neutral") == "登入已逾時，請重新登入"
+        assert not s.page.query_selector(".alert-danger")
     finally:
         s.close()
 

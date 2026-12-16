@@ -10,6 +10,17 @@ export class HttpError extends Error {
   }
 }
 
+export const SESSION_EXPIRED = '登入已逾時，請重新登入'
+
+/** fetch 本身失敗（斷網、服務沒有執行）：瀏覽器只給英文的 Failed to fetch，換成看得懂的說明。status 為 0。 */
+export async function send(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init)
+  } catch {
+    throw new HttpError(0, '連不上 FileAtlas：請確認網路正常、服務正在執行，再重試。')
+  }
+}
+
 type Params = Record<string, string | number | null | undefined>
 
 let unauthorizedHandler: ((message: string | null) => void) | null = null
@@ -33,7 +44,7 @@ export function buildUrl(path: string, params?: Params): string {
 async function request<T>(method: 'GET' | 'POST', path: string, params?: Params, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json', 'X-FileAtlas': '1' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
-  const res = await fetch(buildUrl(path, params), {
+  const res = await send(buildUrl(path, params), {
     method,
     credentials: 'same-origin',
     headers,
@@ -48,7 +59,7 @@ async function request<T>(method: 'GET' | 'POST', path: string, params?: Params,
   if (!res.ok) {
     const detail = (data as { detail?: unknown } | null)?.detail
     const msg = typeof detail === 'string' ? detail : `HTTP ${res.status}`
-    if (res.status === 401 && path !== '/login') unauthorizedHandler?.(path === '/me' ? null : msg)
+    if (res.status === 401 && path !== '/login') unauthorizedHandler?.(path === '/me' ? null : SESSION_EXPIRED)
     throw new HttpError(res.status, msg)
   }
   return data as T

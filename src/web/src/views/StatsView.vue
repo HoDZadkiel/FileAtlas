@@ -81,19 +81,22 @@ const runCols: Column[] = [
       <div class="card kpi">
         <div class="kpi-top"><span class="kpi-icon"><Icon name="file" :size="16" /></span>檔案數</div>
         <div class="kpi-value">{{ formatNumber(stats.summary.files) }}</div>
+        <div class="kpi-sub">整個 target</div>
       </div>
       <div class="card kpi">
         <div class="kpi-top"><span class="kpi-icon"><Icon name="folder" :size="16" /></span>資料夾數</div>
         <div class="kpi-value">{{ formatNumber(stats.summary.dirs) }}</div>
+        <div class="kpi-sub">整個 target</div>
       </div>
       <div class="card kpi">
         <div class="kpi-top"><span class="kpi-icon"><Icon name="hardDrive" :size="16" /></span>總容量</div>
         <div class="kpi-value">{{ formatBytes(stats.summary.size) }}</div>
+        <div class="kpi-sub">整個 target</div>
       </div>
       <div class="card kpi">
         <div class="kpi-top"><span class="kpi-icon"><Icon name="clock" :size="16" /></span>{{ stats.stale.older_than_days }} 天未修改</div>
         <div class="kpi-value">{{ formatBytes(stats.stale.size) }}</div>
-        <div class="kpi-sub">{{ formatNumber(stats.stale.files) }} 個檔案</div>
+        <div class="kpi-sub">{{ formatNumber(stats.stale.files) }} 檔</div>
       </div>
     </div>
 

@@ -12,7 +12,7 @@
   --text: #111827;
   --text-2: #3d4655;
   --muted: #667085;
-  --faint: #98a2b3; /* 對比 2.6:1：只用於圖示、分隔符號、裝飾與停用欄位，不放文字 */
+  --faint: #98a2b3; /* 對比 2.6:1：只用於圖示、分隔符號與裝飾，不放文字 */
   --accent: #4f46e5;
   --accent-hover: #4338ca;
   --accent-soft: #eef0ff;
@@ -211,9 +211,9 @@ button, input, select { font: inherit; color: inherit; }
   .shell { grid-template-columns: minmax(0, 1fr); }
   .sidebar {
     position: fixed; z-index: 40; left: 0; top: 0; bottom: 0; width: min(86vw, 300px);
-    transform: translateX(-102%); transition: transform 0.2s ease; box-shadow: var(--shadow-lg);
+    transform: translateX(-102%); visibility: hidden; transition: transform 0.2s ease, visibility 0s 0.2s; box-shadow: var(--shadow-lg);
   }
-  .sidebar.open { transform: translateX(0); }
+  .sidebar.open { transform: translateX(0); visibility: visible; transition: transform 0.2s ease; }
   .btn.menu-btn { display: inline-flex; }
   .topbar { padding: 0 12px; gap: 8px; }
   .page { padding: 16px 16px 40px; gap: 16px; }
@@ -265,7 +265,7 @@ button, input, select { font: inherit; color: inherit; }
 }
 .input::placeholder { color: var(--muted); }
 .input:focus, .select:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 25%, transparent); }
-.input:disabled, .select:disabled { background: var(--surface-2); color: var(--faint); cursor: not-allowed; }
+.input:disabled, .select:disabled { background: var(--surface-2); color: var(--muted); opacity: 1; cursor: not-allowed; }
 .select { appearance: none; padding-right: 32px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 17px) 16px, calc(100% - 12px) 16px; background-size: 5px 5px; background-repeat: no-repeat; }
 .select-sm { height: 32px; font-size: var(--fs-sm); background-position: calc(100% - 17px) 13px, calc(100% - 12px) 13px; }
 .input-icon { position: relative; }
@@ -273,6 +273,14 @@ button, input, select { font: inherit; color: inherit; }
 .input-icon .input { padding-left: 36px; }
 .inline-field { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--text-2); }
 .inline-field .select { width: auto; min-width: 140px; }
+
+/* 分段按鈕：一組互斥的選項，選中的以 aria-pressed 標示 */
+.segmented { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.segmented button { height: 32px; padding: 0 14px; border: 0; background: none; color: var(--text-2); font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
+.segmented button + button { border-left: 1px solid var(--border-strong); }
+.segmented button:hover { background: var(--surface-2); color: var(--text); }
+.segmented button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-ink); }
+.segmented button:focus-visible { outline-offset: -2px; }
 
 /* ---- 標籤（chip） ------------------------------------------------------ */
 
@@ -290,6 +298,9 @@ button, input, select { font: inherit; color: inherit; }
 .tone-warning { background: var(--tone-warning-bg); color: var(--tone-warning-fg); } .tone-warning .dot { background: var(--tone-warning-dot); }
 .tone-danger { background: var(--tone-danger-bg); color: var(--tone-danger-fg); }  .tone-danger .dot { background: var(--tone-danger-dot); }
 .tone-accent { background: var(--tone-accent-bg); color: var(--tone-accent-fg); }  .tone-accent .dot { background: var(--tone-accent-dot); }
+.chip-link { border: 1px solid transparent; }
+.chip-link:hover { border-color: currentColor; color: var(--text); text-decoration: none; }
+.chip-link[aria-current="true"] { border-color: currentColor; box-shadow: inset 0 0 0 1px currentColor; }
 .chip-outline { background: transparent; border: 1px solid var(--border-strong); color: var(--text-2); }
 .tag { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--border); font-size: var(--fs-xs); color: var(--text-2); font-family: var(--font-mono); }
 
@@ -311,6 +322,7 @@ button, input, select { font: inherit; color: inherit; }
   position: sticky; top: 0; z-index: 1; text-align: left; font-weight: 600; font-size: var(--fs-xs);
   color: var(--muted); background: var(--surface-2); padding: 9px 14px; border-bottom: 1px solid var(--border); white-space: nowrap;
 }
+.table th.num { text-align: right; }
 .table th:first-child { border-top-left-radius: var(--radius-lg); }
 .table th:last-child { border-top-right-radius: var(--radius-lg); }
 .table td { padding: 10px 14px; border-bottom: 1px solid var(--border); vertical-align: middle; color: var(--text-2); }
@@ -477,7 +489,7 @@ a.name-link { display: inline; }
 .dup-stat .k { font-size: var(--fs-xs); color: var(--muted); }
 .dup-stat .v { font-weight: 650; font-variant-numeric: tabular-nums; color: var(--text); }
 .op-remove td { background: color-mix(in srgb, var(--tone-danger-bg) 45%, transparent); }
-.arrow { color: var(--faint); }
+.arrow { color: var(--faint); margin: 0 0.5em; }
 .err-text { color: var(--tone-danger-fg); font-size: var(--fs-xs); margin-top: 2px; }
 .bar-track.inline { width: 120px; }
 .nowrap-row { flex-wrap: nowrap; }
@@ -496,6 +508,7 @@ a.name-link { display: inline; }
 @media (max-width: 640px) { .clip { max-width: 100%; } }
 @media (max-width: 640px) {
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .kpis > :last-child:nth-child(odd) { grid-column: 1 / -1; }
   .kpi { padding: 12px 14px; gap: 6px; }
   .kpi-value { font-size: 20px; }
   .kpi-top { font-size: var(--fs-xs); }

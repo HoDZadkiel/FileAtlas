@@ -12,14 +12,14 @@ import Icon from '@/components/Icon.vue'
 import LoadingBlock from '@/components/LoadingBlock.vue'
 import { useLoader } from '@/composables/useLoader'
 import { useSession } from '@/composables/useSession'
-import { formatBytes, formatNumber, formatTime } from '@/utils/format'
+import { formatBytes, formatNumber, formatTime, parentPath } from '@/utils/format'
 
 const route = useRoute()
 const { state } = useSession()
 const target = state.target as string
 const path = computed(() => (typeof route.query.path === 'string' ? route.query.path : ''))
 
-const { data, error, loading, reload } = useLoader(path, () =>
+const { data, error, missing, loading, reload } = useLoader(path, () =>
   api.get<TreeResponse>(targetPath(target, '/tree'), { path: path.value }),
 )
 
@@ -38,32 +38,42 @@ const columns: Column[] = [
 
 <template>
   <div class="page-head">
-    <div class="grow">
+    <div class="grow stack-sm">
       <Breadcrumb :root="target" :path="path" />
+      <h1 class="entry-title">{{ path.split('/').pop() || target }}</h1>
     </div>
   </div>
 
   <LoadingBlock v-if="loading" />
-  <ErrorState v-else-if="error" :message="error" @retry="reload" />
+  <ErrorState v-else-if="error" :message="error" :missing="missing" @retry="reload">
+    <RouterLink class="btn btn-secondary btn-sm" :to="{ name: 'browse' }"><Icon name="chevronLeft" :size="14" />回到最上層</RouterLink>
+  </ErrorState>
   <template v-else-if="node">
     <div class="kpis">
       <div class="card kpi">
-        <div class="kpi-top"><span class="kpi-icon"><Icon name="file" :size="16" /></span>檔案（含子資料夾）</div>
+        <div class="kpi-top"><span class="kpi-icon"><Icon name="file" :size="16" /></span>檔案</div>
         <div class="kpi-value">{{ formatNumber(node.files) }}</div>
+        <div class="kpi-sub">含子資料夾</div>
       </div>
       <div class="card kpi">
         <div class="kpi-top"><span class="kpi-icon"><Icon name="folder" :size="16" /></span>資料夾</div>
         <div class="kpi-value">{{ formatNumber(node.dirs) }}</div>
+        <div class="kpi-sub">含子資料夾</div>
       </div>
       <div class="card kpi">
         <div class="kpi-top"><span class="kpi-icon"><Icon name="hardDrive" :size="16" /></span>總容量</div>
         <div class="kpi-value">{{ formatBytes(node.size) }}</div>
-        <div class="kpi-sub">修改於 {{ formatTime(node.modified) }}</div>
+        <div class="kpi-sub">資料夾最後修改 {{ formatTime(node.modified) }}</div>
       </div>
     </div>
 
     <div class="card">
-      <EmptyState v-if="!kids.length" icon="folder" title="這個資料夾是空的" />
+      <EmptyState v-if="!kids.length" icon="folder" title="這個資料夾是空的" :text="path ? '回上一層，或用搜尋找其他位置的檔案。' : '這個 target 還沒有掃描到任何項目；掃描由主機上的排程或 CLI 觸發。'">
+        <div v-if="path" class="row">
+          <RouterLink class="btn btn-secondary btn-sm" :to="{ name: 'browse', query: parentPath(path) ? { path: parentPath(path) } : {} }"><Icon name="chevronLeft" :size="14" />回上一層</RouterLink>
+          <RouterLink class="btn btn-ghost btn-sm" :to="{ name: 'search' }"><Icon name="search" :size="14" />搜尋</RouterLink>
+        </div>
+      </EmptyState>
       <DataTable v-else :columns="columns" :rows="kids" :row-key="(k) => k.id" caption="這一層的項目">
         <template #cell-name="{ row }"><EntryLink :entry="row" show="name" /></template>
         <template #cell-size="{ row }">{{ formatBytes(row.size) }}</template>

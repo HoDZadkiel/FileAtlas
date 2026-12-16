@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from fileatlas.executor import quarantine
 from fileatlas.executor.runner import Executor, ExecutorError, OpFailed
-from fileatlas.services import plan_admin
+from fileatlas.services import plan_admin, webauth
 from fileatlas.services.atlas import AtlasService
 from fileatlas.services.auth import create_key
 from fileatlas.services.masking import Masker
@@ -90,6 +90,20 @@ def test_moving_a_folder_leaves_one_differing_only_in_case_alone(ws):
     assert atlas.entry("done/a.txt") is not None
     with atlas.sf() as s:
         assert s.get(Entry, other).rel_path == "Inbox/keep.txt"
+
+
+def test_web_changes_tell_renames_from_moves_and_name_the_plan(ws):
+    atlas, _, plan, ex = ws
+    pid = plan([{"op": "rename", "source": "inbox/a.txt", "name": "A2.txt"},
+                {"op": "move", "source": "inbox/b.txt", "dest_dir": ""}])
+    ex.execute(pid)
+    svc = AtlasService(atlas.sf, Masker(b"k" * 32))
+    with atlas.sf() as s:
+        webauth.create_user(s, "v", "password-12345", None, "clear")
+    token, _ = svc.web_login("v", "password-12345")
+    r = svc.invoke("get_changes", token, "web", target="t", include_first_scan=False)
+    assert {(i["path"], i["renamed"], i["plan_id"]) for i in r["items"]} == {("inbox/A2.txt", True, pid), ("b.txt", False, pid)}
+    assert r["first_scan_hidden"] > 0 and "added" not in r["summary"]
 
 
 def test_rescan_after_execution_finds_nothing_to_change(ws):

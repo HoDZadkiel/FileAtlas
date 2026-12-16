@@ -40,10 +40,10 @@ describe('api client', () => {
     expect(JSON.parse(String(init.body))).toEqual({ username: 'alice', password: 'pw' })
   })
 
-  it('401 on a data request calls the unauthorized handler with the message', async () => {
+  it('401 on a data request calls the unauthorized handler with a timeout message', async () => {
     vi.stubGlobal('fetch', respond(401, { detail: 'session 已失效' }))
     await expect(api.get('/targets')).rejects.toBeInstanceOf(HttpError)
-    expect(handler).toHaveBeenCalledWith('session 已失效')
+    expect(handler).toHaveBeenCalledWith('登入已逾時，請重新登入')
   })
 
   it('401 on /me returns to login without a message; 401 on login does not', async () => {
@@ -53,6 +53,11 @@ describe('api client', () => {
     handler.mockClear()
     await expect(api.login('a', 'b')).rejects.toMatchObject({ status: 401, message: 'x' })
     expect(handler).not.toHaveBeenCalled()
+  })
+
+  it('a failed connection is explained in Chinese instead of the browser message', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))))
+    await expect(api.get('/targets')).rejects.toMatchObject({ status: 0, message: expect.stringContaining('連不上 FileAtlas') })
   })
 
   it('non-JSON errors fall back to the HTTP status', async () => {

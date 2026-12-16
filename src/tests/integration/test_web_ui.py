@@ -288,10 +288,11 @@ def test_masked_web_user_never_sees_real_names(web):
         first,
         c.get("/ui/api/targets/t/file", params={"id": some["id"]}).json(),
         c.get("/ui/api/targets/t/duplicates").json(),
-        c.get("/ui/api/targets/t/changes").json(),
+        c.get("/ui/api/targets/t/changes", params={"first_scan": True}).json(),
         c.get("/ui/api/targets/t/stats").json(),
         c.get("/ui/api/targets/t/scan-status").json(),
     ]
+    assert responses[5]["items"], "沒有變更紀錄就驗證不到假名"
     blob = json.dumps(responses, ensure_ascii=False)
     for secret in SECRETS:
         assert secret not in blob

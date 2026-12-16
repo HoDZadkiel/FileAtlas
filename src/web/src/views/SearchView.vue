@@ -164,7 +164,7 @@ const columns: Column[] = [
           </div>
           <div class="field">
             <label for="q-tag">標籤</label>
-            <input id="q-tag" v-model="form.tag" class="input" type="text" placeholder="例如 document" />
+            <input id="q-tag" v-model="form.tag" class="input" type="text" placeholder="例如 照片、文件" />
           </div>
           <div class="field">
             <label for="q-path">限定路徑</label>

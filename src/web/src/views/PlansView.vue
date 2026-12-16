@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, targetPath } from '@/api/client'
-import type { PlansResponse } from '@/api/types'
+import type { PlansResponse, PlanSummary } from '@/api/types'
 import DataTable, { type Column } from '@/components/DataTable.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ErrorState from '@/components/ErrorState.vue'
@@ -27,6 +27,14 @@ const { data, error, loading, reload } = useLoader(status, () =>
 function setStatus(ev: Event): void {
   const v = (ev.target as HTMLSelectElement).value
   router.push({ name: 'plans', query: v ? { status: v } : {} })
+}
+
+/** 永久刪除與移入隔離區分開計數。 */
+function opCounts(p: PlanSummary): [string, number][] {
+  const n = p.permanent ?? 0
+  const out = Object.entries(p.ops).map(([op, c]): [string, number] => [op, op === 'remove' ? c - n : c])
+  if (n) out.unshift(['remove_permanent', n])
+  return out.filter(([, c]) => c > 0)
 }
 
 const columns: Column[] = [
@@ -72,7 +80,7 @@ const columns: Column[] = [
       </template>
       <template #cell-ops="{ row }">
         <span class="row">
-          <span v-for="(n, op) in row.ops" :key="op" class="chip" :class="`tone-${label(OPS, op).tone === 'danger' ? 'danger' : 'neutral'}`">{{ label(OPS, op).text }} {{ formatNumber(n) }}</span>
+          <span v-for="[op, n] in opCounts(row)" :key="op" class="chip" :class="`tone-${label(OPS, op).tone === 'danger' ? 'danger' : 'neutral'}`">{{ label(OPS, op).text }} {{ formatNumber(n) }}</span>
           <span v-if="!Object.keys(row.ops).length" class="muted">—</span>
         </span>
       </template>

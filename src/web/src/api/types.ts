@@ -59,6 +59,7 @@ export interface FilesResponse {
 export interface RecentChange {
   change: string
   at: string | null
+  renamed?: boolean
   from?: string | null
   to?: string | null
 }
@@ -105,6 +106,9 @@ export interface ChangeItem {
   old_path?: string | null
   method?: string | null
   children_moved?: number
+  run_id: number | null
+  plan_id: number | null
+  renamed: boolean
 }
 
 export interface ChangesResponse {
@@ -112,6 +116,7 @@ export interface ChangesResponse {
   since: string
   until: string
   summary: Record<string, number>
+  first_scan_hidden?: number
   items: ChangeItem[]
   next_cursor: string | null
 }
@@ -153,6 +158,7 @@ export interface PlanSummary {
   title: string
   created: string | null
   ops: Record<string, number>
+  permanent?: number
 }
 
 export interface PlansResponse {
@@ -166,6 +172,7 @@ export interface PlanOpView {
   status: string
   source?: string
   dest?: string
+  permanent?: boolean
   error?: string
 }
 
@@ -178,4 +185,5 @@ export interface PlanDetail {
   created: string
   next_step: string
   ops: PlanOpView[]
+  permanent_files?: number
 }

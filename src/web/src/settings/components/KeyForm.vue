@@ -19,7 +19,7 @@ const PRESETS = {
 const e = props.editing ?? null
 const form = reactive({
   name: '',
-  allTargets: e ? e.targets === null : true,
+  allTargets: e ? e.targets === null : false, // 範圍要使用者自己選，不預設成全部
   targets: e?.targets ? [...e.targets] : ([] as string[]),
   rename: e ? e.rename : false,
   remove: e ? e.remove : 'none',
@@ -31,6 +31,8 @@ const busy = ref(false)
 const error = ref<string | null>(null)
 
 const visibleTargets = computed(() => (form.allTargets ? props.targets : props.targets.filter((t) => form.targets.includes(t.name))))
+
+const preset = computed(() => (Object.keys(PRESETS) as (keyof typeof PRESETS)[]).find((k) => PRESETS[k].rename === form.rename && PRESETS[k].remove === form.remove))
 
 function applyPreset(name: keyof typeof PRESETS): void {
   form.rename = PRESETS[name].rename
@@ -107,16 +109,16 @@ async function submit(): Promise<void> {
         <template v-if="!form.allTargets">
           <label v-for="t in targets" :key="t.name" class="check"><input v-model="form.targets" type="checkbox" :value="t.name" />{{ t.name }}</label>
         </template>
-        <label class="check"><input v-model="form.canScan" type="checkbox" />可以觸發掃描</label>
+        <p v-if="!form.allTargets && !form.targets.length" class="small muted">請至少選一個 target，或勾選「全部」。</p>
       </fieldset>
 
       <fieldset class="stack-sm">
         <legend class="label">權限</legend>
         <div class="row">
           <span class="small muted">快速套用：</span>
-          <button type="button" class="btn btn-ghost btn-sm" @click="applyPreset('observe')">observe</button>
-          <button type="button" class="btn btn-ghost btn-sm" @click="applyPreset('organize')">organize</button>
-          <button type="button" class="btn btn-ghost btn-sm" @click="applyPreset('full')">full</button>
+          <div class="segmented" role="group" aria-label="快速套用權限">
+            <button v-for="(_, name) in PRESETS" :key="name" type="button" :aria-pressed="preset === name" @click="applyPreset(name)">{{ name }}</button>
+          </div>
         </div>
         <label class="check"><input v-model="form.rename" type="checkbox" />改名、搬移、建立資料夾（rename）</label>
         <div class="field">
@@ -127,6 +129,7 @@ async function submit(): Promise<void> {
             <option value="permanent">永久移除：真正刪除，無法復原</option>
           </select>
         </div>
+        <label v-if="!e" class="check"><input v-model="form.canScan" type="checkbox" />可以觸發掃描</label>
         <p v-if="!form.rename && form.remove === 'none'" class="small muted">兩者都關閉時，agent 只能提出建議，由你匯出腳本自行執行。</p>
         <div v-if="form.remove === 'permanent'" class="alert alert-danger">
           <Icon name="alert" :size="16" />

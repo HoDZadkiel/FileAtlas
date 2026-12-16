@@ -105,6 +105,16 @@ def test_permanent_remove_is_never_auto_approved_and_needs_the_typed_phrase(pws)
     approve(r["plan_id"], "DELETE 1")
 
 
+def test_plan_view_counts_the_same_files_the_approval_phrase_asks_for(pws):
+    # 網頁依這個數字顯示「會永久刪除 N 個檔案」與 DELETE N；資料夾以底下的檔案數計，移入隔離區的不算
+    atlas, _, propose, *_ = pws
+    r = propose([{"op": "remove", "source": "inbox/a.txt"}, {"op": "remove", "source": "inbox/sub", "permanent": True}])
+    with atlas.sf() as s:
+        with pytest.raises(plan_admin.PlanStateError, match=f"DELETE {r['permanent_files']}」"):
+            plan_admin.approve(s, r["plan_id"])
+    assert "permanent_files" not in propose([{"op": "remove", "source": "inbox/a.txt"}])
+
+
 def test_permanent_remove_deletes_for_real_and_cannot_be_undone(pws):
     atlas, root, propose, approve, ex = pws
     pid = propose([{"op": "mkdir", "dest_dir": "", "name": "new"},

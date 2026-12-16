@@ -30,6 +30,7 @@ from fileatlas.services.auth import AuthContext, TargetAccess
 from fileatlas.services.errors import BadRequest, Forbidden, NotFound
 from fileatlas.services.masking import Masker
 from fileatlas.services.shaping import dt_to_iso
+from fileatlas.services.plan_admin import permanent_summary
 from fileatlas.store.models import Entry, Feature, Plan, PlanOp, ScanTarget
 from fileatlas.store.notify import notify_work
 from fileatlas.store.paths import under
@@ -476,6 +477,8 @@ def plan_view(s: Session, plan: Plan, acc: TargetAccess, masker: Masker,
         "mode": plan.mode_at_submit, "created": dt_to_iso(plan.created_at),
         "next_step": _next_step(plan.status), "ops": items, "count": len(items),
     }
+    if any(o.permanent for o in ops):  # 與核准時要輸入的 DELETE <數量> 同一個算法（D42）
+        view["permanent_files"] = permanent_summary(s, ops).files
     return view
 
 

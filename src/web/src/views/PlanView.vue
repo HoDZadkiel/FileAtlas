@@ -14,14 +14,14 @@ import StatusChip from '@/components/StatusChip.vue'
 import { useLoader } from '@/composables/useLoader'
 import { useSession } from '@/composables/useSession'
 import { formatNumber, formatTime } from '@/utils/format'
-import { label, OP_STATUS, OPS, PLAN_MODE, PLAN_STATUS } from '@/utils/labels'
+import { label, OP_STATUS, opKey, OPS, PLAN_MODE, PLAN_STATUS } from '@/utils/labels'
 
 const route = useRoute()
 const { state, masked } = useSession()
 const target = state.target as string
 const id = computed(() => String(route.query.id ?? ''))
 
-const { data: p, error, loading, reload } = useLoader(id, () =>
+const { data: p, error, missing, loading, reload } = useLoader(id, () =>
   api.get<PlanDetail>(targetPath(target, `/plans/${encodeURIComponent(id.value)}`)),
 )
 
@@ -35,12 +35,13 @@ const commands = computed<{ text: string; cmd: string }[]>(() => {
       return [{ text: '匯出腳本，檢查後自行執行', cmd: `fileatlas plan export ${n}` }]
     case 'pending_approval':
       return [
-        { text: '核准', cmd: `fileatlas plan approve ${n}` },
+        ...(removeCount.value || permanentCount.value ? [{ text: '先在主機上看清楚會刪除哪些檔案', cmd: `fileatlas plan show ${n}` }] : []),
+        { text: permanentCount.value ? `核准（要輸入 DELETE ${plan.permanent_files} 才會生效）` : '核准', cmd: `fileatlas plan approve ${n}` },
         { text: '拒絕', cmd: `fileatlas plan reject ${n}` },
       ]
     case 'succeeded':
     case 'partially_done':
-      return [{ text: '還原', cmd: `fileatlas plan undo ${n}` }]
+      return [{ text: permanentCount.value ? '還原（永久刪除的檔案無法還原）' : '還原', cmd: `fileatlas plan undo ${n}` }]
     default:
       return []
   }
@@ -48,10 +49,13 @@ const commands = computed<{ text: string; cmd: string }[]>(() => {
 
 const opCounts = computed(() => {
   const out: Record<string, number> = {}
-  for (const o of p.value?.ops ?? []) out[o.op] = (out[o.op] ?? 0) + 1
+  for (const o of p.value?.ops ?? []) out[opKey(o)] = (out[opKey(o)] ?? 0) + 1
   return out
 })
 const removeCount = computed(() => opCounts.value.remove ?? 0)
+const permanentCount = computed(() => opCounts.value.remove_permanent ?? 0)
+// 還沒執行：刪除都還沒發生，後端算得出會刪除幾個檔案
+const undecided = computed(() => ['suggested', 'pending_approval', 'approved'].includes(p.value?.status ?? ''))
 
 const columns: Column[] = [
   { key: 'seq', label: '#' },
@@ -65,7 +69,9 @@ const rowClass = (o: PlanOpView) => (o.op === 'remove' ? 'op-remove' : undefined
 
 <template>
   <LoadingBlock v-if="loading" :rows="8" />
-  <ErrorState v-else-if="error" :message="error" @retry="reload" />
+  <ErrorState v-else-if="error" :message="error" :missing="missing" heading @retry="reload">
+    <RouterLink class="btn btn-secondary btn-sm" :to="{ name: 'plans' }"><Icon name="chevronLeft" :size="14" />返回 Plan 列表</RouterLink>
+  </ErrorState>
   <template v-else-if="p">
     <div class="page-head">
       <div class="grow stack-sm">
@@ -75,6 +81,19 @@ const rowClass = (o: PlanOpView) => (o.op === 'remove' ? 'op-remove' : undefined
           <StatusChip :label="label(PLAN_STATUS, p.status)" size="lg" />
         </div>
       </div>
+    </div>
+
+    <div v-if="permanentCount" class="alert alert-danger" role="note">
+      <Icon name="alert" :size="16" />
+      <span v-if="undecided">
+        <strong>這個 Plan 會永久刪除 {{ formatNumber(p.permanent_files) }} 個檔案，不經過隔離區，無法復原。</strong>
+        <template v-if="p.status === 'pending_approval'">核准時必須在 CLI 輸入 <code>DELETE {{ p.permanent_files }}</code>。</template>
+      </span>
+      <span v-else>這個 Plan 含 {{ formatNumber(permanentCount) }} 個永久刪除操作：不經過隔離區，已刪除的檔案無法復原。</span>
+    </div>
+    <div v-if="removeCount" class="alert alert-danger" role="note">
+      <Icon name="alert" :size="16" />
+      <span>這個 Plan 含 {{ formatNumber(removeCount) }} 個移除操作：檔案會移入隔離區（不會直接刪除），remove 一律需要人工核准。</span>
     </div>
 
     <div class="grid-main-side">
@@ -87,7 +106,7 @@ const rowClass = (o: PlanOpView) => (o.op === 'remove' ? 'op-remove' : undefined
             <dt>操作數</dt>
             <dd>
               <span class="row">
-                <span v-for="(n, op) in opCounts" :key="op" class="chip" :class="op === 'remove' ? 'tone-danger' : 'tone-neutral'">{{ label(OPS, op).text }} {{ formatNumber(n) }}</span>
+                <span v-for="(n, op) in opCounts" :key="op" class="chip" :class="label(OPS, op).tone === 'danger' ? 'tone-danger' : 'tone-neutral'">{{ label(OPS, op).text }} {{ formatNumber(n) }}</span>
                 <span v-if="!p.ops.length" class="muted">0</span>
               </span>
             </dd>
@@ -115,24 +134,19 @@ const rowClass = (o: PlanOpView) => (o.op === 'remove' ? 'op-remove' : undefined
       </section>
     </div>
 
-    <div v-if="removeCount" class="alert alert-danger">
-      <Icon name="alert" :size="16" />
-      <span>這個 Plan 含 {{ formatNumber(removeCount) }} 個移除操作：檔案會移入隔離區（不會直接刪除），remove 一律需要人工核准。</span>
-    </div>
-
     <section class="card" aria-labelledby="h-ops">
       <div class="card-head"><Icon name="plan" :size="16" class="faint" /><h2 id="h-ops">操作清單</h2><span class="meta">{{ formatNumber(p.ops.length) }} 項</span></div>
       <EmptyState v-if="!p.ops.length" icon="plan" title="沒有操作" />
       <DataTable v-else :columns="columns" :rows="p.ops" :row-key="(o) => o.seq" :row-class="rowClass" caption="操作清單">
-        <template #cell-seq="{ row }"><span class="mono small muted">{{ row.seq }}</span></template>
+        <template #cell-seq="{ row }"><span class="mono small muted">#{{ row.seq }}</span></template>
         <template #cell-op="{ row }">
-          <span class="chip" :class="`tone-${label(OPS, row.op).tone}`">
-            <Icon v-if="row.op === 'remove'" name="alert" :size="13" />{{ label(OPS, row.op).text }}
+          <span class="chip" :class="`tone-${label(OPS, opKey(row)).tone}`">
+            <Icon v-if="row.op === 'remove'" name="alert" :size="13" />{{ label(OPS, opKey(row)).text }}
           </span>
         </template>
         <template #cell-source="{ row }"><span class="path">{{ row.source || '—' }}</span></template>
         <template #cell-dest="{ row }">
-          <span v-if="row.op === 'remove'" class="small muted">隔離區</span>
+          <span v-if="row.op === 'remove'" class="small muted">{{ row.permanent ? '無（直接刪除）' : '隔離區' }}</span>
           <span v-else class="path">{{ row.dest || '—' }}</span>
         </template>
         <template #cell-status="{ row }">

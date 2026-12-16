@@ -1,6 +1,6 @@
 # FileAtlas 網頁介面設計準則
 
-> 最後更新：2026-12-15（M15b）。對象：之後修改 `/ui` 與本機設定 App 的人與 AI agent。
+> 最後更新：2026-12-16（UI/UX 驗證修正）。對象：之後修改 `/ui` 與本機設定 App 的人與 AI agent。
 > 修改網頁介面前先讀本檔；本檔與 `CLAUDE.md` 的禁止事項、`docs/architecture.md` D30／D31 衝突時，以後兩者為準。
 
 本檔記錄 M9 介面採用的規則，讓之後新增或修改畫面時有一致的依據。M15b 的本機設定 App 共用同一套 token、元件與詞彙，但功能範圍不同，見 §14。實作在 `src/web/`：設計 token 與元件樣式在 `src/web/src/styles/app.css`，狀態詞彙在 `src/web/src/utils/labels.ts`，共用元件在 `src/web/src/components/`。
@@ -31,7 +31,7 @@
 | CSP 不放寬 | 不加 `unsafe-inline`／`unsafe-eval`；不寫 inline `<script>`、HTML 的 `style="…"` 屬性 |
 | 不得用 HTML 字串插入資料 | 禁止 `v-html`、`innerHTML`、`outerHTML`、`insertAdjacentHTML`、`eval`、`new Function`（ESLint 會擋）；伺服器資料一律以文字插值顯示。需要部分格式（例如反引號包住的指令）用 `RichText.vue` 這類「切字串再分段輸出」的方式 |
 | 只有繁體中文 | 不做多語系切換；但檔名、路徑可能是任何語言，版面要容納很長的英日文路徑與 emoji |
-| 網址不變 | 沿用 hash 路由（`#/browse?path=`、`#/file?id=`、`#/search?...`、`#/dups`、`#/changes?days=`、`#/stats`、`#/plans?status=`、`#/plan?id=`）；新增或合併頁面等於改變功能範圍，要先和專案擁有者確認 |
+| 網址不變 | 沿用 hash 路由（`#/browse?path=`、`#/file?id=`、`#/search?...`、`#/dups`、`#/changes?days=&type=&first=`、`#/stats`、`#/plans?status=`、`#/plan?id=`）；新增或合併頁面等於改變功能範圍，要先和專案擁有者確認 |
 | 資料來源固定 | 只用 `/ui/api/*` 的 GET 端點；畫面需要的欄位不在回傳裡時，先提出來討論後端，不要在前端拼湊或猜 |
 
 不在網頁範圍、維持只在 CLI 的功能：隔離區、操作紀錄（oplog）、稽核記錄、帳號管理、掃描觸發。
@@ -42,7 +42,7 @@
 - **文字＋色調並列**：狀態永遠有文字，顏色只是輔助（色盲、黑白列印、螢幕閱讀器都要看得懂）。
 - **路徑是一等公民**：路徑與檔名用等寬字型、允許任意位置換行（`.path`、`.entry-title`），不截斷主要路徑；次要欄位（MIME 等）才用 `.clip` 截斷並以 `title` 提供全文。
 - **引導到 CLI，而不是假裝能做**：網頁做不到的事，以說明文字或 `CommandBox` 指引，不放停用中的按鈕。
-- **危險操作要顯眼**：Plan 中的 remove 一律使用 danger 色調＋警示圖示＋「移入隔離區」說明；取代、移除門檻等資訊同理。
+- **危險操作要顯眼**：Plan 中的 remove 一律使用 danger 色調＋警示圖示，並分清楚兩種後果：安全移除寫「移入隔離區」，永久刪除（`permanent`）寫「永久刪除、不經過隔離區、無法復原」與核准時要輸入的 `DELETE <數量>`，兩者不得混用。警告放在標題正下方、任何可複製的指令之前。
 - **空、載入、錯誤三態都要設計**：每個資料區塊都要有 `LoadingBlock`（骨架）、`EmptyState`（含下一步提示）、`ErrorState`（可重試）。
 - **不新增功能**：純視覺或互動改善可以做；新增資料、彙總或頁面（例如容量 treemap）屬於新功能，要排入里程碑。
 
@@ -78,7 +78,7 @@
 | `--border`／`--border-strong` | 分隔線／輸入框框線 | `#e3e6eb`／`#cfd4dc` | `#262b37`／`#353b4a` |
 | `--text` | 主要文字、標題 | `#111827` | `#e8eaf0` |
 | `--text-2` | 表格內容、次要文字 | `#3d4655` | `#c2c7d2` |
-| `--muted`／`--faint` | 說明文字與次要資訊／只用於圖示、分隔符號、裝飾、停用欄位（不放文字） | `#667085`／`#98a2b3` | `#8f97a8`／`#6b7385` |
+| `--muted`／`--faint` | 說明文字與次要資訊／只用於圖示、分隔符號、裝飾（不放文字；停用欄位的文字用 `--muted`） | `#667085`／`#98a2b3` | `#8f97a8`／`#6b7385` |
 | `--accent` | 主要按鈕、連結、選中狀態 | `#4f46e5` | `#8b8ff8` |
 | `--accent-soft`／`--accent-ink` | 選中項目底色／其文字 | `#eef0ff`／`#3730a3` | `#23244a`／`#c7c9fd` |
 | `--focus` | 鍵盤焦點外框 | `#6366f1` | `#a5a8fb` |
@@ -121,7 +121,7 @@
 | > 960px | 詳情頁「主欄＋側欄」兩欄（`.grid-main-side`） |
 | ≤ 960px | 詳情頁改單欄 |
 | ≤ 860px | 側邊欄變抽屜（☰ 開啟、遮罩關閉）；頂列隱藏使用者名稱與唯讀文字（`.hide-mobile`） |
-| ≤ 640px | 表格轉卡片列（`.table.responsive`，以 `data-label` 顯示欄名）；KPI 固定兩欄 |
+| ≤ 640px | 表格轉卡片列（`.table.responsive`，以 `data-label` 顯示欄名）；KPI 固定兩欄，單數張時最後一張佔滿整列 |
 | ≤ 520px | `dl` 鍵值清單改上下排列 |
 
 設計稿與驗收至少涵蓋 1440px 與 390px 兩種寬度。
@@ -134,14 +134,16 @@
 |------|-----------|
 | `AppShell` | 共用框架；只有它決定版型、選單與頂列 |
 | `TargetPicker` | target 切換卡；只有一個 target 時下拉停用但仍顯示 |
-| `DataTable` | 所有表格。欄位以 `columns` 定義（`num` 靠右、`primary` 為手機卡片標題、`hideMobile`），儲存格內容用 `#cell-<key>` slot；危險列用 `rowClass`（例：`op-remove`） |
+| `DataTable` | 所有表格。欄位以 `columns` 定義（`num` 的表頭與內容都靠右、欄名為 `#` 時手機不顯示欄名、`primary` 為手機卡片標題、`hideMobile`），儲存格內容用 `#cell-<key>` slot；危險列用 `rowClass`（例：`op-remove`） |
 | `Pager` | cursor 式分頁只有「載入更多」，不做總頁數與跳頁；全部載完且有總數時顯示「已顯示全部 N 筆」 |
 | `Breadcrumb` | 以 target 名稱為根，每段可點；最後一段 `aria-current="page"` |
 | `EntryLink` | 檔案→檔案詳情、資料夾→瀏覽；顯示後端給的名稱／路徑，不自行組字串 |
 | `StatusChip` | 所有狀態標籤；只吃 `labels.ts` 的 `Label`，不在頁面中自行決定文字與色調 |
 | `EmptyState` | 空狀態：圖示＋標題＋一句下一步（例「試著選擇更長的期間」） |
 | `LoadingBlock` | 骨架載入（`aria-busy`）；不用整頁轉圈 |
-| `ErrorState` | 錯誤訊息（`role="alert"`）＋重試按鈕 |
+| `ErrorState` | 錯誤訊息（`role="alert"`）＋重試按鈕；`missing`（404／422）時改顯示「找不到」與返回連結（slot），不給重試；頁面沒有自己的 h1 時加 `heading` |
+| `.chip-link` | 可點的篩選標籤（連結，只改網址），目前的條件以 `aria-current="true"` 標示；例：變更歷史的類型 |
+| `.segmented` | 一組互斥選項的分段按鈕，選中的以 `aria-pressed` 標示；例：key 的權限預設組合 |
 | `CommandBox` | 可複製的 CLI 指令；網頁對寫入操作唯一的「行動呼籲」形式 |
 | `RichText` | 把反引號片段顯示為 `<code>`，取代 `v-html` |
 | `Icon` | 24×24 線條圖示（stroke 1.8、圓角端點），路徑寫在元件內；新增圖示請維持同樣風格，不引入圖示套件 |
@@ -164,12 +166,14 @@
 
 `src/web/src/utils/labels.ts` 是**唯一來源**；頁面不得自行翻譯列舉值。目前對照：
 
-- **變更類型**：added 新增（success）、modified 修改（info）、moved 搬移（accent）、deleted 刪除（danger）、metadata 屬性（muted）
+- **變更類型**：added 新增（success）、modified 修改（info）、moved 搬移（accent）、deleted 刪除（danger）、quarantined 移入隔離區（danger）、meta_changed 屬性（muted）；同一個資料夾內的搬移（後端的 `renamed`）顯示為改名（info），一律用 `changeLabel()`
 - **搬移判定**：inode 依 inode 判定、hash 依 hash 判定、parent 隨上層資料夾搬移（皆 muted，顯示在路徑後的括號）
 - **Plan 狀態**：suggested 建議（僅匯出）、pending_approval 待核准、approved 已核准、rejected 已拒絕、executing 執行中、succeeded 已執行、failed 失敗、partially_done 部分完成、undone 已還原
-- **Plan 操作**：mkdir 建立資料夾、move 搬移、rename 改名、remove 移除（入隔離區）
+- **Plan 操作**：mkdir 建立資料夾、move 搬移、rename 改名、remove 移除（入隔離區）；`permanent` 為真時是「永久刪除（無法復原）」，一律用 `opKey()`
 - **操作狀態**：pending 待執行、running 執行中、done 完成、failed 失敗、skipped 略過、undone 已還原
-- **Plan 模式**：observe（僅匯出腳本）、organize（mkdir／move／rename）、full（含 remove）
+- **Plan 模式**：observe（僅匯出腳本）、organize（mkdir／move／rename）、full（含 remove）、custom 自訂權限
+- **擷取特徵**：分組與欄位名稱用 `FEATURE_GROUP`、`FEATURE_FIELD`，值用 `featureValue()`（布林顯示是／否）
+- **稽核動作**：`auditTool()` 顯示中文，原始名稱放在下方小字（篩選欄位比對的是原始名稱）
 - **掃描狀態**：queued 排隊中、deferred 延後、running 執行中、succeeded 成功、failed 失敗、suspicious 可疑（待確認）、skipped 略過
 - **掃描模式**：incremental 增量、full 全量；**觸發**：cron 排程、manual 手動、executor Plan 執行後
 - **檔案標記**：敏感檔（danger＋鎖頭）、雲端佔位檔（info＋雲）、待重新檢查（warning＋重新整理）、hash 部分（warning）
@@ -182,9 +186,9 @@
 - 繁體中文、台灣用語；全形標點（，。：；（）「」），中英文之間不強制加空格，但英文術語前後保留原本的空格（例：`masked 模式`）。
 - 產品術語保留英文：target、Plan、masked、clear、hash、MIME、observe／organize／full；指令與參數用 `code`。
 - 語氣直述、簡短，說明「為什麼不能」與「要去哪裡做」：例「核准、拒絕、執行、還原都要在主機上用 CLI」，不寫「抱歉」。
-- 錯誤訊息直接顯示後端的 `detail`（登入失敗不區分帳號或密碼錯誤，由後端保證）。
+- 錯誤訊息直接顯示後端的 `detail`（登入失敗不區分帳號或密碼錯誤，由後端保證）；連不上服務與登入逾時由 `api/client.ts` 給中文說明，不顯示瀏覽器的英文訊息。登入逾時、已登出是說明，用 `alert-neutral`，不是錯誤。
 - 數字：千分位（`formatNumber`）；容量用二進位單位 B／KB／MB／GB／TB（`formatBytes`，小於 10 保留一位小數）；時間 `YYYY-MM-DD HH:mm`（使用者本地時區，`formatTime`）；「多久以前」用 `formatRelative`（剛剛／N 分鐘前／N 小時前／N 天前，超過 30 天改顯示日期）。
-- 量詞：「N 檔」「N 夾」「N 筆」「N 份」「N 項」。
+- 量詞：「N 檔」「N 夾」「N 筆」「N 份」「N 項」；完整句子可寫「N 個檔案」（與 CLI 的確認訊息一致）。
 
 ## 9. masked 模式
 
@@ -203,10 +207,11 @@
 ## 11. 無障礙（目標 WCAG 2.2 AA）
 
 - 文字對比至少 4.5:1（大字 3:1）。目前實測：7 種色調的 `-fg` 對 `-bg` 在淺色為 5.4～9.2:1、深色為 7.1～10.5:1；`--muted` 對頁面底色 4.6:1（淺）／6.1:1（深）；主要按鈕 6.3:1（淺）／6.8:1（深）。
-- `--faint` 對比只有 2.6:1（淺）／3.8:1（深），**只能用於圖示、分隔符號、裝飾與停用欄位**，任何文字（含 placeholder、時間、數字、「—」）一律用 `--muted`。`--muted` 在 `--surface-3`（淺色）上只有 4.2:1，不要把次要文字放在 `--surface-3` 底色上。
+- `--faint` 對比只有 2.6:1（淺）／3.8:1（深），**只能用於圖示、分隔符號與裝飾**，任何文字（含停用欄位、placeholder、時間、數字、「—」）一律用 `--muted`。`--muted` 在 `--surface-3`（淺色）上只有 4.2:1，不要把次要文字放在 `--surface-3` 底色上。
 - 所有互動元素可用鍵盤操作，焦點以 `--focus` 外框顯示（`:focus-visible`），不要移除外框。
 - 「跳到主要內容」連結保留；主選單 `aria-label="主選單"`，目前頁面 `aria-current="page"`。
 - 錯誤訊息 `role="alert"`；載入中 `aria-busy="true"`＋`role="status"` 的隱藏文字。
+- 每頁都有一個 h1。框架的焦點由 `composables/useShellFocus.ts` 處理（`/ui` 與設定 App 共用）：手機選單開啟時焦點移到第一個選項並鎖在選單內、Esc 關閉並還給按鈕；換頁後焦點移到 h1；同一頁只換篩選條件時焦點留在原控制項，所以**篩選用的控制項要有固定的 `id`**。
 - 純圖示按鈕必須有 `aria-label`；裝飾圖示 `aria-hidden="true"`。
 - 表格有 `caption`（可 `sr-only`）與 `scope="col"` 的表頭。
 - 尊重 `prefers-reduced-motion`（已全域關閉動畫）。
@@ -234,11 +239,13 @@
 
 `fileatlas app` 的設定視窗（`src/web/app.html`、`src/web/src/settings/`，產物在 `src/fileatlas/app/static`）。它**不是** `/ui`：只在本機、由管理端點 `src/fileatlas/app/server.py` 提供，所以 §2 的「全站唯讀」不適用；其餘規則（CSP、不載入外部資源、禁止 `v-html`、token、元件、文案、無障礙、三態）全部照舊。
 
-- **功能範圍固定**：服務（常駐／臨時切換）、API key（建立、修改 rename／remove／顯示與白名單、撤銷）、agent 紀錄（篩選、匯出 CSV）。不得加入核准／拒絕／執行／還原 Plan、purge、觸發掃描、檔案內容或修改 target 設定；新增頁面或功能要先和專案擁有者確認（`CLAUDE.md` 禁止事項）
+- **功能範圍固定**：服務（常駐／臨時切換）、API key（建立、修改 rename／remove／顯示與白名單、撤銷）、agent 紀錄（每頁 50 筆，預設只看 REST 與 MCP；篩選、匯出 CSV）。不得加入核准／拒絕／執行／還原 Plan、purge、觸發掃描、檔案內容或修改 target 設定；新增頁面或功能要先和專案擁有者確認（`CLAUDE.md` 禁止事項）
 - **版型**：與 `AppShell` 相同的側邊欄＋頂列，但用自己的 `SettingsApp.vue`（3 個選單項目、頂列顯示「本機設定」），不共用 `/ui` 的 session、`TargetPicker` 或登入頁；頂列與側邊欄底部要說明核准仍只在 CLI
 - **API**：只用 `src/settings/api.ts`（同源、POST 帶 `X-FileAtlas-App: 1`）；錯誤沿用 `HttpError`，直接顯示後端的 `detail`
 - **寫入按鈕**：主要動作用 `btn`（啟用常駐、啟動臨時服務、建立 key、儲存）；破壞性或可逆的動作用 `btn-secondary`／`btn-ghost`（停用常駐、停止、修改、撤銷）。撤銷要兩步：先「撤銷」，再出現「確定撤銷」與「取消」；不用瀏覽器的 `confirm()`
 - **key 明文**：只在建立後以 `.secret` 區塊顯示一次，搭配 `alert-warning` 說明關掉後無法再看，並提供複製；不寫進網址、紀錄或 localStorage
+- **服務狀態**：啟動臨時服務後每秒更新一次，不等啟動要求結束；按鈕停用時，原因寫在同一張卡片
+- **建立 key**：target 不預設成「全部」，要使用者自己選；「可以觸發掃描」屬於權限區
 - **白名單目錄樹**（`components/ScopeNode.vue`）：`.scope-box` 內的 `.scope-tree`，展開時才向後端讀子資料夾；勾選上層後，子資料夾顯示為已勾選且停用（代表已涵蓋）；沒有子資料夾的列以 `.scope-spacer`（與 `.btn-icon` 同寬 36px）對齊
 - **表單**：`fieldset`＋`legend.label` 分組（全域已移除瀏覽器預設框線）；核取方塊用 `.check`；危險選項（永久移除）旁邊一律放 `alert-danger` 說明前提與 CLI 確認
 - **新增的共用項目**：`Icon` 的 `chevronDown`；`app.css` 的 `.scope-*`、`.check`、`.secret`、`fieldset`／`legend` 重設；`labels.ts` 的 `REMOVE_LEVEL`、`KEY_PRESET`、`DISPLAY_MODE`、`KEY_STATE`、`AUDIT_STATUS`、`AUDIT_INTERFACE`

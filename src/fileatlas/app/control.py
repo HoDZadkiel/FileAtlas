@@ -41,10 +41,13 @@ def service_platform() -> str | None:
     return None
 
 
+_DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # 本機服務不經過系統或環境變數設定的代理
+
+
 def probe(port: int, timeout: float = 1.0) -> str | None:
     """本機這個埠上的 FileAtlas 版本；沒有回應或不是 FileAtlas 時為 None。"""
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/healthz", timeout=timeout) as r:  # noqa: S310 — 固定本機網址
+        with _DIRECT.open(f"http://127.0.0.1:{port}/healthz", timeout=timeout) as r:
             data = json.loads(r.read().decode("utf-8"))
     except (OSError, ValueError, urllib.error.URLError):
         return None
@@ -170,6 +173,7 @@ class Controller:
         if self._log is not None:
             self._log.seek(0)
             lines = [ln for ln in self._log.read().decode("utf-8", "replace").splitlines() if ln.strip()]
+        lines = [ln for ln in lines if "ERROR" in ln] or lines  # uvicorn 記下原因後還會再印幾行正常結束的訊息
         return LOG_PREFIX.sub("", lines[-1]) if lines else f"結束代碼 {self._child.poll()}"  # type: ignore[union-attr]
 
     def _close_log(self) -> None:

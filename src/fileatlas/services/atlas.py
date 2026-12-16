@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from pydantic import ValidationError
-from sqlalchemy import BigInteger, Integer, and_, cast, desc, func, or_, select, true
+from sqlalchemy import BigInteger, Integer, and_, cast, desc, func, not_, or_, select, true
 from sqlalchemy.orm import Session, sessionmaker
 
 from fileatlas.config import FullScanPolicy, WebConfig
@@ -57,6 +57,12 @@ WEB_TOOLS = frozenset({
     "whoami", "list_targets", "get_tree", "search_files", "get_file_info", "find_duplicates", "get_changes",
     "get_stats", "get_scan_status", "get_plan", "list_plans",
 })
+
+
+def _renamed(h: EntryHistory) -> bool:
+    """搬移紀錄其實是改名：仍在同一個資料夾。"""
+    return (h.change_type == "moved" and h.old_rel_path is not None and h.new_rel_path is not None
+            and h.old_rel_path.rpartition("/")[0] == h.new_rel_path.rpartition("/")[0])
 
 
 def _sum(expr):
@@ -477,6 +483,7 @@ class AtlasService:
         info["recent_changes"] = [
             {"change": h.change_type, "at": dt_to_iso(h.changed_at)}
             | ({} if acc.masked else {"from": h.old_rel_path, "to": h.new_rel_path})
+            | ({"renamed": _renamed(h)} if c.ctx.web_user_id is not None else {})
             for h in hist
         ]
         return {"access": self._access_info(acc), "entry": info, "count": 1}
@@ -522,8 +529,9 @@ class AtlasService:
 
     def _get_changes(self, c: _Call, target: str, since: str | None = None, until: str | None = None,
                      change_types: list[str] | None = None, include_children: bool = False,
-                     limit: int = 100, cursor: str | None = None) -> dict:
+                     limit: int = 100, cursor: str | None = None, include_first_scan: bool = True) -> dict:
         acc = self._target(c, target)
+        web = c.ctx.web_user_id is not None
         limit = clamp_limit(limit, 100)
         since_dt = parse_iso(since, "since") or (datetime.now(UTC) - timedelta(days=7))
         until_dt = parse_iso(until, "until") or datetime.now(UTC)
@@ -535,6 +543,15 @@ class AtlasService:
             sc = acc.scope
             conds.append(or_(and_(EntryHistory.new_rel_path.is_not(None), sc.sql_contains(EntryHistory.new_rel_path)),
                              and_(EntryHistory.new_rel_path.is_(None), sc.sql_contains(EntryHistory.old_rel_path))))
+        first_scan = None
+        if not include_first_scan:  # 首次掃描的「新增」是建立基準，不是真的變更（網頁預設隱藏）
+            done = c.s.scalar(select(func.min(ScanRun.id)).where(
+                ScanRun.target_id == acc.target_id, ScanRun.status == "succeeded"))
+            base = EntryHistory.run_id.is_not(None)
+            if done is not None:  # 之前失敗的幾次也算：它們寫入的是同一份基準
+                base = and_(base, EntryHistory.run_id <= done)
+            first_scan = c.s.scalar(select(func.count()).select_from(EntryHistory).where(*conds, base))
+            conds.append(not_(base))
         summary = dict(c.s.execute(
             select(EntryHistory.change_type, func.count()).where(*conds).group_by(EntryHistory.change_type)
         ).all())
@@ -562,6 +579,8 @@ class AtlasService:
                 if acc.scope is not None and old is not None and not acc.scope.contains(old):
                     old = None  # 從白名單外移入：不透露原本的位置
                 item.update(path=h.new_rel_path or h.old_rel_path, old_path=old)
+            if web:
+                item |= {"run_id": h.run_id, "plan_id": h.plan_id, "renamed": _renamed(h)}
             if h.change_type == "moved":
                 item["method"] = h.move_method
                 if h.kind == "dir" and not include_children:
@@ -571,11 +590,14 @@ class AtlasService:
                         *([acc.scope.sql_contains(EntryHistory.new_rel_path)] if acc.scope is not None else []),
                     ))
             items.append(item)
-        return {
+        out = {
             "access": self._access_info(acc), "since": dt_to_iso(since_dt), "until": dt_to_iso(until_dt),
             "summary": summary, "items": items, "count": len(items),
             "next_cursor": encode_cursor({"before": rows[-1].id}) if has_more else None,
         }
+        if first_scan is not None:
+            out["first_scan_hidden"] = first_scan
+        return out
 
     def _get_stats(self, c: _Call, target: str, path: str = "", top: int = 10, stale_days: int = 365) -> dict:
         acc = self._target(c, target)
@@ -679,9 +701,13 @@ class AtlasService:
                                       .where(PlanOp.plan_id.in_([p.id for p in rows]))
                                       .group_by(PlanOp.plan_id, PlanOp.op)):
             ops.setdefault(pid, {})[op] = n
+        permanent = dict(c.s.execute(
+            select(PlanOp.plan_id, func.count()).where(PlanOp.plan_id.in_([p.id for p in rows]), PlanOp.permanent)
+            .group_by(PlanOp.plan_id)).all())
         hide = web and acc.masked
         items = [{"plan_id": p.id, "status": p.status, "title": "(masked)" if hide else p.title,
-                  "created": dt_to_iso(p.created_at), "ops": ops.get(p.id, {})} for p in rows]
+                  "created": dt_to_iso(p.created_at), "ops": ops.get(p.id, {})}
+                 | ({"permanent": permanent[p.id]} if p.id in permanent else {}) for p in rows]
         return {"access": self._access_info(acc), "items": items, "count": len(items)}
 
     def _trigger_scan(self, c: _Call, target: str, full: bool = False) -> dict:

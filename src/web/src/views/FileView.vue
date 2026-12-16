@@ -12,14 +12,14 @@ import StatusChip from '@/components/StatusChip.vue'
 import { useLoader } from '@/composables/useLoader'
 import { useSession } from '@/composables/useSession'
 import { formatBytes, formatNumber, formatTime, parentPath } from '@/utils/format'
-import { CHANGE, label } from '@/utils/labels'
+import { changeLabel, FEATURE_FIELD, FEATURE_GROUP, featureValue } from '@/utils/labels'
 
 const route = useRoute()
 const { state, masked } = useSession()
 const target = state.target as string
 const id = computed(() => String(route.query.id ?? ''))
 
-const { data, error, loading, reload } = useLoader(id, () =>
+const { data, error, missing, loading, reload } = useLoader(id, () =>
   api.get<FileResponse>(targetPath(target, '/file'), { id: id.value }),
 )
 const e = computed(() => data.value?.entry ?? null)
@@ -29,8 +29,8 @@ const features = computed(() => {
   const out: { group: string; items: [string, string][] }[] = []
   for (const [group, values] of Object.entries(e.value?.features ?? {})) {
     if (!values || group === 'hash' || group === 'mime') continue
-    const items = Object.entries(values).map(([k, v]) => [k, typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v)] as [string, string])
-    if (items.length) out.push({ group, items })
+    const items = Object.entries(values).map(([k, v]) => [FEATURE_FIELD[k] ?? k, featureValue(v)] as [string, string])
+    if (items.length) out.push({ group: FEATURE_GROUP[group] ?? group, items })
   }
   return out
 })
@@ -38,7 +38,9 @@ const features = computed(() => {
 
 <template>
   <LoadingBlock v-if="loading" :rows="8" />
-  <ErrorState v-else-if="error" :message="error" @retry="reload" />
+  <ErrorState v-else-if="error" :message="error" :missing="missing" heading @retry="reload">
+    <RouterLink class="btn btn-secondary btn-sm" :to="{ name: 'browse' }"><Icon name="chevronLeft" :size="14" />回到瀏覽</RouterLink>
+  </ErrorState>
   <template v-else-if="e">
     <div class="stack-sm">
       <Breadcrumb :root="target" :path="parent" />
@@ -103,9 +105,9 @@ const features = computed(() => {
           <div class="card-body">
             <ol v-if="e.recent_changes.length" class="timeline">
               <li v-for="(c, i) in e.recent_changes" :key="i">
-                <StatusChip :label="label(CHANGE, c.change)" />
+                <StatusChip :label="changeLabel(c)" />
                 <span class="mono xs muted">{{ formatTime(c.at) }}</span>
-                <span v-if="c.change === 'moved' && c.from" class="path xs">{{ c.from }} <span class="arrow">→</span> {{ c.to }}</span>
+                <span v-if="c.change === 'moved' && c.from" class="path xs">{{ c.from }}<span class="arrow">→</span>{{ c.to }}</span>
               </li>
             </ol>
             <p v-else class="small muted">沒有紀錄</p>
@@ -121,8 +123,8 @@ const features = computed(() => {
         <EmptyState v-if="!features.length" icon="sparkle" :title="e.is_sensitive ? '敏感檔不擷取任何內容特徵' : '沒有擷取到特徵'" />
         <div v-else class="grid-2">
           <div v-for="g in features" :key="g.group" class="stack-sm">
-            <h3 class="mono small muted">{{ g.group }}</h3>
-            <dl class="dl"><template v-for="[k, v] in g.items" :key="k"><dt class="mono xs">{{ k }}</dt><dd class="small">{{ v }}</dd></template></dl>
+            <h3 class="small muted">{{ g.group }}</h3>
+            <dl class="dl"><template v-for="[k, v] in g.items" :key="k"><dt>{{ k }}</dt><dd class="small">{{ v }}</dd></template></dl>
           </div>
         </div>
       </div>

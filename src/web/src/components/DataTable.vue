@@ -32,7 +32,7 @@ defineProps<{
           <td
             v-for="c in columns"
             :key="c.key"
-            :data-label="c.label"
+            :data-label="c.label === '#' ? undefined : c.label"
             :class="[c.class, { num: c.num, primary: c.primary, 'hide-mobile': c.hideMobile }]"
           >
             <slot :name="`cell-${c.key}`" :row="row" :index="i">{{ (row as Record<string, unknown>)[c.key] ?? '—' }}</slot>

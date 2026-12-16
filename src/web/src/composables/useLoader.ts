@@ -5,6 +5,7 @@ import { HttpError } from '@/api/client'
 export function useLoader<T>(source: WatchSource<unknown>, fetcher: () => Promise<T>) {
   const data = shallowRef<T | null>(null) as Ref<T | null>
   const error = ref<string | null>(null)
+  const missing = ref(false) // 404／422：網址指的東西不存在，重試也沒用
   const loading = ref(true)
   let seq = 0
 
@@ -12,12 +13,14 @@ export function useLoader<T>(source: WatchSource<unknown>, fetcher: () => Promis
     const mine = ++seq
     loading.value = true
     error.value = null
+    missing.value = false
     try {
       const result = await fetcher()
       if (mine === seq) data.value = result
     } catch (err) {
       if (mine !== seq) return
       if (err instanceof HttpError && err.status === 401) return // 已回登入頁
+      missing.value = err instanceof HttpError && (err.status === 404 || err.status === 422)
       error.value = err instanceof Error ? err.message : String(err)
       data.value = null
     } finally {
@@ -26,7 +29,7 @@ export function useLoader<T>(source: WatchSource<unknown>, fetcher: () => Promis
   }
 
   watch(source, run, { immediate: true, deep: true })
-  return { data, error, loading, reload: run }
+  return { data, error, missing, loading, reload: run }
 }
 
 /** cursor 式「載入更多」：first() 重新開始，more() 接續。 */

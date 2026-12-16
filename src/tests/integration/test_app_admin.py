@@ -79,7 +79,10 @@ def test_the_launch_token_works_once_and_everything_else_needs_the_cookie(app_en
     assert client.get("/api/keys").status_code == 200
     # 第二次（例如網址被別的程式看到）不能再換到 session
     other = TestClient(client.app, base_url=HOST)
-    assert other.get("/auth", params={"t": "one-time-token"}).status_code == 401
+    r = other.get("/auth", params={"t": "one-time-token"})
+    assert r.status_code == 401
+    assert r.headers["content-type"].startswith("text/html") and "從 FileAtlas App 重新開啟" in r.text  # 給人看的頁面
+    assert "Content-Security-Policy" in r.headers and "one-time-token" not in r.text
     assert other.get("/api/keys").status_code == 401
 
 
@@ -157,6 +160,52 @@ def test_audit_list_and_csv_export(app_env):
     rows = list(csv.reader(io.StringIO(r.text.lstrip("﻿"))))
     assert rows[0][:4] == ["ts", "interface", "caller", "tool"] and rows[1][3] == "app.apikey.create"
     assert client.get("/api/audit", params={"since": "not a date"}).status_code == 400
+
+
+def test_audit_pages_through_agent_calls_only(app_env):
+    atlas, client, _ = app_env
+    login(client)
+    with atlas.sf() as s:
+        for i in range(7):
+            for interface in ("rest", "mcp-stdio", "web", "cli"):
+                s.add(AuditLog(interface=interface, tool=f"{interface}-{i}", status="ok", duration_ms=1, params={}))
+        s.commit()
+    seen, cursor = [], None
+    while True:
+        r = client.get("/api/audit", params={"interface": "agent", "limit": 5} | ({"cursor": cursor} if cursor else {})).json()
+        seen += [i["tool"] for i in r["items"]]
+        cursor = r["next_cursor"]
+        if cursor is None:
+            break
+    assert seen == [f"{i}-{n}" for n in reversed(range(7)) for i in ("mcp-stdio", "rest")]  # 不重複、不遺漏、新的在前
+
+
+def test_local_service_check_ignores_proxies(monkeypatch):
+    # 公司網路常設代理；本機的 healthz 走代理會失敗，畫面就一直停在「啟動中」
+    import http.server
+    import threading
+
+    from fileatlas.app.control import probe
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"status": "ok", "version": "9"}')
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    for k in ("http_proxy", "HTTP_PROXY"):
+        monkeypatch.setenv(k, "http://127.0.0.1:9")
+    for k in ("no_proxy", "NO_PROXY"):
+        monkeypatch.delenv(k, raising=False)
+    try:
+        assert probe(srv.server_port) == "9"
+    finally:
+        srv.shutdown()
 
 
 def test_csv_export_neutralizes_formulas_from_untrusted_text(app_env):

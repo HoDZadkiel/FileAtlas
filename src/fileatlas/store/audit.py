@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from fileatlas.store.models import ApiKey, AuditLog, Plan, PlanOp, utcnow
 
 PRUNE_BATCH = 5000
+AGENT_INTERFACES = ("rest", "mcp-stdio", "mcp-http")
 
 
 def record_op(s: Session, plan: Plan, op: PlanOp, action: str, status: str, error: str | None) -> None:
@@ -29,7 +30,8 @@ def record_op(s: Session, plan: Plan, op: PlanOp, action: str, status: str, erro
 
 def list_audit(s: Session, since: datetime | None = None, until: datetime | None = None, key: str | None = None,
                tool: str | None = None, status: str | None = None, interface: str | None = None,
-               limit: int = 100) -> list[AuditLog]:
+               limit: int = 100, before: int | None = None) -> list[AuditLog]:
+    """interface="agent"：agent 的呼叫（REST 與 MCP）。before：只取 id 更小的（分頁）。"""
     q = select(AuditLog)
     if since is not None:
         q = q.where(AuditLog.ts >= since)
@@ -42,7 +44,9 @@ def list_audit(s: Session, since: datetime | None = None, until: datetime | None
     if status is not None:
         q = q.where(AuditLog.status == status)
     if interface is not None:
-        q = q.where(AuditLog.interface == interface)
+        q = q.where(AuditLog.interface.in_(AGENT_INTERFACES if interface == "agent" else (interface,)))
+    if before is not None:
+        q = q.where(AuditLog.id < before)
     return list(s.scalars(q.order_by(AuditLog.id.desc()).limit(limit)))
 
 

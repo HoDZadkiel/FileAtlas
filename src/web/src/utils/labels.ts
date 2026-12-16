@@ -15,7 +15,9 @@ export const CHANGE = table({
   modified: ['修改', 'info'],
   moved: ['搬移', 'accent'],
   deleted: ['刪除', 'danger'],
-  metadata: ['屬性', 'muted'],
+  meta_changed: ['屬性', 'muted'],
+  quarantined: ['移入隔離區', 'danger'],
+  renamed: ['改名', 'info'], // 搬移但仍在同一個資料夾（後端的 renamed）
 })
 
 // 搬移的判定方式（surveyor/moves.py）
@@ -24,6 +26,11 @@ export const MOVE_METHOD = table({
   hash: ['依 hash 判定', 'muted'],
   parent: ['隨上層資料夾搬移', 'muted'],
 })
+
+/** 變更紀錄的標籤：同一個資料夾內的搬移顯示為改名。 */
+export function changeLabel(c: { change: string; renamed?: boolean }): Label {
+  return label(CHANGE, c.renamed ? 'renamed' : c.change)
+}
 
 export const PLAN_STATUS = table({
   suggested: ['建議（僅匯出）', 'muted'],
@@ -52,12 +59,16 @@ export const OPS = table({
   move: ['搬移', 'accent'],
   rename: ['改名', 'info'],
   remove: ['移除（入隔離區）', 'danger'],
+  remove_permanent: ['永久刪除（無法復原）', 'danger'], // 後端是 op=remove、permanent=true（D42）
 })
+
+export const opKey = (o: { op: string; permanent?: boolean }): string => (o.op === 'remove' && o.permanent ? 'remove_permanent' : o.op)
 
 export const PLAN_MODE = table({
   observe: ['observe（僅匯出腳本）', 'muted'],
   organize: ['organize（mkdir／move／rename）', 'info'],
   full: ['full（含 remove）', 'warning'],
+  custom: ['自訂權限', 'accent'],
 })
 
 export const SCAN_STATUS = table({
@@ -120,3 +131,88 @@ export const AUDIT_INTERFACE = table({
   app: ['設定 App', 'accent'],
   executor: ['Executor', 'info'],
 })
+
+// audit_log 的動作名稱（services 的 tool、cli.py、app/server.py、store/audit.py）；不認得的照原文顯示
+const AUDIT_TOOL: Record<string, string> = {
+  list_targets: '列出 target',
+  get_tree: '瀏覽目錄',
+  search_files: '搜尋檔案',
+  get_file_info: '查看檔案資訊',
+  find_duplicates: '尋找重複檔',
+  get_changes: '查詢變更歷史',
+  get_stats: '查詢統計',
+  get_scan_status: '查詢掃描狀態',
+  trigger_scan: '觸發掃描',
+  propose_plan: '提出 Plan',
+  get_plan: '查看 Plan',
+  list_plans: '列出 Plan',
+  whoami: '確認登入身分',
+  'web.login': '網頁登入',
+  'web.logout': '網頁登出',
+  'plan.approve': '核准 Plan',
+  'plan.reject': '拒絕 Plan',
+  'plan.export': '匯出 Plan 腳本',
+  'plan.execute': '執行 Plan',
+  'plan.undo': '還原 Plan',
+  'plan.recover': '修復中斷的 Plan',
+  'quarantine.restore': '從隔離區還原',
+  'quarantine.purge': '清除隔離區',
+  'runs.approve': '核准掃描的刪除',
+  'runs.reject': '丟棄掃描的刪除',
+  'history.prune': '清除過期的變更歷史',
+  'apikey.create': '建立 API key',
+  'apikey.edit': '修改 API key',
+  'apikey.revoke': '撤銷 API key',
+  'user.add': '新增網頁帳號',
+  'user.passwd': '變更網頁帳號密碼',
+  'user.disable': '停用網頁帳號',
+  'user.enable': '啟用網頁帳號',
+  'user.unlock': '解除網頁帳號暫停',
+  'app.start': '開啟設定 App',
+  'app.apikey.create': '建立 API key',
+  'app.apikey.edit': '修改 API key',
+  'app.apikey.revoke': '撤銷 API key',
+  'app.service.resident_on': '啟用常駐服務',
+  'app.service.resident_off': '停用常駐服務',
+  'app.service.ephemeral_start': '啟動臨時服務',
+  'app.service.ephemeral_stop': '停止臨時服務',
+  'serve.ephemeral_start': '臨時服務開始執行',
+  'serve.idle_exit': '臨時服務閒置結束',
+  'mcp.idle_exit': 'MCP 閒置結束',
+}
+
+export function auditTool(tool: string): string {
+  const [step, op] = tool.split('.')
+  if (op && (step === 'execute' || step === 'undo')) return `${step === 'execute' ? '執行' : '還原'}：${OP_NAME[op] ?? op}`
+  return AUDIT_TOOL[tool] ?? tool
+}
+
+const OP_NAME: Record<string, string> = { mkdir: '建立資料夾', move: '搬移', rename: '改名', remove: '移除' }
+
+// 擷取特徵的分組與欄位（extractors/plugins/*.py）
+export const FEATURE_GROUP: Record<string, string> = { content: '內文', pdf: 'PDF', office: 'Office 文件', image: '圖片', text: '文字檔' }
+
+export const FEATURE_FIELD: Record<string, string> = {
+  format: '格式',
+  chars: '字數',
+  truncated: '只擷取前段',
+  unreadable: '無法讀取內文',
+  encrypted: '已加密',
+  pages: '頁數',
+  slides: '投影片數',
+  title: '標題',
+  author: '作者',
+  width: '寬（像素）',
+  height: '高（像素）',
+  exif_datetime: '拍攝時間',
+  encoding: '編碼',
+  line_count: '行數',
+  binary: '二進位檔',
+  snippet: '開頭內容',
+}
+
+export function featureValue(v: unknown): string {
+  if (v === null || v === undefined || v === '') return '—'
+  if (typeof v === 'boolean') return v ? '是' : '否'
+  return typeof v === 'object' ? JSON.stringify(v) : String(v)
+}

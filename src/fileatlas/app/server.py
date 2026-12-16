@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import Cookie, FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -42,6 +42,17 @@ COOKIE = "fa_app"
 APP_HEADER = "x-fileatlas-app"
 STATIC = Path(__file__).parent / "static"
 MAX_AUDIT = 10000
+LINK_USED = """<!DOCTYPE html>
+<html lang="zh-Hant">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark"><title>連結已失效 · FileAtlas 設定</title></head>
+<body>
+<h1>這個連結已經失效</h1>
+<p>設定頁的連結只能使用一次。請關閉這個分頁，再從 FileAtlas App 重新開啟設定。</p>
+<p>如果是用指令開啟的，請在終端機按 Ctrl+C 結束，再執行一次 <code>fileatlas app</code>。</p>
+</body>
+</html>
+"""
 
 Sess = Annotated[str | None, Cookie(alias=COOKIE)]  # 模組層級：路由的字串註解要從模組 globals 解析
 
@@ -147,7 +158,7 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
     @app.get("/auth", include_in_schema=False)
     def auth(t: str = "") -> Response:
         if state["token"] is None or not secrets.compare_digest(t, state["token"]):
-            return JSONResponse({"detail": "啟動 token 無效或已使用；請從 FileAtlas App 重新開啟"}, status_code=401)
+            return HTMLResponse(LINK_USED, status_code=401)
         state["token"] = None  # 一次性
         state["session"] = secrets.token_urlsafe(32)
         r = RedirectResponse("/", status_code=303)
@@ -262,7 +273,7 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
     # ---- agent 紀錄 ---------------------------------------------------------
 
     def query_audit(since: str | None, until: str | None, key: str | None, tool: str | None, status: str | None,
-                    interface: str | None, limit: int) -> list[AuditLog]:
+                    interface: str | None, limit: int, before: int | None = None) -> list[AuditLog]:
         try:
             since_dt: datetime | None = parse_iso(since, "since")
             until_dt: datetime | None = parse_iso(until, "until")
@@ -270,15 +281,17 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
             raise HTTPException(400, detail=str(exc)) from exc
         with sf() as s:
             return list_audit(s, since_dt, until_dt, key or None, tool or None, status or None, interface or None,
-                              max(1, min(limit, MAX_AUDIT)))
+                              max(1, min(limit, MAX_AUDIT)), before)
 
     @app.get("/api/audit")
     def audit_list(fa_app: Sess = None, since: str | None = None, until: str | None = None, key: str | None = None,
                    tool: str | None = None, status: str | None = None, interface: str | None = None,
-                   limit: int = 200) -> dict:
+                   limit: int = 50, cursor: int | None = None) -> dict:
         require(fa_app)
-        rows = query_audit(since, until, key, tool, status, interface, limit)
-        return {"items": [_audit_view(r) for r in rows], "count": len(rows)}
+        limit = max(1, min(limit, MAX_AUDIT - 1))
+        rows = query_audit(since, until, key, tool, status, interface, limit + 1, cursor)  # 多取一筆：還有沒有下一頁
+        items = [_audit_view(r) for r in rows[:limit]]
+        return {"items": items, "count": len(items), "next_cursor": str(items[-1]["id"]) if len(rows) > limit else None}
 
     @app.get("/api/audit.csv")
     def audit_csv(fa_app: Sess = None, since: str | None = None, until: str | None = None, key: str | None = None,
