@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from fileatlas.config import TargetConfig
 from fileatlas.store.models import Entry, Plan, PlanOp, ScanTarget, utcnow
 from fileatlas.store.notify import notify_work
+from fileatlas.store.paths import under
 
 
 class PlanStateError(Exception):
@@ -38,6 +39,23 @@ def removal_summary(s: Session, ops: list[PlanOp], permanent: bool = False) -> R
             files, total = files + n, total + size
             items.append((e.rel_path, size))
     return RemovalSummary(files, total, sorted(items, key=lambda x: -x[1])[:5])
+
+
+def removal_files(s: Session, ops: list[PlanOp], permanent: bool = False, limit: int = 10) -> list[tuple[str, int]]:
+    """removal_summary 計入的檔案（資料夾展開成底下的檔案），由大到小，最多 limit 個：核准前要看得到是哪些檔案。"""
+    out: list[tuple[str, int]] = []
+    for op in ops:
+        if op.status not in ("pending", "running") or op.permanent != permanent:
+            continue
+        ids = ([op.entry_id] if op.op == "remove" else []) + ([op.replace_entry_id] if op.replace_entry_id else [])
+        for e in filter(None, (s.get(Entry, i) for i in ids)):
+            if e.kind != "dir":
+                out.append((e.rel_path, e.size or 0))
+                continue
+            q = select(Entry.rel_path, Entry.size).where(
+                Entry.target_id == e.target_id, Entry.kind == "file", under(Entry.rel_path, e.rel_path))
+            out += [(p, n or 0) for p, n in s.execute(q.order_by(Entry.size.desc(), Entry.rel_path).limit(limit))]
+    return sorted(out, key=lambda x: (-x[1], x[0]))[:limit]
 
 
 def permanent_summary(s: Session, ops: list[PlanOp]) -> RemovalSummary:

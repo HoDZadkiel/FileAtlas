@@ -63,7 +63,8 @@
   - [x] 免安裝版 `fileatlas.exe mcp`（MCP client，2026-12-16）：白名單外查詢回 not_found、提出永久移除、核准輸入錯誤時不核准、audit 記錄完整；stdio 與 `serve --run-mode ephemeral` 閒置 1 分鐘後都自行結束
   - [x] Claude duet 第一輪（2026-12-16，`cdb71cf`，雲端容器）：第 1、2、4、7、8 節通過，沒有失敗；8 項疑點與建議已修正
   - [x] 第二輪（2026-12-16，`d584568`，WSL2）：真實 Claude Code 連線、使用者本人核准、第 6 節與 F3、F4 通過
-  - [ ] 使用者對核准畫面的意見（U1、U2；來源：`docs/m15a-test-plan.md` 第 5 節）
+  - [x] 使用者對核准畫面的意見（U1、U2）：改善排版與配色、強調重點 → 已重新設計（2026-12-17）
+  - [ ] 使用者確認新的核准畫面
   - [x] 以 Claude Code 實際連線，並由使用者在 CLI 輸入 `DELETE <數量>` 核准執行（2026-12-16，WSL2）
   - [ ] 選做：以 Claude Desktop 連線 Windows 免安裝版
 - [x] M15b：本機設定 App（模式切換、key 權限、白名單勾選、紀錄檢視；依賴 M13／M14）（來源：architecture.md §13）→ `fileatlas app`（2026-12-15）
@@ -85,7 +86,7 @@
 - [x] CLI（`plan execute`、`plan show`）顯示 Plan 失敗的原因，包括第一步之前就停下的情況（來源：DEVLOG 2026-12-16）
 - [x] Plan 指令與 `quarantine restore` 被拒絕時，audit 記下原因；masked 的 Plan 只記 `(masked)`（2026-12-17）
 - [x] `propose_plan`／`get_plan` 的 `next_step` 寫出 Plan 編號與 `DELETE <數量>`（2026-12-17）
-- [ ] `quarantine purge` 有項目刪除失敗時，畫面會列出，但結束碼是 0、audit 記為成功（來源：DEVLOG 2026-12-17）
+- [x] `quarantine purge` 有項目刪除失敗時，結束碼改為 1、audit 記為失敗（來源：DEVLOG 2026-12-17）
 - [ ] M6b：LLM 摘要與標籤（暫緩）（來源：architecture.md §8）
 - [ ] M6c：Embedding 語意搜尋（暫緩）（來源：architecture.md §8）
 

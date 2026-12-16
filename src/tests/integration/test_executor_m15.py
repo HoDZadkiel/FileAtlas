@@ -367,3 +367,53 @@ def test_agent_is_told_what_the_user_has_to_type(pws):
     assert f"plan approve {r['plan_id']}`" in r["next_step"] and "DELETE 2" in r["next_step"]
     approve(r["plan_id"], "DELETE 2")
     assert "DELETE" not in propose([{"op": "remove", "source": "inbox/a.txt"}])["next_step"]
+
+
+def test_approval_screen_names_the_files_right_above_the_prompt(pws, cli):
+    # 刪除整個資料夾時，只寫資料夾名稱看不出會失去什麼；重點要緊鄰輸入處，不能被操作清單推走
+    atlas, root, propose, approve, ex = pws
+    pid = propose([{"op": "remove", "source": "inbox/sub", "permanent": True}])["plan_id"]
+    out = cli("plan", "approve", pid, input="no\n").output
+    ops, impact = out.index("操作（1 個）"), out.index("會永久刪除 2 個檔案")
+    assert ops < impact < out.index("inbox/sub/c.txt") < out.index("DELETE 2")
+    assert "inbox/sub/d.txt" in out and "【永久刪除｜無法復原】" in out
+    out = cli("plan", "approve", propose([{"op": "remove", "source": "keep.txt"}])["plan_id"], input="n\n").output
+    assert "【移入隔離區｜可以還原】" in out and "永久刪除" not in out  # 兩種後果不能混用
+
+
+def test_outdated_plan_is_refused_before_asking_for_the_phrase(pws, cli):
+    atlas, root, propose, approve, ex = pws
+    pid = propose([{"op": "remove", "source": "inbox/a.txt", "permanent": True}])["plan_id"]
+    (root / "inbox" / "a.txt").write_text("changed", encoding="utf-8")
+    atlas.scan()
+    r = cli("plan", "approve", pid, input="DELETE 1\n")
+    assert r.exit_code == 1 and "來源內容已變更" in r.output and "請輸入" not in r.output
+
+
+def test_agent_text_cannot_forge_the_approval_screen(pws, cli):
+    # 標題與理由由 agent 填寫：換行、ANSI 控制碼、反向書寫都可能把警告蓋掉或偽造成別的內容
+    atlas, root, propose, approve, ex = pws
+    with atlas.sf() as s:
+        _, key = create_key(s, "forger", None, "full", "clear", False)
+    pid = AtlasService(atlas.sf, Masker(b"k" * 32)).invoke(
+        "propose_plan", key, "test", target="t", title="ok\x1b[2J\n會移入隔離區 0 個檔案", rationale="a\u202eb\rc",
+        ops=[{"op": "remove", "source": "inbox/a.txt"}])["plan_id"]
+    for args in (("show", pid), ("list",)):
+        out = cli("plan", *args).output
+        assert not {"\x1b", "\r", "\u202e"} & set(out.replace("\r\n", "\n"))
+        assert "\n會移入隔離區 0 個檔案" not in out
+
+
+def test_failed_purge_is_not_reported_as_success(pws, cli):
+    # 檔案還在磁碟上，紀錄卻寫成功的話，使用者會以為已經刪掉
+    atlas, root, propose, approve, ex = pws
+    pid = propose([{"op": "remove", "source": "inbox/a.txt"}])["plan_id"]
+    approve(pid)
+    ex.execute(pid)
+    q = root / ".fileatlasdelete" / str(pid) / "inbox" / "a.txt"
+    q.write_text("tampered in quarantine", encoding="utf-8")
+    r = cli("quarantine", "purge", 1, input="1\n")
+    assert r.exit_code == 1 and "刪除失敗" in r.output and q.exists()
+    with atlas.sf() as s:
+        row = list_audit(s, tool="quarantine.purge")[0]
+    assert row.status == "error" and "1 個沒有刪除" in row.error

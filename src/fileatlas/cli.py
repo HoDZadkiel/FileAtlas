@@ -6,6 +6,7 @@ import functools
 import getpass
 import sys
 import time
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
@@ -70,7 +71,7 @@ class _Refused(typer.Exit):
     """印出原因後結束；原因也寫入 audit_log，所以不可含使用者輸入的內容。masked 的 Plan 不記原因（可能含真實路徑）。"""
 
     def __init__(self, reason: str, code: int = 1, plan: Plan | None = None) -> None:
-        typer.echo(reason, err=True)
+        typer.secho(reason, fg="red", err=True)
         super().__init__(code)
         self.reason = "(masked)" if plan is not None and plan.display_at_submit == "masked" else reason
 
@@ -593,7 +594,7 @@ def plan_list(
             q = q.where(Plan.status == status)
         for p, name in s.execute(q):
             n = s.scalar(select(func.count()).select_from(PlanOp).where(PlanOp.plan_id == p.id))
-            typer.echo(f"plan {p.id} [{p.status}] {name}｜{n} 個操作｜{p.caller or '-'}｜{p.title}")
+            typer.echo(f"plan {p.id} [{p.status}] {name}｜{n} 個操作｜{_clean(p.caller or '-')}｜{_clean(p.title)}")
 
 
 @plan_app.command("show")
@@ -605,45 +606,98 @@ def plan_show(ctx: typer.Context, plan_id: int) -> None:
         except plan_admin.PlanStateError as exc:
             typer.echo(str(exc), err=True)
             raise typer.Exit(1) from exc
-        typer.echo(f"plan {plan.id} [{plan.status}] target={target.name}｜提交者 {plan.caller}｜模式 {plan.mode_at_submit}")
-        typer.echo(f"標題：{plan.title}")
-        if plan.rationale:
-            typer.echo(f"理由：{plan.rationale}")
-        _echo_plan_notes(plan)
-        for o in ops:
-            tpl = f"（樣板 {o.rename_template}）" if o.rename_template else ""
-            err = f"｜{o.error}" if o.error else ""
-            typer.echo(f"  #{o.seq} {o.op:<6} [{o.status}] {_describe_op(o)}{tpl}{err}")
-        _echo_removal(plan_admin.removal_summary(s, ops))
-        if plan.status in ("suggested", "pending_approval", "approved") and any(o.permanent for o in ops):
-            _echo_permanent(plan_admin.permanent_summary(s, ops))
+        _echo_plan(plan, target, ops)
+        if plan.status not in OPEN_STATUSES:
+            return
+        _echo_impact(s, ops)
         problems = plan_admin.check_preconditions(s, target, ops)
         if problems:
-            typer.echo("與目前索引的差異：")
+            typer.secho("與目前索引的差異：", fg="red", bold=True)
             for p in problems:
-                typer.echo(f"  ! {p}")
+                typer.echo(f"  ! {_clean(p)}")
         else:
-            typer.echo("與目前索引一致")
+            typer.secho("與目前索引一致", fg="green")
+
+
+# 核准畫面（plan show／approve、quarantine purge）：紅＝永久刪除、黃底黑字＝移入隔離區（黃字在淺色終端機
+# 看不清楚），並一律有文字說明，沒有顏色（NO_COLOR、輸出到檔案）時也看得懂。只用 cp950 有的字元，舊的 Windows 主控台才印得出來。
+PLAN_STATUS = {
+    "suggested": "建議，僅匯出", "pending_approval": "待核准", "approved": "已核准", "rejected": "已拒絕",
+    "executing": "執行中", "succeeded": "已執行", "failed": "失敗", "partially_done": "部分完成", "undone": "已還原",
+}
+OPEN_STATUSES = ("suggested", "pending_approval", "approved")
+
+
+def _clean(text: str) -> str:
+    """標題、理由由 agent 填寫，檔名來自磁碟：把控制字元與改變書寫方向的字元寫成代碼，免得偽造核准畫面。"""
+    return "".join(
+        f"<U+{ord(c):04X}>" if unicodedata.category(c) in ("Cc", "Zl", "Zp") or unicodedata.bidirectional(c) in BIDI
+        else c for c in text)
+
+
+BIDI = ("LRE", "RLE", "LRO", "RLO", "PDF", "LRI", "RLI", "FSI", "PDI")
+
+
+def _echo_plan(plan: Plan, target: ScanTarget, ops: list[PlanOp], limit: int | None = None) -> None:
+    """標題列、Plan 資訊與操作清單。limit：最多列幾個操作。"""
+    typer.echo()
+    if plan.status in OPEN_STATUSES:
+        if any(o.permanent for o in ops):
+            typer.secho("【永久刪除｜無法復原】", fg="white", bg="red", bold=True)
+        elif any(o.op == "remove" or o.replace_entry_id for o in ops):
+            typer.secho("【移入隔離區｜可以還原】", fg="black", bg="yellow", bold=True)
+    typer.secho(f"Plan {plan.id}　{_clean(plan.title)}", bold=True)
+    typer.echo(f"  狀態　{PLAN_STATUS.get(plan.status, plan.status)}（{plan.status}）")
+    typer.echo(f"  位置　{target.name}｜{_clean(target.root_path)}")
+    typer.echo(f"  提出　{_clean(plan.caller or '-')}（{plan.mode_at_submit}）")
+    if plan.rationale:
+        typer.echo(f"  理由　{_clean(plan.rationale)}")
+    _echo_plan_notes(plan)
+    typer.echo()
+    typer.secho(f"操作（{len(ops)} 個）", bold=True)
+    for o in ops[:limit]:
+        tpl = f"（樣板 {_clean(o.rename_template)}）" if o.rename_template else ""
+        state = "" if o.status == "pending" and plan.status in OPEN_STATUSES else f"[{o.status}] "
+        typer.echo(f"  #{o.seq} {state}" + typer.style(_clean(_describe_op(o)), fg="red" if o.permanent else None) + tpl
+                   + (typer.style(f"｜{_clean(o.error)}", fg="red") if o.error else ""))
+    if limit is not None and len(ops) > limit:
+        typer.echo(f"  …還有 {len(ops) - limit} 個，完整清單：fileatlas plan show {plan.id}")
+    typer.echo()
 
 
 def _echo_plan_notes(plan: Plan) -> None:
     """Plan 層級的說明：沒有執行的原因、拒絕理由、中斷與還原的紀錄。"""
     if plan.notes:
-        typer.echo(f"說明：{plan.notes.lstrip('｜')}")
+        typer.echo(f"說明：{_clean(plan.notes.lstrip('｜'))}")
 
 
-def _echo_removal(summary: plan_admin.RemovalSummary) -> None:
-    if not summary.files:
-        return
-    typer.echo(f"會移入隔離區：{summary.files} 個檔案，共 {_size(summary.bytes)}；最大的幾項：")
-    for rel, size in summary.largest:
-        typer.echo(f"    {_size(size):>10}  {rel}")
+def _echo_impact(s, ops: list[PlanOp]) -> None:  # noqa: ANN001
+    """會移走或刪除哪些檔案。放在操作清單之後、輸入確認之前，清單再長也看得到。"""
+    summary = plan_admin.removal_summary(s, ops)
+    if summary.files:
+        typer.secho(f"會移入隔離區 {summary.files} 個檔案，共 {_size(summary.bytes)}", fg="black", bg="yellow",
+                    bold=True)
+        typer.echo("  不會直接刪除，執行後可以用 plan undo 還原。")
+        _echo_files(plan_admin.removal_files(s, ops), summary.files)
+    if any(o.permanent for o in ops):
+        summary = plan_admin.permanent_summary(s, ops)
+        typer.secho(f"會永久刪除 {summary.files} 個檔案，共 {_size(summary.bytes)}", fg="red", bold=True)
+        typer.secho("  不經過隔離區，刪除後無法復原，也不能 undo。", fg="red")
+        _echo_files(plan_admin.removal_files(s, ops, permanent=True), summary.files)
 
 
-def _echo_permanent(summary: plan_admin.RemovalSummary) -> None:
-    typer.echo(f"！這份 Plan 會永久刪除 {summary.files} 個檔案（共 {_size(summary.bytes)}），刪除後無法復原，也不能 undo：")
-    for rel, size in summary.largest:
-        typer.echo(f"    {_size(size):>10}  {rel}")
+def _echo_files(files: list[tuple[str, int]], total: int) -> None:
+    for rel, size in files:
+        typer.echo(f"  {_size(size):>10}  {_clean(rel)}")
+    if total > len(files):
+        typer.echo(f"  …還有 {total - len(files)} 個較小的檔案")
+    typer.echo()
+
+
+def _ask_phrase(phrase: str, what: str) -> bool:
+    """要求輸入確認字串。字串獨立一行、提示本身不上色：有顏色的提示會讓終端機算錯游標位置。"""
+    typer.echo(f"{what}，請輸入  " + typer.style(phrase, fg="red", bold=True))
+    return typer.prompt("輸入", default="", show_default=False).strip() == phrase
 
 
 def _size(n: int) -> str:
@@ -668,32 +722,34 @@ def plan_approve(
             raise _Refused(str(exc), plan=s.get(Plan, plan_id)) from exc
         if plan.status != "pending_approval":  # 先檢查再列出移除摘要，免得看起來像要動檔案了
             raise _Refused(f"plan {plan_id} 狀態為 {plan.status}，不能核准")
-        summary = plan_admin.removal_summary(s, ops)
-        _echo_removal(summary)
+        _echo_plan(plan, target, ops, limit=20)
+        problems = plan_admin.check_preconditions(s, target, ops)
+        if problems:  # 先檢查，免得輸入確認字串之後才說不能核准；approve() 會再檢查一次
+            raise _Refused("索引已與 Plan 建立時不同，不能核准（請拒絕後讓 agent 重新提出）：\n"
+                           + "\n".join(map(_clean, problems)), plan=plan)
+        _echo_impact(s, ops)
         try:
             cfg = ctx.obj.settings.target(target.name)  # 門檻以 YAML 為準（D4），不用 DB 中可能過時的副本
         except KeyError:
             cfg = target_config(target)
         permanent_confirm = None
+        summary = plan_admin.removal_summary(s, ops)
         if any(o.permanent for o in ops):
             # 永久移除（D42）：不論數量與 --yes，一律要輸入確認字串
-            perm = plan_admin.permanent_summary(s, ops)
-            phrase = plan_admin.permanent_phrase(perm)
-            _echo_permanent(perm)
-            permanent_confirm = typer.prompt(f"確定要永久刪除，請輸入「{phrase}」", default="").strip()
-            if permanent_confirm != phrase:
+            permanent_confirm = plan_admin.permanent_phrase(plan_admin.permanent_summary(s, ops))
+            if not _ask_phrase(permanent_confirm, "要核准永久刪除"):
                 raise _Refused("輸入不符，未核准")
         elif plan_admin.needs_typed_confirmation(summary, cfg):
-            phrase = f"REMOVE {summary.files}"
-            if typer.prompt(f"移除量超過門檻，請輸入「{phrase}」確認核准", default="").strip() != phrase:
+            if not _ask_phrase(f"REMOVE {summary.files}", "移除量超過門檻，要核准"):
                 raise _Refused("輸入不符，未核准")
         elif not yes:
-            typer.confirm(f"確認核准 plan {plan_id}？核准後 Executor 會實際改動檔案", abort=True)
+            typer.confirm(f"要核准 plan {plan_id} 嗎？核准後 Executor 會實際改動檔案", abort=True)
         try:
             plan_admin.approve(s, plan_id, permanent_confirm)
         except plan_admin.PlanStateError as exc:
             raise _Refused(str(exc), plan=s.get(Plan, plan_id)) from exc
-    typer.echo(f"plan {plan_id} 已核准")
+    typer.secho(f"plan {plan_id} 已核准", fg="green", bold=True)
+    typer.echo(f"之後由 worker 執行；要立即執行：fileatlas plan execute {plan_id}")
 
 
 @plan_app.command("reject")
@@ -875,17 +931,24 @@ def quarantine_purge(
         if not items:
             typer.echo("沒有可清除的項目")
             return
+        typer.echo()
+        typer.secho("【永久刪除｜無法復原】", fg="white", bg="red", bold=True)
         for i in items:
-            typer.echo(f"  #{i.id} {i.original_rel_path}（{i.size or 0} bytes）")
-        answer = typer.prompt(f"永久刪除以上 {len(items)} 個項目，無法復原。請輸入項目數 {len(items)} 確認", default="")
-        if answer.strip() != str(len(items)):
+            typer.echo(f"  {_size(i.size or 0):>10}  {_clean(i.original_rel_path)}（#{i.id}）")
+        typer.echo()
+        typer.secho(f"會永久刪除以上 {len(items)} 個項目，無法復原。", fg="red", bold=True)
+        if not _ask_phrase(str(len(items)), "要刪除"):
             raise _Refused("輸入不符，已取消")
+        failed = 0
         for i in items:
             try:
                 quarantine.purge(s, ctx.obj.settings, i)
                 typer.echo(f"已刪除 #{i.id}")
             except (OpFailed, OSError) as exc:
-                typer.echo(f"#{i.id} 刪除失敗：{exc}", err=True)
+                failed += 1
+                typer.secho(f"#{i.id} 刪除失敗：{_clean(str(exc))}", fg="red", err=True)
+        if failed:
+            raise _Refused(f"{len(items)} 個項目中有 {failed} 個沒有刪除")
 
 
 # ---- 操作紀錄 ----------------------------------------------------------
@@ -923,7 +986,7 @@ def _describe_op(o: PlanOp) -> str:
     if o.op == "mkdir":
         return f"建立資料夾 {o.dst_rel_path}"
     if o.op == "remove":
-        return f"永久刪除（無法復原）{o.src_rel_path}" if o.permanent else f"移到隔離區 {o.src_rel_path}"
+        return f"永久刪除（無法復原） {o.src_rel_path}" if o.permanent else f"移到隔離區 {o.src_rel_path}"
     replaced = "（取代既有檔案，舊檔移到隔離區）" if o.replace_entry_id else ""
     return f"{o.src_rel_path} → {o.dst_rel_path}{replaced}"
 

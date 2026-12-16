@@ -1030,3 +1030,14 @@
 ### 待辦事項（TODO）
 - `quarantine purge` 有項目刪除失敗時，結束碼是 0、audit 記為成功
 - 「下載」資料夾的 Windows 版（`788209a`）不含 M15a 驗收後的修正
+
+### 修改內容（Changes）— 核准畫面與 purge
+- `cli.py`：重新設計 `plan show`／`plan approve`／`quarantine purge` 的畫面：紅＝永久刪除、黃底黑字＝移入隔離區，都有文字說明；受影響的檔案列在輸入處正上方；確認字串獨立一行
+- `plan_admin.removal_files`：資料夾展開成底下的檔案，列出最大的 10 個
+- `plan approve` 先比對索引，不符就直接拒絕，不會等輸入確認字串之後才說
+- 標題、理由、檔名中的控制字元與改變書寫方向的字元寫成代碼，避免 agent 填寫的文字偽造核准畫面
+- `quarantine purge` 有項目刪除失敗時，結束碼 1、audit 記為失敗（原本是成功）
+
+### 問題與解法（Problems & Solutions）— 核准畫面與 purge
+- 黃色文字在淺色終端機上看不清楚 → 改成黃底黑字；提示文字上色會讓終端機算錯游標位置 → 確認字串另起一行
+- 驗證：SQLite 完整測試 553 項通過，相關測試在 PostgreSQL 16 通過；深色／淺色畫面截圖檢查；WSL 的 pty 有顏色、導向檔案沒有控制碼；所有字元都能以 cp950 編碼
