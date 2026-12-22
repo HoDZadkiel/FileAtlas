@@ -1074,3 +1074,17 @@
 ### 待辦事項（TODO）— 洩漏與越界
 - 仍未修正：掃描被中斷後 target 鎖 24 小時、清除隔離區資料夾不比對內容、沒執行過任何步驟的 Plan undo 後變成 `undone`、格式錯誤的 cursor 引發未處理例外
 - 已知限制：masked key 可用樣板猜測檔名（猜中時回「名稱沒有改變」或「目的地已存在」），未處理
+
+### 修改內容（Changes）— 更新過時文件
+- `README.md`、`docs/usage.md`、`docs/nas-mount.md`、`CLAUDE.md`：真正刪除改寫為兩條路徑（purge、永久移除）；隔離區預設名稱改為 `.fileatlasdelete`；註明尚未發行、GitHub Actions 已停用、macOS 已實作；修正目錄順序與里程碑狀態
+- `docs/architecture.md`、`architecture.html`：補上 D38～D43 帶來的權限細分、白名單、`audit list`、`apikey edit`、設定 App、資料表欄位與模組；全文索引改為「由 `ensure_search_index()` 建立」；migration 編號 0010 → 0012；M12～M14 狀態改為已合併、實機驗收未完成
+- `docs/architecture.drawio`：更新標籤並重新匯出 `docs/images/architecture.svg`（10/20 之後沒有重新匯出，圖上缺少設定 App）；其他三張圖內容沒變，未更動
+- `cli.py`：`service install` 的提示與 `quarantine` 說明；`executor/quarantine.py`、`runner.py` 只改 docstring；`todo.md` 標題與日期，重新產生 `todo.html`
+
+### 問題與解法（Problems & Solutions）— 更新過時文件
+- `service install` 原本提示設定 `FILEATLAS_DB__PASSWORD`，程式不讀這個變數 → 改為 `FILEATLAS_DATABASE_URL`
+- 修正 ↑ 2026-12-23（claude-opus-5-6）待辦「文件過時處尚未更新」：未更新 → 已更新
+- 驗證：SQLite 完整測試 575 項通過；文件內部連結與錨點都有效；沒有跑 PostgreSQL
+
+### 待辦事項（TODO）— 更新過時文件
+- MCP `get_changes` 的 `change_types` 說明缺少 `quarantined`、`restored`（屬程式碼，未改）

@@ -10,10 +10,10 @@ README 只放最短路徑；本檔收錄完整的指令與設定說明。設計�
 - [變更計畫（Plan）](#變更計畫plan)
 - [隔離區](#隔離區)
 - [常駐服務](#常駐服務)
-- [設定 App](#設定-app)
 - [Windows 安裝版](#windows-安裝版)
 - [Windows 免安裝版](#windows-免安裝版)
 - [macOS 版](#macos-版)
+- [設定 App](#設定-app)
 - [唯讀網頁](#唯讀網頁)
 - [部署 profile 與讀寫分離](#部署-profile-與讀寫分離)
 - [Docker](#docker)
@@ -146,8 +146,10 @@ Executor 刪除前會逐一比對 hash，所以還沒有 hash 的檔案（尚未
 ```powershell
 uv run fileatlas quarantine list
 uv run fileatlas quarantine restore <id>          # 搬回原路徑並重新掃描
-uv run fileatlas quarantine purge --expired       # 真正刪除：FileAtlas 唯一會刪檔的動作，無法復原；須輸入項目數，刪除前比對 hash
+uv run fileatlas quarantine purge --expired       # 真正刪除，無法復原；須輸入項目數，檔案刪除前比對 hash
 ```
+
+真正刪除檔案的只有 `quarantine purge` 與[永久移除](#永久移除)。purge 資料夾時只確認它仍是資料夾，**不比對裡面的內容**，移入隔離區之後放進去的檔案會一起刪除，執行前請先看過。
 
 ## 常駐服務
 
@@ -175,7 +177,7 @@ fileatlas service uninstall          # 停止並移除
 
 - Windows：建立工作排程器的工作「FileAtlas」，登入時啟動、不限執行時間、改用電池也不停止、失敗時每分鐘重試（最多 3 次）。執行的是無視窗版（免安裝版的 `fileatlasw.exe`，或 `pythonw.exe -m fileatlas`），所以不會跳出主控台視窗；日誌寫到資料目錄的 `logs/fileatlas.log`（超過 10 MB 時舊的改名為 `.log.1`）。
 - Linux：建立 systemd 使用者服務 `~/.config/systemd/user/fileatlas.service`（`Restart=on-failure`）；日誌用 `journalctl --user -u fileatlas.service`。要在登出後繼續執行，請執行一次 `loginctl enable-linger`。
-- macOS：建立 LaunchAgent `~/Library/LaunchAgents/com.github.hodzadkiel.fileatlas.plist`，登入時啟動，異常結束時重啟（至少間隔 10 秒）；日誌寫到資料目錄的 `logs/fileatlas.log`。`--no-start` 只寫入檔案，下次登入才載入。launchd 不讀 `~/.zshrc` 等 shell 設定檔，機密要用 `launchctl setenv FILEATLAS_DB__PASSWORD …` 設定（重新開機後要再設一次）；掃描受保護的資料夾要先授權，見 [macOS 版](#macos-版)。
+- macOS：建立 LaunchAgent `~/Library/LaunchAgents/com.github.hodzadkiel.fileatlas.plist`，登入時啟動，異常結束時重啟（至少間隔 10 秒）；日誌寫到資料目錄的 `logs/fileatlas.log`。`--no-start` 只寫入檔案，下次登入才載入。launchd 不讀 `~/.zshrc` 等 shell 設定檔，機密要用 `launchctl setenv FILEATLAS_DATABASE_URL …` 設定（重新開機後要再設一次）；掃描受保護的資料夾要先授權，見 [macOS 版](#macos-版)。
 - 設定檔以絕對路徑寫進排程（`--config` 或 `FILEATLAS_CONFIG` 指定的，否則為預設位置），改了設定檔位置要重新 install。機密（例如 `FILEATLAS_DATABASE_URL`）要設成**使用者層級**的環境變數，常駐的行程才讀得到。
 
 ## Windows 安裝版
@@ -200,7 +202,7 @@ fileatlas service uninstall          # 停止並移除
 
 ## Windows 免安裝版
 
-從 GitHub Releases 下載 `fileatlas-<版本>-windows-x64.zip`（私人 repo，需要有權限的帳號），解壓到任何資料夾，例如 `C:\Apps\fileatlas`。資料夾內容：
+取得 `fileatlas-<版本>-windows-x64.zip`，解壓到任何資料夾，例如 `C:\Apps\fileatlas`。資料夾內容：
 
 | 檔案 | 用途 |
 |------|------|
@@ -209,6 +211,8 @@ fileatlas service uninstall          # 停止並移除
 | `portable` | 有這個檔案就是攜帶模式：設定檔為同資料夾的 `fileatlas.yaml`，DB、`mask_secret`、日誌放在 `data\`（D34）。刪掉它則改用使用者設定與資料目錄 |
 | `fileatlas.example.yaml` | 設定範例 |
 | `_internal\` | 程式庫，不要更動 |
+
+**取得 zip**：還沒有正式發行；在 Windows 上以 `uv run python src/scripts/build_exe.py --out <輸出資料夾>` 自行建置（macOS 打包版相同，在 Mac 上執行）。發行後會放在 GitHub Releases。
 
 **解除封鎖**：執行檔沒有程式碼簽章，Windows 會標記為「從網際網路下載」。在 PowerShell 執行一次：
 
@@ -256,7 +260,7 @@ copy fileatlas.example.yaml fileatlas.yaml     # 編輯 targets
 macOS 一律原生執行（D32：Docker 看不到 iCloud 佔位檔等 macOS metadata）。兩種裝法：
 
 - `uv tool install`（Intel 與 Apple Silicon 都可以）：之後用 `fileatlas service install` 常駐。
-- 打包版（只有 Apple Silicon）：從 GitHub Releases 下載 `fileatlas-<版本>-macos-arm64.tar.gz`，解壓到例如 `~/Apps/fileatlas`。內容與 Windows 版相同，但只有一個執行檔 `fileatlas`（launchd 本來就沒有視窗，不需要無視窗版）；有 `portable` 標記，設定與 `data/` 都在這個資料夾。
+- 打包版（只有 Apple Silicon）：取得 `fileatlas-<版本>-macos-arm64.tar.gz`，解壓到例如 `~/Apps/fileatlas`。內容與 Windows 版相同，但只有一個執行檔 `fileatlas`（launchd 本來就沒有視窗，不需要無視窗版）；有 `portable` 標記，設定與 `data/` 都在這個資料夾。
 
 **放行未簽章的程式**：執行檔沒有程式碼簽章與 Apple 公證（D36），Gatekeeper 會擋下並顯示「無法打開」。解壓後在終端機執行一次：
 
@@ -347,7 +351,7 @@ uv sync --python 3.12          # 要用 PostgreSQL 再加 --extra pg
 uv run pytest                  # PG 測試需設定 FILEATLAS_TEST_PG_URL，否則略過
 ```
 
-**CI**（`.github/workflows/ci.yml`）：每次 push 都在 Windows、Linux、macOS（Python 3.12、3.13）跑全部測試，Linux 另外連 PostgreSQL 16 跑一次；另有前端 `web` job（lint、型別檢查、Vitest、建置後比對產物）與瀏覽器 `e2e` job（Playwright＋Chromium）。
+**CI**（`.github/workflows/ci.yml`）：GitHub Actions 目前停用，push 不會跑任何檢查；推送前請在本機跑 pytest，改了前端還要跑下面的 lint、型別檢查、測試與建置。恢復後（`gh workflow enable`）每次 push 會在 Windows、Linux、macOS（Python 3.12、3.13）跑全部測試，Linux 另外連 PostgreSQL 16 跑一次；另有前端 `web` job（lint、型別檢查、Vitest、建置後比對產物）與瀏覽器 `e2e` job（Playwright＋Chromium）。
 
 **網頁前端**（M9，D31）：原始碼在 `src/web/`（Vue 3＋Vite＋TypeScript），建置產物 commit 在 `src/fileatlas/ui/static/`，所以安裝、執行、wheel、Docker 都不需要 Node；只有修改前端時才需要 Node 22 LTS：
 

@@ -22,7 +22,7 @@ FileAtlas 不直接連 NAS，也不保管 SMB 帳密（D32、D35）。由你在�
 1. 建立帳號 `fileatlas-ro`，對要管理的共享只給「唯讀」。
 2. 要讓 FileAtlas 搬移、改名、移入隔離區時，再建 `fileatlas-rw`，給「讀寫」。
 3. 開啟該共享的定期快照（Synology：Snapshot Replication；QNAP：快照；TrueNAS：Periodic Snapshot Tasks）。
-4. 隔離區預設在共享根目錄的 `.fileatlas-quarantine`。如果被移除的檔案不該讓其他人看到，可以設定 `quarantine_dir` 指到共享裡的某個子資料夾，並在 NAS 上把那個資料夾設成只有 `fileatlas-rw` 能讀（見第 6 節）。
+4. 隔離區預設在共享根目錄的 `.fileatlasdelete`。如果被移除的檔案不該讓其他人看到，可以設定 `quarantine_dir` 指到共享裡的某個子資料夾，並在 NAS 上把那個資料夾設成只有 `fileatlas-rw` 能讀（見第 6 節）。
 
 ## 3. Windows
 
@@ -116,7 +116,7 @@ targets:
     # read_limit_mib_s: 20         # 不想占滿 NAS 頻寬時限制讀取速度
     # Executor（M12）
     min_idle_minutes: 30           # 最近 30 分鐘內改過的檔案（資料夾看整棵子樹）不動
-    quarantine_dir: _fileatlas/quarantine   # 預設 .fileatlas-quarantine；必須在同一個共享內
+    quarantine_dir: _fileatlas/quarantine   # 預設 .fileatlasdelete；必須在同一個共享內
 ```
 
 ### 隔離區看得到嗎？
@@ -126,7 +126,7 @@ targets:
 - Windows 上建立隔離區資料夾時會設成隱藏，但這只是檔案總管預設不顯示，不是權限。
 - 名稱以 `.` 開頭的資料夾，macOS 與 Linux 預設也不顯示，同樣不是權限。
 - 要真正擋住其他人：把 `quarantine_dir` 設到一個子資料夾（例如 `_fileatlas/quarantine`），在 NAS 上讓 `_fileatlas` 只有 `fileatlas-rw` 能讀寫。隔離區必須和被管理的檔案在同一個共享裡，因為搬移不跨磁碟。
-- 只有 `fileatlas quarantine purge` 會真正刪除；到期只會提醒。
+- 移入隔離區的項目只有 `fileatlas quarantine purge` 會真正刪除；到期只會提醒。（另有預設關閉的永久移除，見 [usage.md](usage.md#永久移除)。）
 
 ## 7. 實機驗收檢查清單
 

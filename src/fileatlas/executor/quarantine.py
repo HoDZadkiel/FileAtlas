@@ -1,4 +1,4 @@
-"""隔離區管理（只由 CLI 呼叫）。purge 是 FileAtlas 中唯一會真正刪除檔案的動作。"""
+"""隔離區管理（只由 CLI 呼叫）。purge 會真正刪除檔案；另一條真正刪除的路徑是永久移除（D42，runner.py）。"""
 
 from __future__ import annotations
 

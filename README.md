@@ -2,7 +2,7 @@
 
 > 目錄測繪與索引系統：定時掃描指定資料夾，把目錄結構與檔案特徵存入資料庫，讓 AI agent 只透過查詢索引理解與管理檔案
 
-![type](https://img.shields.io/badge/type-software-blue) ![status](https://img.shields.io/badge/status-M9%20done-green) ![license](https://img.shields.io/badge/license-Apache--2.0-lightgrey)
+![type](https://img.shields.io/badge/type-software-blue) ![status](https://img.shields.io/badge/status-M16-green) ![license](https://img.shields.io/badge/license-Apache--2.0-lightgrey)
 
 ![系統架構](docs/images/architecture.svg)
 
@@ -32,11 +32,11 @@ flowchart LR
 
 ## 快速開始
 
-**Windows 安裝版**：執行 `fileatlas-<版本>-windows-x64-setup.exe`（不需要系統管理員），從「應用程式與功能」移除；移除時會詢問是否刪除資料。詳見 [docs/usage.md](docs/usage.md#windows-安裝版)。
+**Windows 安裝版**：執行 `fileatlas-<版本>-windows-x64-setup.exe`（還沒有正式發行，目前要自行建置；不需要系統管理員），從「應用程式與功能」移除；移除時會詢問是否刪除資料。詳見 [docs/usage.md](docs/usage.md#windows-安裝版)。
 
-**Windows 免安裝版**：從 GitHub Releases 下載 `fileatlas-<版本>-windows-x64.zip`，解壓到任何資料夾，設定與資料都放在該資料夾內（攜帶模式）。下載後先在 PowerShell 執行 `Get-ChildItem <解壓資料夾> -Recurse | Unblock-File`，或在 SmartScreen 選「其他資訊 → 仍要執行」（執行檔沒有程式碼簽章）。步驟見 [docs/usage.md 的 Windows 免安裝版](docs/usage.md#windows-免安裝版)。
+**Windows 免安裝版**：取得 `fileatlas-<版本>-windows-x64.zip`（還沒有正式發行，目前要自行建置），解壓到任何資料夾，設定與資料都放在該資料夾內（攜帶模式）。下載後先在 PowerShell 執行 `Get-ChildItem <解壓資料夾> -Recurse | Unblock-File`，或在 SmartScreen 選「其他資訊 → 仍要執行」（執行檔沒有程式碼簽章）。步驟見 [docs/usage.md 的 Windows 免安裝版](docs/usage.md#windows-免安裝版)。
 
-**macOS**：用 `uv tool install` 安裝，或下載 Apple Silicon 打包版 `fileatlas-<版本>-macos-arm64.tar.gz`；解壓後執行 `xattr -dr com.apple.quarantine <解壓資料夾>`（沒有簽章與公證），掃描「文件」「桌面」、iCloud 等受保護位置前要先在「完整磁碟取用權限」授權。步驟見 [docs/usage.md 的 macOS 版](docs/usage.md#macos-版)。
+**macOS**：用 `uv tool install` 安裝，或使用 Apple Silicon 打包版 `fileatlas-<版本>-macos-arm64.tar.gz`；解壓後執行 `xattr -dr com.apple.quarantine <解壓資料夾>`（沒有簽章與公證），掃描「文件」「桌面」、iCloud 等受保護位置前要先在「完整磁碟取用權限」授權。步驟見 [docs/usage.md 的 macOS 版](docs/usage.md#macos-版)。
 
 **從原始碼執行**：需要 Python 3.12+ 與 [uv](https://docs.astral.sh/uv/)。專案放在 Nextcloud / OneDrive 等同步目錄時，虛擬環境要放在外面。
 
@@ -59,7 +59,7 @@ uv run fileatlas serve      # REST + MCP + 唯讀網頁，http://127.0.0.1:8765�
 沒有現成資料可試？`uv run python src/scripts/playground.py --serve` 會在 `src/sandbox/playground/` 建好假資料、設定檔、API key 與網頁帳號並啟動服務，憑證寫在該目錄的 `credentials.env`。
 
 > [!WARNING]
-> `fileatlas quarantine purge` 是 FileAtlas 唯一會真正刪檔的動作，無法復原，只能由人工執行。
+> 一般的移除只會把檔案搬進 `.fileatlasdelete`，可以還原。真正刪除、無法復原的只有兩種：人工執行的 `fileatlas quarantine purge`，以及預設關閉的[永久移除](docs/usage.md#永久移除)——每份 Plan 都要在 CLI 核准並輸入 `DELETE <數量>`。
 
 完整指令（MCP 接入設定、Plan 流程、隔離區、排程、網頁帳號、Docker、profile）見 [docs/usage.md](docs/usage.md)。
 
@@ -80,7 +80,7 @@ FileAtlas/
 
 ## Roadmap
 
-目前階段：M12～M15a 已合併；M15b、M16 已實作，等待檢查（M11 已取消）。
+目前階段：M1～M16 已實作（M6b、M6c 暫緩，M11 已取消）；M15b、M16 等待使用者檢查，M12～M16 還有實機驗收項目，見 [todo.md](todo.md)。
 
 - [x] M1–M5：骨架、Extractor、REST／MCP、Plan、Executor 與隔離區、serve／metrics／部署檔
 - [x] M6a：標籤與全文搜尋
@@ -105,7 +105,7 @@ FileAtlas/
 | [docs/usage.md](docs/usage.md) | 使用手冊與開發指南 |
 | [docs/nas-mount.md](docs/nas-mount.md) | NAS 共享掛載指南與實機驗收清單 |
 | [docs/architecture.html](docs/architecture.html) | 架構與工作流程（含圖，給人看） |
-| [docs/architecture.md](docs/architecture.md) | 架構、設計決策 D1~D43（正式依據） |
+| [docs/architecture.md](docs/architecture.md) | 架構、設計決策 D1~D44（正式依據） |
 | [docs/ui-guidelines.md](docs/ui-guidelines.md) | 網頁介面設計規範 |
 | [docs/package-research.html](docs/package-research.html) | 套件調研與跨平台選型 |
 | [CLAUDE.md](CLAUDE.md) | 給 AI agent 的專案級指示 |

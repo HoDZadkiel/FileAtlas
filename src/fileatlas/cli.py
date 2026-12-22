@@ -49,7 +49,7 @@ runs_app = typer.Typer(no_args_is_help=True, help="掃描紀錄")
 apikey_app = typer.Typer(no_args_is_help=True, help="API key 管理（只在本機 CLI 執行）")
 plan_app = typer.Typer(no_args_is_help=True, help="變更計畫（核准只能在這裡執行）")
 app.add_typer(plan_app, name="plan")
-quarantine_app = typer.Typer(no_args_is_help=True, help="隔離區（purge 是唯一會真正刪除檔案的動作）")
+quarantine_app = typer.Typer(no_args_is_help=True, help="隔離區（purge 會真正刪除檔案，無法復原）")
 app.add_typer(quarantine_app, name="quarantine")
 app.add_typer(db_app, name="db")
 app.add_typer(targets_app, name="targets")
@@ -913,8 +913,8 @@ def quarantine_purge(
     item_id: Annotated[int | None, typer.Argument(help="要清除的項目；與 --expired 擇一")] = None,
     expired: Annotated[bool, typer.Option("--expired", help="清除所有已到期的項目")] = False,
 ) -> None:
-    """真正刪除隔離區中的項目。這是 FileAtlas 唯一會真正刪除檔案的動作，無法復原。
-    沒有略過確認的選項：必須輸入要刪除的項目數；刪除前會重算 hash，與移入時不同就拒絕。"""
+    """真正刪除隔離區中的項目，無法復原。
+    沒有略過確認的選項：必須輸入要刪除的項目數；檔案刪除前會重算 hash，與移入時不同就拒絕（資料夾不比對內容）。"""
     from fileatlas.executor import quarantine
     from fileatlas.executor.runner import OpFailed
     from fileatlas.store.models import QuarantineItem
@@ -1281,11 +1281,11 @@ def service_install(
         raise typer.Exit(1) from exc
     typer.echo(f"指令：{_join_argv(cmd.argv())}")
     if plat == "macos":
-        typer.echo("提醒：launchd 不讀 shell 的設定檔；機密（如 FILEATLAS_DB__PASSWORD）要用 launchctl setenv 設定，"
+        typer.echo("提醒：launchd 不讀 shell 的設定檔；機密（如 FILEATLAS_DATABASE_URL）要用 launchctl setenv 設定，"
                    "重新開機後要再設一次")
         typer.echo("掃描「文件」「桌面」、iCloud 或外接磁碟要先授權，見 docs/usage.md「macOS」一節")
     else:
-        typer.echo("提醒：機密（如 FILEATLAS_DB__PASSWORD）要設成使用者層級的環境變數，常駐的行程才讀得到")
+        typer.echo("提醒：機密（如 FILEATLAS_DATABASE_URL）要設成使用者層級的環境變數，常駐的行程才讀得到")
 
 
 @service_app.command("uninstall")

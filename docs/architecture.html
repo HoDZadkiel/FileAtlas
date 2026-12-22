@@ -61,7 +61,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <main>
 
 <h1>FileAtlas 架構與工作流程</h1>
-<div class="meta">2026-10-04 · 給人閱讀的版本；agent 以 <code>docs/architecture.md</code> 為準 · 圖檔原始檔 <code>docs/architecture.drawio</code></div>
+<div class="meta">2026-12-23 · 給人閱讀的版本；agent 以 <code>docs/architecture.md</code> 為準 · 圖檔原始檔 <code>docs/architecture.drawio</code></div>
 <nav>
   <a href="#principles">核心原則</a><a href="#decisions">設計決策</a><a href="#modes">操作與顯示模式</a><a href="#arch">系統架構</a>
   <a href="#components">部件職責</a><a href="#data">資料表</a><a href="#scan">掃描流程</a>
@@ -76,12 +76,12 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <div class="grid">
   <div class="card"><b>Agent 不碰檔案系統</b>只能透過服務層查詢索引、提交 Plan</div>
   <div class="card"><b>讀寫分離</b>Surveyor 只讀；唯一能寫入的是 Executor，而且只執行已核准的 Plan</div>
-  <div class="card"><b>變更必須寫成 Plan</b>可用的操作由操作模式決定：observe / organize / full</div>
-  <div class="card"><b>核准只能由人</b>只能在 CLI 執行，任何 API key 都不能核准</div>
-  <div class="card"><b>移除先進隔離區</b>真正刪除只能由人執行 <code>quarantine purge</code></div>
+  <div class="card"><b>變更必須寫成 Plan</b>可用的操作由 key 與 target 的權限決定；observe / organize / full 是預設組合</div>
+  <div class="card"><b>核准只能由人</b>只能在 CLI 執行，任何 API key 都不能核准；只含 mkdir、move、rename 的 Plan 可由使用者在 target 設定自動核准（預設關閉）</div>
+  <div class="card"><b>移除先進隔離區</b>真正刪除只有兩條路徑：人工 <code>quarantine purge</code>，以及預設關閉、每份 Plan 都由人在 CLI 核准的永久移除</div>
   <div class="card"><b>全面 audit</b>所有請求都要驗證 API key 並寫入 audit_log，連本機 stdio 也不例外</div>
   <div class="card"><b>不提供內容</b>不提供檔案下載與預覽</div>
-  <div class="card"><b>三平台原生</b>Windows、Linux 不靠 Docker 就能執行全部元件；macOS 規劃於 M14（原生執行）。各用途的預設部署方式見部署矩陣</div>
+  <div class="card"><b>三平台原生</b>Windows、Linux、macOS 不靠 Docker 就能執行全部元件（macOS 實機驗收未完成）。各用途的預設部署方式見部署矩陣</div>
 </div>
 
 <h2 id="decisions">二、已確定的設計決策</h2>
@@ -90,7 +90,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>執行型態</td><td><code>fileatlas serve</code> 一個行程跑全部元件；<code>--only worker|api|mcp</code> 可以拆分部署（worker 包含 Scheduler、Surveyor、Executor）</td></tr>
 <tr><td>MCP 傳輸</td><td>stdio（本機 client 以子行程啟動）＋ streamable HTTP（遠端）</td></tr>
 <tr><td>安裝</td><td><code>uv tool install</code> / <code>pipx install</code>；Windows 安裝程式（Inno Setup）或免安裝 exe、macOS 打包見「背景常駐與打包」「Windows 安裝與移除」</td></tr>
-<tr><td>設定來源</td><td>掃描目標與規則放 YAML，機密放環境變數；API key 由 CLI 發行，DB 只存 hash</td></tr>
+<tr><td>設定來源</td><td>掃描目標與規則放 YAML，機密放環境變數；API key 由 CLI 或本機設定 App 發行，DB 只存 hash</td></tr>
 <tr><td>DB 後端</td><td>SQLite（預設，零安裝）＋ PostgreSQL（進階），兩者共用核心 schema</td></tr>
 <tr><td>刪除安全閥</td><td>刪除比例超過 30%（可依 target 覆寫）時，run 標為 suspicious，需人工 approve；根目錄不存在或為空時 run 直接標為 failed，不做任何刪除</td></tr>
 <tr><td>雲端佔位檔</td><td>只記 metadata，不讀內容、不算 hash，因此不會觸發下載</td></tr>
@@ -98,7 +98,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>擷取並行</td><td>執行緒池，預設 4</td></tr>
 <tr><td>歷史保留</td><td>依 target 的 <code>history_days</code>（預設 365 天，0 代表永久）；worker 每天清除過期紀錄，<code>fileatlas history prune</code> 可手動執行</td></tr>
 <tr><td>文字摘要</td><td>預設關閉，依 target 開啟，預設 200 字元（最多 2000）</td></tr>
-<tr><td>權限模型</td><td>API key 綁定 target 清單、操作模式、顯示模式、是否可觸發掃描；生效模式 = min(key, target 上限)</td></tr>
+<tr><td>權限模型</td><td>API key 綁定 target 清單、操作權限、顯示模式、是否可觸發掃描與選用的目錄白名單；生效權限 = key 與 target 上限逐項取較嚴者</td></tr>
 <tr><td>操作模式</td><td>observe / organize / full（見下一節）；target 在 YAML 設定 <code>max_mode</code>，預設 observe</td></tr>
 <tr><td>顯示模式</td><td>clear / masked；target 在 YAML 設定 <code>min_display</code>，預設 clear</td></tr>
 <tr><td>核准</td><td><code>remove</code> 一律需要人工核准；mkdir、move、rename 依 target 的 <code>auto_approve_organize</code>（預設需要核准）</td></tr>
@@ -127,7 +127,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 </table></div>
 
 <h2 id="modes">三、操作模式與顯示模式</h2>
-<p>兩種模式彼此獨立。target 在 YAML 設定上限（最高允許的操作模式、最低要求的遮罩），每把 API key 再於上限內指定；每次請求都以 <code>min(key, target)</code> 計算實際生效的模式。</p>
+<p>兩種模式彼此獨立。target 在 YAML 設定上限（最高允許的操作模式、最低要求的遮罩），每把 API key 再於上限內指定；每次請求都把 key 與 target 的權限逐項取較嚴者。操作模式是兩項權限的預設組合，可分別覆寫：<code>rename</code>（mkdir、move、rename）與 <code>remove</code>（none／safe／permanent）；target 上限也可用 <code>max_rename</code>、<code>max_remove</code> 分別設定（D38）。</p>
 <div class="wrap"><table>
 <tr><th>操作模式</th><th>agent 能做的</th><th>誰執行變更</th></tr>
 <tr><td>observe</td><td>查詢索引，提交 Plan 當作建議</td><td><strong>使用者</strong>：<code>fileatlas plan export &lt;id&gt; --format ps1|sh</code> 在本機產生使用真實路徑的腳本，每一步都會先檢查前置條件；使用者檢查後自行執行</td></tr>
@@ -156,19 +156,20 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>唯讀網頁（M8；M9 改 Vue 3）</td><td><code>/ui</code>：靜態頁面（M9 起為 Vue 3 建置產物，<code>/ui/assets</code> 長期快取）＋<code>/ui/api</code>，帳密登入後以 session cookie 呼叫 Service（interface=web），只允許唯讀查詢；不接受 API key</td></tr>
 <tr><td>MCP（stdio）</td><td>給本機 Claude Desktop / Code 使用，key 從 <code>FILEATLAS_API_KEY</code> 讀取</td></tr>
 <tr><td>MCP（HTTP）</td><td>給遠端 agent 使用，以 <code>Authorization: Bearer</code> 傳 key</td></tr>
-<tr><td>CLI</td><td><code>serve</code> <code>api</code> <code>mcp</code> <code>scan</code> <code>runs</code>（list / show / approve / reject）<code>plan</code>（list / show / approve / reject / export / execute / undo / recover）<code>oplog</code> <code>quarantine</code>（list / restore / purge）<code>history prune</code> <code>apikey</code> <code>user</code>（網頁帳號）<code>index rebuild</code> <code>db migrate</code> <code>targets</code> <code>service</code>（install / uninstall / status）。<strong>核准只能在這裡執行</strong></td></tr>
+<tr><td>CLI</td><td><code>serve</code> <code>api</code> <code>mcp</code> <code>scan</code> <code>runs</code>（list / show / approve / reject）<code>plan</code>（list / show / approve / reject / export / execute / undo / recover）<code>oplog</code> <code>quarantine</code>（list / restore / purge）<code>history prune</code> <code>audit list</code> <code>apikey</code>（create / edit / list / revoke）<code>user</code>（網頁帳號）<code>index rebuild</code> <code>db migrate</code> <code>targets</code> <code>service</code>（install / uninstall / status）<code>app</code>。<strong>核准只能在這裡執行</strong></td></tr>
+<tr><td>本機設定 App（M15b）</td><td><code>fileatlas app</code>：切換服務、管理 API key 與白名單、檢視 agent 紀錄；只綁 127.0.0.1，不能核准 Plan、purge、觸發掃描或修改 target 設定</td></tr>
 </table></div></div>
 
 <div class="layer sv"><h3>服務層：所有查詢與操作的唯一入口</h3>
 <div class="wrap"><table>
 <tr><th>部件</th><th>職責</th></tr>
-<tr><td>Auth</td><td>驗證 API key，建立 AuthContext（可存取的 target、操作模式、顯示模式、是否可觸發掃描）</td></tr>
+<tr><td>Auth</td><td>驗證 API key，建立 AuthContext（可存取的 target、權限、目錄白名單、顯示模式、是否可觸發掃描）</td></tr>
 <tr><td>Masking</td><td>masked 模式下，出口把名稱換成假名，入口把假名解析回 entry id；拒絕依檔名字串搜尋</td></tr>
 <tr><td>QueryService</td><td><code>list_targets</code> <code>get_tree</code> <code>search_files</code> <code>get_file_info</code> <code>find_duplicates</code> <code>get_changes</code> <code>get_stats</code> <code>get_scan_status</code></td></tr>
 <tr><td>PlanService</td><td>接收 <code>propose_plan</code>：檢查模式、敏感檔、衝突、越界；解析假名與樣板；記錄前置條件（size、mtime、hash）；決定是否需要核准</td></tr>
 <tr><td>AdminService</td><td>手動觸發掃描、核准或拒絕 Plan 與 suspicious run（僅限 CLI）、管理 API key 與隔離區</td></tr>
 <tr><td>ResponseShaper</td><td>cursor 分頁（預設 50 筆）、樹狀結構摘要化（預設深度 2、每個目錄最多 30 個子項）、token 預估、截斷旗標</td></tr>
-<tr><td>AuditService</td><td>每次呼叫都寫入 audit_log，被拒絕的請求也要寫</td></tr>
+<tr><td>AuditService</td><td>每次呼叫都寫入 audit_log，被拒絕的請求也要寫；保留 <code>audit_days</code> 天（預設 365）</td></tr>
 </table></div></div>
 
 <div class="layer co"><h3>核心層：唯一接觸檔案系統的部分（Surveyor 只讀，Executor 唯一可寫）</h3>
@@ -209,7 +210,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>scan_targets</td><td>掃描目標，由 YAML 同步而來</td></tr>
 <tr><td>scan_runs</td><td>每次掃描：模式（incremental / full）、狀態（queued / deferred / running / succeeded / failed / suspicious / skipped）與各類計數</td></tr>
 <tr><td>scan_pending_deletions</td><td>被安全閥擋下、等待 <code>runs approve</code> 的刪除候選</td></tr>
-<tr><td>scan_errors</td><td>單檔或單目錄的錯誤（權限、編碼、消失、I/O、路徑過長、extractor）</td></tr>
+<tr><td>scan_errors</td><td>單檔或單目錄的錯誤（權限、編碼、消失、I/O、網路、路徑過長、extractor、內容改變但 mtime 沒變）</td></tr>
 <tr><td>entries</td><td>目前狀態的檔案與資料夾，含 parent 關係、hash、旗標，以及目錄的 subtree 彙總</td></tr>
 <tr><td>entry_tags</td><td>標籤：<code>type</code>（依副檔名或 mime，masked 可回傳）、<code>path</code>（依路徑，masked 不回傳）、<code>llm</code>（M6b）</td></tr>
 <tr><td>entry_text</td><td>M6a：內文純文字，只供全文索引、LLM、embedding 使用，任何 API／MCP 都不回傳</td></tr>
@@ -218,11 +219,11 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>features</td><td>各 extractor 的輸出（JSON），附 extractor 版本</td></tr>
 <tr><td>plans</td><td>變更計畫：提交時的模式、標題、理由、狀態（suggested / pending_approval / approved / rejected / executing / succeeded / failed / partially_done / undone）</td></tr>
 <tr><td>plan_ops</td><td>計畫中的每個操作：op、來源、目的地或改名樣板、前置條件（永久移除資料夾時含整個資料夾的內容指紋，D42）、被取代檔案的前置條件（M7）、執行狀態（含中斷復原用的 running）</td></tr>
-<tr><td>quarantine_items</td><td>隔離中的檔案：原路徑、隔離路徑、到期日、還原或清除時間、移入時的 hash、原因（remove / replace）</td></tr>
-<tr><td>api_keys</td><td>key 的 hash、可存取的 target、操作模式、顯示模式、是否可觸發掃描、撤銷時間</td></tr>
+<tr><td>quarantine_items</td><td>隔離中的檔案：原路徑、隔離路徑、到期日、還原或清除時間、移入時的 hash、原因（remove / replace / delete）</td></tr>
+<tr><td>api_keys</td><td>key 的 hash、可存取的 target、目錄白名單、改名與移除權限、顯示模式、是否可觸發掃描、撤銷時間</td></tr>
 <tr><td>worker_lease</td><td>單一 worker 租約：啟動時取得、每 30 秒續約，另一個 worker 的心跳仍有效時拒絕啟動</td></tr>
 <tr><td>web_users／web_sessions</td><td>網頁帳號（scrypt 密碼、可看的 target、clear／masked、登入失敗計數與暫停）與登入 session（只存 token 的 SHA-256）</td></tr>
-<tr><td>audit_log</td><td>呼叫者、tool、參數、回傳筆數、token、耗時、狀態</td></tr>
+<tr><td>audit_log</td><td>呼叫者、tool、參數、回傳筆數、token、耗時、狀態、錯誤</td></tr>
 </table></div>
 <p class="small">路徑一律存相對於 target 根目錄的相對路徑（以 <code>/</code> 分隔、NFC 正規化）；時間一律存 UTC。檔案移動時沿用原本的 entry id，所以特徵與歷史都能延續。</p>
 
@@ -269,14 +270,14 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 </figure>
 <ol class="steps">
   <li>Agent 呼叫 <code>propose_plan</code>：操作清單（以 entry id 或假名指定）、標題、理由</li>
-  <li>PlanService 驗證：有任何操作超出模式、對象是敏感檔、有衝突或越出 target，就<strong>整份拒絕</strong>；操作數上限預設 1000</li>
+  <li>PlanService 驗證：有任何操作超出權限或白名單、對象是敏感檔、有衝突或越出 target，就<strong>整份拒絕</strong>；操作數上限預設 1000</li>
   <li>把假名與樣板解析成真實路徑，並以目前索引記錄前置條件（size、mtime、hash）</li>
   <li>依生效模式分流
     <ul><li><b>observe</b>：狀態設為 suggested（建議）。使用者執行 <code>plan export</code> 產生 ps1 或 sh 腳本（在容器內匯出時可用 <code>--root</code> 換成主機上的路徑），自行檢查後執行；腳本每一步都先確認來源未變更、目的地不存在，不符就停止</li>
     <li><b>organize / full</b>：含 remove 或 target 未開自動核准時，狀態設為 pending_approval，否則直接 approved</li></ul></li>
   <li>人工在 CLI 執行 <code>plan show</code>，看真實路徑並與目前索引比對，再決定 <code>plan approve</code> 或 <code>plan reject</code></li>
   <li>Scheduler 取得 target 鎖，交給 Executor</li>
-  <li>Executor 逐一執行：重新檢查前置條件 → 執行 → 記錄；remove 改為移入隔離區；遇到失敗就停止</li>
+  <li>Executor 逐一執行：重新檢查前置條件 → 執行 → 記錄；remove 改為移入隔離區（永久移除則再立即刪除）；遇到失敗就停止</li>
   <li>每一步完成即直接更新索引：搬移沿用原本的 entry id 並記為 executor，移除記為 quarantined</li>
   <li>狀態設為 succeeded，agent 用 <code>get_plan</code> 查看結果；必要時人工執行 <code>plan undo</code></li>
 </ol>
@@ -285,13 +286,13 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <div class="grid">
   <div class="card"><b>手動觸發掃描</b><span class="k">can_trigger_scan</span><br><code>fileatlas scan &lt;target&gt;</code>、<code>POST /targets/{name}/scan</code> 或 MCP <code>trigger_scan</code>（<code>full=true</code> 請求全量），寫入 DB 佇列，由 Scheduler 依策略接手；CLI 直接執行、不受策略限制。拆分部署時，各服務只透過 DB 溝通</div>
   <div class="card"><b>放行 suspicious run</b><span class="k">CLI</span><br><code>runs show &lt;id&gt;</code> 先看摘要，確認後用 <code>runs approve &lt;id&gt;</code> 套用刪除，或用 <code>runs reject &lt;id&gt;</code> 丟棄</div>
-  <div class="card"><b>隔離區</b><span class="k">CLI</span><br><code>quarantine list</code> 查看、<code>restore &lt;id&gt;</code> 還原（原路徑已有檔案時中止）、<code>purge [--expired]</code> 真正刪除。這是唯一會真正刪除檔案的動作；到期的項目不會自動刪除</div>
-  <div class="card"><b>發行 API key</b><span class="k">CLI</span><br><code>apikey create --name n --targets a,b --mode observe --display masked [--can-trigger-scan]</code>，明文只顯示一次；超過 target 上限時會警告，實際會被降級</div>
+  <div class="card"><b>隔離區</b><span class="k">CLI</span><br><code>quarantine list</code> 查看、<code>restore &lt;id&gt;</code> 還原（原路徑已有檔案時中止）、<code>purge [--expired]</code> 真正刪除、無法復原；資料夾只確認類型、不比對內容。到期的項目不會自動刪除</div>
+  <div class="card"><b>發行 API key</b><span class="k">CLI／設定 App</span><br><code>apikey create --name n --targets a,b --mode observe --display masked [--rename|--no-rename] [--remove none|safe|permanent] [--scope 目錄] [--can-trigger-scan]</code>，明文只顯示一次；之後用 <code>apikey edit</code> 修改；超過 target 上限時會警告，實際會被降級</div>
   <div class="card"><b>建立網頁帳號</b><span class="k">CLI</span><br><code>user add alice [--targets a,b] [--display masked]</code>，互動輸入密碼；<code>user passwd</code>／<code>disable</code> 會立即登出該帳號；<code>user unlock</code> 解除登入暫停</div>
   <div class="card"><b>啟動</b><span class="k">serve</span><br>載入設定 → 檢查 migration 版本（不自動升級）→ 同步 YAML 中的掃描目標（已移除的只停用）→ 確認 mask_secret → 依 <code>--only</code> 啟動元件</div>
 </div>
 
-<div class="callout warn"><strong>Executor 的已知限制：</strong>rename 以原子的「不覆寫」方式執行（Linux <code>renameat2</code>、macOS <code>renamex_np</code>、Windows 原生），只有檔案系統不支援且無法用硬連結時（資料夾、部分 SMB／NFS）才退回「先檢查再 rename」，仍有極短的競態窗口；不支援跨磁碟搬移；undo 不刪除 mkdir 建立的資料夾（真正刪除只能透過 <code>quarantine purge</code>）。</div>
+<div class="callout warn"><strong>Executor 的已知限制：</strong>rename 以原子的「不覆寫」方式執行（Linux <code>renameat2</code>、macOS <code>renamex_np</code>、Windows 原生），只有檔案系統不支援且無法用硬連結時（資料夾、部分 SMB／NFS）才退回「先檢查再 rename」，仍有極短的競態窗口；不支援跨磁碟搬移；undo 不刪除 mkdir 建立的資料夾。</div>
 
 <h2 id="milestones">十一、里程碑</h2>
 <div class="wrap"><table>
@@ -309,9 +310,9 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>M9</td><td>網頁前端改用 Vue 3＋Vite＋TypeScript：功能與 M8 相同、後端 API 不變；建置產物 commit、CI 檢查產物一致、瀏覽器 E2E 測試——已實作</td></tr>
 <tr><td>M10</td><td>部署共通基礎：exec_root、部署 profile、資料目錄與攜帶模式、內建排除、大小寫實測、DB 位置檢查；CI 加入 macOS——已實作</td></tr>
 <tr><td>M11</td><td><s>NAS 管理</s>——已取消（2026-12-13）：改由使用者自行把 NAS 掛載到個人電腦；網路穩健性併入 M12</td></tr>
-<tr><td>M12</td><td>共享儲存的穩健性與 Executor 安全：網路檔案系統穩健性、Samba 整合測試、min_idle_minutes、兩個掛載一致性檢查、隔離區可見性、斷線復原——已實作，待使用者檢查與實機驗收（掛載指南見 docs/nas-mount.md）</td></tr>
-<tr><td>M13</td><td>Windows 免安裝 exe：PyInstaller onedir、攜帶模式、工作排程器常駐（另含 Linux systemd --user）、CI 冒煙測試——已實作，待檢查</td></tr>
-<tr><td>M14</td><td>macOS 原生：launchd 常駐、TCC 權限指南、Apple Silicon 打包（tar.gz）——已實作，待檢查；D7 與 TCC 尚未實機驗證</td></tr>
+<tr><td>M12</td><td>共享儲存的穩健性與 Executor 安全：網路檔案系統穩健性、Samba 整合測試、min_idle_minutes、兩個掛載一致性檢查、隔離區可見性、斷線復原——已實作並合併，實機驗收未完成（掛載指南見 docs/nas-mount.md）</td></tr>
+<tr><td>M13</td><td>Windows 免安裝 exe：PyInstaller onedir、攜帶模式、工作排程器常駐（另含 Linux systemd --user）、CI 冒煙測試——已實作並合併，實機驗收未完成</td></tr>
+<tr><td>M14</td><td>macOS 原生：launchd 常駐、TCC 權限指南、Apple Silicon 打包（tar.gz）——已實作並合併；D7 與 TCC 尚未實機驗證</td></tr>
 <tr><td>M15</td><td>Agent 權限與本機設定：常駐／臨時模式、權限細分（改名、安全移除、永久移除、真實檔名）、目錄白名單、agent 紀錄補齊、<code>.fileatlasdelete</code>；本機設定 App——M15a 已實作並合併；M15b（本機設定 App：pywebview＋現有 Vue，<code>fileatlas app</code>）已實作，待檢查</td></tr>
 <tr><td>M16</td><td>Windows 安裝與移除：Inno Setup 安裝程式、移除時清除排程工作與系統匣設定、資料詢問後才刪；免安裝 zip 保留——已實作，待檢查</td></tr>
 <tr><td>Roadmap</td><td>內嵌 PG 啟動器、事件驅動掃描、程式碼簽章與公證</td></tr>
@@ -321,7 +322,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 
 <p>M9 重點：Vite 輸出相對路徑、資源檔名含 hash 並長期快取，<code>index.html</code> 與 API 維持 no-store；路由用 hash 模式並沿用 M8 的網址；CI 新增 web job（lint、型別檢查、單元測試、建置後比對產物）；Playwright E2E 檢查各頁、無 CSP 違規、masked 不出現真實名稱。<code>node_modules</code> 不進 git，Nextcloud 用戶端另外忽略。介面重新設計（側邊欄 target 卡、手機抽屜選單與卡片式表格、骨架載入、Plan 頁可複製的 CLI 指令），功能與 M8 相同。已實作，細節見 <code>architecture.md</code> §11（§11.8 為實作紀錄）。</p>
 
-<p>M10～M14 重點：同一套程式碼依用途有不同的預設部署方式（NAS：使用者自行掛載到個人電腦；Linux：Docker＋bind mount；macOS：原生；Windows：安裝程式或免安裝 exe），差別只在打包與預設設定，讀寫分離、Plan、CLI 核准、audit 等原則不變。發行：Windows zip 與 macOS 執行檔放 GitHub Releases；不發行 Docker 映像，只提供 Dockerfile 讓使用者自行建置。細節見 <code>architecture.md</code> §12。</p>
+<p>M10～M14 重點：同一套程式碼依用途有不同的預設部署方式（NAS：使用者自行掛載到個人電腦；Linux：Docker＋bind mount；macOS：原生；Windows：安裝程式或免安裝 exe），差別只在打包與預設設定，讀寫分離、Plan、CLI 核准、audit 等原則不變。發行：Windows zip 與 macOS 執行檔放 GitHub Releases（尚未發行過）；不發行 Docker 映像，只提供 Dockerfile 讓使用者自行建置。細節見 <code>architecture.md</code> §12。</p>
 
 <p>M15 重點（D37～D42 已於 M15a 實作，D43 已於 M15b 實作）：臨時模式 5 分鐘內沒有 agent 呼叫就自行結束；API key 權限拆成「改名」「移除：不可／安全／永久」「顯示：真實／假名」；可勾選 target 內的目錄白名單，白名單外對該 key 完全不存在；安全移除改到 <code>&lt;root&gt;/.fileatlasdelete/&lt;plan_id&gt;/&lt;原路徑&gt;</code>；永久移除需 target 開啟且每份 Plan 都在 CLI 人工核准、輸入 <code>DELETE &lt;數量&gt;</code>。設定集中在只綁本機的設定 App（<code>fileatlas app</code>：常駐交給系統服務、臨時由 App 啟動子行程；Windows／macOS 為原生視窗＋系統匣，Linux 以瀏覽器開啟），網頁 <code>/ui</code> 仍唯讀、核准仍只在 CLI。細節見 <code>architecture.md</code> §13。</p>
 

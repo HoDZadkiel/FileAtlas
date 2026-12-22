@@ -185,7 +185,7 @@ class Executor:
 
     def undo(self, plan_id: int, op_seq: int | None = None) -> str:
         """逆序還原已完成的操作；指定 op_seq 時只還原那一步（D29）。
-        mkdir 建立的資料夾不會被刪除（真正刪除只能透過 quarantine purge）。"""
+        mkdir 建立的資料夾不會被刪除（undo 不刪除任何東西）。"""
         from fileatlas.surveyor.runner import ScanRunner
 
         restored_any = False
