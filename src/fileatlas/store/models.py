@@ -323,7 +323,7 @@ class PlanOp(Base):
     rename_template: Mapped[str | None] = mapped_column(String(255))
     expect_size: Mapped[int | None] = mapped_column(BigInteger)
     expect_mtime_ns: Mapped[int | None] = mapped_column(BigInteger)
-    expect_hash: Mapped[str | None] = mapped_column(String(64))
+    expect_hash: Mapped[str | None] = mapped_column(String(64))  # 永久移除資料夾時是 tree_digest，其他資料夾為 NULL
     # 目的地取代（D25）：被取代的既有檔案與其前置條件；執行時先移入隔離區
     replace_entry_id: Mapped[int | None] = mapped_column(BigInteger)
     # D42：真正刪除（不經隔離區、不可 undo）；只有 remove 可以設定

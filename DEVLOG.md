@@ -1041,3 +1041,21 @@
 ### 問題與解法（Problems & Solutions）— 核准畫面與 purge
 - 黃色文字在淺色終端機上看不清楚 → 改成黃底黑字；提示文字上色會讓終端機算錯游標位置 → 確認字串另起一行
 - 驗證：SQLite 完整測試 553 項通過，相關測試在 PostgreSQL 16 通過；深色／淺色畫面截圖檢查；WSL 的 pty 有顏色、導向檔案沒有控制碼；所有字元都能以 cp950 編碼
+
+## 2026-12-23
+
+### 修改內容（Changes）
+- 永久移除資料夾（D42）：提出 Plan 時把底下所有項目的指紋記在 `plan_ops.expect_hash`（新檔 `store/tree.py`，不需要 migration），核准（`plan_admin.check_preconditions`）與執行（`executor/runner.py`）都重新比對
+- 永久移除在移入 `.fileatlasdelete` 後刪不掉時：步驟標為 failed，但保留隔離紀錄（`reason=delete`）與索引變更，可用 `quarantine restore`／`purge` 處理
+- `tests/integration/test_executor_m15.py` 新增 8 項測試；同步 `docs/usage.md`、`architecture.md`、`architecture.html`（drawio 只畫部件，沒有受影響的內容）
+
+### 問題與解法（Problems & Solutions）
+- 原本只比對「執行當下的索引」：核准後新增或修改的檔案只要先被掃描，就會一起被永久刪除 → 改為也要與提出時相同
+- 原本刪除失敗會 rollback：檔案已離開原位卻沒有隔離紀錄，CLI 找不回來 → 這種失敗不 rollback
+- 升級前提出、尚未執行的「永久移除資料夾」Plan 沒有指紋，會被拒絕，需要重新提出
+- 驗證：SQLite 完整測試 561 項通過；沒有跑 PostgreSQL
+
+### 待辦事項（TODO）
+- 專案檢視發現、尚未修正：masked 樣板錯誤訊息洩漏真名、`get_file_info` 的 `recent_changes` 洩漏白名單外路徑、可探測白名單外路徑是否存在、安全移除不檢查隔離區是否為外部連結、掃描被中斷後 target 鎖 24 小時、清除隔離區資料夾不比對內容、沒執行過任何步驟的 Plan undo 後變成 `undone`、格式錯誤的 cursor 引發未處理例外
+- 文件過時處（purge「唯一會刪檔」、`FILEATLAS_DB__PASSWORD`、nas-mount.md 的隔離區名稱等）尚未更新
+- 在 PostgreSQL 上跑一次永久移除的測試

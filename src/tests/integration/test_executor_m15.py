@@ -208,6 +208,92 @@ def test_folder_with_a_file_added_after_the_proposal_is_not_deleted(pws):
         assert "不在 Plan 中" in s.scalar(select(PlanOp.error).where(PlanOp.plan_id == pid))
 
 
+def _add(root):
+    write_file(root / "inbox" / "sub" / "new.txt", "someone's work")
+
+
+def _edit(root):
+    write_file(root / "inbox" / "sub" / "c.txt", "edited after approval")
+
+
+def _delete(root):
+    (root / "inbox" / "sub" / "d.txt").unlink()
+
+
+@pytest.mark.parametrize("change", [_add, _edit, _delete])
+def test_folder_changed_then_rescanned_after_approval_is_not_deleted(pws, change):
+    # worker 會先掃描再執行：變動已進索引、磁碟與索引一致，但那不是使用者核准刪除的內容
+    atlas, root, propose, approve, ex = pws
+    pid = propose([{"op": "remove", "source": "inbox/sub", "permanent": True}])["plan_id"]
+    approve(pid, "DELETE 2")
+    change(root)
+    os.utime(root / "inbox" / "sub", ns=(OLD_NS, OLD_NS))
+    left = sorted(p.name for p in (root / "inbox" / "sub").iterdir())
+    atlas.scan()
+    assert ex.execute(pid) == "failed"
+    assert sorted(p.name for p in (root / "inbox" / "sub").iterdir()) == left
+    with atlas.sf() as s:
+        assert "與提出 Plan 時不同" in s.scalar(select(PlanOp.error).where(PlanOp.plan_id == pid))
+
+
+def test_folder_changed_before_approval_cannot_be_approved(pws):
+    # 檔案數沒變時，DELETE <數量> 看不出內容已經不同
+    atlas, root, propose, approve, ex = pws
+    pid = propose([{"op": "remove", "source": "inbox/sub", "permanent": True}])["plan_id"]
+    _edit(root)
+    atlas.scan()
+    with pytest.raises(plan_admin.PlanStateError, match="內容已變更"):
+        approve(pid, "DELETE 2")
+
+
+def test_rescan_without_changes_does_not_block_the_folder_delete(pws):
+    atlas, root, propose, approve, ex = pws
+    pid = propose([{"op": "remove", "source": "inbox/sub", "permanent": True}])["plan_id"]
+    atlas.scan(full=True)
+    approve(pid, "DELETE 2")
+    atlas.scan()
+    assert ex.execute(pid) == "succeeded"
+    assert not (root / "inbox" / "sub").exists()
+
+
+def test_folder_plan_without_recorded_contents_is_refused(pws):
+    # 舊版提出的 Plan 沒有記錄資料夾內容，無從確認核准的是什麼：不能刪，要重新提出
+    atlas, root, propose, approve, ex = pws
+    pid = propose([{"op": "remove", "source": "inbox/sub", "permanent": True}])["plan_id"]
+    approve(pid, "DELETE 2")
+    with atlas.sf() as s:
+        s.execute(update(PlanOp).where(PlanOp.plan_id == pid).values(expect_hash=None))
+        s.commit()
+    assert ex.execute(pid) == "failed"
+    assert (root / "inbox" / "sub" / "c.txt").exists()
+
+
+@pytest.mark.parametrize(("source", "phrase"), [("inbox/a.txt", "DELETE 1"), ("inbox/sub", "DELETE 2")])
+def test_failed_delete_leaves_a_restorable_quarantine_item(pws, monkeypatch, source, phrase):
+    # 刪不掉（唯讀、被鎖住）時檔案已離開原位；沒有隔離紀錄的話，使用者用 CLI 找不回來也清不掉
+    atlas, root, propose, approve, ex = pws
+    pid = propose([{"op": "remove", "source": source, "permanent": True},
+                   {"op": "remove", "source": "keep.txt", "permanent": True}])["plan_id"]
+    approve(pid, f"DELETE {int(phrase.split()[1]) + 1}")
+
+    def locked(*_a, **_k):
+        raise PermissionError(13, "in use")
+
+    monkeypatch.setattr(runner_mod.fsops, "purge_path", locked)
+    assert ex.execute(pid) == "failed"
+    monkeypatch.undo()
+    assert (root / "keep.txt").exists()  # 失敗後不繼續下一步
+    assert not (root / source).exists() and atlas.entry(source) is None
+    with atlas.sf() as s:
+        first = s.scalar(select(PlanOp).where(PlanOp.plan_id == pid, PlanOp.seq == 1))
+        item = s.scalar(select(QuarantineItem).where(QuarantineItem.plan_id == pid))
+        assert first.status == "failed" and "quarantine purge" in first.error and "in use" in first.error
+        assert item.purged_at is None and item.reason == "delete"
+        item_id = item.id
+    quarantine.restore(atlas.sf, atlas.settings, item_id)
+    assert (root / source).exists() and atlas.entry(source) is not None
+
+
 def test_turning_off_permanent_remove_after_approval_blocks_execution(pws):
     atlas, root, propose, approve, ex = pws
     pid = propose([{"op": "remove", "source": "inbox/a.txt", "permanent": True}])["plan_id"]

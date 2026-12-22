@@ -137,7 +137,7 @@ targets:
     allow_permanent_remove: true
 ```
 
-Executor 刪除前會逐一比對 hash，所以還沒有 hash 的檔案（尚未擷取或擷取失敗）不能永久移除，請等擷取完成或改用一般 remove；刪除資料夾時，底下每個檔案都必須在索引中且內容沒變。提出 Plan 後才出現的檔案、連結或敏感檔都會讓那一步停止，不會刪除。核准後若把 target 的永久移除關掉，Plan 不會執行。執行中斷時，已移入 `.fileatlasdelete` 但還沒刪除的項目會留在那裡，`plan recover` 會說明，確認後用 `quarantine purge` 刪除。`observe` 模式匯出的腳本只做安全移除。
+Executor 刪除前會逐一比對 hash，所以還沒有 hash 的檔案（尚未擷取或擷取失敗）不能永久移除，請等擷取完成或改用一般 remove；刪除資料夾時，底下每個檔案都必須在索引中且內容沒變。提出 Plan 後新增、修改或刪除了底下的檔案（即使已經重新掃描），或出現連結、敏感檔，都會讓那一步停止，不會刪除，需要重新提出 Plan；升級前提出、尚未執行的資料夾永久移除也要重新提出。核准後若把 target 的永久移除關掉，Plan 不會執行。執行中斷時，已移入 `.fileatlasdelete` 但還沒刪除的項目會留在那裡，`plan recover` 會說明，確認後用 `quarantine purge` 刪除。檔案被鎖住或唯讀而刪不掉時，那一步標為失敗，項目同樣留在 `.fileatlasdelete`，可用 `quarantine restore` 還原，或排除原因後 `quarantine purge`；資料夾可能已刪除一部分。`observe` 模式匯出的腳本只做安全移除。
 
 ## 隔離區
 

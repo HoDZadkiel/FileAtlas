@@ -35,6 +35,7 @@ from fileatlas.store.models import Entry, Feature, Plan, PlanOp, ScanTarget
 from fileatlas.store.notify import notify_work
 from fileatlas.store.paths import under
 from fileatlas.store.targets import target_config
+from fileatlas.store.tree import tree_digest
 from fileatlas.surveyor.rules import Rules
 from fileatlas.surveyor.tags import match_rule
 
@@ -327,6 +328,7 @@ class PlanBuilder:
             if o.permanent:
                 self._check_hashed(e)
                 if e.kind == "dir":  # 刪除前逐檔比對 hash，底下每個檔案都要開得起來
+                    op.expect_hash = tree_digest(self.s, e)
                     self._check_length(self._deepest(e), shown=e.rel_path)
             return _Built(op, {"permanent": True} if o.permanent else {})
         if o.op == "move":

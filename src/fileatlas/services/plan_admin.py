@@ -12,6 +12,7 @@ from fileatlas.config import TargetConfig
 from fileatlas.store.models import Entry, Plan, PlanOp, ScanTarget, utcnow
 from fileatlas.store.notify import notify_work
 from fileatlas.store.paths import under
+from fileatlas.store.tree import tree_digest
 
 
 class PlanStateError(Exception):
@@ -99,6 +100,8 @@ def check_preconditions(s: Session, target: ScanTarget, ops: list[PlanOp]) -> li
                 or (op.expect_hash and e.hash_xx and e.hash_xx != op.expect_hash)
             ):
                 problems.append(f"#{op.seq} 來源內容已變更：{op.src_rel_path}")
+            if op.permanent and e.kind == "dir" and tree_digest(s, e) != op.expect_hash:
+                problems.append(f"#{op.seq} 資料夾內容已變更：{op.src_rel_path}")
         if op.op != "remove" and op.dst_rel_path:
             key = op.dst_rel_path if target.case_sensitive else op.dst_rel_path.lower()
             other = s.scalar(select(Entry.id).where(Entry.target_id == target.id, col == key).limit(1))

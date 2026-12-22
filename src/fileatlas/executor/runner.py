@@ -45,6 +45,7 @@ from fileatlas.store.models import (
 )
 from fileatlas.surveyor.rules import Rules
 from fileatlas.store.paths import under
+from fileatlas.store.tree import tree_digest
 from fileatlas.surveyor.runner import delete_subtrees, recompute_aggregates
 from fileatlas.surveyor.tags import recompute_rule_tags
 
@@ -58,6 +59,10 @@ class ExecutorError(Exception):
 
 class OpFailed(Exception):
     """單一操作驗證或執行失敗。"""
+
+
+class DeleteFailed(OpFailed):
+    """永久移除已移入隔離區但刪不掉：這一步算失敗，但隔離紀錄與索引的變更要保留（檔案已不在原位）。"""
 
 
 def _parent(rel: str) -> str:
@@ -135,7 +140,8 @@ class Executor:
                     record_op(s, plan, op, "execute", "ok", None)
                     s.commit()  # Journal：每完成一步立即寫入，行程中斷也知道做到哪裡
                 except (OpFailed, fsops.FsOpError, OSError) as exc:
-                    s.rollback()
+                    if not isinstance(exc, DeleteFailed):
+                        s.rollback()
                     op = s.get(PlanOp, op.id)
                     if isinstance(exc, OSError) and classify_os_error(exc) == "network":
                         return self._suspend(s, plan_id, op, exc, "執行")
@@ -543,14 +549,17 @@ class _Context:
 
     def _op_delete(self, op: PlanOp) -> None:
         """永久移除（D42）：先確認磁碟上的內容與索引完全相同（檔案逐一比對 hash，資料夾底下不能有索引以外的
-        東西），再移入 .fileatlasdelete 並立即刪除。移入與刪除之間中斷時，項目留在 .fileatlasdelete（等同安全
-        移除），recover() 會說明。"""
+        東西），且與提出 Plan 時相同，再移入 .fileatlasdelete 並立即刪除。移入與刪除之間中斷時，項目留在
+        .fileatlasdelete（等同安全移除），recover() 會說明；刪不掉時同樣留在那裡並建立隔離紀錄。"""
         e, src = self._check_source(op)
         self._check_inside(src)
         if e.kind == "file" and not op.expect_hash:
             raise OpFailed(f"索引中沒有內容 hash，無法在刪除前比對，拒絕永久刪除：{e.rel_path}")
         if e.kind == "dir":
             self._check_tree(e, src)
+            # 只比對索引不夠：提出或核准之後的變動可能已被掃描進索引
+            if tree_digest(self.s, e) != op.expect_hash:
+                raise OpFailed(f"資料夾的內容與提出 Plan 時不同，拒絕永久刪除（請重新提出 Plan）：{e.rel_path}")
         dst = self.path(self.quarantine_rel(e.rel_path))
         self._check_dest(dst)
         self._quarantine_parents(dst)
@@ -559,7 +568,15 @@ class _Context:
 
     def _purge_now(self, op: PlanOp, e: Entry) -> None:
         q_root = self.path(f"{self.cfg.quarantine_dir}/{self.plan.id}")
-        fsops.purge_path(self.path(self.quarantine_rel(e.rel_path)), q_root)
+        q_rel = self.quarantine_rel(e.rel_path)
+        try:
+            fsops.purge_path(self.path(q_rel), q_root)
+        except (fsops.FsOpError, OSError) as exc:
+            if isinstance(exc, OSError) and classify_os_error(exc) == "network":
+                raise  # 斷線：維持 running，由 recover() 依實況補記
+            self._record_quarantine(op, e, "delete")
+            raise DeleteFailed(f"已移入 {q_rel}，但無法永久刪除：{exc}。排除原因後請用 fileatlas quarantine purge "
+                               "刪除，或用 quarantine restore 還原（資料夾可能已刪除一部分）") from exc
         self._record_quarantine(op, e, "delete", change_type="deleted")
         item = self._quarantined(op, "delete")
         item.purged_at = utcnow()
