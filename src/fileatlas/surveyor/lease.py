@@ -1,9 +1,13 @@
-"""單一 worker 租約：同一個資料庫同一時間只能有一個 worker 在排程、掃描與執行 Plan。
+"""執行中的行程是否還活著：worker 租約，以及掃描的持有者與心跳。
+
+單一 worker 租約：同一個資料庫同一時間只能有一個 worker 在排程、掃描與執行 Plan。
 
 取得與續約都用條件更新，SQLite 與 PostgreSQL 行為相同，不依賴 advisory lock。
 心跳超過 LEASE_TTL 視為前一個 worker 已中斷，新的 worker 才能接手。
 持有者在同一台電腦、同一個 PID 命名空間且行程已不存在時（例如 Windows 以 `schtasks /End`
 強制結束常駐服務、行程當掉），不必等 LEASE_TTL 就能接手。
+
+掃描（worker 或 CLI 的 `fileatlas scan`）在 scan_runs 記下持有者與心跳，用同樣的規則判斷是否已中斷。
 """
 
 from __future__ import annotations
@@ -15,15 +19,17 @@ import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import or_, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import or_, select, update
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
-from fileatlas.store.models import WorkerLease, utcnow
+from fileatlas.store.models import ScanRun, WorkerLease, utcnow
 
 LEASE_TTL = timedelta(minutes=2)
 RENEW_SECONDS = 30  # 續約間隔，需遠小於 LEASE_TTL
 _ROW = 1
+# 沒有心跳的 run（升級前開始的掃描）：開始超過這個時間才視為中斷
+LEGACY_SCAN_TTL = timedelta(hours=24)
 
 
 class LeaseHeld(Exception):
@@ -143,3 +149,45 @@ def info(s: Session) -> LeaseInfo:
     s.expire_all()
     row = s.get(WorkerLease, _ROW)
     return LeaseInfo(None, None) if row is None else LeaseInfo(row.holder, _aware(row.heartbeat_at))
+
+
+# ---- 掃描 ---------------------------------------------------------------
+
+
+def _scan_interrupted(holder: str | None, heartbeat: datetime | None, started: datetime | None, now: datetime) -> bool:
+    if _dead_local_holder(holder):
+        return True
+    if heartbeat is not None:
+        return now - _aware(heartbeat) > LEASE_TTL
+    return started is not None and now - _aware(started) > LEGACY_SCAN_TTL
+
+
+def release_interrupted_scans(s: Session, target_id: int | None = None, now: datetime | None = None) -> list[int]:
+    """把行程已中斷、卡在 running 的 run 標為 failed 並 commit，釋放 target；回傳這些 run 的 id。"""
+    now = now or utcnow()
+    q = select(ScanRun.id, ScanRun.holder, ScanRun.heartbeat_at, ScanRun.started_at).where(ScanRun.status == "running")
+    if target_id is not None:
+        q = q.where(ScanRun.target_id == target_id)
+    freed = []
+    for run_id, holder, heartbeat, started in s.execute(q).all():
+        if not _scan_interrupted(holder, heartbeat, started, now):
+            continue
+        same = ScanRun.heartbeat_at.is_(None) if heartbeat is None else ScanRun.heartbeat_at == heartbeat
+        try:  # 條件更新：判斷之後心跳又動了，代表還活著
+            res = s.execute(update(ScanRun).where(ScanRun.id == run_id, ScanRun.status == "running", same)
+                            .values(status="failed", finished_at=now, notes="執行掃描的行程已中斷")
+                            .execution_options(synchronize_session=False))
+            s.commit()
+        except OperationalError:  # SQLite 的寫入鎖一直被占用：很可能就是那次掃描還在寫入，下次再判斷
+            s.rollback()
+            continue
+        if res.rowcount == 1:
+            freed.append(run_id)
+    return freed
+
+
+def beat_scan(s: Session, run_id: int) -> bool:
+    """更新掃描的心跳（不 commit）；run 已不是 running（被別人判定中斷）時回傳 False。"""
+    return s.execute(update(ScanRun).where(ScanRun.id == run_id, ScanRun.status == "running")
+                     .values(heartbeat_at=utcnow())
+                     .execution_options(synchronize_session=False)).rowcount == 1

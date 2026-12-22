@@ -175,7 +175,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <div class="layer co"><h3>核心層：唯一接觸檔案系統的部分（Surveyor 只讀，Executor 唯一可寫）</h3>
 <div class="wrap"><table>
 <tr><th>部件</th><th>職責</th></tr>
-<tr><td>Scheduler</td><td>APScheduler 3.x 依 cron 排程，並輪詢 queued run 與 approved Plan；同一 target 同時只有一個 run 或 Plan 在執行</td></tr>
+<tr><td>Scheduler</td><td>APScheduler 3.x 依 cron 排程，並輪詢 queued run 與 approved Plan；同一 target 同時只有一個 run 或 Plan 在執行；掃描的行程中斷時立即釋放（看不到行程時，心跳停止 2 分鐘後）</td></tr>
 <tr><td>Executor：Validator</td><td>執行前重新檢查前置條件：來源與預期相符（含 hash）、目的地不存在（不覆寫；帶 <code>replace</code> 的取代例外）、不越出 target、不是敏感檔、模式仍然允許</td></tr>
 <tr><td>Executor：Runner</td><td>依序執行，遇到第一個失敗就停止</td></tr>
 <tr><td>Executor：Journal</td><td>每個操作完成後立即記錄，作為 <code>plan undo</code>（逆序反向執行）的依據</td></tr>
@@ -208,7 +208,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <div class="wrap"><table>
 <tr><th>表</th><th>用途</th></tr>
 <tr><td>scan_targets</td><td>掃描目標，由 YAML 同步而來</td></tr>
-<tr><td>scan_runs</td><td>每次掃描：模式（incremental / full）、狀態（queued / deferred / running / succeeded / failed / suspicious / skipped）與各類計數</td></tr>
+<tr><td>scan_runs</td><td>每次掃描：模式（incremental / full）、狀態（queued / deferred / running / succeeded / failed / suspicious / skipped）、各類計數，以及執行的行程與心跳</td></tr>
 <tr><td>scan_pending_deletions</td><td>被安全閥擋下、等待 <code>runs approve</code> 的刪除候選</td></tr>
 <tr><td>scan_errors</td><td>單檔或單目錄的錯誤（權限、編碼、消失、I/O、網路、路徑過長、extractor、內容改變但 mtime 沒變）</td></tr>
 <tr><td>entries</td><td>目前狀態的檔案與資料夾，含 parent 關係、hash、旗標，以及目錄的 subtree 彙總</td></tr>

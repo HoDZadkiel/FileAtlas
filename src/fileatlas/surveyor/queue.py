@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from fileatlas.config import FullScanPolicy
 from fileatlas.store.models import ScanRun, utcnow
 from fileatlas.store.notify import notify_work
+from fileatlas.surveyor.lease import release_interrupted_scans
 
 PENDING = ("queued", "running", "deferred")
 
@@ -29,6 +30,7 @@ class Enqueued:
 
 def enqueue(s: Session, target_id: int, trigger: str, full: bool = False) -> Enqueued:
     """排入一次掃描並 commit；已有可涵蓋這次請求的排程就直接回傳那筆。全量涵蓋增量，反之不然。"""
+    release_interrupted_scans(s, target_id)  # 已中斷的 running 不能算「已有排程」
     pending = s.scalars(
         select(ScanRun).where(ScanRun.target_id == target_id, ScanRun.status.in_(PENDING)).order_by(ScanRun.id)
     ).all()

@@ -82,6 +82,9 @@ class ScanRun(Base):
     # 掃描開始時偵測的檔案系統（D35）；None = 無法判斷
     fs_type: Mapped[str | None] = mapped_column(String(32))
     fs_network: Mapped[bool | None] = mapped_column(Boolean)
+    # 執行這次掃描的行程（格式同 worker_lease.holder）與最後心跳：用來判斷 running 是否已中斷（surveyor/lease.py）
+    holder: Mapped[str | None] = mapped_column(Text)
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (Index("ix_scan_runs_target_status", "target_id", "status"),)
 

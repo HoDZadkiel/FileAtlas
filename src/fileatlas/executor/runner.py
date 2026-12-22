@@ -43,6 +43,7 @@ from fileatlas.store.models import (
     ScanTarget,
     utcnow,
 )
+from fileatlas.surveyor.lease import release_interrupted_scans
 from fileatlas.surveyor.rules import Rules
 from fileatlas.store.paths import under
 from fileatlas.store.tree import tree_digest
@@ -93,6 +94,7 @@ class Executor:
             raise ExecutorError(f"找不到 plan {plan_id}")
         if plan.status not in from_statuses:
             raise ExecutorError(f"plan {plan_id} 狀態為 {plan.status}，不能執行此動作")
+        release_interrupted_scans(s, plan.target_id)
         running = s.scalar(select(ScanRun.id).where(ScanRun.target_id == plan.target_id, ScanRun.status == "running"))
         if running is not None:
             raise ExecutorError(f"target 正在掃描（run {running}），請稍後再試")

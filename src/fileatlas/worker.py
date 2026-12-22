@@ -97,6 +97,9 @@ class Worker:
             log.warning("中斷復原：%s", report, extra={"target": target})
             if target is not None:
                 self.enqueue_scan(target, trigger="executor")
+        with self._sf() as s:
+            for run_id in lease.release_interrupted_scans(s):
+                log.warning("run %s 的行程已中斷，標為 failed", run_id, extra={"run_id": run_id})
         self.apply_full_policy(now)
         with self._sf() as s:
             queued = s.execute(

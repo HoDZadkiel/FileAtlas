@@ -1088,3 +1088,17 @@
 
 ### 待辦事項（TODO）— 更新過時文件
 - MCP `get_changes` 的 `change_types` 說明缺少 `quarantined`、`restored`（屬程式碼，未改）
+
+### 修改內容（Changes）— 掃描中斷後釋放 target
+- `scan_runs` 新增 `holder`、`heartbeat_at`（migration 0018）；掃描期間每 30 秒更新心跳
+- `surveyor/lease.py`：`release_interrupted_scans` 把行程已中斷的 run 標為 failed。同一台電腦上行程不存在就立即放行，其他情況看心跳停止 2 分鐘；worker 每次 tick、排入掃描、開始掃描、執行 Plan 前都會檢查
+- `surveyor/runner.py`：每次 commit 前先確認 run 仍是自己的，被放行給別人後就停止、不再寫入；Ctrl+C 中斷 `fileatlas scan` 時立即標為 failed（原本留在 running）
+- 新增 `tests/integration/test_scan_interrupted.py`（10 項，含真的強制結束掃描中的行程）；同步 `architecture.md`、`architecture.html`、`usage.md`（drawio 沒有受影響的內容）
+
+### 問題與解法（Problems & Solutions）— 掃描中斷後釋放 target
+- 修正 ↑ 2026-12-23（claude-opus-5-6）待辦「掃描被中斷後 target 鎖 24 小時」：實際更嚴重 → 增量排程與 `trigger_scan` 會把中斷的 run 當成「已有排程」直接回傳，走不到 24 小時的判斷，會一直卡住，Plan 也不能執行，直到人工執行 `fileatlas scan`
+- 中斷的掃描不會自動重跑：如果是掃描本身讓行程當掉，自動重跑會一直循環
+- 驗證：Windows（SQLite）585 項通過；WSL2 Ubuntu（SQLite＋PostgreSQL 16）920 項通過；0017 → 0018 升級與降級保留既有資料。Linux 上沒有跑瀏覽器 E2E（沒裝 Chromium）與 CIFS 測試
+
+### 待辦事項（TODO）— 掃描中斷後釋放 target
+- 請 duet 在 Linux 容器驗證：掃描途中 `docker kill` 再啟動，約 2 分鐘後 target 能重新掃描（需要先 push）

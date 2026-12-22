@@ -9,13 +9,14 @@
 
 from __future__ import annotations
 
+import logging
 import os
+import threading
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from itertools import islice
-from datetime import timedelta
 from pathlib import Path
 
 from sqlalchemy import Row, bindparam, case, delete, func, insert, select, update
@@ -55,19 +56,25 @@ from fileatlas.store.models import (
 )
 from fileatlas.store.paths import under
 from fileatlas.store.targets import resolve_case
+from fileatlas.surveyor import lease
 from fileatlas.surveyor.moves import Match, Rec, match_moves
 from fileatlas.surveyor.reconcile import Known, Observed, diff_dir
 from fileatlas.surveyor.rules import Rules
 from fileatlas.surveyor.safety import drop_unknown, is_suspicious
 from fileatlas.surveyor.tags import recompute_rule_tags
 
-# 超過這個時間仍為 running 的 run 視為行程已中斷，標記為 failed 以釋放鎖
-STALE_RUN_AFTER = timedelta(hours=24)
+log = logging.getLogger("fileatlas.surveyor")
+
+HEARTBEAT_SECONDS = lease.RENEW_SECONDS
 DELETE_CHUNK = 500
 
 
 class ScanAborted(Exception):
     """根目錄異常等情況，整個 run 標為 failed，且不做任何刪除。"""
+
+
+class _LockLost(Exception):
+    """這次掃描已被判定中斷並放行給別人（例如電腦睡眠後醒來）：不能再寫入。"""
 
 
 @dataclass(slots=True)
@@ -142,36 +149,47 @@ class ScanRunner:
             run = self._start_run(s, target, trigger, queued_run_id, full)
             if run.status == "skipped":
                 return run.id
+            stop = threading.Event()
+            beat = threading.Thread(target=self._heartbeat, args=(run.id, stop), name="fileatlas-scan-beat", daemon=True)
+            beat.start()
             try:
                 _Scan(s, self._settings, cfg, target, run).execute()
-            except Exception as exc:
+            except _LockLost:
                 s.rollback()
-                run = s.get(ScanRun, run.id)
-                run.status = "failed"
-                run.finished_at = utcnow()
-                run.notes = f"{type(exc).__name__}: {exc}"
+                log.error("run %s 已被判定中斷，停止掃描", run.id, extra={"target": target_name, "run_id": run.id})
+            except BaseException as exc:  # 含 Ctrl+C：立即釋放 target
+                s.rollback()
+                if lease.beat_scan(s, run.id):
+                    run = s.get(ScanRun, run.id)
+                    run.status = "failed"
+                    run.finished_at = utcnow()
+                    run.notes = f"{type(exc).__name__}: {exc}" if isinstance(exc, Exception) else "掃描被中斷"
                 s.commit()
                 if not isinstance(exc, ScanAborted):
                     raise
+            finally:
+                stop.set()
+                beat.join()
             return run.id
 
     # ---- 內部 ---------------------------------------------------------
 
+    def _heartbeat(self, run_id: int, stop: threading.Event) -> None:
+        """掃描期間定期更新心跳。寫入鎖被掃描本身占用時會失敗，那段時間別人同樣無法放行這筆 run。"""
+        while not stop.wait(HEARTBEAT_SECONDS):
+            try:
+                with self._sf() as s:
+                    lease.beat_scan(s, run_id)
+                    s.commit()
+            except Exception:  # noqa: BLE001 — 下次再試
+                log.debug("run %s 的心跳更新失敗", run_id, exc_info=True)
+
     def _start_run(self, s: Session, target: ScanTarget, trigger: str, queued_run_id: int | None,
                    full: bool) -> ScanRun:
         now = utcnow()
-        active = s.scalars(
-            select(ScanRun).where(ScanRun.target_id == target.id, ScanRun.status == "running")
-        ).all()
-        blocking = None
-        for r in active:
-            started = r.started_at.replace(tzinfo=now.tzinfo) if r.started_at.tzinfo is None else r.started_at
-            if now - started > STALE_RUN_AFTER:
-                r.status = "failed"
-                r.finished_at = now
-                r.notes = "逾時未結束，視為中斷"
-            else:
-                blocking = f"run {r.id} 進行中"
+        lease.release_interrupted_scans(s, target.id)
+        active = s.scalar(select(ScanRun.id).where(ScanRun.target_id == target.id, ScanRun.status == "running"))
+        blocking = f"run {active} 進行中" if active is not None else None
         executing = s.scalar(select(Plan.id).where(Plan.target_id == target.id, Plan.status == "executing"))
         if executing is not None:
             blocking = f"plan {executing} 執行中"  # Executor 正在改動檔案，此時掃描會看到半套狀態
@@ -190,6 +208,7 @@ class ScanRunner:
             run.notes = blocking
         else:
             run.status = "running"
+            run.holder, run.heartbeat_at = lease.new_holder_id(), now
         s.commit()
         return run
 
@@ -290,9 +309,15 @@ class _Scan:
                 dirs_done += 1
                 if dirs_done % self.settings.batch_dirs == 0:
                     self._flush_jobs()
+                    self._hold_lock()
                     self.s.commit()
             self._flush_jobs()
         self._finalize(total_before)
+
+    def _hold_lock(self) -> None:
+        """寫入前確認 run 仍是自己的；同一個交易內更新心跳，所以到 commit 之前別人都無法放行。"""
+        if not lease.beat_scan(self.s, self.run.id):
+            raise _LockLost
 
     def _root_entry(self) -> Entry:
         root = self.s.scalar(select(Entry).where(Entry.target_id == self.target.id, Entry.rel_path == ""))
@@ -717,6 +742,7 @@ class _Scan:
         return moved
 
     def _finalize(self, total_before: int) -> None:
+        self._hold_lock()
         cands = drop_unknown(sorted(self.candidates), self.unknown)
         self._detect_moves(cands)
         cands = [rel for rel in cands if rel not in self.moved_files]  # 資料夾要留著：底下可能還有沒配對到的子項

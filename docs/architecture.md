@@ -129,7 +129,7 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 - PG 專屬的優化只放在 PG adapter 與 PG 專用的 migration：GIN（pg_trgm，已實作）、LISTEN/NOTIFY（已實作）。`entry_history` 依月分割評估後不做：保留天數依 target 各自設定，分區無法整個丟棄，仍要逐筆刪除；D10 的分批刪除已有 `(target_id, changed_at)` 索引，分割只會增加遷移與維護成本。
 - SQLite：WAL 模式。檔名與內文搜尋用 FTS5（trigram）全文索引（D21）。
 - 全文索引（SQLite 的 `entry_fts` 虛擬表與觸發器、PG 的 `pg_trgm` GIN 索引）不寫在 migration 裡，而是由 `store/search.py` 的 `ensure_search_index()` 在每次 `db migrate` 結束時建立或補齊（冪等）：SQLite 的 batch migration 會重建資料表並丟掉觸發器。建不起來時（SQLite 沒有 FTS5 trigram、PG 沒有建立擴充的權限）搜尋退回 `LIKE`，結果相同只是比較慢。預設路徑為 `platformdirs.user_data_dir("fileatlas")/fileatlas.db`。
-- 互斥（M1 實作）：以 `scan_runs.status='running'` 判斷同一 target 是否有 run 在執行；超過 24 小時仍為 running 視為行程中斷，改標 failed 以釋放。同一個資料庫只能有一個 worker，由 `worker_lease` 租約保證：worker 啟動時以條件更新取得租約（另一個 worker 的心跳在 2 分鐘內就拒絕啟動），執行中每 30 秒續約，正常停止時釋放；持有者在同一台電腦、同一個 PID 命名空間且行程已不存在時（Windows 以 `schtasks /End` 停止常駐、行程當掉）不必等 2 分鐘就接手，別台電腦、容器或舊版格式的持有者照舊等心跳逾時；租約被接手（例如本行程停頓過久）的 worker 停止處理佇列。SQLite 與 PG 行為相同，不依賴 advisory lock。
+- 互斥（M1 實作）：以 `scan_runs.status='running'` 判斷同一 target 是否有 run 在執行。run 記下執行它的行程（`holder`）與心跳（`heartbeat_at`，每 30 秒；migration 0018）：行程在同一台電腦、同一個 PID 命名空間且已不存在時立即視為中斷，其他情況（別台電腦、重新啟動的容器）心跳停止 2 分鐘後視為中斷，改標 failed 以釋放（`surveyor/lease.py`；worker 每次 tick、排入掃描、開始掃描、執行 Plan 前都會檢查）。中斷的掃描不會自動重跑，由下一次排程或觸發補上。掃描每次 commit 前先確認 run 仍是自己的，被放行給別人後（例如電腦睡眠很久）就停止、不再寫入。升級前留下、沒有心跳的 run 仍以開始後 24 小時判斷。同一個資料庫只能有一個 worker，由 `worker_lease` 租約保證：worker 啟動時以條件更新取得租約（另一個 worker 的心跳在 2 分鐘內就拒絕啟動），執行中每 30 秒續約，正常停止時釋放；持有者在同一台電腦、同一個 PID 命名空間且行程已不存在時（Windows 以 `schtasks /End` 停止常駐、行程當掉）不必等 2 分鐘就接手，別台電腦、容器或舊版格式的持有者照舊等心跳逾時；租約被接手（例如本行程停頓過久）的 worker 停止處理佇列。SQLite 與 PG 行為相同，不依賴 advisory lock。
 - M1 起兩個後端共用同一份 SQLAlchemy 實作（`store/models.py` 只用共通型別）；需要 PG 專屬優化時才拆出 adapter，不預先建立空殼抽象層。
 - Alembic：SQLite 使用 batch mode；兩個後端共用同一條 migration 線；表格的方言差異在 migration 內分支處理，全文索引則由 `ensure_search_index()` 處理（見上）。
 
@@ -146,7 +146,7 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 | 表 | 用途 | 重點欄位 |
 |----|------|----------|
 | `scan_targets` | YAML 同步進 DB 的掃描目標 | name, root_path, cron, config(JSON), case_sensitive, case_source（M10：target／profile／detected／platform）, inode_stable, max_mode, min_display, auto_approve_organize, enabled |
-| `scan_runs` | 每次掃描 | target_id, trigger(cron/manual/executor), mode(incremental/full), scope, status(queued/deferred/running/succeeded/failed/suspicious/skipped), 時間、各類計數, fs_type／fs_network（掃描時的檔案系統，D35） |
+| `scan_runs` | 每次掃描 | target_id, trigger(cron/manual/executor), mode(incremental/full), scope, status(queued/deferred/running/succeeded/failed/suspicious/skipped), 時間、各類計數, fs_type／fs_network（掃描時的檔案系統，D35）, holder／heartbeat_at（執行的行程與心跳，用來判斷是否中斷） |
 | `scan_pending_deletions` | 被安全閥擋下、等待 `runs approve` 的刪除候選（只存最上層項目） | run_id, entry_id, rel_path |
 | `scan_errors` | 單檔或單目錄錯誤 | run_id, rel_path, error_type(permission/encoding/vanished/io/network/too_long/extractor/content_changed), message |
 | `entries` | 目前狀態 | target_id, parent_id, kind, rel_path(`/` 分隔、NFC), name, name_raw, ext, depth, size, mtime_ns, ctime_ns, birthtime, inode, device, owner(NULL on Win), mode, win_attrs, mime, hash_xx, hash_sha256, hash_partial, is_sensitive, is_placeholder, needs_recheck, extract_sig, subtree_size/files/dirs |
@@ -353,7 +353,7 @@ FileAtlas/
 │  ├─ config.py  cli.py  worker.py（Scheduler 與佇列輪詢）  web.py（serve 的 HTTP 入口）  metrics.py  logs.py
 │  ├─ perms.py（權限，D38）  idle.py（臨時模式閒置結束，D37）
 │  ├─ platform/          # fs（唯讀列目錄、metadata、唯讀開檔）、names（檔名正規化）、service（系統服務，D36）
-│  ├─ surveyor/          # runner, reconcile, rules, moves, safety, queue, runs, tags, lease（worker 租約）
+│  ├─ surveyor/          # runner, reconcile, rules, moves, safety, queue, runs, tags, lease（worker 租約、掃描是否中斷）
 │  ├─ extractors/        # base, registry, reader, pipeline, plugins/（mime, hashing, text, image, pdf, office, content）
 │  ├─ executor/          # runner, fsops（唯一可寫）, paths, quarantine, export(ps1/sh)
 │  ├─ store/             # db, models, search（FTS5／pg_trgm）, targets, tree（內容指紋）, history, audit, notify, paths
