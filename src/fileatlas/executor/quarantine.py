@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from fileatlas.config import Settings
 from fileatlas.executor import fsops
+from fileatlas.executor.paths import folder_digest
 from fileatlas.executor.runner import ExecutorError, OpFailed, _Context, restore_item
 from fileatlas.store.models import Plan, QuarantineItem, ScanTarget, utcnow
 
@@ -54,7 +55,8 @@ def restore(sf: sessionmaker[Session], settings: Settings, item_id: int) -> str:
 
 
 def verify(s: Session, settings: Settings, item: QuarantineItem) -> None:
-    """確認隔離區中的項目仍是當初移入的那一個：存在、類型相同；檔案的大小與 hash 也相同（D28）。"""
+    """確認隔離區中的項目仍是當初移入的那一個：存在、類型相同；檔案的大小與 hash 也相同，
+    資料夾底下的項目（路徑、類型、大小、修改時間）也相同（D28）。"""
     ctx = _ctx(s, settings, item)
     path = ctx.path(item.quarantine_rel_path)
     if not os.path.lexists(path):
@@ -62,6 +64,9 @@ def verify(s: Session, settings: Settings, item: QuarantineItem) -> None:
     if item.kind == "dir":
         if not os.path.isdir(path) or os.path.islink(path):
             raise OpFailed(f"#{item.id} 已不是資料夾，拒絕刪除")
+        if item.hash and folder_digest(path) != item.hash:  # NULL：舊版移入的，沒有紀錄可以比對
+            raise OpFailed(f"#{item.id} 的內容與移入時不同（有檔案被新增、修改或刪除），拒絕刪除："
+                           f"{item.quarantine_rel_path}。請先把要保留的檔案移走，再手動刪除這個資料夾")
         return
     st = os.stat(path, follow_symlinks=False)
     if not stat.S_ISREG(st.st_mode) or (item.size is not None and st.st_size != item.size):
@@ -80,6 +85,12 @@ def purge(s: Session, settings: Settings, item: QuarantineItem) -> None:
     root_rel = item.quarantine_rel_path.removesuffix(f"/{item.plan_id}/{item.original_rel_path}")
     if root_rel == item.quarantine_rel_path:
         raise OpFailed(f"#{item.id} 的隔離路徑格式不符，拒絕刪除：{item.quarantine_rel_path}")
-    fsops.purge_path(path, ctx.path(f"{root_rel}/{item.plan_id}"))
+    try:
+        fsops.purge_path(path, ctx.path(f"{root_rel}/{item.plan_id}"))
+    except OSError:
+        if item.kind == "dir" and item.hash and os.path.isdir(path):  # 可能已刪除一部分：以剩下的為準，才能重試
+            item.hash = folder_digest(path)
+            s.commit()
+        raise
     item.purged_at = utcnow()
     s.commit()

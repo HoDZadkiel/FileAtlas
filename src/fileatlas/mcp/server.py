@@ -145,14 +145,14 @@ def create_mcp(svc: AtlasService) -> FastMCP:
         since: Annotated[str | None, Field(description="ISO 8601；預設 7 天前")] = None,
         until: Annotated[str | None, Field(description="ISO 8601；預設現在")] = None,
         change_types: Annotated[
-            list[Literal["added", "modified", "deleted", "moved", "meta_changed"]] | None,
+            list[Literal["added", "modified", "deleted", "moved", "meta_changed", "quarantined"]] | None,
             Field(description="只看這些類型"),
         ] = None,
         include_children: Annotated[bool, Field(description="資料夾整個搬移時，是否逐一列出其中的檔案")] = False,
         limit: Annotated[int, Field(ge=1, le=200)] = 100,
         cursor: Cursor = None,
     ) -> dict:
-        """查詢某段時間內的新增 / 修改 / 刪除 / 搬移，由新到舊，附各類型的 summary 計數。
+        """查詢某段時間內的新增 / 修改 / 刪除 / 搬移 / 移入隔離區，由新到舊，附各類型的 summary 計數。
         資料夾整個搬移時預設只回傳一筆，並以 children_moved 表示其中的項目數。"""
         return await run("get_changes", target=target, since=since, until=until, change_types=change_types,
                          include_children=include_children, limit=limit, cursor=cursor)

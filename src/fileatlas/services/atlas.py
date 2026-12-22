@@ -28,6 +28,8 @@ from fileatlas.services.plans import PlanOpIn
 from fileatlas.services import webauth
 from fileatlas.services.shaping import (
     clamp_limit,
+    cursor_int,
+    cursor_text,
     decode_cursor,
     dt_to_iso,
     encode_cursor,
@@ -453,7 +455,8 @@ class AtlasService:
             cur = decode_cursor(cursor)
             if cur.get("s") != sort or cur.get("o") != order:
                 raise BadRequest("cursor 與目前的排序條件不符")
-            k, last_id = cur["k"], cur["id"]
+            k = cursor_text(cur, "k") if sort in ("name", "path") else cursor_int(cur, "k", minimum=-2**63)
+            last_id = cursor_int(cur, "id")
             if order == "asc":
                 q = q.where(or_(col > k, and_(col == k, Entry.id > last_id)))
             else:
@@ -513,7 +516,7 @@ class AtlasService:
                          limit: int = 20, cursor: str | None = None) -> dict:
         acc = self._target(c, target)
         limit = clamp_limit(limit, 20)
-        offset = int(decode_cursor(cursor).get("offset", 0)) if cursor else 0
+        offset = cursor_int(decode_cursor(cursor), "offset") if cursor else 0
         conds = [Entry.target_id == acc.target_id, Entry.kind == "file", Entry.hash_xx.is_not(None),
                  Entry.size >= max(min_size, 0), self._scoped(acc)]
         if path:
@@ -576,7 +579,7 @@ class AtlasService:
         if not include_children:
             conds.append(EntryHistory.via_parent_move.is_(False))
         if cursor:
-            conds.append(EntryHistory.id < int(decode_cursor(cursor).get("before", 0)))
+            conds.append(EntryHistory.id < cursor_int(decode_cursor(cursor), "before"))
         rows = list(c.s.scalars(select(EntryHistory).where(*conds).order_by(EntryHistory.id.desc()).limit(limit + 1)))
         has_more = len(rows) > limit
         rows = rows[:limit]

@@ -286,7 +286,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <div class="grid">
   <div class="card"><b>手動觸發掃描</b><span class="k">can_trigger_scan</span><br><code>fileatlas scan &lt;target&gt;</code>、<code>POST /targets/{name}/scan</code> 或 MCP <code>trigger_scan</code>（<code>full=true</code> 請求全量），寫入 DB 佇列，由 Scheduler 依策略接手；CLI 直接執行、不受策略限制。拆分部署時，各服務只透過 DB 溝通</div>
   <div class="card"><b>放行 suspicious run</b><span class="k">CLI</span><br><code>runs show &lt;id&gt;</code> 先看摘要，確認後用 <code>runs approve &lt;id&gt;</code> 套用刪除，或用 <code>runs reject &lt;id&gt;</code> 丟棄</div>
-  <div class="card"><b>隔離區</b><span class="k">CLI</span><br><code>quarantine list</code> 查看、<code>restore &lt;id&gt;</code> 還原（原路徑已有檔案時中止）、<code>purge [--expired]</code> 真正刪除、無法復原；資料夾只確認類型、不比對內容。到期的項目不會自動刪除</div>
+  <div class="card"><b>隔離區</b><span class="k">CLI</span><br><code>quarantine list</code> 查看、<code>restore &lt;id&gt;</code> 還原（原路徑已有檔案時中止）、<code>purge [--expired]</code> 真正刪除、無法復原；刪除前比對內容，與移入時不同就拒絕。到期的項目不會自動刪除</div>
   <div class="card"><b>發行 API key</b><span class="k">CLI／設定 App</span><br><code>apikey create --name n --targets a,b --mode observe --display masked [--rename|--no-rename] [--remove none|safe|permanent] [--scope 目錄] [--can-trigger-scan]</code>，明文只顯示一次；之後用 <code>apikey edit</code> 修改；超過 target 上限時會警告，實際會被降級</div>
   <div class="card"><b>建立網頁帳號</b><span class="k">CLI</span><br><code>user add alice [--targets a,b] [--display masked]</code>，互動輸入密碼；<code>user passwd</code>／<code>disable</code> 會立即登出該帳號；<code>user unlock</code> 解除登入暫停</div>
   <div class="card"><b>啟動</b><span class="k">serve</span><br>載入設定 → 檢查 migration 版本（不自動升級）→ 同步 YAML 中的掃描目標（已移除的只停用）→ 確認 mask_secret → 依 <code>--only</code> 啟動元件</div>

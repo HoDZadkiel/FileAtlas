@@ -1102,3 +1102,22 @@
 
 ### 待辦事項（TODO）— 掃描中斷後釋放 target
 - 請 duet 在 Linux 容器驗證：掃描途中 `docker kill` 再啟動，約 2 分鐘後 target 能重新掃描（需要先 push）
+
+### 修改內容（Changes）— 檢視時發現的其餘問題
+- 清除隔離區資料夾：移入時記下底下所有項目的指紋（`executor/paths.py` 的 `folder_digest`，存在 `quarantine_items.hash`，不需 migration），purge 前比對，不同就拒絕；略過 `Thumbs.db`、`.DS_Store`、`@eaDir` 等系統產生的檔案；刪到一半失敗時以剩下的內容更新指紋，才能重試
+- `plan undo`：沒有任何已完成步驟的 Plan 直接拒絕、狀態不變（原本變成 `undone`）；有步驟沒還原成功時結束碼為 1，audit 記為 error（原本是 0／ok）
+- 分頁 cursor：缺欄位、型別不對、超出整數範圍、過深的巢狀 JSON 都回 `BadRequest`（原本是未處理例外）
+- MCP `get_changes` 的 `change_types` 加入 `quarantined`
+- CLI：`audit list`、`oplog`、`quarantine list`、`runs list/show`、`plan execute/undo/recover` 與錯誤訊息過濾控制字元
+- 新增 `test_quarantine_folder.py`、`test_review_fixes.py`；同步 `usage.md`、`architecture.md`、`architecture.html`（drawio 沒有受影響的內容）
+
+### 問題與解法（Problems & Solutions）— 檢視時發現的其餘問題
+- 修正 ↑ 2026-12-23（claude-opus-5-6）待辦「`change_types` 缺少 `quarantined`、`restored`」：只缺 `quarantined`；程式從未寫入 `restored`（還原後由重新掃描記為新增），已從 models 註解與文件移除
+- 資料夾指紋不重算 hash：大小與修改時間都相同的替換看不出來；換取移入時不必讀完整個資料夾
+- 舊版移入的資料夾沒有指紋 → 仍可 purge，確認畫面註明無法比對
+- 驗證：Windows（SQLite）625 項、WSL2 Ubuntu（SQLite＋PostgreSQL 16）999 項通過；Linux 沒有跑瀏覽器 E2E 與 CIFS 測試
+
+### 待辦事項（TODO）— 檢視時發現的其餘問題
+- `REMOVE <數量>` 仍只在 CLI 檢查（`plan_admin.approve` 只強制 `DELETE`）；目前只有 CLI 會呼叫 approve，未改
+- masked key 可用樣板猜測檔名，未處理
+- 等待 duet 的 Linux 測試報告

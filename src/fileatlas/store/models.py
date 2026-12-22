@@ -159,7 +159,7 @@ class EntryHistory(Base):
     target_id: Mapped[int] = mapped_column(ForeignKey("scan_targets.id"))
     run_id: Mapped[int | None] = mapped_column(BigInteger)
     plan_id: Mapped[int | None] = mapped_column(BigInteger)
-    # added / modified / deleted / moved / meta_changed / quarantined / restored
+    # added / modified / deleted / moved / meta_changed / quarantined
     change_type: Mapped[str] = mapped_column(String(14))
     kind: Mapped[str] = mapped_column(String(8))
     old_rel_path: Mapped[str | None] = mapped_column(Text)
@@ -359,7 +359,7 @@ class QuarantineItem(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     restored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    hash: Mapped[str | None] = mapped_column(String(64))  # 移入時的內容 hash；purge 前重算比對（資料夾為 NULL）
+    hash: Mapped[str | None] = mapped_column(String(64))  # 移入時的內容 hash；purge 前重算比對（資料夾為內容指紋，executor/paths.py；NULL＝沒有紀錄）
     hash_partial: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     reason: Mapped[str] = mapped_column(String(8), default="remove", server_default="remove")  # remove / replace / delete（D42）
 

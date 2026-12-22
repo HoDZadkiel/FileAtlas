@@ -19,11 +19,27 @@ def decode_cursor(cursor: str) -> dict:
     try:
         padded = cursor + "=" * (-len(cursor) % 4)
         data = json.loads(base64.urlsafe_b64decode(padded))
-    except (ValueError, json.JSONDecodeError) as exc:
+    except (ValueError, RecursionError) as exc:
         raise BadRequest("cursor 格式錯誤") from exc
     if not isinstance(data, dict):
         raise BadRequest("cursor 格式錯誤")
     return data
+
+
+def cursor_int(data: dict, key: str, minimum: int = 0) -> int:
+    """cursor 中的整數；缺少、型別不對或超出資料庫的整數範圍都是格式錯誤。"""
+    value = data.get(key)
+    if type(value) is not int or not minimum <= value < 2**63:
+        raise BadRequest("cursor 格式錯誤")
+    return value
+
+
+def cursor_text(data: dict, key: str) -> str:
+    """cursor 中的文字；排除資料庫無法接受的 NUL 與不成對的 surrogate。"""
+    value = data.get(key)
+    if not isinstance(value, str) or "\0" in value or any("\ud800" <= c <= "\udfff" for c in value):
+        raise BadRequest("cursor 格式錯誤")
+    return value
 
 
 def clamp_limit(limit: int, default: int = 50) -> int:

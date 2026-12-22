@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from fileatlas.config import Settings
 from fileatlas.executor import fsops
-from fileatlas.executor.paths import is_within, item_mismatch, mount_mismatch, real_path
+from fileatlas.executor.paths import folder_digest, is_within, item_mismatch, mount_mismatch, real_path
 from fileatlas.extractors.base import ExtractOptions
 from fileatlas.extractors.plugins.hashing import content_hash
 from fileatlas.extractors.reader import BoundedReader
@@ -205,6 +205,11 @@ class Executor:
                 s.commit()
                 self._settle(s, plan)
                 raise ExecutorError(f"plan {plan_id} 沒有已完成、可還原的第 {op_seq} 步")
+            if not ops:
+                plan.status = "partially_done"  # 同上；什麼都沒執行過，不標成 undone
+                s.commit()
+                self._settle(s, plan)
+                raise ExecutorError(f"plan {plan_id} 沒有已完成的操作，不需要還原")
             if any(o.permanent for o in ops) and all(o.permanent or o.op == "mkdir" for o in ops):
                 plan.status = "partially_done"  # 同上；不標成 undone，免得以為檔案回來了（D42）
                 s.commit()
@@ -619,12 +624,22 @@ class _Context:
     def _record_quarantine(self, op: PlanOp, e: Entry, reason: str, change_type: str = "quarantined") -> None:
         """記錄已移入隔離區的項目（含 hash，purge 前比對），並自索引移除。永久移除也留一筆（purged_at 有值）。"""
         now = utcnow()
+        digest = e.hash_xx if e.kind == "file" else None
+        if e.kind == "dir":
+            try:
+                digest = folder_digest(self.path(self.quarantine_rel(e.rel_path)))
+            except FileNotFoundError:
+                pass  # 永久移除已經刪掉了
+            except OSError as exc:
+                if classify_os_error(exc) == "network":
+                    raise
+                # 有讀不到的項目：檔案已經搬了，紀錄不能不留；purge 的畫面會說明這一項無法比對
         self.s.add(QuarantineItem(
             target_id=self.target.id, plan_id=self.plan.id, plan_op_id=op.id, entry_id=e.id, kind=e.kind,
             original_rel_path=e.rel_path, quarantine_rel_path=self.quarantine_rel(e.rel_path),
             size=e.subtree_size if e.kind == "dir" else e.size, removed_at=now,
             expires_at=now + timedelta(days=self.cfg.quarantine_days),
-            hash=e.hash_xx if e.kind == "file" else None, hash_partial=bool(e.hash_partial), reason=reason,
+            hash=digest, hash_partial=bool(e.hash_partial), reason=reason,
         ))
         delete_subtrees(self.s, self.target.id, None, [e.rel_path], change_type=change_type, plan_id=self.plan.id)
 

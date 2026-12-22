@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import fnmatch
+import hashlib
+import json
 import os
 import stat
 
@@ -88,6 +91,27 @@ def item_mismatch(a: str, b: str, compare_inode: bool) -> str | None:
     if compare_inode and sa.st_ino and sb.st_ino and sa.st_ino != sb.st_ino:
         return "inode 不同"
     return None
+
+
+# 作業系統或 NAS 在使用者只是打開資料夾時就會自己產生的項目：比對內容時略過
+_OS_JUNK = ("thumbs.db", "desktop.ini", ".ds_store", "._*", "@eadir")
+
+
+def folder_digest(path: str) -> str:
+    """磁碟上資料夾內容的指紋：所有項目的路徑、類型，檔案與連結再加大小、修改時間（不讀內容）。只讀不寫。"""
+    def fail(exc: OSError) -> None:
+        raise exc  # os.walk 預設略過讀不到的資料夾，那樣指紋會漏掉內容
+
+    items = []
+    for dirpath, dirnames, filenames in os.walk(path, onerror=fail):
+        for names in (dirnames, filenames):
+            names[:] = [n for n in names if not any(fnmatch.fnmatchcase(n.lower(), p) for p in _OS_JUNK)]
+        for name in dirnames + filenames:
+            full = os.path.join(dirpath, name)
+            st = os.stat(full, follow_symlinks=False)
+            detail = () if stat.S_ISDIR(st.st_mode) else (st.st_size, st.st_mtime_ns)
+            items.append([os.path.relpath(full, path).replace(os.sep, "/"), stat.S_IFMT(st.st_mode), *detail])
+    return hashlib.sha256(json.dumps(sorted(items)).encode()).hexdigest()
 
 
 def is_within(root: str, path: str) -> bool:

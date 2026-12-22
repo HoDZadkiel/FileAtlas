@@ -153,7 +153,7 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 | `entry_tags` | 標籤：規則產生（M6a）、LLM 產生（M6b） | entry_id, tag, source（`type`：依副檔名或 mime，masked 可回傳；`path`：依路徑，masked 不回傳；`llm`） |
 | `entry_text` | 內文純文字（D22），只供索引與 LLM 使用，任何 API／MCP 都不回傳 | entry_id, text, chars, truncated, extracted_at |
 | `entry_vectors` | embedding（D24）——**M6c 建立**；SQLite 為 vec0 虛擬表，PG 為 `vector` 欄位 | entry_id, chunk, model, embedding |
-| `entry_history` | 變動歷史 | entry_id, run_id, plan_id, change_type(added/modified/deleted/moved/meta_changed/quarantined/restored), old/new path、size、mtime、hash, move_method(inode/hash/parent/executor), via_parent_move；依 target 的 `history_days` 清除（D10） |
+| `entry_history` | 變動歷史 | entry_id, run_id, plan_id, change_type(added/modified/deleted/moved/meta_changed/quarantined), old/new path、size、mtime、hash, move_method(inode/hash/parent/executor), via_parent_move；依 target 的 `history_days` 清除（D10） |
 | `features` | extractor 產出 | entry_id, extractor, extractor_version, data(JSON), error |
 | `plans` | 變更計畫 | target_id, api_key_id, caller, mode_at_submit, rename_at_submit／remove_at_submit（D38）, display_at_submit, title, rationale, status(suggested/pending_approval/approved/rejected/executing/succeeded/failed/partially_done/undone), decided_at, decided_by, exported_at, executed_at, heartbeat_at, notes |
 | `plan_ops` | 計畫中的操作 | plan_id, seq, op(mkdir/move/rename/remove), entry_id, kind, src_rel_path, dst_rel_path, rename_template, expect_size, expect_mtime_ns, expect_hash（永久移除資料夾時為內容指紋，D42）, permanent（D42）, replace_entry_id, replace_size, replace_mtime_ns, replace_hash, status(pending/running/done/failed/skipped/undone), error, executed_at, undone_at |
@@ -294,7 +294,7 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
 
 1. `fileatlas quarantine list [--target t]`：列出隔離中的項目與到期日。
 2. `fileatlas quarantine restore <id>`：還原到原路徑（原路徑已有檔案時中止），然後重新掃描該 target，讓它回到索引（會是新的 entry id）。
-3. `fileatlas quarantine purge [--expired | <id>]`：真正刪除，無法復原；除了經核准的永久移除（D42），這是 FileAtlas 中唯一會真正刪除檔案的動作。沒有略過確認的選項，必須輸入要刪除的項目數；檔案刪除前重算 hash，與移入時不同（隔離區中的檔案被換過）就拒絕（D28）。資料夾目前只確認類型相符，不比對底下的內容。
+3. `fileatlas quarantine purge [--expired | <id>]`：真正刪除，無法復原；除了經核准的永久移除（D42），這是 FileAtlas 中唯一會真正刪除檔案的動作。沒有略過確認的選項，必須輸入要刪除的項目數；檔案刪除前重算 hash，與移入時不同（隔離區中的檔案被換過）就拒絕（D28）。資料夾比對底下所有項目的路徑、類型、大小與修改時間（`executor/paths.py` 的 `folder_digest`，移入時記下；不讀內容，略過系統自動產生的檔案），不同就拒絕。舊版移入的資料夾沒有這份紀錄，仍可 purge，但確認畫面會註明無法比對。
 4. 到期項目只會出現在日誌與 metrics 的提醒中，不會自動刪除。
 
 ### 6.7 API key 發行

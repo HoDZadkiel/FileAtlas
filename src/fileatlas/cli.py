@@ -71,7 +71,7 @@ class _Refused(typer.Exit):
     """印出原因後結束；原因也寫入 audit_log，所以不可含使用者輸入的內容。masked 的 Plan 不記原因（可能含真實路徑）。"""
 
     def __init__(self, reason: str, code: int = 1, plan: Plan | None = None) -> None:
-        typer.secho(reason, fg="red", err=True)
+        typer.secho("\n".join(map(_clean, reason.split("\n"))), fg="red", err=True)
         super().__init__(code)
         self.reason = "(masked)" if plan is not None and plan.display_at_submit == "masked" else reason
 
@@ -230,10 +230,10 @@ def audit_list(
         rows = list_audit(s, since_dt, until_dt, key, tool, status, interface, limit)
         for r in rows:
             count = "" if r.result_count is None else f"\t{r.result_count} 筆"
-            err = f"\t{r.error[:200]}" if r.error else ""
-            typer.echo(f"{r.ts:%Y-%m-%d %H:%M:%S}\t{r.interface}\t{r.caller or '-'}\t{r.tool}\t{r.status}{count}{err}")
+            err = f"\t{_clean(r.error[:200])}" if r.error else ""
+            typer.echo(f"{r.ts:%Y-%m-%d %H:%M:%S}\t{r.interface}\t{_clean(r.caller or '-')}\t{_clean(r.tool)}\t{r.status}{count}{err}")
             if params and r.params:
-                typer.echo("    " + json.dumps(r.params, ensure_ascii=False))
+                typer.echo("    " + _clean(json.dumps(r.params, ensure_ascii=False)))
     if not rows:
         typer.echo("沒有符合的紀錄")
 
@@ -324,7 +324,7 @@ def _print_run(r: ScanRun) -> None:
         f"｜刪除 {r.deleted}｜待核准刪除 {r.pending_deletions}｜錯誤 {r.errors}｜途中消失 {r.vanished}"
     )
     if r.notes:
-        typer.echo(f"  {r.notes}")
+        typer.echo(f"  {_clean(r.notes)}")
 
 
 @runs_app.command("list")
@@ -359,12 +359,12 @@ def runs_show(ctx: typer.Context, run_id: int, limit: int = 20) -> None:
         if n_err:
             typer.echo(f"錯誤（前 {limit} 筆，共 {n_err}）：")
             for e in s.scalars(select(ScanError).where(ScanError.run_id == run_id).limit(limit)):
-                typer.echo(f"  [{e.error_type}] {e.rel_path}：{e.message}")
+                typer.echo(f"  [{e.error_type}] {_clean(e.rel_path)}：{_clean(e.message)}")
         pending = pending_paths(s, run_id)
         if pending:
             typer.echo(f"待核准刪除（最上層 {len(pending)} 項，前 {limit} 項）：")
             for p in pending[:limit]:
-                typer.echo(f"  {p}")
+                typer.echo(f"  {_clean(p)}")
 
 
 @runs_app.command("approve")
@@ -809,7 +809,7 @@ def plan_recover(
         typer.echo("沒有卡在 executing 的 Plan")
         return
     for report, target in reports:
-        typer.echo(report)
+        typer.echo(_clean(report))
         if target is not None:
             _print_run_by_id(sf, ScanRunner(sf, ctx.obj.settings).run(target, trigger="executor"))
 
@@ -844,7 +844,8 @@ def plan_undo(
     op: Annotated[int | None, typer.Option("--op", help="只還原這一步（oplog 中的 #序號）")] = None,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="略過確認")] = False,
 ) -> None:
-    """逆序還原已執行的操作（mkdir 建立的資料夾會保留）；--op 只還原單一步。"""
+    """逆序還原已執行的操作（mkdir 建立的資料夾會保留）；--op 只還原單一步。
+    有步驟沒有還原成功時結束碼為 1。"""
     from fileatlas.executor.runner import Executor, ExecutorError
 
     if not yes:
@@ -857,6 +858,11 @@ def plan_undo(
         with sf() as s:
             raise _Refused(str(exc), plan=s.get(Plan, plan_id)) from exc
     _print_plan_result(sf, plan_id, status)
+    with sf() as s:  # 看各步驟而不是 Plan 狀態：只還原一步成功時，Plan 也是 partially_done
+        q = select(func.count()).where(PlanOp.plan_id == plan_id, PlanOp.status.in_(["done", "running"]))
+        left = s.scalar(q.where(PlanOp.seq == op) if op is not None else q)
+    if left:
+        raise _Refused(f"plan {plan_id} 有 {left} 個步驟沒有還原成功")
 
 
 def _print_plan_result(sf, plan_id: int, status: str) -> None:  # noqa: ANN001
@@ -864,7 +870,7 @@ def _print_plan_result(sf, plan_id: int, status: str) -> None:  # noqa: ANN001
     with sf() as s:
         _echo_plan_notes(s.get(Plan, plan_id))
         for o in s.scalars(select(PlanOp).where(PlanOp.plan_id == plan_id).order_by(PlanOp.seq)):
-            err = f"｜{o.error}" if o.error else ""
+            err = f"｜{_clean(o.error)}" if o.error else ""
             typer.echo(f"  #{o.seq} {o.op:<6} [{o.status}]{err}")
 
 
@@ -884,7 +890,7 @@ def quarantine_list(
         for item, name in quarantine.list_items(s, target, include_done=all_):
             state = ("已還原" if item.restored_at else "已清除" if item.purged_at
                      else "已到期" if quarantine.is_expired(item) else "保留中")
-            typer.echo(f"#{item.id} [{state}] {name}：{item.original_rel_path}（plan {item.plan_id}，"
+            typer.echo(f"#{item.id} [{state}] {name}：{_clean(item.original_rel_path)}（plan {item.plan_id}，"
                        f"{item.size or 0} bytes，到期 {item.expires_at:%Y-%m-%d}）")
 
 
@@ -914,7 +920,8 @@ def quarantine_purge(
     expired: Annotated[bool, typer.Option("--expired", help="清除所有已到期的項目")] = False,
 ) -> None:
     """真正刪除隔離區中的項目，無法復原。
-    沒有略過確認的選項：必須輸入要刪除的項目數；檔案刪除前會重算 hash，與移入時不同就拒絕（資料夾不比對內容）。"""
+    沒有略過確認的選項：必須輸入要刪除的項目數；刪除前會比對內容（檔案重算 hash；資料夾比對底下項目的
+    路徑、大小與修改時間），與移入時不同就拒絕。"""
     from fileatlas.executor import quarantine
     from fileatlas.executor.runner import OpFailed
     from fileatlas.store.models import QuarantineItem
@@ -934,7 +941,8 @@ def quarantine_purge(
         typer.echo()
         typer.secho("【永久刪除｜無法復原】", fg="white", bg="red", bold=True)
         for i in items:
-            typer.echo(f"  {_size(i.size or 0):>10}  {_clean(i.original_rel_path)}（#{i.id}）")
+            typer.echo(f"  {_size(i.size or 0):>10}  {_clean(i.original_rel_path)}（#{i.id}）"
+                       + ("｜沒有移入時的內容紀錄，無法比對，請先確認裡面的檔案" if i.kind == "dir" and not i.hash else ""))
         typer.echo()
         typer.secho(f"會永久刪除以上 {len(items)} 個項目，無法復原。", fg="red", bold=True)
         if not _ask_phrase(str(len(items)), "要刪除"):
@@ -978,8 +986,8 @@ def oplog(
         return
     for o, p, name, at in rows:
         stamp = f"{at:%Y-%m-%d %H:%M:%S}" if at else "-" * 19
-        typer.echo(f"{stamp}  {name}  plan {p.id} #{o.seq} {o.op:<6} [{o.status}] {_describe_op(o)}"
-                   f"｜核准 {p.decided_by or '自動'}" + (f"｜{o.error}" if o.error else ""))
+        typer.echo(f"{stamp}  {name}  plan {p.id} #{o.seq} {o.op:<6} [{o.status}] {_clean(_describe_op(o))}"
+                   f"｜核准 {p.decided_by or '自動'}" + (f"｜{_clean(o.error)}" if o.error else ""))
 
 
 def _describe_op(o: PlanOp) -> str:
