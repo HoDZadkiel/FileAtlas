@@ -294,6 +294,17 @@ def test_failed_delete_leaves_a_restorable_quarantine_item(pws, monkeypatch, sou
     assert (root / source).exists() and atlas.entry(source) is not None
 
 
+def test_permanent_remove_refuses_a_quarantine_dir_outside_the_target(pws, monkeypatch):
+    # 永久移除先經過 .fileatlasdelete；它指向外部時必須在搬動之前就停止
+    atlas, root, propose, approve, ex = pws
+    pid = propose([{"op": "remove", "source": "inbox/a.txt", "permanent": True}])["plan_id"]
+    approve(pid, "DELETE 1")
+    real = runner_mod.is_within
+    monkeypatch.setattr(runner_mod, "is_within", lambda r, p: ".fileatlasdelete" not in p and real(r, p))
+    assert ex.execute(pid) == "failed"
+    assert (root / "inbox" / "a.txt").exists() and not (root / ".fileatlasdelete").exists()
+
+
 def test_turning_off_permanent_remove_after_approval_blocks_execution(pws):
     atlas, root, propose, approve, ex = pws
     pid = propose([{"op": "remove", "source": "inbox/a.txt", "permanent": True}])["plan_id"]

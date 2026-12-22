@@ -1059,3 +1059,18 @@
 - 專案檢視發現、尚未修正：masked 樣板錯誤訊息洩漏真名、`get_file_info` 的 `recent_changes` 洩漏白名單外路徑、可探測白名單外路徑是否存在、安全移除不檢查隔離區是否為外部連結、掃描被中斷後 target 鎖 24 小時、清除隔離區資料夾不比對內容、沒執行過任何步驟的 Plan undo 後變成 `undone`、格式錯誤的 cursor 引發未處理例外
 - 文件過時處（purge「唯一會刪檔」、`FILEATLAS_DB__PASSWORD`、nas-mount.md 的隔離區名稱等）尚未更新
 - 在 PostgreSQL 上跑一次永久移除的測試
+
+### 修改內容（Changes）— 洩漏與越界
+- `services/plans.py`：masked 的改名樣板代入後名稱不合法時，錯誤訊息（含 audit）不再帶出名稱；格式中不能再放欄位（`{seq:{name}}`），clear 模式也一樣
+- `services/atlas.py`：`get_file_info` 的 `recent_changes` 與 `get_changes` 共用同一套白名單判斷，不附白名單外的原路徑，也不列在外面時的變更
+- `services/atlas.py`：查詢不存在的路徑時照原樣帶回輸入，與白名單外的錯誤完全相同
+- `executor/runner.py`：安全移除與永久移除在搬動前檢查隔離區是否仍在 target 根目錄內（取代流程原本就有）
+- 新增 14 項測試；同步 `docs/architecture.md`（D39、§5 樣板、Validator）
+
+### 問題與解法（Problems & Solutions）— 洩漏與越界
+- 修正 ↑ 2026-12-23（claude-opus-5-6）待辦的前四項：未修正 → 已修正
+- 驗證：SQLite 完整測試 575 項通過；沒有跑 PostgreSQL
+
+### 待辦事項（TODO）— 洩漏與越界
+- 仍未修正：掃描被中斷後 target 鎖 24 小時、清除隔離區資料夾不比對內容、沒執行過任何步驟的 Plan undo 後變成 `undone`、格式錯誤的 cursor 引發未處理例外
+- 已知限制：masked key 可用樣板猜測檔名（猜中時回「名稱沒有改變」或「目的地已存在」），未處理

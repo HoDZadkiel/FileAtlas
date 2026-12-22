@@ -215,8 +215,8 @@ class AtlasService:
         if not acc.masked:
             rel = unicodedata.normalize("NFC", "/".join(segments))
             e = c.s.scalar(select(Entry).where(Entry.target_id == acc.target_id, Entry.rel_path == rel))
-            if e is None:
-                raise NotFound(f"找不到路徑：{rel or '/'}")
+            if e is None:  # 照原樣帶回輸入，與白名單外的錯誤完全相同（見 _resolve）
+                raise NotFound(f"找不到路徑：{path or '/'}")
             return e
         # masked：逐層以假名比對子項
         e = c.s.scalar(select(Entry).where(Entry.target_id == acc.target_id, Entry.rel_path == ""))
@@ -294,6 +294,21 @@ class AtlasService:
     def _scoped(acc: TargetAccess):  # noqa: ANN205
         """白名單內（不含只供導覽的上層資料夾）的條件；沒有白名單時不限制。"""
         return acc.scope.sql_contains(Entry.rel_path) if acc.scope is not None else true()
+
+    @staticmethod
+    def _scoped_history(acc: TargetAccess):  # noqa: ANN205
+        """白名單內的變更：以變更後的位置判斷；刪除的項目看原本的位置。"""
+        if acc.scope is None:
+            return true()
+        new, old = EntryHistory.new_rel_path, EntryHistory.old_rel_path
+        return or_(and_(new.is_not(None), acc.scope.sql_contains(new)),
+                   and_(new.is_(None), acc.scope.sql_contains(old)))
+
+    @staticmethod
+    def _old_path(acc: TargetAccess, h: EntryHistory) -> str | None:
+        """變更前的路徑；從白名單外移入時不透露原本的位置。"""
+        old = h.old_rel_path
+        return None if acc.scope is not None and old is not None and not acc.scope.contains(old) else old
 
     def _views(self, c: _Call, acc: TargetAccess, entries: list[Entry]) -> list[dict]:
         paths = self._display_paths(c, acc, entries)
@@ -483,11 +498,12 @@ class AtlasService:
         if not acc.masked:
             info["owner"] = e.owner
         hist = c.s.scalars(
-            select(EntryHistory).where(EntryHistory.entry_id == e.id).order_by(EntryHistory.id.desc()).limit(5)
+            select(EntryHistory).where(EntryHistory.entry_id == e.id, self._scoped_history(acc))
+            .order_by(EntryHistory.id.desc()).limit(5)
         )
         info["recent_changes"] = [
             {"change": h.change_type, "at": dt_to_iso(h.changed_at)}
-            | ({} if acc.masked else {"from": h.old_rel_path, "to": h.new_rel_path})
+            | ({} if acc.masked else {"from": self._old_path(acc, h), "to": h.new_rel_path})
             | ({"renamed": _renamed(h)} if c.ctx.web_user_id is not None else {})
             for h in hist
         ]
@@ -544,10 +560,7 @@ class AtlasService:
                  EntryHistory.changed_at < until_dt]
         if change_types:
             conds.append(EntryHistory.change_type.in_(change_types))
-        if acc.scope is not None:  # 以變更後的位置判斷；刪除的項目看原本的位置
-            sc = acc.scope
-            conds.append(or_(and_(EntryHistory.new_rel_path.is_not(None), sc.sql_contains(EntryHistory.new_rel_path)),
-                             and_(EntryHistory.new_rel_path.is_(None), sc.sql_contains(EntryHistory.old_rel_path))))
+        conds.append(self._scoped_history(acc))
         first_scan = None
         if not include_first_scan:  # 首次掃描的「新增」是建立基準，不是真的變更（網頁預設隱藏）
             done = c.s.scalar(select(func.min(ScanRun.id)).where(
@@ -580,10 +593,7 @@ class AtlasService:
                 # 已刪除項目的舊路徑無法以假名表示，只回傳該項目自己的假名
                 item["path"] = paths[e.id] if e else self._masker.name(acc.target_id, h.entry_id, h.kind, "")
             else:
-                old = h.old_rel_path
-                if acc.scope is not None and old is not None and not acc.scope.contains(old):
-                    old = None  # 從白名單外移入：不透露原本的位置
-                item.update(path=h.new_rel_path or h.old_rel_path, old_path=old)
+                item.update(path=h.new_rel_path or h.old_rel_path, old_path=self._old_path(acc, h))
             if web:
                 item |= {"run_id": h.run_id, "plan_id": h.plan_id, "renamed": _renamed(h)}
             if h.change_type == "moved":

@@ -541,7 +541,7 @@ class _Context:
             return self._op_delete(op)
         e, src = self._check_source(op)
         dst = self.path(self.quarantine_rel(e.rel_path))
-        self._check_inside(src)
+        self._check_inside(src, dst)
         self._check_dest(dst)
         self._quarantine_parents(dst)
         fsops.move(src, dst)
@@ -561,6 +561,7 @@ class _Context:
             if tree_digest(self.s, e) != op.expect_hash:
                 raise OpFailed(f"資料夾的內容與提出 Plan 時不同，拒絕永久刪除（請重新提出 Plan）：{e.rel_path}")
         dst = self.path(self.quarantine_rel(e.rel_path))
+        self._check_inside(dst)
         self._check_dest(dst)
         self._quarantine_parents(dst)
         fsops.move(src, dst)

@@ -140,6 +140,26 @@ def test_moved_in_from_outside_does_not_reveal_the_old_location(env):
     moved = [i for i in items if i["change"] == "moved"]
     assert moved and moved[0]["path"] == "public/2024.pdf" and moved[0]["old_path"] is None
     assert "人事資料" not in json.dumps(items, ensure_ascii=False)
+    info = call(svc, "get_file_info", k, target="t", path="public/2024.pdf")["entry"]
+    # 只列白名單內發生的變更：在外面時的「新增」也不算，「搬入」不附原本的位置
+    assert [(h["change"], h["from"], h["to"]) for h in info["recent_changes"]] == [("moved", None, "public/2024.pdf")]
+    full = call(svc, "get_file_info", key("all"), target="t", path="public/2024.pdf")["entry"]["recent_changes"]
+    assert full[0]["from"] == "人事資料/薪資/2024.pdf"  # 沒有白名單的 key 照常看得到
+
+
+@pytest.mark.parametrize("form", ["{}", "/{}", "{}/", "//{}", "{}\\"])
+def test_lookup_errors_do_not_reveal_what_exists_outside_the_scope(env, form):
+    """白名單外的路徑存在與否，錯誤訊息必須完全相同，不論路徑怎麼寫（D39）。"""
+    atlas, svc, key = env
+    k = key("pub", scope={"t": ["public"]})
+
+    def error(tool, name) -> str:
+        with pytest.raises(NotFound) as exc:
+            call(svc, tool, k, target="t", path=form.format(name))
+        return str(exc.value).replace(name, "<name>")
+
+    for tool in ("get_file_info", "get_tree", "get_stats", "search_files", "find_duplicates"):
+        assert error(tool, "人事資料") == error(tool, "不存在")
 
 
 def test_masked_scoped_key_still_leaks_nothing(env):

@@ -202,6 +202,23 @@ def test_junction_escape_is_refused_on_windows(ws, tmp_path):
     assert (root / "keep.txt").exists() and not (outside / "keep.txt").exists()
 
 
+def test_remove_refuses_a_quarantine_dir_linked_outside(ws, tmp_path):
+    # .fileatlasdelete 被換成指向外部的連結時，「移入隔離區」等於把檔案搬出被管理的目錄
+    import subprocess
+
+    atlas, root, plan, ex = ws
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    pid = plan([{"op": "remove", "source": "inbox/a.txt"}])
+    link = root / ".fileatlasdelete"
+    if sys.platform == "win32":
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(outside)], check=True, capture_output=True)
+    else:
+        os.symlink(outside, link)
+    assert ex.execute(pid) == "failed"
+    assert (root / "inbox" / "a.txt").exists() and not list(outside.iterdir())  # 連空資料夾都不建立
+
+
 # ---- undo 與隔離區 --------------------------------------------------------
 
 

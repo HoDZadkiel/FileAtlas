@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from fileatlas.executor.export import export_script
 from fileatlas.services import plan_admin
 from fileatlas.services.errors import BadRequest, Forbidden, NotFound
-from fileatlas.store.models import Plan
+from fileatlas.store.models import AuditLog, Plan
 from tests.conftest import OLD_NS, write_file
 from tests.integration.test_service import SECRETS, env  # noqa: F401 — env 是 fixture
 
@@ -157,6 +157,25 @@ def test_exif_date_template(tmp_path, make_atlas):
 
 
 # ---- masked ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("template", ["{name}?", "{parent}:", "{name}.", "{name:300}", "{seq:{name}}", "{mtime:{parent}}"])
+def test_masked_template_errors_do_not_reveal_the_real_name(env, template):
+    # 樣板由伺服器代入真名：故意寫成不合法的名稱，就能從錯誤訊息把真名套出來
+    atlas, svc, key = env
+    txt = atlas.entry("人事資料/薪資/notes-acquisition.txt")
+    with pytest.raises(BadRequest) as exc:
+        propose(svc, key("m", display="masked"), [{"op": "rename", "source_id": txt.id, "template": template}])
+    with atlas.sf() as s:
+        logged = s.scalar(select(AuditLog.error).order_by(AuditLog.id.desc()).limit(1))
+    for text in (str(exc.value), logged):
+        assert "acquisition" not in text and "薪資" not in text
+
+
+def test_clear_template_errors_still_show_the_resulting_name(env):
+    atlas, svc, key = env
+    with pytest.raises(BadRequest, match=r"img0\?"):
+        propose(svc, key("k"), [{"op": "rename", "source": "public/img0.jpg", "template": "{name}?"}])
 
 
 def test_masked_plan_uses_pseudonyms_and_does_not_leak(env):

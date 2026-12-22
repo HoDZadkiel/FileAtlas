@@ -74,17 +74,18 @@ class PlanOpIn(BaseModel):
     )
 
 
-def validate_name(name: str | None) -> str:
-    """新名稱必須在 Windows、macOS、Linux 都合法，避免跨平台同步時出問題。"""
+def validate_name(name: str | None, masked: bool = False) -> str:
+    """新名稱必須在 Windows、macOS、Linux 都合法，避免跨平台同步時出問題。
+    masked=True：名稱由樣板代入真名而來，錯誤訊息不能帶出名稱。"""
     if not name or not name.strip():
         raise BadRequest("名稱不可為空")
     name = unicodedata.normalize("NFC", name)
     if len(name.encode("utf-8")) > 255:
-        raise BadRequest(f"名稱過長：{name[:40]}…")
+        raise BadRequest("名稱過長" if masked else f"名稱過長：{name[:40]}…")
     if name in (".", "..") or any(c in BAD_CHARS or ord(c) < 32 for c in name):
-        raise BadRequest(f"名稱含不允許的字元：{name!r}")
+        raise BadRequest("名稱含不允許的字元" if masked else f"名稱含不允許的字元：{name!r}")
     if name.endswith((".", " ")) or name.split(".")[0].upper() in WIN_RESERVED:
-        raise BadRequest(f"名稱在 Windows 上不合法：{name!r}")
+        raise BadRequest("名稱在 Windows 上不合法" if masked else f"名稱在 Windows 上不合法：{name!r}")
     return name
 
 
@@ -93,11 +94,13 @@ def render_template(template: str, values: dict) -> str:
         parsed = list(string.Formatter().parse(template))
     except ValueError as exc:
         raise BadRequest(f"樣板格式錯誤：{exc}") from exc
-    for _, field, _, conversion in parsed:
+    for _, field, spec, conversion in parsed:
         if field is None:
             continue
         if field not in TEMPLATE_FIELDS or conversion:
             raise BadRequest(f"樣板不支援 {{{field}}}；可用：{', '.join(sorted(TEMPLATE_FIELDS))}")
+        if "{" in (spec or ""):  # 巢狀欄位會把真名當成格式，再由格式錯誤的訊息帶出來
+            raise BadRequest(f"樣板的格式中不能再使用欄位：{{{field}:{spec}}}")
         if values.get(field) is None:
             raise BadRequest(f"此檔案沒有 {field} 可用")
     try:
@@ -342,7 +345,7 @@ class PlanBuilder:
             display = {"dest_dir": dest if not self.acc.masked else o.dest_dir}
         else:  # rename
             if o.template:
-                new = validate_name(render_template(o.template, self._template_values(e)))
+                new = validate_name(render_template(o.template, self._template_values(e)), masked=self.acc.masked)
                 op.rename_template = o.template
                 display = {"template": o.template}
             elif self.acc.masked:
