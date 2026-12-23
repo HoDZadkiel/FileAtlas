@@ -95,6 +95,7 @@ def run_browser(server: AdminServer, echo: Callable[[str], None]) -> None:
 def run_window(server: AdminServer) -> None:
     import webview
 
+    webview.settings["ALLOW_DOWNLOADS"] = True  # 預設會默默取消下載，「匯出 CSV」就沒有反應
     state = {"quitting": False}
     window = webview.create_window("FileAtlas 設定", server.launch_url, width=1180, height=820, min_size=(720, 560))
 

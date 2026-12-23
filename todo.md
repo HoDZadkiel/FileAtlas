@@ -71,10 +71,10 @@
   - [x] 以 Claude Code 實際連線，並由使用者在 CLI 輸入 `DELETE <數量>` 核准執行（2026-12-16，WSL2）
   - [ ] 選做：以 Claude Desktop 連線 Windows 免安裝版
 - [x] M15b：本機設定 App（模式切換、key 權限、白名單勾選、紀錄檢視；依賴 M13／M14）（來源：architecture.md §13）→ `fileatlas app`（2026-12-15）
-- [ ] 使用者檢查 M15b（來源：DEVLOG 2026-12-15）
+- [x] 使用者檢查 M15b（來源：DEVLOG 2026-12-15）→ 2026-12-23 通過；發現原生視窗「匯出 CSV」沒反應，已修正
 - [ ] M15b 實機驗收：Windows 從免安裝版 `fileatlasw.exe app` 開啟（系統匣、關閉視窗只隱藏、啟用／停用常駐）；macOS 視窗與選單列圖示（需要 Mac）；Linux `fileatlas app` 以瀏覽器開啟（來源：docs/usage.md「設定 App」）
   - [x] Windows（2026-12-16，本機建置的免安裝版）：`fileatlasw.exe app` 開出 WebView2 視窗與系統匣 helper；關閉視窗只隱藏、行程仍在；一次性 token、Host、`X-FileAtlas-App`、Origin 檢查；臨時服務啟動／停止／馬上重啟（兩輪）、閒置自行結束並釋放租約；埠被手動 `serve` 佔用時拒絕常駐；啟用常駐建立排程工作 `\FileAtlas` 並回應、常駐中拒絕臨時、停用後工作移除；以上都寫入 audit（`interface=app`）
-  - [ ] Windows 系統匣選單（「開啟」重新顯示視窗、「結束 FileAtlas 設定」）與視窗內實際點擊：需要人工操作
+  - [x] Windows 系統匣選單（「開啟設定」重新顯示視窗、「結束 FileAtlas 設定」）與視窗內實際點擊（2026-12-23，使用者從原始碼執行；免安裝版未重測）
   - [x] 修正：Windows 停用常駐（`schtasks /End`）是強制終止，worker 租約沒有釋放，120 秒內改用臨時模式會失敗（`service uninstall` 同樣）（來源：DEVLOG 2026-12-16）
   - [x] Linux（2026-12-16，WSL2 Ubuntu 26.04）：`fileatlas app` 自動開瀏覽器；systemd 常駐啟用／停用、臨時服務啟動／停止兩輪、白名單 key 建立與撤銷、Host 與一次性 token 檢查、audit；Ctrl+C 結束後沒有殘留
   - [ ] macOS 視窗與選單列圖示（需要 Mac）

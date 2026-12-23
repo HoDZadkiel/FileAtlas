@@ -431,3 +431,24 @@ def test_launcher_serves_the_built_page_on_loopback_and_the_token_is_single_use(
                     pass
     finally:
         server.stop()
+
+
+def test_native_window_allows_the_csv_download(monkeypatch):
+    """pywebview 預設取消所有下載而且沒有提示：沒有先打開，視窗裡按「匯出 CSV」就毫無反應。"""
+    from types import SimpleNamespace
+
+    from fileatlas.app import launcher
+
+    class Event:
+        def __iadd__(self, _handler):  # noqa: ANN001, ANN204
+            return self
+
+    window = SimpleNamespace(events=SimpleNamespace(closing=Event()), destroy=lambda: None)
+    settings = {"ALLOW_DOWNLOADS": False}  # pywebview 的預設值
+    at_start = {}
+    monkeypatch.setitem(sys.modules, "webview", SimpleNamespace(
+        settings=settings, create_window=lambda *_a, **_k: window, start=lambda: at_start.update(settings)))
+    monkeypatch.setattr(launcher.subprocess, "Popen",
+                        lambda *_a, **_k: SimpleNamespace(stdout=io.StringIO(""), poll=lambda: 0))
+    launcher.run_window(SimpleNamespace(launch_url="http://127.0.0.1:1/auth?t=x"))
+    assert at_start["ALLOW_DOWNLOADS"] is True

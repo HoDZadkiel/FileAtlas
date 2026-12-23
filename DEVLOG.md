@@ -1157,3 +1157,15 @@
 
 ### 問題與解法（Problems & Solutions）— Windows 瀏覽器 E2E
 - 修正 ↑ 2026-12-23（claude-opus-5-6）待辦「Windows 補跑瀏覽器 E2E」：未跑 → 安裝 Playwright 的 Chromium 1248 後，16 項全部通過、沒有略過（程式碼同 `a2fffee`）
+
+### 修改內容（Changes）— M15b 使用者檢查與匯出 CSV
+- `src/fileatlas/app/launcher.py`：原生視窗開啟 pywebview 的 `ALLOW_DOWNLOADS`
+- `tests/integration/test_app_admin.py` 新增 1 項；同步 `docs/usage.md`、`todo.md`、`todo.html`（架構沒有變更）
+
+### 問題與解法（Problems & Solutions）— M15b 使用者檢查與匯出 CSV
+- 使用者檢查 M15b（Windows，從原始碼執行）：關閉只隱藏、系統匣選單、各頁點擊、調整大小、結束都符合預期；只有「匯出 CSV」沒反應
+- 原因：pywebview 預設取消所有下載而且沒有提示，與有沒有紀錄無關；瀏覽器模式不受影響，所以先前沒發現 → 允許下載，會跳出存檔對話框
+- 驗證：真的 WebView2 視窗自動點擊（存檔對話框以程式代替），修正前沒有檔案、修正後存出 CSV
+
+### 待辦事項（TODO）— M15b 使用者檢查與匯出 CSV
+- 免安裝版要重新打包才有這個修正；macOS 視窗的匯出沒有實測
