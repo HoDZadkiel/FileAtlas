@@ -1150,3 +1150,7 @@
 ### 待辦事項（TODO）— 本機工作目錄對齊 `main`
 - `deploy/pyinstaller/entry.py` 是 Nextcloud 的 online-only 檔案且讀取失敗，需要在用戶端設為「永遠保留在本機」；在那之前 git 會把它列為已修改，也不能在本機打包
 - Windows 補跑瀏覽器 E2E（先 `uv run playwright install chromium`）
+
+### 問題與解法（Problems & Solutions）— 還原 `entry.py` 與 git 物件
+- 修正 ↑ 2026-12-23（claude-opus-5-6）待辦「`entry.py` 讀取失敗」：讀不到 → 已用 `git restore` 還原，內容與 `main` 一致，git 不再列為已修改；沒有實際執行打包
+- 本機 `.git` 缺少 `0004_plans.py` 的物件，commit 失敗（`invalid object`）→ 以 `git fetch --refetch origin main` 補齊；缺少的原因未確認
