@@ -1264,3 +1264,8 @@
 - 修正 ↑ 2026-12-23 Unblock-File 測試待辦「設定 App 給清楚提示、修正手冊」：未修 → 已修
 - 驗證：Windows（SQLite）618 項通過、421 項略過；以工作目錄的程式打包實測，帶標記時 `fileatlas.exe app` 顯示提示、`fileatlasw.exe app` 跳出訊息框，照指令解除後視窗正常開啟；`smoke_exe.py` 全部通過
 - Linux 與 PostgreSQL 沒有跑；「下載」裡的打包檔（`8e9ed2e`）不含這項修正
+
+### 修改內容（Changes）— 重新打包（含封鎖提示）
+- 「下載」新增 `fileatlas-0.1.0-windows-x64-20261223-44488ff.zip`（74.7 MB）與 `…-44488ff-setup.exe`（66.2 MB）；舊的打包檔沒有更動
+- 以 commit 前的工作目錄建置，事後與 `44488ff` 比對：程式、`deploy/`、`config/`、`migrations/`、`uv.lock` 相同，只有 `ui/static/index.html` 的換行字元是 CRLF（內容相同）
+- 安裝程式沒有實際安裝，也沒有跑 `smoke_installer.py`（原因同前）
