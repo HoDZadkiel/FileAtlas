@@ -1206,3 +1206,6 @@
 
 ### 修改內容（Changes）— 核准畫面確認
 - 沒有改程式碼；以假資料實際執行 `plan approve`，使用者看過一般移除、超過門檻（`REMOVE <數量>`）、永久刪除（`DELETE <數量>`）三種畫面後確認通過；`todo.md` 打勾，重新產生 `todo.html`
+
+### 修改內容（Changes）— M15a 手動驗收完成
+- `todo.md`：使用者決定 M15a 手動驗收整項打勾；選做的 Claude Desktop 連線沒有執行，同一項測試仍列在 M13 實機驗收；重新產生 `todo.html`

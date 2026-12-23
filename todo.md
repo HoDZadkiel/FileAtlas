@@ -65,14 +65,14 @@
 - [ ] M14 實機驗收（需要 Mac）：`xattr` 放行後能執行、TCC 未授權時「文件」記成 permission 錯誤、授權後掃得到、iCloud 只在雲端的檔案不觸發下載（D7）、登出再登入後 LaunchAgent 自動啟動、升級後重新授權；M12 掛載指南 §7 的 macOS 部分（來源：docs/usage.md「macOS 版」）
 - [x] M15a：權限細分、目錄白名單、`.fileatlasdelete`、永久移除（人工核准）、agent 紀錄補齊與 `audit list`、臨時模式（來源：architecture.md §13）
 - [x] 使用者檢查 M15a；M14 合併後把 `claude/m15a-permissions`（疊在 `claude/m15-design` 上）的 PR 目標改為 main 再合併（來源：DEVLOG 2026-12-15）→ 審查修正後 PR HoDZadkiel/FileAtlas#21 已合併（2026-12-15）
-- [ ] M15a 手動驗收：以真實 agent（Claude Desktop／Code）用白名單 key 查詢、提出永久移除並在 CLI 核准、`serve --run-mode ephemeral` 閒置結束（來源：docs/usage.md）
+- [x] M15a 手動驗收（2026-12-23 完成，使用者確認）：以真實 agent（Claude Desktop／Code）用白名單 key 查詢、提出永久移除並在 CLI 核准、`serve --run-mode ephemeral` 閒置結束（來源：docs/usage.md）
   - [x] 免安裝版 `fileatlas.exe mcp`（MCP client，2026-12-16）：白名單外查詢回 not_found、提出永久移除、核准輸入錯誤時不核准、audit 記錄完整；stdio 與 `serve --run-mode ephemeral` 閒置 1 分鐘後都自行結束
   - [x] Claude duet 第一輪（2026-12-16，`cdb71cf`，雲端容器）：第 1、2、4、7、8 節通過，沒有失敗；8 項疑點與建議已修正
   - [x] 第二輪（2026-12-16，`d584568`，WSL2）：真實 Claude Code 連線、使用者本人核准、第 6 節與 F3、F4 通過
   - [x] 使用者對核准畫面的意見（U1、U2）：改善排版與配色、強調重點 → 已重新設計（2026-12-17）
   - [x] 使用者確認新的核准畫面 → 2026-12-23 通過（一般移除、超過門檻、永久刪除三種畫面）（來源：DEVLOG 2026-12-23）
   - [x] 以 Claude Code 實際連線，並由使用者在 CLI 輸入 `DELETE <數量>` 核准執行（2026-12-16，WSL2）
-  - [ ] 選做：以 Claude Desktop 連線 Windows 免安裝版
+  - 選做，未執行：以 Claude Desktop 連線 Windows 免安裝版（併入 M13 實機驗收）
 - [x] M15b：本機設定 App（模式切換、key 權限、白名單勾選、紀錄檢視；依賴 M13／M14）（來源：architecture.md §13）→ `fileatlas app`（2026-12-15）
 - [x] 使用者檢查 M15b（來源：DEVLOG 2026-12-15）→ 2026-12-23 通過；發現原生視窗「匯出 CSV」沒反應，已修正
 - [ ] M15b 實機驗收：Windows 從免安裝版 `fileatlasw.exe app` 開啟（系統匣、關閉視窗只隱藏、啟用／停用常駐）；macOS 視窗與選單列圖示（需要 Mac）；Linux `fileatlas app` 以瀏覽器開啟（來源：docs/usage.md「設定 App」）
