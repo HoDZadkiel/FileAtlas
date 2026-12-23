@@ -1169,3 +1169,15 @@
 
 ### 待辦事項（TODO）— M15b 使用者檢查與匯出 CSV
 - 免安裝版要重新打包才有這個修正；macOS 視窗的匯出沒有實測
+
+### 修改內容（Changes）— 重新打包 Windows 免安裝版
+- 沒有改程式碼；以 `2499b46` 在乾淨環境（Python 3.12，與 CI 相同）建置，放到「下載」資料夾：`fileatlas-0.1.0-windows-x64-20261223.zip`（74.7 MB）。12/17 的舊 zip 與安裝程式沒有更動
+
+### 問題與解法（Problems & Solutions）— 重新打包 Windows 免安裝版
+- 修正 ↑ 2026-12-23（claude-opus-5-6）待辦「免安裝版要重新打包」：未打包 → 已打包
+- 比舊版小約 6 MB：舊版用 Python 3.14 建置，這次用 3.12；檔案數相同（1784），沒有漏檔
+- 驗證（從 zip 解壓）：`smoke_exe.py` 全部通過；`fileatlasw.exe app` 視窗按「匯出 CSV」會跳出存檔對話框，並存出 CSV（測試資料庫沒有紀錄，只有欄位標題）
+- 沒有測：`service install` 常駐註冊
+
+### 待辦事項（TODO）— 重新打包 Windows 免安裝版
+- 安裝程式（setup.exe）沒有重建，仍是 12/17 的版本，不含匯出 CSV 等修正
