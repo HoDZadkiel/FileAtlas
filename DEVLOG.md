@@ -1236,3 +1236,9 @@
 - `test_extractors.py`：新增兩項測試（系統把 `.csv` 登記成 Excel 時仍為 `text/csv`；內建表沒有的類型仍採用系統登記）；前者在修正前失敗
 - 驗證：Windows（SQLite）617 項通過、421 項略過；以測試資料重新掃描，兩個 CSV 由 `application/vnd.ms-excel` 更正為 `text/csv`，擷取錯誤消失，沒有產生假的「修改」紀錄；Linux 與 PostgreSQL 這次沒有跑
 - 「下載」裡 2026-12-23 的免安裝版與安裝程式不含這項修正，要重新打包
+
+### 修改內容（Changes）— 重新打包（含 CSV 修正）
+- 沒有改程式碼；以 `8e9ed2e` 在乾淨環境（Python 3.12）建置，放到「下載」：`fileatlas-0.1.0-windows-x64-20261223-8e9ed2e.zip`（74.7 MB）、`fileatlas-0.1.0-windows-x64-20261223-8e9ed2e-setup.exe`（66.3 MB）；舊的打包檔都沒有更動
+- 修正 ↑ 2026-12-23 CSV 條目「免安裝版與安裝程式要重新打包」：未打包 → 已打包
+- 驗證（從 zip 解壓）：`smoke_exe.py` 全部通過；在 `.csv` 登記為 Excel 的本機掃描 CSV，類型為 `text/csv`、沒有錯誤；檔案數與上一版相同（1784）
+- 沒有測：安裝程式沒有實際安裝，也沒有跑 `smoke_installer.py`（原因同上一次）；這次的 zip 沒有重測 `service install` 與「匯出 CSV」，上一版之後只改了 `mime.py`
