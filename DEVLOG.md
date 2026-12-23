@@ -1212,3 +1212,9 @@
 
 ### 修改內容（Changes）— 更新 M15 狀態
 - `docs/architecture.md`、`architecture.html`、`README.md`：M15a 改為驗收完成；M15b 由「待檢查」改為「使用者檢查通過，macOS 實機驗收未完成」（drawio 沒有里程碑狀態，未更動）
+
+### 修改內容（Changes）— 免安裝版登出再登入自動啟動
+- 沒有改程式碼；以 `fileatlas-0.1.0-windows-x64-20261223.zip`（`2499b46`，攜帶模式）解壓到 Nextcloud 外的測試資料夾，`db migrate`、`scan`、`service install` 後由使用者登出再登入
+- 結果通過：登出前 PID 5592（session 8）；登入後為新行程 PID 178720（session 9），21:10:51 由排程工作啟動，21:11:02 開始服務；只綁 127.0.0.1:8765，`/ui/` 回應 200，`service status` 為 Running
+- 未涵蓋：zip 為本機打包、沒有網路下載標記，`Unblock-File` 沒有測到，在 `todo.md` 拆成獨立項目；登入瞬間是否閃過主控台視窗，使用者沒有回報（登入後查詢時行程沒有視窗）
+- 測試後清理：`service uninstall` 成功，排程工作、行程與埠 8765 都已消失；經使用者同意刪除測試資料夾

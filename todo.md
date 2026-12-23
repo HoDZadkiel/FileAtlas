@@ -57,7 +57,8 @@
 - [x] 12/23 Docker 中斷測試的三個偏差：PG 心跳被掃描交易鎖住、容器重啟後 worker 連續重啟、PID 命名空間與 PID 重用（來源：DEVLOG 2026-12-23）
 - [ ] M13 實機驗收：解壓 CI 的 zip、`Unblock-File`、`service install` 後登出再登入確認自動啟動、Claude Desktop 以 `fileatlas.exe mcp` 連線（來源：docs/usage.md「Windows 免安裝版」）
   - [x] 本機建置的 zip 解壓後執行（2026-12-23，`2499b46`；Actions 停用中，沒有 CI 的 zip）：`smoke_exe.py` 全部通過，含資料庫建立、掃描、`/ui`、MCP 列出 tool、無視窗版日誌（來源：DEVLOG 2026-12-23）
-  - [ ] `Unblock-File`、`service install` 後登出再登入確認自動啟動
+  - [x] `service install` 後登出再登入確認自動啟動（2026-12-23，本機打包的 `2499b46`）：登入時由排程工作啟動新行程，`/ui/` 回應 200（來源：DEVLOG 2026-12-23）
+  - [ ] 從網路下載的 zip 以 `Unblock-File` 解除封鎖後能執行
   - [ ] Claude Desktop 以 `fileatlas.exe mcp` 連線
 - [ ] 第一次發行：把 `__version__` 改成要發行的版本，推送同名 `v*` tag，到 GitHub 檢查草稿 Release 後發布（來源：architecture.md §12.5）
 - [x] M14：macOS 原生：launchd 常駐、TCC 權限指南、Apple Silicon onedir 打包（tar.gz）、CI 建置與 launchd 冒煙測試、Release 同時發行兩個平台（來源：architecture.md §8）
