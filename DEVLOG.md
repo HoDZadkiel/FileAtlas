@@ -1269,3 +1269,6 @@
 - 「下載」新增 `fileatlas-0.1.0-windows-x64-20261223-44488ff.zip`（74.7 MB）與 `…-44488ff-setup.exe`（66.2 MB）；舊的打包檔沒有更動
 - 以 commit 前的工作目錄建置，事後與 `44488ff` 比對：程式、`deploy/`、`config/`、`migrations/`、`uv.lock` 相同，只有 `ui/static/index.html` 的換行字元是 CRLF（內容相同）
 - 安裝程式沒有實際安裝，也沒有跑 `smoke_installer.py`（原因同前）
+
+### 修改內容（Changes）— 補上待辦
+- `todo.md` 新增三項已知但未列入的待辦：Linux／PostgreSQL 補跑測試、`REMOVE <數量>` 只在 CLI 檢查、masked key 可用樣板猜測檔名；重新產生 `todo.html`
