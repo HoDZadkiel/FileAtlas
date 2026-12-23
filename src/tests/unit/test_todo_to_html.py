@@ -33,7 +33,17 @@ def test_counts_only_checkbox_items_so_progress_is_not_inflated():
 
 def test_source_suffix_is_split_out_of_item_text():
     item = todo.parse(SAMPLE)["sections"][0]["items"][0]
-    assert item == {"done": False, "text": "未完成 `x<y>`", "source": "DEVLOG 2026-10-24"}
+    assert item == {"done": False, "text": "未完成 `x<y>`", "source": "DEVLOG 2026-10-24", "level": 0}
+
+
+def test_open_tab_gathers_every_unfinished_item_and_only_those():
+    """「未完成」分頁是自動彙整的：漏掉一項，使用者就會以為已經做完。"""
+    out = todo.render(todo.parse("## 甲\n### 一\n- [x] 做完的\n- [ ] 還沒一\n  - [ ] 子項\n### 二\n- [x] 也做完\n## 乙\n- [ ] 還沒二\n"))
+    first = out.split('<div class="panel p0">')[1].split('<div class="panel p1">')[0]
+    assert "未完成（3）" in out and [t in first for t in ("還沒一", "子項", "還沒二")] == [True] * 3
+    assert "做完的" not in first and "也做完" not in first
+    assert out.count('type="radio"') == 3 and out.count(" checked>") == 1  # 未完成、甲、乙；預設開第一頁
+    assert 'class="sub"' in first
 
 
 def test_markdown_text_cannot_inject_html_or_script_links():

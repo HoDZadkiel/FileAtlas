@@ -2,7 +2,7 @@
 <html lang="zh-Hant"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<title>FileAtlas 待辦清單</title><style>
+<title>FileAtlas 進度與待辦清單</title><style>
 :root{--bg:#f7f8fa;--card:#fff;--text:#1d2433;--muted:#5b6475;--line:#e3e6ec;--accent:#2f6fde;--done:#2e8b57}
 @media (prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1d2128;--text:#e6e9ef;--muted:#a3abb9;--line:#2c323c;--accent:#7aa7ff;--done:#5cc28a}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 system-ui,"Microsoft JhengHei","PingFang TC",sans-serif}
@@ -11,116 +11,270 @@ main{max-width:860px;margin:0 auto;padding:32px 20px 64px}h1{margin:0 0 4px;font
 .bar>span{display:block;height:100%;background:var(--done)}section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 20px;margin:0 0 16px}
 h2{font-size:17px;margin:0 0 10px;display:flex;justify-content:space-between;gap:12px}h2 small{color:var(--muted);font-weight:normal;white-space:nowrap}
 ul{list-style:none;margin:0;padding:0}li{display:flex;gap:10px;padding:6px 0;border-top:1px solid var(--line)}li:first-child{border-top:0}
-.box{flex:none;width:18px;text-align:center;color:var(--muted)}li.done .box{color:var(--done)}li.done .t{color:var(--muted);text-decoration:line-through}
+.box{flex:none;width:18px;text-align:center;color:var(--muted)}li.done .box{color:var(--done)}li.sub{margin-left:28px}
 .src{display:block;color:var(--muted);font-size:12px}code{font:13px ui-monospace,Consolas,monospace;background:var(--line);padding:1px 4px;border-radius:4px}
-a{color:var(--accent)}details{color:var(--muted);font-size:13px;margin:0 0 20px}
-</style></head><body><main>
-<h1>FileAtlas 待辦清單</h1>
+a{color:var(--accent)}.tab{position:absolute;opacity:0;pointer-events:none}
+nav{display:flex;flex-wrap:wrap;gap:4px 6px;margin:0 0 18px;border-bottom:1px solid var(--line)}
+nav label{padding:8px 12px;cursor:pointer;color:var(--muted);border-bottom:3px solid transparent}nav label:hover{color:var(--text)}
+.panel{display:none}@media print{nav{display:none}.panel{display:block!important}}
+details{color:var(--muted);font-size:13px;margin:0 0 20px}
+#t0:checked~.p0{display:block}#t0:checked~nav label[for=t0]{color:var(--text);font-weight:600;border-color:var(--accent)}#t0:focus-visible~nav label[for=t0]{outline:2px solid var(--accent)}#t1:checked~.p1{display:block}#t1:checked~nav label[for=t1]{color:var(--text);font-weight:600;border-color:var(--accent)}#t1:focus-visible~nav label[for=t1]{outline:2px solid var(--accent)}#t2:checked~.p2{display:block}#t2:checked~nav label[for=t2]{color:var(--text);font-weight:600;border-color:var(--accent)}#t2:focus-visible~nav label[for=t2]{outline:2px solid var(--accent)}#t3:checked~.p3{display:block}#t3:checked~nav label[for=t3]{color:var(--text);font-weight:600;border-color:var(--accent)}#t3:focus-visible~nav label[for=t3]{outline:2px solid var(--accent)}#t4:checked~.p4{display:block}#t4:checked~nav label[for=t4]{color:var(--text);font-weight:600;border-color:var(--accent)}#t4:focus-visible~nav label[for=t4]{outline:2px solid var(--accent)}#t5:checked~.p5{display:block}#t5:checked~nav label[for=t5]{color:var(--text);font-weight:600;border-color:var(--accent)}#t5:focus-visible~nav label[for=t5]{outline:2px solid var(--accent)}#t6:checked~.p6{display:block}#t6:checked~nav label[for=t6]{color:var(--text);font-weight:600;border-color:var(--accent)}#t6:focus-visible~nav label[for=t6]{outline:2px solid var(--accent)}</style></head><body><main>
+<h1>FileAtlas 進度與待辦清單</h1>
 <p class="meta">更新日期：2026-12-23</p>
-<p class="meta">完成 62 / 84（74%）</p>
-<div class="bar" role="progressbar" aria-valuenow="74" aria-valuemin="0" aria-valuemax="100"><span style="width:74%"></span></div>
-<details><summary>給 agent 的格式說明</summary>
-<p>給 agent 讀的正式版本；人看的 <code>todo.html</code> 由 <code>uv run python src/scripts/todo_to_html.py</code> 產生，不要手改 HTML。</p>
-<p>格式：<code>## 分類</code>、<code>- [ ]</code> 未完成、<code>- [x]</code> 已完成；行尾 <code>（來源：…）</code> 標出處。完成的項目勾選後保留一個里程碑，之後再刪除。</p>
-<p>里程碑細節以 <code>docs/architecture.md</code> §8、§12 為準；工作紀錄見 <code>DEVLOG.md</code>。</p>
-</details>
-<section><h2><span>M9 收尾</span><small>7 / 8</small></h2><ul>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">確認 CI 新增的 <code>web</code>、<code>e2e</code> job 第一次執行通過</span><span class="src">來源：DEVLOG 2026-12-12</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">使用者檢查 M9 並合併 PR HoDZadkiel/FileAtlas#16</span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">手動驗收：Windows、Linux 以 <code>uv run fileatlas serve</code> 原生執行（不裝 Node）開 <code>/ui</code>，含深色模式與手機寬度</span><span class="src">來源：architecture.md §11.5</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">Windows（2026-12-16，Chromium）：1440px／390px × 淺色／深色 × clear／masked 共 80 個畫面，無破版、無對比不足、無 CSP 違規；E2E 6 項通過</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">Linux（2026-12-16，WSL2 Ubuntu 26.04，Windows 的 Chromium 經 localhost 連入）：84 個畫面，另含 Linux 特有檔名（<code>:</code>、<code>?</code>、反斜線、大小寫同名、非 UTF-8、HTML 標籤）；完整測試 509 項通過</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">在檔案詳情／Plan 內容頁切換 target 時，不再用舊編號查新 target（原本多一次 404）（2026-12-16；來源：DEVLOG 2026-12-16）</span></span></li>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">Nextcloud 用戶端的「忽略的檔案」加入 <code>node_modules</code></span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">CI 補上 <code>web</code>、<code>e2e</code> job</span><span class="src">來源：DEVLOG 2026-12-12</span></span></li>
+<p class="meta">完成 117 / 138（85%）</p>
+<div class="bar" role="progressbar" aria-label="完成比例" aria-valuenow="85" aria-valuemin="0" aria-valuemax="100"><span style="width:85%"></span></div>
+<input class="tab" type="radio" name="tab" id="t0" checked>
+<input class="tab" type="radio" name="tab" id="t1">
+<input class="tab" type="radio" name="tab" id="t2">
+<input class="tab" type="radio" name="tab" id="t3">
+<input class="tab" type="radio" name="tab" id="t4">
+<input class="tab" type="radio" name="tab" id="t5">
+<input class="tab" type="radio" name="tab" id="t6">
+<nav><label for="t0">未完成（21）</label><label for="t1">M1～M5 核心</label><label for="t2">M6～M11 搜尋與網頁</label><label for="t3">M12～M14 部署與平台</label><label for="t4">M15～M16 權限與安裝</label><label for="t5">品質與效能</label><label for="t6">待決定與未來</label></nav>
+<div class="panel p0"><section><h2><span>M9：網頁前端改用 Vue 3（D31）</span><small>11 / 13</small></h2><ul>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">Nextcloud 用戶端的「忽略的檔案」加入 <code>node_modules</code></span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">正式 logo 與主色定案後回填 <code>docs/ui-guidelines.md</code> §5.1</span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
 </ul></section>
-<section><h2><span>網頁介面</span><small>1 / 2</small></h2><ul>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t"><code>--faint</code> 色只有 2.6:1（淺）／3.8:1（深），不符 AA；仍用於文字的地方：<code>Pager.vue</code>「已顯示全部」、<code>TargetPicker.vue</code> 相對時間等。改用 <code>--muted</code> 或調深 <code>--faint</code>，改完重新建置產物（來源：DEVLOG 2026-10-24）→ 文字改用 <code>--muted</code>，<code>--faint</code> 只留給圖示與裝飾（2026-12-15）</span></span></li>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">正式 logo 與主色定案後回填 <code>docs/ui-guidelines.md</code> §5.1</span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
+<section><h2><span>M12：共享儲存與 Executor 安全（D35）</span><small>7 / 8</small></h2><ul>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">M12 實機驗收：依 <code>docs/nas-mount.md</code> §7 在 Windows、Linux 各跑一次（macOS 併入 M14）</span><span class="src">來源：architecture.md §12.4</span></span></li>
 </ul></section>
-<section><h2><span>測試與工具</span><small>3 / 4</small></h2><ul>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">cp950 主控台下 PowerShell 腳本測試失敗，已由 PR HoDZadkiel/FileAtlas#15 修正並合併</span><span class="src">來源：DEVLOG 2026-10-23</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">確認 ruff 版本：專案沒有鎖定 ruff，也沒有 ruff 設定，<code>uvx ruff</code> 會用當時最新版的預設規則，所以報告隨版本改變；0.17.7 對 <code>fileatlas</code>、<code>scripts</code>、<code>migrations</code> 報 56 項，都是寫法類，沒有錯誤類規則（2026-12-16；來源：DEVLOG 2026-10-24）</span></span></li>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">2026-12-23 的兩項修正（CSV 類型判斷 <code>8e9ed2e</code>、設定 App 封鎖提示 <code>44488ff</code>）只在 Windows（SQLite）跑過測試，要在 Linux 與 PostgreSQL 16 補跑</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t"><code>examples/</code> 目錄不存在卻列在文件中：改為 <code>src/examples/</code>（範例資料產生器的輸出位置），文件已說明</span><span class="src">來源：DEVLOG 2026-10-21</span></span></li>
+<section><h2><span>M13：Windows 免安裝版與背景常駐（D36）</span><small>8 / 10</small></h2><ul>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">M13 實機驗收：解壓 CI 的 zip、<code>Unblock-File</code>、<code>service install</code> 後登出再登入確認自動啟動、Claude Desktop 以 <code>fileatlas.exe mcp</code> 連線</span><span class="src">來源：docs/usage.md「Windows 免安裝版」</span></span></li>
+<li class="sub"><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">Claude Desktop 以 <code>fileatlas.exe mcp</code> 連線</span></span></li>
 </ul></section>
-<section><h2><span>效能與技術債</span><small>7 / 9</small></h2><ul>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">大量搬移改為整批寫入，並修正沒用到索引的查詢：搬一萬個檔案的處理時間 107.9 秒 → 4.9 秒（2026-12-16；來源：DEVLOG 2026-10-21）</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">在 PostgreSQL 16 實跑測試：295 項通過、0 失敗；有資料的資料庫升級與降級 migration 0017 正常（2026-12-16；來源：DEVLOG 2026-12-16）</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">掃描收尾不再逐一查詢每個消失檔案的子樹，刪除歷史改為整批寫入：PostgreSQL 索引兩萬筆時，搬一千個檔案的收尾 12.0 → 0.3 秒、刪一千個 9.0 → 0.2 秒（2026-12-16；來源：DEVLOG 2026-12-16）</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">SQLite 上只差大小寫的資料夾被當成同一個（<code>docs</code> 與 <code>Docs</code>，只影響區分大小寫的系統）：白名單會看到名單外的檔案、Executor 搬移會改錯索引；改用 <code>store/paths.py</code> 的 <code>under</code>（2026-12-16；來源：DEVLOG 2026-12-16）</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">資料夾搬走、裡面的檔案同時被刪且待人工確認時，之後的掃描或核准會失敗：待刪列改為跟著資料夾更新路徑，已卡住的資料庫在下次掃描自動恢復（2026-12-16；來源：DEVLOG 2026-12-16）</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">首次掃描的 puremagic 成本：實測 6000 個小檔佔 CPU 15%（每檔 0.42 ms），換成 python-magic 最多省這些卻要另裝 libmagic，決定不做（2026-12-16；來源：DEVLOG 2026-10-04）</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">確認 Executor 是否已支援 POSIX 超長路徑：不支援，決定維持（2026-12-16），改為提出 Plan 時就拒絕並說明原因</span><span class="src">來源：DEVLOG 2026-10-21</span></span></li>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">移除量超過門檻的 <code>REMOVE &lt;數量&gt;</code> 只在 CLI 檢查，<code>plan_admin.approve</code> 沒有再檢查（永久移除的 <code>DELETE &lt;數量&gt;</code> 兩邊都有檢查）</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">masked 的 key 可用改名樣板猜測真實檔名：猜中時回「名稱沒有改變」或「目的地已存在」</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
+<section><h2><span>M14：macOS 原生</span><small>2 / 3</small></h2><ul>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">M14 實機驗收（需要 Mac）：<code>xattr</code> 放行後能執行、TCC 未授權時「文件」記成 permission 錯誤、授權後掃得到、iCloud 只在雲端的檔案不觸發下載（D7）、登出再登入後 LaunchAgent 自動啟動、升級後重新授權；M12 掛載指南 §7 的 macOS 部分</span><span class="src">來源：docs/usage.md「macOS 版」</span></span></li>
 </ul></section>
-<section><h2><span>待使用者決定</span><small>1 / 3</small></h2><ul>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">交接文件中的使用者分類與使用頻率是推測，待確認</span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">容量 treemap 屬新功能，決定列入哪個里程碑</span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">M15 設計確認：里程碑順序（M12 前或 M14 後）、「改名」權限是否含 move／mkdir、本機設定 App 技術選型（來源：architecture.md §13.4）→ 先 M15a 再 M15b；rename 含 move／mkdir；App 用 pywebview＋Vue（2026-12-15）</span></span></li>
+<section><h2><span>發行</span><small>1 / 3</small></h2><ul>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">第一次發行：把 <code>__version__</code> 改成要發行的版本，推送同名 <code>v*</code> tag，到 GitHub 檢查草稿 Release 後發布</span><span class="src">來源：architecture.md §12.5</span></span></li>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">恢復 GitHub Actions 時：<code>release.yml</code> 加上 <code>--installer</code> 並發行 setup.exe</span><span class="src">來源：architecture.md §14.4</span></span></li>
 </ul></section>
-<section><h2><span>里程碑規劃</span><small>43 / 55</small></h2><ul>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">M12：共享儲存的穩健性與 Executor 安全：網路檔案系統偵測與穩健性、Samba 整合測試、掛載指南、<code>min_idle_minutes</code>、兩個掛載的一致性檢查、隔離區可見性、斷線中止後的復原</span><span class="src">來源：architecture.md §8</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">使用者檢查 M12 並合併分支 <code>claude/m12-shared-storage</code>（來源：DEVLOG 2026-12-13）→ PR HoDZadkiel/FileAtlas#18 已合併（2026-12-15）</span></span></li>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">M12 實機驗收：依 <code>docs/nas-mount.md</code> §7 在 Windows、Linux 各跑一次（macOS 併入 M14）</span><span class="src">來源：architecture.md §12.4</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">undo 中途共享斷線比照 execute 停下待復原</span><span class="src">來源：DEVLOG 2026-12-13</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">cifs 整合測試（<code>test_cifs.py</code>）在 2026-12-15 之後沒有重跑 → 2026-12-23 以 <code>d53be1a</code> 在 WSL2 的臨時容器（Samba＋真正的 cifs 掛載）重跑，5 項全部通過（SQLite，範圍同 CI 的 samba job）</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">M13：Windows 免安裝 exe：PyInstaller onedir、攜帶模式、工作排程器常駐（另含 Linux systemd --user）、CI 建置與冒煙測試</span><span class="src">來源：architecture.md §8</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">使用者檢查 M13；M12 合併後把 <code>claude/m13-windows-exe</code> 的 PR 目標改為 main 再合併（來源：DEVLOG 2026-12-13）→ PR HoDZadkiel/FileAtlas#19 已合併（2026-12-15）</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">Linux systemd 常駐：kill -9、重新開機（linger）、登出再登入後自動啟動、移除（2026-12-23，duet 在容器內以 systemd 模擬；實體機器重新開機選做）</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">12/23 Docker 中斷測試的三個偏差：PG 心跳被掃描交易鎖住、容器重啟後 worker 連續重啟、PID 命名空間與 PID 重用</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">M13 實機驗收：解壓 CI 的 zip、<code>Unblock-File</code>、<code>service install</code> 後登出再登入確認自動啟動、Claude Desktop 以 <code>fileatlas.exe mcp</code> 連線</span><span class="src">來源：docs/usage.md「Windows 免安裝版」</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">本機建置的 zip 解壓後執行（2026-12-23，<code>2499b46</code>；Actions 停用中，沒有 CI 的 zip）：<code>smoke_exe.py</code> 全部通過，含資料庫建立、掃描、<code>/ui</code>、MCP 列出 tool、無視窗版日誌</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t"><code>service install</code> 後登出再登入確認自動啟動（2026-12-23，本機打包的 <code>2499b46</code>）：登入時由排程工作啟動新行程，<code>/ui/</code> 回應 200</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">帶網路下載標記的 zip 解壓後，以 <code>Unblock-File</code> 解除封鎖能執行（2026-12-23，<code>8e9ed2e</code>；標記為模擬，沒有測 SmartScreen 畫面）：CLI、serve、MCP 與設定視窗都正常</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">真實 agent（agy CLI 1.5.20）以免安裝版 <code>fileatlas.exe mcp</code> 連線並查詢（2026-12-23，<code>2499b46</code>）</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">Claude Desktop 以 <code>fileatlas.exe mcp</code> 連線</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">免安裝版沒有解除封鎖時，設定 App（<code>fileatlas app</code>）無法啟動（2026-12-23 修正：啟動前檢查並提示解除封鎖的指令，手冊已更正）：.NET 拒絕載入帶下載標記的 <code>Python.Runtime.dll</code>，只顯示技術錯誤；手冊寫的「SmartScreen 選仍要執行」也不能解決。要給出清楚的提示並修正手冊</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">Windows 上 CSV 被誤判成舊版 Excel（2026-12-23 修正：副檔名先查 Python 內建對照表，沒有才用系統登記）：<code>extractors/plugins/mime.py</code> 的 <code>mimetypes.guess_type</code> 會讀登錄檔，裝了 Excel 的電腦把 <code>.csv</code> 判成 <code>application/vnd.ms-excel</code>，office extractor 因此記 <code>NotOleFileError</code>，類型搜尋也不準</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">第一次發行：把 <code>__version__</code> 改成要發行的版本，推送同名 <code>v*</code> tag，到 GitHub 檢查草稿 Release 後發布</span><span class="src">來源：architecture.md §12.5</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">M14：macOS 原生：launchd 常駐、TCC 權限指南、Apple Silicon onedir 打包（tar.gz）、CI 建置與 launchd 冒煙測試、Release 同時發行兩個平台</span><span class="src">來源：architecture.md §8</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">使用者檢查 M14；M13 合併後把 <code>claude/m14-macos</code> 的 PR 目標改為 main 再合併（來源：DEVLOG 2026-12-14）→ PR HoDZadkiel/FileAtlas#20 已合併（2026-12-15）</span></span></li>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">M14 實機驗收（需要 Mac）：<code>xattr</code> 放行後能執行、TCC 未授權時「文件」記成 permission 錯誤、授權後掃得到、iCloud 只在雲端的檔案不觸發下載（D7）、登出再登入後 LaunchAgent 自動啟動、升級後重新授權；M12 掛載指南 §7 的 macOS 部分</span><span class="src">來源：docs/usage.md「macOS 版」</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">M15a：權限細分、目錄白名單、<code>.fileatlasdelete</code>、永久移除（人工核准）、agent 紀錄補齊與 <code>audit list</code>、臨時模式</span><span class="src">來源：architecture.md §13</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">使用者檢查 M15a；M14 合併後把 <code>claude/m15a-permissions</code>（疊在 <code>claude/m15-design</code> 上）的 PR 目標改為 main 再合併（來源：DEVLOG 2026-12-15）→ 審查修正後 PR HoDZadkiel/FileAtlas#21 已合併（2026-12-15）</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">M15a 手動驗收（2026-12-23 完成，使用者確認）：以真實 agent（Claude Desktop／Code）用白名單 key 查詢、提出永久移除並在 CLI 核准、<code>serve --run-mode ephemeral</code> 閒置結束</span><span class="src">來源：docs/usage.md</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">免安裝版 <code>fileatlas.exe mcp</code>（MCP client，2026-12-16）：白名單外查詢回 not_found、提出永久移除、核准輸入錯誤時不核准、audit 記錄完整；stdio 與 <code>serve --run-mode ephemeral</code> 閒置 1 分鐘後都自行結束</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">Claude duet 第一輪（2026-12-16，<code>cdb71cf</code>，雲端容器）：第 1、2、4、7、8 節通過，沒有失敗；8 項疑點與建議已修正</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">第二輪（2026-12-16，<code>d584568</code>，WSL2）：真實 Claude Code 連線、使用者本人核准、第 6 節與 F3、F4 通過</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">使用者對核准畫面的意見（U1、U2）：改善排版與配色、強調重點 → 已重新設計（2026-12-17）</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">使用者確認新的核准畫面 → 2026-12-23 通過（一般移除、超過門檻、永久刪除三種畫面）</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">以 Claude Code 實際連線，並由使用者在 CLI 輸入 <code>DELETE &lt;數量&gt;</code> 核准執行（2026-12-16，WSL2）</span></span></li>
-<li><span class="box" aria-hidden="true">•</span><span><span class="t">選做，未執行：以 Claude Desktop 連線 Windows 免安裝版（併入 M13 實機驗收）</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">M15b：本機設定 App（模式切換、key 權限、白名單勾選、紀錄檢視；依賴 M13／M14）（來源：architecture.md §13）→ <code>fileatlas app</code>（2026-12-15）</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">使用者檢查 M15b（來源：DEVLOG 2026-12-15）→ 2026-12-23 通過；發現原生視窗「匯出 CSV」沒反應，已修正</span></span></li>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">M15b 實機驗收：Windows 從免安裝版 <code>fileatlasw.exe app</code> 開啟（系統匣、關閉視窗只隱藏、啟用／停用常駐）；macOS 視窗與選單列圖示（需要 Mac）；Linux <code>fileatlas app</code> 以瀏覽器開啟</span><span class="src">來源：docs/usage.md「設定 App」</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">Windows（2026-12-16，本機建置的免安裝版）：<code>fileatlasw.exe app</code> 開出 WebView2 視窗與系統匣 helper；關閉視窗只隱藏、行程仍在；一次性 token、Host、<code>X-FileAtlas-App</code>、Origin 檢查；臨時服務啟動／停止／馬上重啟（兩輪）、閒置自行結束並釋放租約；埠被手動 <code>serve</code> 佔用時拒絕常駐；啟用常駐建立排程工作 <code>\FileAtlas</code> 並回應、常駐中拒絕臨時、停用後工作移除；以上都寫入 audit（<code>interface=app</code>）</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">Windows 系統匣選單（「開啟設定」重新顯示視窗、「結束 FileAtlas 設定」）與視窗內實際點擊（2026-12-23，使用者從原始碼執行；免安裝版未重測）</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">Windows 免安裝版的視窗按「匯出 CSV」會跳出存檔對話框並存出檔案（2026-12-23，<code>2499b46</code>，自動點擊；資料庫沒有紀錄，只有欄位標題）</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">修正：Windows 停用常駐（<code>schtasks /End</code>）是強制終止，worker 租約沒有釋放，120 秒內改用臨時模式會失敗（<code>service uninstall</code> 同樣）</span><span class="src">來源：DEVLOG 2026-12-16</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">Linux（2026-12-16，WSL2 Ubuntu 26.04）：<code>fileatlas app</code> 自動開瀏覽器；systemd 常駐啟用／停用、臨時服務啟動／停止兩輪、白名單 key 建立與撤銷、Host 與一次性 token 檢查、audit；Ctrl+C 結束後沒有殘留</span></span></li>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">macOS 視窗與選單列圖示（需要 Mac）</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">使用者確認 M16 設計（D44、architecture.md §14）後再實作</span><span class="src">來源：DEVLOG 2026-12-16</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">M16：Windows 安裝與移除：Inno Setup 單一使用者安裝程式、移除時清除排程工作與系統匣設定、資料詢問後才刪（預設保留）、<code>smoke_installer.py</code>；免安裝 zip 保留</span><span class="src">來源：architecture.md §14</span></span></li>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">使用者檢查 M16</span><span class="src">來源：DEVLOG 2026-12-16</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">以目前的 <code>main</code> 重建安裝程式，包進去的程式檔冒煙測試通過（2026-12-23，<code>557b775</code>）</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">這份安裝程式的安裝、升級、移除：在另一個 Windows 帳號跑 <code>smoke_installer.py</code>（使用者的電腦有既有的 <code>mask_secret</code>，測試會拒絕執行）</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">刪除 M16 驗收留下的 <code>%LOCALAPPDATA%\fileatlas</code>、<code>%APPDATA%\fileatlas</code>，再用最終版安裝程式重跑一次 <code>smoke_installer.py</code></span><span class="src">來源：DEVLOG 2026-12-16</span></span></li>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">恢復 GitHub Actions 時：<code>release.yml</code> 加上 <code>--installer</code> 並發行 setup.exe</span><span class="src">來源：architecture.md §14.4</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">UI/UX 驗證報告 19 項（2026-12-16）：永久刪除的 Plan 不再寫成「移入隔離區」、警告移到核准指令之前、服務狀態、變更篩選、錯誤說明、鍵盤焦點、agent 紀錄分頁等</span><span class="src">來源：DEVLOG 2026-12-16</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">網頁的 Plan 頁與列表標示「取代既有檔案」（<code>replace</code>，舊檔會移入隔離區）（2026-12-16）</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">設定 App：API key 改成永久移除時多一道確認，後端以 <code>confirm_permanent</code> 檢查（2026-12-16；使用者要求）</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">CLI（<code>plan execute</code>、<code>plan show</code>）顯示 Plan 失敗的原因，包括第一步之前就停下的情況</span><span class="src">來源：DEVLOG 2026-12-16</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t">Plan 指令與 <code>quarantine restore</code> 被拒絕時，audit 記下原因；masked 的 Plan 只記 <code>(masked)</code>（2026-12-17）</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t"><code>propose_plan</code>／<code>get_plan</code> 的 <code>next_step</code> 寫出 Plan 編號與 <code>DELETE &lt;數量&gt;</code>（2026-12-17）</span></span></li>
-<li class="done"><span class="box" aria-hidden="true">✔</span><span><span class="t"><code>quarantine purge</code> 有項目刪除失敗時，結束碼改為 1、audit 記為失敗</span><span class="src">來源：DEVLOG 2026-12-17</span></span></li>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">M6b：LLM 摘要與標籤（暫緩）</span><span class="src">來源：architecture.md §8</span></span></li>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">M6c：Embedding 語意搜尋（暫緩）</span><span class="src">來源：architecture.md §8</span></span></li>
+<section><h2><span>M15b：本機設定 App（D43）</span><small>8 / 10</small></h2><ul>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">M15b 實機驗收：Windows 從免安裝版 <code>fileatlasw.exe app</code> 開啟（系統匣、關閉視窗只隱藏、啟用／停用常駐）；macOS 視窗與選單列圖示（需要 Mac）；Linux <code>fileatlas app</code> 以瀏覽器開啟</span><span class="src">來源：docs/usage.md「設定 App」</span></span></li>
+<li class="sub"><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">macOS 視窗與選單列圖示（需要 Mac）</span></span></li>
+</ul></section>
+<section><h2><span>M16：Windows 安裝程式（D44）</span><small>4 / 6</small></h2><ul>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">使用者檢查 M16</span><span class="src">來源：DEVLOG 2026-12-16</span></span></li>
+<li class="sub"><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">這份安裝程式的安裝、升級、移除：在另一個 Windows 帳號跑 <code>smoke_installer.py</code>（使用者的電腦有既有的 <code>mask_secret</code>，測試會拒絕執行）</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
+</ul></section>
+<section><h2><span>安全與權限的修正</span><small>5 / 7</small></h2><ul>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">移除量超過門檻的 <code>REMOVE &lt;數量&gt;</code> 只在 CLI 檢查，<code>plan_admin.approve</code> 沒有再檢查（永久移除的 <code>DELETE &lt;數量&gt;</code> 兩邊都有檢查）</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">masked 的 key 可用改名樣板猜測真實檔名：猜中時回「名稱沒有改變」或「目的地已存在」</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
+</ul></section>
+<section><h2><span>待使用者決定</span><small>0 / 2</small></h2><ul>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">交接文件中的使用者分類與使用頻率是推測，待確認</span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">容量 treemap 屬新功能，決定列入哪個里程碑</span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
+</ul></section>
+<section><h2><span>暫緩</span><small>0 / 2</small></h2><ul>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">M6b：LLM 摘要與標籤（暫緩）</span><span class="src">來源：architecture.md §8</span></span></li>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">M6c：Embedding 語意搜尋（暫緩）</span><span class="src">來源：architecture.md §8</span></span></li>
 </ul></section>
 <section><h2><span>長期 Roadmap（未排里程碑）</span><small>0 / 3</small></h2><ul>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">內嵌 PG 啟動器（pixeltable-pgserver）</span></span></li>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">事件驅動掃描（watchdog）</span></span></li>
-<li><span class="box" aria-hidden="true">☐</span><span><span class="t">程式碼簽章與 Apple 公證</span></span></li>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">內嵌 PG 啟動器（pixeltable-pgserver）</span></span></li>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">事件驅動掃描（watchdog）</span></span></li>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">程式碼簽章與 Apple 公證</span></span></li>
+</ul></section></div>
+<div class="panel p1"><section><h2><span>起步與設計</span><small>3 / 3</small></h2><ul>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">建立專案骨架，完成套件調研（<code>docs/package-research.html</code>）：Windows、Linux 都能不靠 Docker 執行</span><span class="src">來源：DEVLOG 2026-10-04</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">架構定案 D1～D19：掃描器只讀、agent 只查索引、所有變更都要先提出 Plan；完成 <code>docs/architecture.md</code>、<code>.html</code>、<code>.drawio</code></span><span class="src">來源：DEVLOG 2026-10-04</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">建立私人 GitHub repo，加上 Apache-2.0 授權</span><span class="src">來源：DEVLOG 2026-10-19</span></span></li>
 </ul></section>
+<section><h2><span>M1：骨架與掃描</span><small>3 / 3</small></h2><ul>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">設定檔、核心資料表（SQLite 與 PostgreSQL 共用）、migration、Windows／POSIX 目錄掃描</span><span class="src">來源：DEVLOG 2026-10-04</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">增量判斷；大量刪除時先停下等人確認的安全閥</span><span class="src">來源：DEVLOG 2026-10-04</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">使用者檢查 M1</span><span class="src">來源：DEVLOG 2026-10-04</span></span></li>
+</ul></section>
+<section><h2><span>M2：特徵擷取與變更歷史</span><small>3 / 3</small></h2><ul>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">Extractor plugin：類型、hash、文字、圖片、PDF、Office；敏感檔與只在雲端的檔案不讀內容</span><span class="src">來源：DEVLOG 2026-10-04</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">變更歷史與搬移偵測：檔案或資料夾搬走、改名後沿用原編號</span><span class="src">來源：DEVLOG 2026-10-04</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">使用者檢查 M2</span><span class="src">來源：DEVLOG 2026-10-04</span></span></li>
+</ul></section>
+<section><h2><span>M3：查詢介面</span><small>3 / 3</small></h2><ul>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">AtlasService、REST、MCP（stdio 與 HTTP），共用同一套查詢</span><span class="src">來源：DEVLOG 2026-10-04</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">API key 驗證、所有查詢寫入 audit log、masked 假名顯示</span><span class="src">來源：DEVLOG 2026-10-04</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">使用者檢查 M3</span><span class="src">來源：DEVLOG 2026-10-04</span></span></li>
+</ul></section>
+<section><h2><span>M4：Plan</span><small>3 / 3</small></h2><ul>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">agent 提出 Plan、驗證規則、改名樣板、只能在 CLI 核准</span><span class="src">來源：DEVLOG 2026-10-04</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">匯出可自行執行的腳本（PowerShell／sh）</span><span class="src">來源：DEVLOG 2026-10-04</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">使用者檢查 M4</span><span class="src">來源：DEVLOG 2026-10-04</span></span></li>
+</ul></section>
+<section><h2><span>M5：Executor 與常駐服務</span><small>5 / 5</small></h2><ul>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">Executor：不覆寫、不跨磁碟、遇錯即停、可還原；移除改為移入隔離區</span><span class="src">來源：DEVLOG 2026-10-04</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t"><code>fileatlas serve</code>：排程掃描與執行、metrics、Docker 部署檔</span><span class="src">來源：DEVLOG 2026-10-04</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">Linux 與 Docker 實測，修正 PostgreSQL 加總的型別問題</span><span class="src">來源：git 2026-10-19</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">依檔案內容（不是副檔名）選擇 extractor；增量與完整掃描並用，agent 可要求完整掃描</span><span class="src">來源：git 2026-10-19</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">決定不支援 Docker Swarm</span><span class="src">來源：git 2026-10-19</span></span></li>
+</ul></section></div>
+<div class="panel p2"><section><h2><span>M6a：標籤與全文搜尋</span><small>1 / 1</small></h2><ul>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">規則標籤、內文擷取、全文搜尋（FTS5／pg_trgm）</span><span class="src">來源：git 2026-10-19</span></span></li>
+</ul></section>
+<section><h2><span>M7：Executor 安全強化（D25～D29）</span><small>1 / 1</small></h2><ul>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">取代既有檔案時保留舊檔、中斷復原、移除門檻、hash 驗證、purge 加強、操作紀錄、單步還原</span><span class="src">來源：git 2026-10-19</span></span></li>
+</ul></section>
+<section><h2><span>M8：唯讀網頁介面（D30）</span><small>1 / 1</small></h2><ul>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">帳密登入；瀏覽、搜尋、檔案詳情、重複檔、變更歷史、統計、Plan，全部唯讀</span><span class="src">來源：git 2026-10-20</span></span></li>
+</ul></section>
+<section><h2><span>M8 之後的補強</span><small>9 / 9</small></h2><ul>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">GitHub Actions CI：Windows、Linux、PostgreSQL 16</span><span class="src">來源：git 2026-10-20</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">變更歷史保留期限（D10，預設 365 天）與 <code>history prune</code></span><span class="src">來源：DEVLOG 2026-10-21</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">JSON 格式日誌</span><span class="src">來源：DEVLOG 2026-10-21</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">Linux、macOS 上不覆寫的原子改名</span><span class="src">來源：DEVLOG 2026-10-21</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">同一個資料庫只允許一個 worker（租約）</span><span class="src">來源：DEVLOG 2026-10-21</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">搬移的檔案沿用既有特徵，不重讀內容</span><span class="src">來源：DEVLOG 2026-10-21</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">有新工作時立即喚醒 worker（PostgreSQL 用 LISTEN／NOTIFY）</span><span class="src">來源：DEVLOG 2026-10-21</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">可掃描 POSIX 超長路徑</span><span class="src">來源：DEVLOG 2026-10-21</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">舊版 Office（doc／xls／ppt）擷取測試</span><span class="src">來源：DEVLOG 2026-10-21</span></span></li>
+</ul></section>
+<section><h2><span>M9：網頁前端改用 Vue 3（D31）</span><small>11 / 13</small></h2><ul>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">Vue 3＋Vite＋TypeScript 重寫，功能與 M8 相同；安裝與執行不需要 Node</span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">網頁介面設計準則 <code>docs/ui-guidelines.md</code></span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">補上畫面沒有顯示的欄位，E2E 測試增為 6 項</span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">確認 CI 新增的 <code>web</code>、<code>e2e</code> job 第一次執行通過</span><span class="src">來源：DEVLOG 2026-12-12</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">使用者檢查 M9 並合併 PR HoDZadkiel/FileAtlas#16</span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">手動驗收：Windows、Linux 以 <code>uv run fileatlas serve</code> 原生執行（不裝 Node）開 <code>/ui</code>，含深色模式與手機寬度</span><span class="src">來源：architecture.md §11.5</span></span></li>
+<li class="done sub"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">Windows（2026-12-16，Chromium）：1440px／390px × 淺色／深色 × clear／masked 共 80 個畫面，無破版、無對比不足、無 CSP 違規；E2E 6 項通過</span></span></li>
+<li class="done sub"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">Linux（2026-12-16，WSL2 Ubuntu 26.04，Windows 的 Chromium 經 localhost 連入）：84 個畫面，另含 Linux 特有檔名（<code>:</code>、<code>?</code>、反斜線、大小寫同名、非 UTF-8、HTML 標籤）；完整測試 509 項通過</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">在檔案詳情／Plan 內容頁切換 target 時，不再用舊編號查新 target（原本多一次 404）（2026-12-16；來源：DEVLOG 2026-12-16）</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">CI 補上 <code>web</code>、<code>e2e</code> job</span><span class="src">來源：DEVLOG 2026-12-12</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t"><code>--faint</code> 色只有 2.6:1（淺）／3.8:1（深），不符 AA；仍用於文字的地方：<code>Pager.vue</code>「已顯示全部」、<code>TargetPicker.vue</code> 相對時間等。改用 <code>--muted</code> 或調深 <code>--faint</code>，改完重新建置產物（來源：DEVLOG 2026-10-24）→ 文字改用 <code>--muted</code>，<code>--faint</code> 只留給圖示與裝飾（2026-12-15）</span></span></li>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">Nextcloud 用戶端的「忽略的檔案」加入 <code>node_modules</code></span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">正式 logo 與主色定案後回填 <code>docs/ui-guidelines.md</code> §5.1</span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
+</ul></section>
+<section><h2><span>M10：部署共通基礎（D33、D34）</span><small>3 / 3</small></h2><ul>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">掃描與執行可用不同路徑（<code>exec_root</code>）、部署 profile、攜帶模式、內建排除、大小寫偵測、資料庫位置檢查</span><span class="src">來源：git 2026-10-20</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">CI 加入 macOS；修正 macOS 上只改大小寫的改名</span><span class="src">來源：git 2026-10-20</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">使用者檢查 M10 並合併 PR HoDZadkiel/FileAtlas#14</span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
+</ul></section>
+<section><h2><span>M11：NAS 管理（已取消）</span></h2><ul>
+<li><span class="box" aria-hidden="true">•</span><span><span class="t">2026-12-13 決定取消：NAS 由使用者自行掛載到電腦，掃描的穩健性併入 M12</span><span class="src">來源：DEVLOG 2026-12-13</span></span></li>
+</ul></section></div>
+<div class="panel p3"><section><h2><span>M12：共享儲存與 Executor 安全（D35）</span><small>7 / 8</small></h2><ul>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">M12：共享儲存的穩健性與 Executor 安全：網路檔案系統偵測與穩健性、Samba 整合測試、掛載指南、<code>min_idle_minutes</code>、兩個掛載的一致性檢查、隔離區可見性、斷線中止後的復原</span><span class="src">來源：architecture.md §8</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">使用者檢查 M12 並合併分支 <code>claude/m12-shared-storage</code>（來源：DEVLOG 2026-12-13）→ PR HoDZadkiel/FileAtlas#18 已合併（2026-12-15）</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">掃描端：網路錯誤分類、連續出錯就中止、列目錄逾時、讀取限速、掛載消失檢查</span><span class="src">來源：DEVLOG 2026-12-13</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">Executor：檔案閒置時間、兩個掛載是否一致、隔離區位置可設定、斷線時停下待復原</span><span class="src">來源：DEVLOG 2026-12-13</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">NAS 掛載指南 <code>docs/nas-mount.md</code> 與掃描效能測試工具</span><span class="src">來源：DEVLOG 2026-12-13</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">undo 中途共享斷線比照 execute 停下待復原</span><span class="src">來源：DEVLOG 2026-12-13</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">cifs 整合測試（<code>test_cifs.py</code>）在 2026-12-15 之後沒有重跑 → 2026-12-23 以 <code>d53be1a</code> 在 WSL2 的臨時容器（Samba＋真正的 cifs 掛載）重跑，5 項全部通過（SQLite，範圍同 CI 的 samba job）</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">M12 實機驗收：依 <code>docs/nas-mount.md</code> §7 在 Windows、Linux 各跑一次（macOS 併入 M14）</span><span class="src">來源：architecture.md §12.4</span></span></li>
+</ul></section>
+<section><h2><span>M13：Windows 免安裝版與背景常駐（D36）</span><small>8 / 10</small></h2><ul>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">M13：Windows 免安裝 exe：PyInstaller onedir、攜帶模式、工作排程器常駐（另含 Linux systemd --user）、CI 建置與冒煙測試</span><span class="src">來源：architecture.md §8</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">使用者檢查 M13；M12 合併後把 <code>claude/m13-windows-exe</code> 的 PR 目標改為 main 再合併（來源：DEVLOG 2026-12-13）→ PR HoDZadkiel/FileAtlas#19 已合併（2026-12-15）</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">Linux systemd 常駐：kill -9、重新開機（linger）、登出再登入後自動啟動、移除（2026-12-23，duet 在容器內以 systemd 模擬；實體機器重新開機選做）</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">免安裝版沒有解除封鎖時，設定 App（<code>fileatlas app</code>）無法啟動（2026-12-23 修正：啟動前檢查並提示解除封鎖的指令，手冊已更正）：.NET 拒絕載入帶下載標記的 <code>Python.Runtime.dll</code>，只顯示技術錯誤；手冊寫的「SmartScreen 選仍要執行」也不能解決。要給出清楚的提示並修正手冊</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">M13 實機驗收：解壓 CI 的 zip、<code>Unblock-File</code>、<code>service install</code> 後登出再登入確認自動啟動、Claude Desktop 以 <code>fileatlas.exe mcp</code> 連線</span><span class="src">來源：docs/usage.md「Windows 免安裝版」</span></span></li>
+<li class="done sub"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">本機建置的 zip 解壓後執行（2026-12-23，<code>2499b46</code>；Actions 停用中，沒有 CI 的 zip）：<code>smoke_exe.py</code> 全部通過，含資料庫建立、掃描、<code>/ui</code>、MCP 列出 tool、無視窗版日誌</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
+<li class="done sub"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t"><code>service install</code> 後登出再登入確認自動啟動（2026-12-23，本機打包的 <code>2499b46</code>）：登入時由排程工作啟動新行程，<code>/ui/</code> 回應 200</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
+<li class="done sub"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">帶網路下載標記的 zip 解壓後，以 <code>Unblock-File</code> 解除封鎖能執行（2026-12-23，<code>8e9ed2e</code>；標記為模擬，沒有測 SmartScreen 畫面）：CLI、serve、MCP 與設定視窗都正常</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
+<li class="done sub"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">真實 agent（agy CLI 1.5.20）以免安裝版 <code>fileatlas.exe mcp</code> 連線並查詢（2026-12-23，<code>2499b46</code>）</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
+<li class="sub"><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">Claude Desktop 以 <code>fileatlas.exe mcp</code> 連線</span></span></li>
+</ul></section>
+<section><h2><span>M14：macOS 原生</span><small>2 / 3</small></h2><ul>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">M14：macOS 原生：launchd 常駐、TCC 權限指南、Apple Silicon onedir 打包（tar.gz）、CI 建置與 launchd 冒煙測試、Release 同時發行兩個平台</span><span class="src">來源：architecture.md §8</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">使用者檢查 M14；M13 合併後把 <code>claude/m14-macos</code> 的 PR 目標改為 main 再合併（來源：DEVLOG 2026-12-14）→ PR HoDZadkiel/FileAtlas#20 已合併（2026-12-15）</span></span></li>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">M14 實機驗收（需要 Mac）：<code>xattr</code> 放行後能執行、TCC 未授權時「文件」記成 permission 錯誤、授權後掃得到、iCloud 只在雲端的檔案不觸發下載（D7）、登出再登入後 LaunchAgent 自動啟動、升級後重新授權；M12 掛載指南 §7 的 macOS 部分</span><span class="src">來源：docs/usage.md「macOS 版」</span></span></li>
+</ul></section>
+<section><h2><span>發行</span><small>1 / 3</small></h2><ul>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">重新打包免安裝版與安裝程式（<code>44488ff</code>），含 CSV 與封鎖提示的修正</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">第一次發行：把 <code>__version__</code> 改成要發行的版本，推送同名 <code>v*</code> tag，到 GitHub 檢查草稿 Release 後發布</span><span class="src">來源：architecture.md §12.5</span></span></li>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">恢復 GitHub Actions 時：<code>release.yml</code> 加上 <code>--installer</code> 並發行 setup.exe</span><span class="src">來源：architecture.md §14.4</span></span></li>
+</ul></section></div>
+<div class="panel p4"><section><h2><span>M15a：Agent 權限（D37～D42）</span><small>10 / 10</small></h2><ul>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">M15 設計確認：里程碑順序（M12 前或 M14 後）、「改名」權限是否含 move／mkdir、本機設定 App 技術選型（來源：architecture.md §13.4）→ 先 M15a 再 M15b；rename 含 move／mkdir；App 用 pywebview＋Vue（2026-12-15）</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">M15a：權限細分、目錄白名單、<code>.fileatlasdelete</code>、永久移除（人工核准）、agent 紀錄補齊與 <code>audit list</code>、臨時模式</span><span class="src">來源：architecture.md §13</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">使用者檢查 M15a；M14 合併後把 <code>claude/m15a-permissions</code>（疊在 <code>claude/m15-design</code> 上）的 PR 目標改為 main 再合併（來源：DEVLOG 2026-12-15）→ 審查修正後 PR HoDZadkiel/FileAtlas#21 已合併（2026-12-15）</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">M15a 手動驗收（2026-12-23 完成，使用者確認）：以真實 agent（Claude Desktop／Code）用白名單 key 查詢、提出永久移除並在 CLI 核准、<code>serve --run-mode ephemeral</code> 閒置結束</span><span class="src">來源：docs/usage.md</span></span></li>
+<li class="done sub"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">免安裝版 <code>fileatlas.exe mcp</code>（MCP client，2026-12-16）：白名單外查詢回 not_found、提出永久移除、核准輸入錯誤時不核准、audit 記錄完整；stdio 與 <code>serve --run-mode ephemeral</code> 閒置 1 分鐘後都自行結束</span></span></li>
+<li class="done sub"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">Claude duet 第一輪（2026-12-16，<code>cdb71cf</code>，雲端容器）：第 1、2、4、7、8 節通過，沒有失敗；8 項疑點與建議已修正</span></span></li>
+<li class="done sub"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">第二輪（2026-12-16，<code>d584568</code>，WSL2）：真實 Claude Code 連線、使用者本人核准、第 6 節與 F3、F4 通過</span></span></li>
+<li class="done sub"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">使用者對核准畫面的意見（U1、U2）：改善排版與配色、強調重點 → 已重新設計（2026-12-17）</span></span></li>
+<li class="done sub"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">使用者確認新的核准畫面 → 2026-12-23 通過（一般移除、超過門檻、永久刪除三種畫面）</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
+<li class="done sub"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">以 Claude Code 實際連線，並由使用者在 CLI 輸入 <code>DELETE &lt;數量&gt;</code> 核准執行（2026-12-16，WSL2）</span></span></li>
+<li class="sub"><span class="box" aria-hidden="true">•</span><span><span class="t">選做，未執行：以 Claude Desktop 連線 Windows 免安裝版（併入 M13 實機驗收）</span></span></li>
+</ul></section>
+<section><h2><span>M15b：本機設定 App（D43）</span><small>8 / 10</small></h2><ul>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">M15b：本機設定 App（模式切換、key 權限、白名單勾選、紀錄檢視；依賴 M13／M14）（來源：architecture.md §13）→ <code>fileatlas app</code>（2026-12-15）</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">使用者檢查 M15b（來源：DEVLOG 2026-12-15）→ 2026-12-23 通過；發現原生視窗「匯出 CSV」沒反應，已修正</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">設定 App：API key 改成永久移除時多一道確認，後端以 <code>confirm_permanent</code> 檢查（2026-12-16；使用者要求）</span></span></li>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">M15b 實機驗收：Windows 從免安裝版 <code>fileatlasw.exe app</code> 開啟（系統匣、關閉視窗只隱藏、啟用／停用常駐）；macOS 視窗與選單列圖示（需要 Mac）；Linux <code>fileatlas app</code> 以瀏覽器開啟</span><span class="src">來源：docs/usage.md「設定 App」</span></span></li>
+<li class="done sub"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">Windows（2026-12-16，本機建置的免安裝版）：<code>fileatlasw.exe app</code> 開出 WebView2 視窗與系統匣 helper；關閉視窗只隱藏、行程仍在；一次性 token、Host、<code>X-FileAtlas-App</code>、Origin 檢查；臨時服務啟動／停止／馬上重啟（兩輪）、閒置自行結束並釋放租約；埠被手動 <code>serve</code> 佔用時拒絕常駐；啟用常駐建立排程工作 <code>\FileAtlas</code> 並回應、常駐中拒絕臨時、停用後工作移除；以上都寫入 audit（<code>interface=app</code>）</span></span></li>
+<li class="done sub"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">Windows 系統匣選單（「開啟設定」重新顯示視窗、「結束 FileAtlas 設定」）與視窗內實際點擊（2026-12-23，使用者從原始碼執行；免安裝版未重測）</span></span></li>
+<li class="done sub"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">Windows 免安裝版的視窗按「匯出 CSV」會跳出存檔對話框並存出檔案（2026-12-23，<code>2499b46</code>，自動點擊；資料庫沒有紀錄，只有欄位標題）</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
+<li class="done sub"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">修正：Windows 停用常駐（<code>schtasks /End</code>）是強制終止，worker 租約沒有釋放，120 秒內改用臨時模式會失敗（<code>service uninstall</code> 同樣）</span><span class="src">來源：DEVLOG 2026-12-16</span></span></li>
+<li class="done sub"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">Linux（2026-12-16，WSL2 Ubuntu 26.04）：<code>fileatlas app</code> 自動開瀏覽器；systemd 常駐啟用／停用、臨時服務啟動／停止兩輪、白名單 key 建立與撤銷、Host 與一次性 token 檢查、audit；Ctrl+C 結束後沒有殘留</span></span></li>
+<li class="sub"><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">macOS 視窗與選單列圖示（需要 Mac）</span></span></li>
+</ul></section>
+<section><h2><span>M16：Windows 安裝程式（D44）</span><small>4 / 6</small></h2><ul>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">使用者確認 M16 設計（D44、architecture.md §14）後再實作</span><span class="src">來源：DEVLOG 2026-12-16</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">M16：Windows 安裝與移除：Inno Setup 單一使用者安裝程式、移除時清除排程工作與系統匣設定、資料詢問後才刪（預設保留）、<code>smoke_installer.py</code>；免安裝 zip 保留</span><span class="src">來源：architecture.md §14</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">刪除 M16 驗收留下的 <code>%LOCALAPPDATA%\fileatlas</code>、<code>%APPDATA%\fileatlas</code>，再用最終版安裝程式重跑一次 <code>smoke_installer.py</code></span><span class="src">來源：DEVLOG 2026-12-16</span></span></li>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">使用者檢查 M16</span><span class="src">來源：DEVLOG 2026-12-16</span></span></li>
+<li class="done sub"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">以目前的 <code>main</code> 重建安裝程式，包進去的程式檔冒煙測試通過（2026-12-23，<code>557b775</code>）</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
+<li class="sub"><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">這份安裝程式的安裝、升級、移除：在另一個 Windows 帳號跑 <code>smoke_installer.py</code>（使用者的電腦有既有的 <code>mask_secret</code>，測試會拒絕執行）</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
+</ul></section>
+<section><h2><span>Plan 與介面改善</span><small>7 / 7</small></h2><ul>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">UI/UX 驗證報告 19 項（2026-12-16）：永久刪除的 Plan 不再寫成「移入隔離區」、警告移到核准指令之前、服務狀態、變更篩選、錯誤說明、鍵盤焦點、agent 紀錄分頁等</span><span class="src">來源：DEVLOG 2026-12-16</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">網頁的 Plan 頁與列表標示「取代既有檔案」（<code>replace</code>，舊檔會移入隔離區）（2026-12-16）</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">CLI（<code>plan execute</code>、<code>plan show</code>）顯示 Plan 失敗的原因，包括第一步之前就停下的情況</span><span class="src">來源：DEVLOG 2026-12-16</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">Plan 指令與 <code>quarantine restore</code> 被拒絕時，audit 記下原因；masked 的 Plan 只記 <code>(masked)</code>（2026-12-17）</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t"><code>propose_plan</code>／<code>get_plan</code> 的 <code>next_step</code> 寫出 Plan 編號與 <code>DELETE &lt;數量&gt;</code>（2026-12-17）</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t"><code>quarantine purge</code> 有項目刪除失敗時，結束碼改為 1、audit 記為失敗</span><span class="src">來源：DEVLOG 2026-12-17</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">Plan 標題、理由、檔名中的控制字元改以代碼顯示，避免偽造核准畫面</span><span class="src">來源：DEVLOG 2026-12-17</span></span></li>
+</ul></section></div>
+<div class="panel p5"><section><h2><span>效能</span><small>3 / 3</small></h2><ul>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">大量搬移改為整批寫入，並修正沒用到索引的查詢：搬一萬個檔案的處理時間 107.9 秒 → 4.9 秒（2026-12-16；來源：DEVLOG 2026-10-21）</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">掃描收尾不再逐一查詢每個消失檔案的子樹，刪除歷史改為整批寫入：PostgreSQL 索引兩萬筆時，搬一千個檔案的收尾 12.0 → 0.3 秒、刪一千個 9.0 → 0.2 秒（2026-12-16；來源：DEVLOG 2026-12-16）</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">首次掃描的 puremagic 成本：實測 6000 個小檔佔 CPU 15%（每檔 0.42 ms），換成 python-magic 最多省這些卻要另裝 libmagic，決定不做（2026-12-16；來源：DEVLOG 2026-10-04）</span></span></li>
+</ul></section>
+<section><h2><span>掃描與索引的修正</span><small>6 / 6</small></h2><ul>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">SQLite 上只差大小寫的資料夾被當成同一個（<code>docs</code> 與 <code>Docs</code>，只影響區分大小寫的系統）：白名單會看到名單外的檔案、Executor 搬移會改錯索引；改用 <code>store/paths.py</code> 的 <code>under</code>（2026-12-16；來源：DEVLOG 2026-12-16）</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">資料夾搬走、裡面的檔案同時被刪且待人工確認時，之後的掃描或核准會失敗：待刪列改為跟著資料夾更新路徑，已卡住的資料庫在下次掃描自動恢復（2026-12-16；來源：DEVLOG 2026-12-16）</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">確認 Executor 是否已支援 POSIX 超長路徑：不支援，決定維持（2026-12-16），改為提出 Plan 時就拒絕並說明原因</span><span class="src">來源：DEVLOG 2026-10-21</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">Windows 上 CSV 被誤判成舊版 Excel（2026-12-23 修正：副檔名先查 Python 內建對照表，沒有才用系統登記）：<code>extractors/plugins/mime.py</code> 的 <code>mimetypes.guess_type</code> 會讀登錄檔，裝了 Excel 的電腦把 <code>.csv</code> 判成 <code>application/vnd.ms-excel</code>，office extractor 因此記 <code>NotOleFileError</code>，類型搜尋也不準</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">12/23 Docker 中斷測試的三個偏差：PG 心跳被掃描交易鎖住、容器重啟後 worker 連續重啟、PID 命名空間與 PID 重用</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">掃描中斷後 target 不再被鎖住：行程已結束就立即放行，其他情況等心跳停止 2 分鐘（migration 0018）</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
+</ul></section>
+<section><h2><span>安全與權限的修正</span><small>5 / 7</small></h2><ul>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">永久移除資料夾：核准與執行時都要與提出時的內容相同；刪不掉時保留隔離紀錄</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">masked 的錯誤訊息不再帶出真實檔名；變更紀錄與錯誤訊息不再透露白名單外的路徑</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">移除前檢查隔離區仍在 target 根目錄內</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">清除隔離區資料夾前先比對內容，與移入時不同就拒絕</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">沒執行過任何步驟的 Plan 不能還原；格式錯誤的分頁 cursor 改回錯誤訊息</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">移除量超過門檻的 <code>REMOVE &lt;數量&gt;</code> 只在 CLI 檢查，<code>plan_admin.approve</code> 沒有再檢查（永久移除的 <code>DELETE &lt;數量&gt;</code> 兩邊都有檢查）</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">masked 的 key 可用改名樣板猜測真實檔名：猜中時回「名稱沒有改變」或「目的地已存在」</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
+</ul></section>
+<section><h2><span>測試與工具</span><small>6 / 6</small></h2><ul>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">cp950 主控台下 PowerShell 腳本測試失敗，已由 PR HoDZadkiel/FileAtlas#15 修正並合併</span><span class="src">來源：DEVLOG 2026-10-23</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">在 PostgreSQL 16 實跑測試：295 項通過、0 失敗；有資料的資料庫升級與降級 migration 0017 正常（2026-12-16；來源：DEVLOG 2026-12-16）</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">一鍵試玩環境 <code>src/scripts/playground.py</code></span><span class="src">來源：DEVLOG 2026-12-12</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">Windows 瀏覽器 E2E 16 項全部通過</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">確認 ruff 版本：專案沒有鎖定 ruff，也沒有 ruff 設定，<code>uvx ruff</code> 會用當時最新版的預設規則，所以報告隨版本改變；0.17.7 對 <code>fileatlas</code>、<code>scripts</code>、<code>migrations</code> 報 56 項，都是寫法類，沒有錯誤類規則（2026-12-16；來源：DEVLOG 2026-10-24）</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">2026-12-23 的兩項修正（CSV 類型判斷 <code>8e9ed2e</code>、設定 App 封鎖提示 <code>44488ff</code>）在 Linux 補跑測試：WSL2、SQLite＋PostgreSQL 16，1014 項通過、0 失敗</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
+</ul></section>
+<section><h2><span>文件與專案結構</span><small>4 / 4</small></h2><ul>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">README 重寫，詳細用法移到 <code>docs/usage.md</code></span><span class="src">來源：DEVLOG 2026-10-28</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">測試與腳本移到 <code>src/</code> 底下</span><span class="src">來源：DEVLOG 2026-12-12</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t"><code>examples/</code> 目錄不存在卻列在文件中：改為 <code>src/examples/</code>（範例資料產生器的輸出位置），文件已說明</span><span class="src">來源：DEVLOG 2026-10-21</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">全面更新過時文件與架構圖</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
+</ul></section></div>
+<div class="panel p6"><section><h2><span>待使用者決定</span><small>0 / 2</small></h2><ul>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">交接文件中的使用者分類與使用頻率是推測，待確認</span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">容量 treemap 屬新功能，決定列入哪個里程碑</span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
+</ul></section>
+<section><h2><span>暫緩</span><small>0 / 2</small></h2><ul>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">M6b：LLM 摘要與標籤（暫緩）</span><span class="src">來源：architecture.md §8</span></span></li>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">M6c：Embedding 語意搜尋（暫緩）</span><span class="src">來源：architecture.md §8</span></span></li>
+</ul></section>
+<section><h2><span>長期 Roadmap（未排里程碑）</span><small>0 / 3</small></h2><ul>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">內嵌 PG 啟動器（pixeltable-pgserver）</span></span></li>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">事件驅動掃描（watchdog）</span></span></li>
+<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">程式碼簽章與 Apple 公證</span></span></li>
+</ul></section></div>
+<details><summary>給 agent 的格式說明</summary>
+<p>給 agent 讀的正式版本；人看的 <code>todo.html</code> 由 <code>uv run python src/scripts/todo_to_html.py</code> 產生，不要手改 HTML。</p>
+<p>格式：<code>## 分頁</code>、<code>### 小節</code>、<code>- [ ]</code> 未完成、<code>- [x]</code> 已完成，縮排兩格為子項目；行尾 <code>（來源：…）</code> 標出處。完成的項目勾選後保留，不刪除；網頁的「未完成」分頁會自動彙整。</p>
+<p>里程碑細節以 <code>docs/architecture.md</code> §8、§12 為準；工作紀錄見 <code>DEVLOG.md</code>。</p>
+</details>
 </main></body></html>

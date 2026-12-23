@@ -1272,3 +1272,14 @@
 
 ### 修改內容（Changes）— 補上待辦
 - `todo.md` 新增三項已知但未列入的待辦：Linux／PostgreSQL 補跑測試、`REMOVE <數量>` 只在 CLI 檢查、masked key 可用樣板猜測檔名；重新產生 `todo.html`
+
+### 修改內容（Changes）— 完整版待辦清單與分頁
+- `todo.md`：原本從 M9 收尾才開始記，依 DEVLOG、git 紀錄與 `architecture.md` §8 補上 M1～M8、M10、M11 與漏列的完成項目；改以里程碑分類，原有項目全部照原文保留；完成的項目改為保留不刪
+- `src/scripts/todo_to_html.py`：每個 `##` 成為一個分頁、`###` 為小節，最前面自動彙整「未完成」；只用 CSS 切換（CSP 不變、沒有 script），列印時全部展開；子項目縮排，完成的項目不再畫刪除線
+- `test_todo_to_html.py`：新增「未完成」分頁不漏項也不混入完成項目的測試
+- 驗證：7 項測試通過；七個分頁在 1000／390 寬度沒有水平溢出，方向鍵可切換；以新舊 `todo.md` 逐行比對，沒有遺失項目
+
+### 問題與解法（Problems & Solutions）— Linux 與 PostgreSQL 補跑測試
+- 修正 ↑ 2026-12-23 待辦「CSV 與封鎖提示兩項修正沒有跑 Linux、PostgreSQL」：未跑 → `83828d1` 在 WSL2（SQLite＋PostgreSQL 16.14）完整測試 1014 項通過、0 失敗、41 項略過
+- 略過的是 CIFS（10）、瀏覽器 E2E（16，WSL 沒裝 Chromium）與平台或資料庫專屬的測試；封鎖提示的測試只適用 Windows，在 Linux 會略過，Windows 上已通過
+- 改以逐項平均分成 10 組並行、臨時資料庫放記憶體，全程 4 分鐘；臨時容器與資料夾已清除
