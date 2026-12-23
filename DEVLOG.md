@@ -1209,3 +1209,6 @@
 
 ### 修改內容（Changes）— M15a 手動驗收完成
 - `todo.md`：使用者決定 M15a 手動驗收整項打勾；選做的 Claude Desktop 連線沒有執行，同一項測試仍列在 M13 實機驗收；重新產生 `todo.html`
+
+### 修改內容（Changes）— 更新 M15 狀態
+- `docs/architecture.md`、`architecture.html`、`README.md`：M15a 改為驗收完成；M15b 由「待檢查」改為「使用者檢查通過，macOS 實機驗收未完成」（drawio 沒有里程碑狀態，未更動）

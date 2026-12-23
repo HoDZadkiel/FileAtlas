@@ -313,7 +313,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>M12</td><td>共享儲存的穩健性與 Executor 安全：網路檔案系統穩健性、Samba 整合測試、min_idle_minutes、兩個掛載一致性檢查、隔離區可見性、斷線復原——已實作並合併，實機驗收未完成（掛載指南見 docs/nas-mount.md）</td></tr>
 <tr><td>M13</td><td>Windows 免安裝 exe：PyInstaller onedir、攜帶模式、工作排程器常駐（另含 Linux systemd --user）、CI 冒煙測試——已實作並合併，實機驗收未完成</td></tr>
 <tr><td>M14</td><td>macOS 原生：launchd 常駐、TCC 權限指南、Apple Silicon 打包（tar.gz）——已實作並合併；D7 與 TCC 尚未實機驗證</td></tr>
-<tr><td>M15</td><td>Agent 權限與本機設定：常駐／臨時模式、權限細分（改名、安全移除、永久移除、真實檔名）、目錄白名單、agent 紀錄補齊、<code>.fileatlasdelete</code>；本機設定 App——M15a 已實作並合併；M15b（本機設定 App：pywebview＋現有 Vue，<code>fileatlas app</code>）已實作，待檢查</td></tr>
+<tr><td>M15</td><td>Agent 權限與本機設定：常駐／臨時模式、權限細分（改名、安全移除、永久移除、真實檔名）、目錄白名單、agent 紀錄補齊、<code>.fileatlasdelete</code>；本機設定 App——M15a 已實作並合併、驗收完成；M15b（本機設定 App：pywebview＋現有 Vue，<code>fileatlas app</code>）已實作，使用者檢查通過，macOS 實機驗收未完成</td></tr>
 <tr><td>M16</td><td>Windows 安裝與移除：Inno Setup 安裝程式、移除時清除排程工作與系統匣設定、資料詢問後才刪；免安裝 zip 保留——已實作，待檢查</td></tr>
 <tr><td>Roadmap</td><td>內嵌 PG 啟動器、事件驅動掃描、程式碼簽章與公證</td></tr>
 </table></div>

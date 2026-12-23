@@ -80,7 +80,7 @@ FileAtlas/
 
 ## Roadmap
 
-目前階段：M1～M16 已實作（M6b、M6c 暫緩，M11 已取消）；M15b、M16 等待使用者檢查，M12～M16 還有實機驗收項目，見 [todo.md](todo.md)。
+目前階段：M1～M16 已實作（M6b、M6c 暫緩，M11 已取消）；M16 等待使用者檢查，M12～M14、M15b、M16 還有實機驗收項目，見 [todo.md](todo.md)。
 
 - [x] M1–M5：骨架、Extractor、REST／MCP、Plan、Executor 與隔離區、serve／metrics／部署檔
 - [x] M6a：標籤與全文搜尋
