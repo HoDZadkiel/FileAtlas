@@ -16,6 +16,7 @@ import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import datetime
 from itertools import islice
 from pathlib import Path
 
@@ -83,6 +84,47 @@ class _Dir:
     rel_path: str
     os_path: str
     depth: int
+
+
+@dataclass(slots=True)
+class _RunState:
+    """掃描進行中的 run 計數與結果。不放在 ORM 物件上：那樣每次 autoflush 都會更新 scan_runs 這一列，
+    PostgreSQL 會從第一次更新一路鎖到 commit（一批 batch_dirs 個資料夾），心跳執行緒與 worker 的
+    中斷檢查都只能等。改成只在 commit 前的 _hold_lock 一次寫入。"""
+
+    id: int
+    mode: str
+    scanned: int = 0
+    added: int = 0
+    modified: int = 0
+    meta_changed: int = 0
+    deleted: int = 0
+    moved: int = 0
+    errors: int = 0
+    vanished: int = 0
+    pending_deletions: int = 0
+    status: str = "running"
+    notes: str | None = None
+    finished_at: datetime | None = None
+    fs_type: str | None = None
+    fs_network: bool | None = None
+
+    @classmethod
+    def of(cls, run: ScanRun) -> _RunState:
+        """從 run 目前的值開始（排隊時寫下的備註等要保留）。"""
+        st = cls(run.id, run.mode)
+        for f in st.__slots__:
+            if f in ("id", "mode", "status"):
+                continue
+            value = getattr(run, f)
+            setattr(st, f, 0 if value is None and f not in _NULLABLE else value)
+        return st
+
+    def values(self) -> dict:
+        return {f: getattr(self, f) for f in self.__slots__ if f not in ("id", "mode")}
+
+
+_NULLABLE = frozenset({"notes", "finished_at", "fs_type", "fs_network"})
 
 
 def _feature(res: JobResult, extractor: str, key: str) -> object:
@@ -221,7 +263,7 @@ class _Scan:
         self.settings = settings
         self.cfg = cfg
         self.target = target
-        self.run = run
+        self.run = _RunState.of(run)
         self.rules = Rules(cfg, target.case_sensitive)
         self.full = run.mode == "full"
         # 伺服器時鐘比本機慢時，剛寫入的檔案 mtime 看起來比實際舊：加上 clock_skew_seconds，
@@ -315,8 +357,11 @@ class _Scan:
         self._finalize(total_before)
 
     def _hold_lock(self) -> None:
-        """寫入前確認 run 仍是自己的；同一個交易內更新心跳，所以到 commit 之前別人都無法放行。"""
-        if not lease.beat_scan(self.s, self.run.id):
+        """commit 前呼叫：確認 run 仍是自己的，並在同一個交易內寫入計數與心跳，到 commit 之前別人都無法放行。
+        scan_runs 這一列只在這裡更新，所以掃描交易只在這裡到 commit 之間鎖住它；其他時間心跳執行緒
+        每 30 秒照常更新心跳、worker 的中斷檢查也不必等整批掃完（PostgreSQL 的列鎖）。"""
+        self.s.flush()  # 先送出這一批的索引變更，鎖住 scan_runs 的時間只剩 commit 本身
+        if not lease.beat_scan(self.s, self.run.id, **self.run.values()):
             raise _LockLost
 
     def _root_entry(self) -> Entry:
@@ -742,7 +787,6 @@ class _Scan:
         return moved
 
     def _finalize(self, total_before: int) -> None:
-        self._hold_lock()
         cands = drop_unknown(sorted(self.candidates), self.unknown)
         self._detect_moves(cands)
         cands = [rel for rel in cands if rel not in self.moved_files]  # 資料夾要留著：底下可能還有沒配對到的子項
@@ -769,6 +813,7 @@ class _Scan:
         recompute_aggregates(self.s, self.target.id)
         recompute_rule_tags(self.s, self.target.id, self.cfg)
         self.run.finished_at = utcnow()
+        self._hold_lock()  # 已被別人放行時整批 rollback，不會把狀態改回成功
         self.s.commit()
 
 

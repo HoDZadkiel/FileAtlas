@@ -381,6 +381,25 @@ def test_resident_install_uses_the_serve_command_in_resident_mode(tmp_path, monk
     assert seen["start"] is True and seen["argv"][-5:] == ["serve", "--port", "9001", "--run-mode", "resident"]
 
 
+def _non_loopback_addresses() -> set[str]:
+    """這台電腦的非 loopback IPv4 位址。主機名稱可能解析成 127.0.0.1（部分 Linux 的 /etc/hosts），
+    所以另外用 UDP connect 取得對外的位址（不會送出封包）；都沒有時回傳空集合。"""
+    import ipaddress
+
+    found: set[str] = set()
+    try:
+        found |= {ai[4][0] for ai in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)}
+    except OSError:
+        pass
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u:
+            u.connect(("192.0.2.1", 9))  # TEST-NET-1，只用來讓系統選出對外介面
+            found.add(u.getsockname()[0])
+    except OSError:
+        pass
+    return {a for a in found if not ipaddress.ip_address(a).is_loopback and not ipaddress.ip_address(a).is_unspecified}
+
+
 def test_launcher_serves_the_built_page_on_loopback_and_the_token_is_single_use(app_env, tmp_path):
     """真的啟動 uvicorn：只綁 127.0.0.1、開啟網址換到 cookie 後頁面與 API 可用，同一個網址第二次無效。"""
     import http.cookiejar
@@ -404,8 +423,11 @@ def test_launcher_serves_the_built_page_on_loopback_and_the_token_is_single_use(
         with pytest.raises(urllib.error.HTTPError) as exc:
             urllib.request.urlopen(server.launch_url, timeout=5)
         assert exc.value.code == 401
-        with pytest.raises(OSError):  # 沒有綁在其他介面上
-            with socket.create_connection((socket.gethostname(), server.port), timeout=2):
-                pass
+        # 沒有綁在其他介面上：監聽的位址只有 127.0.0.1，從本機其他位址也連不到
+        assert {sock.getsockname()[0] for srv in server._server.servers for sock in srv.sockets} == {"127.0.0.1"}
+        for addr in _non_loopback_addresses():
+            with pytest.raises(OSError):
+                with socket.create_connection((addr, server.port), timeout=2):
+                    pass
     finally:
         server.stop()

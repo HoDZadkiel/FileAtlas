@@ -1121,3 +1121,21 @@
 - `REMOVE <數量>` 仍只在 CLI 檢查（`plan_admin.approve` 只強制 `DELETE`）；目前只有 CLI 會呼叫 approve，未改
 - masked key 可用樣板猜測檔名，未處理
 - 等待 duet 的 Linux 測試報告
+
+### 修改內容（Changes）— Linux 測試與中斷修正（duet）
+- `surveyor/runner.py`：掃描中的計數改放在 `_RunState`（不再是 ORM 物件），只在每批 commit 前的 `_hold_lock` 與心跳一起寫入 `scan_runs`；`_finalize` 的確認改到 commit 前
+- `surveyor/lease.py`：持有者代號改為「主機名稱:PID:行程代號.隨機碼.啟動時間:PID 命名空間」；PID 與自己相同但行程代號不同、或 Linux 上同一個 PID 的啟動時間不同，都視為已結束；`release_interrupted_scans` 在 PG 上等列鎖最多 3 秒；新增 `acquire_waiting`
+- `worker.py`：啟動時持有者已錯過兩次續約（心跳超過 1 分鐘）就等租約逾時後接手，不結束
+- `tests/integration/test_scan_interrupted.py` 新增 9 項；`test_app_admin.py` 的「沒有綁在其他介面」改為檢查監聽位址，並只從非 loopback 位址連線
+- 同步 `architecture.md`、`architecture.html`、`usage.md`（drawio 沒有受影響的內容）；`todo.md`／`todo.html`
+
+### 問題與解法（Problems & Solutions）— Linux 測試與中斷修正（duet）
+- 修正 ↑ 12/23 中斷測試偏差 1：PG 上掃描的 autoflush 從第一次改計數就鎖住 `scan_runs` 那一列直到整批 commit，心跳執行緒與 worker 的中斷檢查都要等 → 計數改在 commit 前一次寫入；中斷檢查另加 `lock_timeout`
+- 修正偏差 2：`docker kill` 後重新啟動同一個容器，新舊 worker 都是 PID 1 → 以行程代號分辨，立即接手（實測 kill 後約 6 秒放行，沒有重啟）；重建的容器（主機名稱不同）仍要等 2 分鐘，但錯過兩次續約後改為等待，不再一直重新啟動
+- 偏差 3：PID 命名空間編號確實會被重用（兩次容器重啟都一樣），PID 本身也會被重用 → 改以啟動時間比對；相同編號只代表 PID 可以比較
+- `test_launcher_serves_the_built_page_on_loopback...` 在主機名稱解析成 127.0.0.1 的 Linux 上固定失敗：是測試的問題，不是程式的問題
+- 驗證（雲端容器 Ubuntu 24.04）：pytest SQLite＋PostgreSQL 16（含 Playwright／Chromium 瀏覽器 E2E 16 項）全部通過；Docker compose 中斷情境與 4 分 44 秒不中斷的對照組；容器內 systemd：安裝、kill -9、重新開機（linger）、登出再登入、移除
+
+### 待辦事項（TODO）— Linux 測試與中斷修正（duet）
+- cifs 整合測試仍沒有重跑：雲端容器的核心沒有 cifs 模組，需要有 cifs 的 Linux（或暫時恢復 Actions 的 samba job）
+- NAS 實機驗收（`docs/nas-mount.md` §7）與實體機器的重新開機仍待做；容器模擬的重新開機會換 PID 命名空間，當機後要等 2 分鐘才接手（實體機器的命名空間編號固定，會以啟動時間立即判斷）

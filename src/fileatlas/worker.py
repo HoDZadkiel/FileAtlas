@@ -199,10 +199,12 @@ class Worker:
 
     def start(self, poll_seconds: float = 10, cron: bool = True) -> BackgroundScheduler:
         """取得租約並啟動排程；已有其他 worker 在執行時引發 lease.LeaseHeld。
+        持有者已錯過續約（多半是被強制結束、來不及釋放）時等租約過期再接手，不立刻結束，
+        免得 Docker（restart: unless-stopped）、systemd（Restart=on-failure）一直重新啟動。
         cron=False（臨時模式，D37）：不排定時掃描，只處理 agent 觸發的掃描與已核准的 Plan。"""
         holder = lease.new_holder_id()
         with self._sf() as s:
-            lease.acquire(s, holder)
+            lease.acquire_waiting(s, holder, log=log)
         self._holder, self._lease_lost = holder, False
         sched = BackgroundScheduler()
         sched.add_job(self._renew_lease, "interval", seconds=lease.RENEW_SECONDS, id="lease",

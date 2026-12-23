@@ -129,7 +129,7 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 - PG 專屬的優化只放在 PG adapter 與 PG 專用的 migration：GIN（pg_trgm，已實作）、LISTEN/NOTIFY（已實作）。`entry_history` 依月分割評估後不做：保留天數依 target 各自設定，分區無法整個丟棄，仍要逐筆刪除；D10 的分批刪除已有 `(target_id, changed_at)` 索引，分割只會增加遷移與維護成本。
 - SQLite：WAL 模式。檔名與內文搜尋用 FTS5（trigram）全文索引（D21）。
 - 全文索引（SQLite 的 `entry_fts` 虛擬表與觸發器、PG 的 `pg_trgm` GIN 索引）不寫在 migration 裡，而是由 `store/search.py` 的 `ensure_search_index()` 在每次 `db migrate` 結束時建立或補齊（冪等）：SQLite 的 batch migration 會重建資料表並丟掉觸發器。建不起來時（SQLite 沒有 FTS5 trigram、PG 沒有建立擴充的權限）搜尋退回 `LIKE`，結果相同只是比較慢。預設路徑為 `platformdirs.user_data_dir("fileatlas")/fileatlas.db`。
-- 互斥（M1 實作）：以 `scan_runs.status='running'` 判斷同一 target 是否有 run 在執行。run 記下執行它的行程（`holder`）與心跳（`heartbeat_at`，每 30 秒；migration 0018）：行程在同一台電腦、同一個 PID 命名空間且已不存在時立即視為中斷，其他情況（別台電腦、重新啟動的容器）心跳停止 2 分鐘後視為中斷，改標 failed 以釋放（`surveyor/lease.py`；worker 每次 tick、排入掃描、開始掃描、執行 Plan 前都會檢查）。中斷的掃描不會自動重跑，由下一次排程或觸發補上。掃描每次 commit 前先確認 run 仍是自己的，被放行給別人後（例如電腦睡眠很久）就停止、不再寫入。升級前留下、沒有心跳的 run 仍以開始後 24 小時判斷。同一個資料庫只能有一個 worker，由 `worker_lease` 租約保證：worker 啟動時以條件更新取得租約（另一個 worker 的心跳在 2 分鐘內就拒絕啟動），執行中每 30 秒續約，正常停止時釋放；持有者在同一台電腦、同一個 PID 命名空間且行程已不存在時（Windows 以 `schtasks /End` 停止常駐、行程當掉）不必等 2 分鐘就接手，別台電腦、容器或舊版格式的持有者照舊等心跳逾時；租約被接手（例如本行程停頓過久）的 worker 停止處理佇列。SQLite 與 PG 行為相同，不依賴 advisory lock。
+- 互斥（M1 實作）：以 `scan_runs.status='running'` 判斷同一 target 是否有 run 在執行。run 記下執行它的行程（`holder`）與心跳（`heartbeat_at`，每 30 秒；migration 0018）：行程在同一台電腦、同一個 PID 命名空間且已不存在時立即視為中斷（PID 與自己相同但行程代號不同，也就是重新啟動的同一個容器裡前一個 PID 1，同樣視為已結束），其他情況（別台電腦、重建的容器）心跳停止 2 分鐘後視為中斷，改標 failed 以釋放（`surveyor/lease.py`；worker 每次 tick、排入掃描、開始掃描、執行 Plan 前都會檢查）。中斷的掃描不會自動重跑，由下一次排程或觸發補上。掃描每次 commit 前先確認 run 仍是自己的，被放行給別人後（例如電腦睡眠很久）就停止、不再寫入；run 的計數也在這時一次寫入，掃描交易只在 commit 前短暫鎖住 `scan_runs` 那一列，所以 PostgreSQL 上心跳在一批（`batch_dirs` 個資料夾）掃到一半時照常寫入，worker 的中斷檢查等那一列的鎖最多 3 秒就跳過、下次再判斷，不會卡住 tick。升級前留下、沒有心跳的 run 仍以開始後 24 小時判斷。同一個資料庫只能有一個 worker，由 `worker_lease` 租約保證：worker 啟動時以條件更新取得租約（另一個 worker 的心跳在 2 分鐘內就拒絕啟動），執行中每 30 秒續約，正常停止時釋放；持有者在同一台電腦、同一個 PID 命名空間且行程已不存在時（Windows 以 `schtasks /End` 停止常駐、行程當掉、`docker kill` 後重新啟動同一個容器）不必等 2 分鐘就接手，別台電腦、重建的容器或舊版格式的持有者照舊等心跳逾時，其中心跳已超過 1 分鐘（錯過兩次續約）的租約由新 worker 等到逾時後接手、不結束，免得 Docker／systemd 一直重新啟動。持有者代號為「主機名稱:PID:行程代號.隨機碼.啟動時間:PID 命名空間」（啟動時間只在 Linux，取自 `/proc/<pid>/stat`）；命名空間編號是 inode，舊命名空間結束後會被重用，PID 也會在重新開機或容器重啟後被別的行程用掉，所以相同編號只代表 PID 可以比較：PID 與自己相同時看行程代號，其他 PID 在 Linux 上比對啟動時間，不同就是已結束；租約被接手（例如本行程停頓過久）的 worker 停止處理佇列。SQLite 與 PG 行為相同，不依賴 advisory lock。
 - M1 起兩個後端共用同一份 SQLAlchemy 實作（`store/models.py` 只用共通型別）；需要 PG 專屬優化時才拆出 adapter，不預先建立空殼抽象層。
 - Alembic：SQLite 使用 batch mode；兩個後端共用同一條 migration 線；表格的方言差異在 migration 內分支處理，全文索引則由 `ensure_search_index()` 處理（見上）。
 
@@ -161,7 +161,7 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 | `api_keys` | API key | name, key_prefix, key_hash, allowed_targets(JSON；NULL 代表全部), scope(JSON 目錄白名單，D39), op_mode, can_rename, remove_level(none/safe/permanent，D38), display_mode, can_trigger_scan, revoked_at |
 | `web_users` | 網頁帳號（M8） | name, password_hash(scrypt), allowed_targets(JSON；NULL 代表全部), display_mode, failed_logins, locked_until, last_login_at, disabled_at |
 | `web_sessions` | 網頁登入 session | token_hash(SHA-256), user_id, created_at, last_seen_at, revoked_at |
-| `worker_lease` | 單一 worker 租約（只有一列） | holder（主機名:pid:隨機碼:PID 命名空間）, started_at, heartbeat_at |
+| `worker_lease` | 單一 worker 租約（只有一列） | holder（主機名:pid:行程代號.隨機碼.啟動時間:PID 命名空間）, started_at, heartbeat_at |
 | `audit_log` | 稽核 | ts, api_key_id, caller, interface(rest/mcp-*/cli/web/app/executor), tool, params(JSON), result_count, est_tokens, duration_ms, status, error |
 
 - 路徑一律存相對於 target 根目錄的相對路徑；時間一律存 UTC。
@@ -318,7 +318,7 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
 2. 連接 DB，檢查 migration 版本。版本落後時提示執行 `fileatlas db migrate`，不自動升級。
 3. 把 YAML 中的掃描目標同步進 `scan_targets`（新增或更新；YAML 已移除的目標設為 `enabled=false`，不刪除資料）。
 4. 檢查 mask_secret；若不存在就產生一組並存檔。
-5. 依 `--only`（預設 `worker,api,mcp`）啟動對應元件。含 worker 時先取得 `worker_lease` 租約，已有其他 worker 在執行就結束（exit 2）。api / mcp 共用同一個埠：REST 在 `/`、唯讀網頁在 `/ui`（隨 api 提供）、MCP 在 `/mcp`，另有 `/healthz` 與 `/metrics`。只啟動 worker 時，`/metrics` 改在 `--metrics-port`（預設 9108）。
+5. 依 `--only`（預設 `worker,api,mcp`）啟動對應元件。含 worker 時先取得 `worker_lease` 租約，已有其他 worker 在執行就結束（exit 2）；持有者已錯過兩次續約（心跳超過 1 分鐘）時改為等租約逾時後接手。api / mcp 共用同一個埠：REST 在 `/`、唯讀網頁在 `/ui`（隨 api 提供）、MCP 在 `/mcp`，另有 `/healthz` 與 `/metrics`。只啟動 worker 時，`/metrics` 改在 `--metrics-port`（預設 9108）。
 6. worker 依各 target 的 cron 把掃描放進佇列（只寫 DB），並每 `--poll-seconds`（預設 10 秒）、或有新工作被喚醒時（見 §3.3 Scheduler）執行一次 tick：依序處理排隊中的掃描，再處理已核准的 Plan。所有實際工作都在同一個 tick 內依序執行。單一 target 出錯只記錄，不會讓 worker 停擺。target 正在掃描時，Plan 留到下次 tick。啟動後第一次 tick 與之後每 24 小時，依各 target 的 `history_days` 清除過期的變更歷史（D10），並依 `audit_days` 清除過期的 `audit_log`（D40）。
 
 ### 6.9 Metrics（Prometheus）
