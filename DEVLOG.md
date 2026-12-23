@@ -1154,3 +1154,6 @@
 ### 問題與解法（Problems & Solutions）— 還原 `entry.py` 與 git 物件
 - 修正 ↑ 2026-12-23（claude-opus-5-6）待辦「`entry.py` 讀取失敗」：讀不到 → 已用 `git restore` 還原，內容與 `main` 一致，git 不再列為已修改；沒有實際執行打包
 - 本機 `.git` 缺少 `0004_plans.py` 的物件，commit 失敗（`invalid object`）→ 以 `git fetch --refetch origin main` 補齊；缺少的原因未確認
+
+### 問題與解法（Problems & Solutions）— Windows 瀏覽器 E2E
+- 修正 ↑ 2026-12-23（claude-opus-5-6）待辦「Windows 補跑瀏覽器 E2E」：未跑 → 安裝 Playwright 的 Chromium 1248 後，16 項全部通過、沒有略過（程式碼同 `a2fffee`）
