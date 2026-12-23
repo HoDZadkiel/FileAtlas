@@ -13,15 +13,17 @@ HEAD = 64 * 1024
 # 容器格式或低信心結果：若副檔名能給出更具體的型別，就採用副檔名
 GENERIC = {"application/zip", "application/octet-stream", "application/x-ole-storage", "text/plain", ""}
 MIN_CONFIDENCE = 0.5
+BUILTIN = mimetypes.MimeTypes(filenames=())  # 只含 Python 內建的對照表，不讀登錄檔與 /etc/mime.types
 
 
 def guess_by_extension(name: str) -> str | None:
-    return mimetypes.guess_type(name, strict=False)[0]
+    """先查內建對照表，沒有才用系統登記的：系統的值可能被其他軟體改掉（裝了 Excel 的 Windows 把 .csv 登記成 Excel）。"""
+    return BUILTIN.guess_type(name, strict=False)[0] or mimetypes.guess_type(name, strict=False)[0]
 
 
 class MimeExtractor:
     name = "mime"
-    version = 1
+    version = 2  # 2：副檔名先查內建對照表
     max_read = HEAD
 
     def applies(self, meta: FileMeta) -> bool:

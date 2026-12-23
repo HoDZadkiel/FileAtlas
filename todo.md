@@ -59,7 +59,9 @@
   - [x] 本機建置的 zip 解壓後執行（2026-12-23，`2499b46`；Actions 停用中，沒有 CI 的 zip）：`smoke_exe.py` 全部通過，含資料庫建立、掃描、`/ui`、MCP 列出 tool、無視窗版日誌（來源：DEVLOG 2026-12-23）
   - [x] `service install` 後登出再登入確認自動啟動（2026-12-23，本機打包的 `2499b46`）：登入時由排程工作啟動新行程，`/ui/` 回應 200（來源：DEVLOG 2026-12-23）
   - [ ] 從網路下載的 zip 以 `Unblock-File` 解除封鎖後能執行
+  - [x] 真實 agent（agy CLI 1.5.20）以免安裝版 `fileatlas.exe mcp` 連線並查詢（2026-12-23，`2499b46`）（來源：DEVLOG 2026-12-23）
   - [ ] Claude Desktop 以 `fileatlas.exe mcp` 連線
+- [x] Windows 上 CSV 被誤判成舊版 Excel（2026-12-23 修正：副檔名先查 Python 內建對照表，沒有才用系統登記）：`extractors/plugins/mime.py` 的 `mimetypes.guess_type` 會讀登錄檔，裝了 Excel 的電腦把 `.csv` 判成 `application/vnd.ms-excel`，office extractor 因此記 `NotOleFileError`，類型搜尋也不準（來源：DEVLOG 2026-12-23）
 - [ ] 第一次發行：把 `__version__` 改成要發行的版本，推送同名 `v*` tag，到 GitHub 檢查草稿 Release 後發布（來源：architecture.md §12.5）
 - [x] M14：macOS 原生：launchd 常駐、TCC 權限指南、Apple Silicon onedir 打包（tar.gz）、CI 建置與 launchd 冒煙測試、Release 同時發行兩個平台（來源：architecture.md §8）
 - [x] 使用者檢查 M14；M13 合併後把 `claude/m14-macos` 的 PR 目標改為 main 再合併（來源：DEVLOG 2026-12-14）→ PR HoDZadkiel/FileAtlas#20 已合併（2026-12-15）

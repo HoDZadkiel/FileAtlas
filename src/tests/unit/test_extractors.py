@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import mimetypes
 import os
 import zipfile
 from dataclasses import replace
@@ -15,6 +16,7 @@ from pypdf import PdfWriter
 from fileatlas.extractors.base import ExtractOptions, ExtractResult, FileMeta
 from fileatlas.extractors.pipeline import Job, run_job
 from fileatlas.extractors.plugins.hashing import HashExtractor
+from fileatlas.extractors.plugins.mime import guess_by_extension
 from fileatlas.extractors.plugins.text import TextExtractor
 from fileatlas.extractors.reader import BoundedReader, ReadLimitExceeded
 from fileatlas.extractors.registry import builtin_extractors, signature
@@ -79,6 +81,25 @@ def test_unknown_content_falls_back_to_extension_then_octet_stream(tmp_path):
     (tmp_path / "blob.zzz").write_bytes(UNRECOGNISED)
     assert extract(tmp_path / "notes.txt")[0].fields["mime"] == "text/plain"
     assert extract(tmp_path / "blob.zzz")[0].fields["mime"] == "application/octet-stream"
+
+
+def test_csv_is_text_even_when_the_system_registers_it_as_excel(tmp_path, monkeypatch):
+    # 裝了 Excel 的 Windows 把 .csv 登記成 application/vnd.ms-excel，mimetypes 會讀進來；
+    # 照用的話 CSV 會被當成舊版 Office 檔，擷取失敗，也搜不到 text/ 類型
+    mimetypes.init()
+    monkeypatch.setitem(mimetypes.types_map, ".csv", "application/vnd.ms-excel")
+    p = tmp_path / "費用.csv"
+    p.write_text("item,amount\nA,100\n", encoding="utf-8")
+    res, feats = extract(p)
+    assert res.fields["mime"] == "text/csv"
+    assert "office" not in feats and feats["text"].error is None
+
+
+def test_types_known_only_to_the_system_are_still_used(monkeypatch):
+    # 內建對照表沒有的類型（例如 .docx）仍要採用系統登記的值
+    mimetypes.init()
+    monkeypatch.setitem(mimetypes.types_map, ".fatest", "application/x-fatest")
+    assert guess_by_extension("a.fatest") == "application/x-fatest"
 
 
 def test_content_decides_which_extractors_run(tmp_path):

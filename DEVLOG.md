@@ -1218,3 +1218,21 @@
 - 結果通過：登出前 PID 5592（session 8）；登入後為新行程 PID 178720（session 9），21:10:51 由排程工作啟動，21:11:02 開始服務；只綁 127.0.0.1:8765，`/ui/` 回應 200，`service status` 為 Running
 - 未涵蓋：zip 為本機打包、沒有網路下載標記，`Unblock-File` 沒有測到，在 `todo.md` 拆成獨立項目；登入瞬間是否閃過主控台視窗，使用者沒有回報（登入後查詢時行程沒有視窗）
 - 測試後清理：`service uninstall` 成功，排程工作、行程與埠 8765 都已消失；經使用者同意刪除測試資料夾
+
+### 修改內容（Changes）— 免安裝版以 agy CLI 連線 MCP
+- 沒有改程式碼；使用者改以 agy CLI 1.5.20 代替 Claude Desktop 測試：免安裝版（`2499b46`）、假資料、只有查詢權限的 key，`fileatlas.exe mcp`（stdio）
+- 結果通過：agy 呼叫 `list_targets`、`get_tree`、`get_file_info`，稽核紀錄都有對應的 `mcp-stdio` 紀錄；找到兩個「費用」檔案；`.env` 只看得到存在，沒有 hash 與特徵
+- 測試用 MCP 設定已從 agy 移除；Claude Desktop 本身沒有測，`todo.md` 該項維持未完成
+
+### 問題與解法（Problems & Solutions）— 測試中發現
+- agy 非互動模式會自動拒絕 MCP 工具 → 用 `--settings` 只對該次執行允許四個唯讀工具，沒有改使用者設定
+- 裝了 Excel 的 Windows 把 `.csv` 登記為 `application/vnd.ms-excel`，`mime.py` 讀到登錄檔的值，CSV 被當成舊版 Office 檔而擷取失敗
+
+### 待辦事項（TODO）
+- 修正 CSV 的類型判斷（已列入 `todo.md`）
+
+### 修改內容（Changes）— 修正 CSV 誤判
+- `extractors/plugins/mime.py`：副檔名先查 Python 內建對照表，沒有的類型（例如 `.docx`）才用系統登記的值；`mime` extractor 版本 1 → 2，既有檔案在下次掃描重新擷取一次（檔案多或在 NAS 上時，那次掃描會比較久）
+- `test_extractors.py`：新增兩項測試（系統把 `.csv` 登記成 Excel 時仍為 `text/csv`；內建表沒有的類型仍採用系統登記）；前者在修正前失敗
+- 驗證：Windows（SQLite）617 項通過、421 項略過；以測試資料重新掃描，兩個 CSV 由 `application/vnd.ms-excel` 更正為 `text/csv`，擷取錯誤消失，沒有產生假的「修改」紀錄；Linux 與 PostgreSQL 這次沒有跑
+- 「下載」裡 2026-12-23 的免安裝版與安裝程式不含這項修正，要重新打包
