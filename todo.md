@@ -56,6 +56,9 @@
 - [x] Linux systemd 常駐：kill -9、重新開機（linger）、登出再登入後自動啟動、移除（2026-12-23，duet 在容器內以 systemd 模擬；實體機器重新開機選做）（來源：DEVLOG 2026-12-23）
 - [x] 12/23 Docker 中斷測試的三個偏差：PG 心跳被掃描交易鎖住、容器重啟後 worker 連續重啟、PID 命名空間與 PID 重用（來源：DEVLOG 2026-12-23）
 - [ ] M13 實機驗收：解壓 CI 的 zip、`Unblock-File`、`service install` 後登出再登入確認自動啟動、Claude Desktop 以 `fileatlas.exe mcp` 連線（來源：docs/usage.md「Windows 免安裝版」）
+  - [x] 本機建置的 zip 解壓後執行（2026-12-23，`2499b46`；Actions 停用中，沒有 CI 的 zip）：`smoke_exe.py` 全部通過，含資料庫建立、掃描、`/ui`、MCP 列出 tool、無視窗版日誌（來源：DEVLOG 2026-12-23）
+  - [ ] `Unblock-File`、`service install` 後登出再登入確認自動啟動
+  - [ ] Claude Desktop 以 `fileatlas.exe mcp` 連線
 - [ ] 第一次發行：把 `__version__` 改成要發行的版本，推送同名 `v*` tag，到 GitHub 檢查草稿 Release 後發布（來源：architecture.md §12.5）
 - [x] M14：macOS 原生：launchd 常駐、TCC 權限指南、Apple Silicon onedir 打包（tar.gz）、CI 建置與 launchd 冒煙測試、Release 同時發行兩個平台（來源：architecture.md §8）
 - [x] 使用者檢查 M14；M13 合併後把 `claude/m14-macos` 的 PR 目標改為 main 再合併（來源：DEVLOG 2026-12-14）→ PR HoDZadkiel/FileAtlas#20 已合併（2026-12-15）
@@ -75,12 +78,15 @@
 - [ ] M15b 實機驗收：Windows 從免安裝版 `fileatlasw.exe app` 開啟（系統匣、關閉視窗只隱藏、啟用／停用常駐）；macOS 視窗與選單列圖示（需要 Mac）；Linux `fileatlas app` 以瀏覽器開啟（來源：docs/usage.md「設定 App」）
   - [x] Windows（2026-12-16，本機建置的免安裝版）：`fileatlasw.exe app` 開出 WebView2 視窗與系統匣 helper；關閉視窗只隱藏、行程仍在；一次性 token、Host、`X-FileAtlas-App`、Origin 檢查；臨時服務啟動／停止／馬上重啟（兩輪）、閒置自行結束並釋放租約；埠被手動 `serve` 佔用時拒絕常駐；啟用常駐建立排程工作 `\FileAtlas` 並回應、常駐中拒絕臨時、停用後工作移除；以上都寫入 audit（`interface=app`）
   - [x] Windows 系統匣選單（「開啟設定」重新顯示視窗、「結束 FileAtlas 設定」）與視窗內實際點擊（2026-12-23，使用者從原始碼執行；免安裝版未重測）
+  - [x] Windows 免安裝版的視窗按「匯出 CSV」會跳出存檔對話框並存出檔案（2026-12-23，`2499b46`，自動點擊；資料庫沒有紀錄，只有欄位標題）（來源：DEVLOG 2026-12-23）
   - [x] 修正：Windows 停用常駐（`schtasks /End`）是強制終止，worker 租約沒有釋放，120 秒內改用臨時模式會失敗（`service uninstall` 同樣）（來源：DEVLOG 2026-12-16）
   - [x] Linux（2026-12-16，WSL2 Ubuntu 26.04）：`fileatlas app` 自動開瀏覽器；systemd 常駐啟用／停用、臨時服務啟動／停止兩輪、白名單 key 建立與撤銷、Host 與一次性 token 檢查、audit；Ctrl+C 結束後沒有殘留
   - [ ] macOS 視窗與選單列圖示（需要 Mac）
 - [x] 使用者確認 M16 設計（D44、architecture.md §14）後再實作（來源：DEVLOG 2026-12-16）
 - [x] M16：Windows 安裝與移除：Inno Setup 單一使用者安裝程式、移除時清除排程工作與系統匣設定、資料詢問後才刪（預設保留）、`smoke_installer.py`；免安裝 zip 保留（來源：architecture.md §14）
 - [ ] 使用者檢查 M16（來源：DEVLOG 2026-12-16）
+  - [x] 以目前的 `main` 重建安裝程式，包進去的程式檔冒煙測試通過（2026-12-23，`557b775`）（來源：DEVLOG 2026-12-23）
+  - [ ] 這份安裝程式的安裝、升級、移除：在另一個 Windows 帳號跑 `smoke_installer.py`（使用者的電腦有既有的 `mask_secret`，測試會拒絕執行）（來源：DEVLOG 2026-12-23）
 - [x] 刪除 M16 驗收留下的 `%LOCALAPPDATA%\fileatlas`、`%APPDATA%\fileatlas`，再用最終版安裝程式重跑一次 `smoke_installer.py`（來源：DEVLOG 2026-12-16）
 - [ ] 恢復 GitHub Actions 時：`release.yml` 加上 `--installer` 並發行 setup.exe（來源：architecture.md §14.4）
 - [x] UI/UX 驗證報告 19 項（2026-12-16）：永久刪除的 Plan 不再寫成「移入隔離區」、警告移到核准指令之前、服務狀態、變更篩選、錯誤說明、鍵盤焦點、agent 紀錄分頁等（來源：DEVLOG 2026-12-16）
