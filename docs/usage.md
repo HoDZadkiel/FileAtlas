@@ -220,7 +220,7 @@ fileatlas service uninstall          # 停止並移除
 Get-ChildItem C:\Apps\fileatlas -Recurse | Unblock-File
 ```
 
-或在第一次執行時的 SmartScreen 畫面選「其他資訊 → 仍要執行」。公司電腦若有應用程式控制原則（AppLocker、WDAC）擋下，需要由管理者放行。
+只在 SmartScreen 畫面選「其他資訊 → 仍要執行」不夠：命令列可以用，但其他檔案仍帶著標記，設定視窗（`fileatlas app`）無法開啟，會提示要執行的指令。公司電腦若有應用程式控制原則（AppLocker、WDAC）擋下，需要由管理者放行。
 
 **第一次設定**：
 

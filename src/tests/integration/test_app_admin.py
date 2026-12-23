@@ -8,6 +8,7 @@ import os
 import socket
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -452,3 +453,27 @@ def test_native_window_allows_the_csv_download(monkeypatch):
                         lambda *_a, **_k: SimpleNamespace(stdout=io.StringIO(""), poll=lambda: 0))
     launcher.run_window(SimpleNamespace(launch_url="http://127.0.0.1:1/auth?t=x"))
     assert at_start["ALLOW_DOWNLOADS"] is True
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="下載標記是 NTFS 的 Zone.Identifier")
+def test_blocked_portable_build_tells_the_user_how_to_unblock(tmp_path, monkeypatch):
+    """.NET 不載入帶下載標記的 DLL：以前只丟出 Python.Runtime 的技術錯誤，使用者不知道要解除封鎖。"""
+    from fileatlas.app import launcher
+
+    dll = tmp_path / "it's" / "_internal" / "pythonnet" / "runtime" / "Python.Runtime.dll"
+    dll.parent.mkdir(parents=True)
+    dll.write_bytes(b"MZ")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path / "it's" / "_internal"), raising=False)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "it's" / "fileatlas.exe"))
+    launcher.check_not_blocked()  # 沒有標記：照常開啟
+
+    mark = Path(f"{dll}:Zone.Identifier")
+    mark.write_text("[ZoneTransfer]\nZoneId=3\n")
+    monkeypatch.setattr(launcher, "use_window", lambda _browser: True)
+    with pytest.raises(launcher.WindowBlocked) as err:  # 管理端點啟動前就停下來
+        launcher.run_app(None, None, 0, False)
+    command = str(err.value).splitlines()[-1]
+    done = subprocess.run(["powershell", "-NoProfile", "-Command", command], capture_output=True, check=False)
+    assert done.returncode == 0
+    launcher.check_not_blocked()  # 照提示的指令執行後就能開啟（路徑含單引號也可以）

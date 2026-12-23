@@ -42,6 +42,36 @@ def use_window(force_browser: bool) -> bool:
     return True
 
 
+class WindowBlocked(Exception):
+    """免安裝版的檔案還帶著「從網際網路下載」標記，設定視窗無法開啟。"""
+
+
+def check_not_blocked() -> None:
+    """.NET 拒絕載入帶下載標記的 DLL，視窗會以看不懂的錯誤結束；先檢查，並告訴使用者怎麼解除。"""
+    if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        return
+    dll = Path(sys._MEIPASS) / "pythonnet" / "runtime" / "Python.Runtime.dll"  # type: ignore[attr-defined]
+    try:
+        mark = Path(f"{dll}:Zone.Identifier").read_text(encoding="utf-8", errors="replace")
+    except OSError:  # 沒有標記，或檔案系統不支援
+        return
+    if "ZoneId=3" not in mark and "ZoneId=4" not in mark:
+        return
+    folder = str(Path(sys.executable).parent).replace("'", "''")
+    raise WindowBlocked(
+        "Windows 把 FileAtlas 的檔案標記為「從網際網路下載」，設定視窗無法開啟。\n"
+        "請在 PowerShell 執行下面這一行解除封鎖，再重新開啟：\n\n"
+        f"Get-ChildItem -LiteralPath '{folder}' -Recurse | Unblock-File")
+
+
+def show_error(message: str) -> None:
+    """無視窗版（fileatlasw.exe）的輸出只進日誌，使用者看不到，所以另外跳出訊息框。"""
+    if sys.platform == "win32" and Path(sys.executable).stem.lower() == "fileatlasw":
+        import ctypes
+
+        ctypes.windll.user32.MessageBoxW(None, message, "FileAtlas", 0x10)  # MB_ICONERROR
+
+
 def tray_command() -> list[str]:
     """啟動系統匣行程的指令：打包版用同一個執行檔，原始碼用目前的 Python。"""
     if getattr(sys, "frozen", False):
@@ -134,10 +164,13 @@ def run_window(server: AdminServer) -> None:
 
 def run_app(settings: Settings, config: Path, service_port: int, force_browser: bool,
             echo: Callable[[str], None] = print) -> None:
+    window = use_window(force_browser)
+    if window:
+        check_not_blocked()
     server = AdminServer(settings, config, service_port)
     server.start()
     try:
-        if use_window(force_browser):
+        if window:
             run_window(server)
         else:
             run_browser(server, echo)

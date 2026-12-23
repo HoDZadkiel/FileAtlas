@@ -326,7 +326,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 
 <p>M15 重點（D37～D42 已於 M15a 實作，D43 已於 M15b 實作）：臨時模式 5 分鐘內沒有 agent 呼叫就自行結束；API key 權限拆成「改名」「移除：不可／安全／永久」「顯示：真實／假名」；可勾選 target 內的目錄白名單，白名單外對該 key 完全不存在；安全移除改到 <code>&lt;root&gt;/.fileatlasdelete/&lt;plan_id&gt;/&lt;原路徑&gt;</code>；永久移除需 target 開啟且每份 Plan 都在 CLI 人工核准、輸入 <code>DELETE &lt;數量&gt;</code>。設定集中在只綁本機的設定 App（<code>fileatlas app</code>：常駐交給系統服務、臨時由 App 啟動子行程；Windows／macOS 為原生視窗＋系統匣，Linux 以瀏覽器開啟），網頁 <code>/ui</code> 仍唯讀、核准仍只在 CLI。細節見 <code>architecture.md</code> §13。</p>
 
-<div class="callout"><strong>Windows 程式碼簽章（評估，2026-10）：</strong>Azure Artifact Signing 約 US$9.99／月，但個人只限美國、加拿大；OV 憑證約 US$130～400／年，另需硬體金鑰或雲端 HSM；EV 自 2024 起不再能略過 SmartScreen；SignPath Foundation 只給公開的開源專案。任何簽章方式的 SmartScreen 信譽都要靠下載量累積，個人自用效果有限，因此維持不簽章，首次執行用「仍要執行」或 <code>Unblock-File</code>。細節見 <code>architecture.md</code> §12.8。</div>
+<div class="callout"><strong>Windows 程式碼簽章（評估，2026-10）：</strong>Azure Artifact Signing 約 US$9.99／月，但個人只限美國、加拿大；OV 憑證約 US$130～400／年，另需硬體金鑰或雲端 HSM；EV 自 2024 起不再能略過 SmartScreen；SignPath Foundation 只給公開的開源專案。任何簽章方式的 SmartScreen 信譽都要靠下載量累積，個人自用效果有限，因此維持不簽章，免安裝版下載後用 <code>Unblock-File</code>，安裝程式在 SmartScreen 選「仍要執行」。細節見 <code>architecture.md</code> §12.8。</div>
 
 <div class="callout warn"><strong>維護規則：</strong>修改架構時，<code>architecture.md</code>、<code>architecture.html</code>、<code>architecture.drawio</code> 三者必須同步；兩者不一致時，以 md 為準。</div>
 

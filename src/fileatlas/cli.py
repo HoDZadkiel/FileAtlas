@@ -1077,7 +1077,7 @@ def app_cmd(
 
         main()
         return
-    from fileatlas.app.launcher import run_app
+    from fileatlas.app.launcher import WindowBlocked, run_app, show_error
     from fileatlas.services.factory import DatabaseNotReady
 
     t0 = time.perf_counter()
@@ -1086,6 +1086,10 @@ def app_cmd(
         run_app(ctx.obj.settings, _config_path(ctx.obj), port, browser, echo=typer.echo)
     except DatabaseNotReady as exc:
         typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from exc
+    except WindowBlocked as exc:
+        typer.echo(str(exc), err=True)
+        show_error(str(exc))
         raise typer.Exit(2) from exc
 
 

@@ -1242,3 +1242,25 @@
 - 修正 ↑ 2026-12-23 CSV 條目「免安裝版與安裝程式要重新打包」：未打包 → 已打包
 - 驗證（從 zip 解壓）：`smoke_exe.py` 全部通過；在 `.csv` 登記為 Excel 的本機掃描 CSV，類型為 `text/csv`、沒有錯誤；檔案數與上一版相同（1784）
 - 沒有測：安裝程式沒有實際安裝，也沒有跑 `smoke_installer.py`（原因同上一次）；這次的 zip 沒有重測 `service install` 與「匯出 CSV」，上一版之後只改了 `mime.py`
+
+### 修改內容（Changes）— 免安裝版 Unblock-File 測試
+- 沒有改程式碼；以 `8e9ed2e` 的 zip 副本加上 `Zone.Identifier`（ZoneId=3，與瀏覽器下載相同的標記）測試；檔案總管解壓會把標記帶到全部 1556 個檔案
+- 照手冊執行 `Get-ChildItem … -Recurse | Unblock-File`：約 1 秒，標記全部清除；之後 `smoke_exe.py` 全部通過、設定視窗正常開啟、經 Windows shell 啟動也正常
+
+### 問題與解法（Problems & Solutions）— 免安裝版 Unblock-File 測試
+- 沒有解除封鎖時：CLI、serve、MCP 正常（`smoke_exe.py` 通過），但 `fileatlas app` 啟動失敗（`Failed to resolve Python.Runtime.Loader.Initialize`）；.NET 拒絕載入帶下載標記的 DLL。尚未修正，已列入 `todo.md`
+- 沒有測：真的從網路下載、SmartScreen 警告畫面（從命令列啟動不會出現）
+
+### 待辦事項（TODO）
+- 設定 App 遇到封鎖時給清楚提示，並修正 `docs/usage.md`「或選仍要執行」的說法
+
+### 修改內容（Changes）— 設定 App 遇到封鎖時的提示
+- `app/launcher.py`：開視窗前檢查打包版的 `Python.Runtime.dll` 是否帶下載標記；有就停止，顯示原因與含實際路徑的 `Unblock-File` 指令。只提示，不自動解除封鎖
+- `cli.py`：該錯誤以結束代碼 2 結束；無視窗版 `fileatlasw.exe` 另外跳出訊息框（輸出只進日誌，使用者看不到）
+- `docs/usage.md`、`README.md`、`docs/architecture.md`、`architecture.html`：更正「選仍要執行即可」的說法，免安裝版一律要 `Unblock-File`（drawio 沒有相關內容，未更動）
+- `test_app_admin.py`：新增測試，封鎖時會提示，且照提示的指令執行後就能開啟（路徑含單引號也可以）
+
+### 問題與解法（Problems & Solutions）— 設定 App 遇到封鎖時的提示
+- 修正 ↑ 2026-12-23 Unblock-File 測試待辦「設定 App 給清楚提示、修正手冊」：未修 → 已修
+- 驗證：Windows（SQLite）618 項通過、421 項略過；以工作目錄的程式打包實測，帶標記時 `fileatlas.exe app` 顯示提示、`fileatlasw.exe app` 跳出訊息框，照指令解除後視窗正常開啟；`smoke_exe.py` 全部通過
+- Linux 與 PostgreSQL 沒有跑；「下載」裡的打包檔（`8e9ed2e`）不含這項修正
