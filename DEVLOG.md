@@ -1139,3 +1139,14 @@
 ### 待辦事項（TODO）— Linux 測試與中斷修正（duet）
 - cifs 整合測試仍沒有重跑：雲端容器的核心沒有 cifs 模組，需要有 cifs 的 Linux（或暫時恢復 Actions 的 samba job）
 - NAS 實機驗收（`docs/nas-mount.md` §7）與實體機器的重新開機仍待做；容器模擬的重新開機會換 PID 命名空間，當機後要等 2 分鐘才接手（實體機器的命名空間編號固定，會以啟動時間立即判斷）
+
+### 修改內容（Changes）— 本機工作目錄對齊 `main`
+- 沒有改程式碼：本機 git 原停在 `claude/m9-vue-ui`（10 月），改為 `main`（`a2fffee`）；11 個與遠端不同的檔案更新為 `main` 的版本
+- 本機 01:28 未 commit 的中斷掃描修正由 `a2fffee` 取代；原檔案備份在 `~/FileAtlas-backup-20261223`（不在 Nextcloud）
+
+### 問題與解法（Problems & Solutions）— 本機工作目錄對齊 `main`
+- 驗證 `a2fffee`：Windows（SQLite）614 項通過、0 失敗；沒有跑 PostgreSQL、cifs、常駐註冊；瀏覽器 E2E 因缺少對應版本的 Chromium 全部略過
+
+### 待辦事項（TODO）— 本機工作目錄對齊 `main`
+- `deploy/pyinstaller/entry.py` 是 Nextcloud 的 online-only 檔案且讀取失敗，需要在用戶端設為「永遠保留在本機」；在那之前 git 會把它列為已修改，也不能在本機打包
+- Windows 補跑瀏覽器 E2E（先 `uv run playwright install chromium`）
