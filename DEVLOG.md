@@ -1181,3 +1181,14 @@
 
 ### 待辦事項（TODO）— 重新打包 Windows 免安裝版
 - 安裝程式（setup.exe）沒有重建，仍是 12/17 的版本，不含匯出 CSV 等修正
+
+### 修改內容（Changes）— 重建 Windows 安裝程式
+- 沒有改程式碼；以 `557b775`（程式與 `2499b46` 相同）在乾淨環境（Python 3.12）建置，放到「下載」資料夾：`fileatlas-0.1.0-windows-x64-20261223-setup.exe`（66.2 MB）。12/17 的安裝程式沒有更動
+
+### 問題與解法（Problems & Solutions）— 重建 Windows 安裝程式
+- 修正 ↑ 2026-12-23（claude-opus-5-6）待辦「安裝程式沒有重建」：12/17 的版本 → 已重建
+- 驗證：包進安裝程式的程式檔以 `smoke_exe.py` 測試全部通過
+- 沒有跑 `smoke_installer.py`，也沒有實際安裝：本機的 `%LOCALAPPDATA%\FileAtlas` 有既有的 `mask_secret`，測試會拒絕執行（最後會刪掉整個資料夾）；`deploy/inno/fileatlas.iss` 自 2026-12-16 通過該測試後沒有修改
+
+### 待辦事項（TODO）— 重建 Windows 安裝程式
+- 這份安裝程式的安裝、升級、移除尚未實際執行過；可在另一個 Windows 帳號跑 `smoke_installer.py`
