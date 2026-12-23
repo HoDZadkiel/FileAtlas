@@ -50,7 +50,7 @@
 - [x] 使用者檢查 M12 並合併分支 `claude/m12-shared-storage`（來源：DEVLOG 2026-12-13）→ PR HoDZadkiel/FileAtlas#18 已合併（2026-12-15）
 - [ ] M12 實機驗收：依 `docs/nas-mount.md` §7 在 Windows、Linux 各跑一次（macOS 併入 M14）（來源：architecture.md §12.4）
 - [x] undo 中途共享斷線比照 execute 停下待復原（來源：DEVLOG 2026-12-13）
-- [ ] cifs 整合測試（`test_cifs.py`）在 2026-12-15 之後沒有重跑：需要核心有 cifs 的 Linux，或暫時恢復 Actions 的 samba job（來源：DEVLOG 2026-12-23）
+- [x] cifs 整合測試（`test_cifs.py`）在 2026-12-15 之後沒有重跑 → 2026-12-23 以 `d53be1a` 在 WSL2 的臨時容器（Samba＋真正的 cifs 掛載）重跑，5 項全部通過（SQLite，範圍同 CI 的 samba job）（來源：DEVLOG 2026-12-23）
 - [x] M13：Windows 免安裝 exe：PyInstaller onedir、攜帶模式、工作排程器常駐（另含 Linux systemd --user）、CI 建置與冒煙測試（來源：architecture.md §8）
 - [x] 使用者檢查 M13；M12 合併後把 `claude/m13-windows-exe` 的 PR 目標改為 main 再合併（來源：DEVLOG 2026-12-13）→ PR HoDZadkiel/FileAtlas#19 已合併（2026-12-15）
 - [x] Linux systemd 常駐：kill -9、重新開機（linger）、登出再登入後自動啟動、移除（2026-12-23，duet 在容器內以 systemd 模擬；實體機器重新開機選做）（來源：DEVLOG 2026-12-23）

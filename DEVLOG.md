@@ -1195,3 +1195,11 @@
 
 ### 修改內容（Changes）— 更新驗收進度
 - `todo.md`：M13、M15b、M16 補上 2026-12-23 已驗證的子項目，並列出剩下的部分；母項目都還沒完成，沒有勾選；重新產生 `todo.html`
+
+### 修改內容（Changes）— 重跑 CIFS 整合測試
+- 沒有改程式碼；`todo.md` 勾選 cifs 整合測試，重新產生 `todo.html`
+
+### 問題與解法（Problems & Solutions）— 重跑 CIFS 整合測試
+- 修正 ↑ 2026-12-23 待辦（Linux 測試與中斷修正，duet）「cifs 整合測試仍沒有重跑」：未跑 → `d53be1a` 的 `test_cifs.py` 5 項全部通過、沒有略過（SQLite，範圍同 CI 的 samba job）
+- 環境：WSL2（核心 6.18，cifs 為模組）的臨時容器，Samba 與唯讀／可寫兩個 cifs 掛載都在容器內，參數同 `ci.yml`；需要 `SYS_ADMIN`、`DAC_READ_SEARCH`、`SYS_MODULE` 並唯讀掛入 `/lib/modules`
+- 沒有跑：PostgreSQL 的 5 項（CI 也排除）、`bench_scan.py`；NAS 實機驗收仍待做
