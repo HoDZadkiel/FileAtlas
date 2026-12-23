@@ -69,7 +69,7 @@ targets:
     # max_remove: safe             # 可個別覆寫：none / safe（移入 .fileatlasdelete）/ permanent（真正刪除，需下一行）
     # allow_permanent_remove: false  # 永久移除無法復原；開啟後每份 Plan 仍要在 CLI 人工核准
     min_display: clear
-    auto_approve_organize: false
+    auto_approve_organize: false   # masked 的 key 含 mkdir 或 rename 時，設為 true 也要人工核准
     quarantine_days: 30            # remove 的項目在隔離區保留天數；到期只提醒，不會自動刪除
     quarantine_dir: .fileatlasdelete  # 安全移除的位置（相對於根目錄，必須在同一個共享內）；其他能存取共享的人看得到
     min_idle_minutes: 0            # 最近 N 分鐘內修改過的項目不能被操作（資料夾看整棵子樹）；共享給多人時建議 30；0 = 不檢查

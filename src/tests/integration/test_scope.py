@@ -162,6 +162,20 @@ def test_lookup_errors_do_not_reveal_what_exists_outside_the_scope(env, form):
         assert error(tool, "人事資料") == error(tool, "不存在")
 
 
+def test_masked_scoped_key_cannot_guess_the_name_of_its_own_folder(env):
+    """上層資料夾只能瀏覽：在那裡新增資料夾一律拒絕，猜中白名單目錄的名稱也一樣。"""
+    atlas, svc, key = env
+    k = key("paym", display="masked", scope={"t": ["人事資料/薪資"]})
+    hr = atlas.entry("人事資料")
+    dest = svc._masker.name(hr.target_id, hr.id, hr.kind, hr.ext)
+    errors = []
+    for guess in ("薪資", "差旅"):
+        with pytest.raises(Forbidden) as exc:
+            call(svc, "propose_plan", k, target="t", title="x", ops=[{"op": "mkdir", "dest_dir": dest, "name": guess}])
+        errors.append(str(exc.value))
+    assert errors[0] == errors[1]
+
+
 def test_masked_scoped_key_still_leaks_nothing(env):
     atlas, svc, key = env
     k = key("pubm", display="masked", scope={"t": ["public"]})

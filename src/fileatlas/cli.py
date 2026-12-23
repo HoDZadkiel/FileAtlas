@@ -725,27 +725,22 @@ def plan_approve(
         _echo_plan(plan, target, ops, limit=20)
         problems = plan_admin.check_preconditions(s, target, ops)
         if problems:  # 先檢查，免得輸入確認字串之後才說不能核准；approve() 會再檢查一次
-            raise _Refused("索引已與 Plan 建立時不同，不能核准（請拒絕後讓 agent 重新提出）：\n"
+            raise _Refused("索引與 Plan 不符，不能核准（請拒絕後讓 agent 重新提出）：\n"
                            + "\n".join(map(_clean, problems)), plan=plan)
         _echo_impact(s, ops)
         try:
             cfg = ctx.obj.settings.target(target.name)  # 門檻以 YAML 為準（D4），不用 DB 中可能過時的副本
         except KeyError:
             cfg = target_config(target)
-        permanent_confirm = None
-        summary = plan_admin.removal_summary(s, ops)
-        if any(o.permanent for o in ops):
-            # 永久移除（D42）：不論數量與 --yes，一律要輸入確認字串
-            permanent_confirm = plan_admin.permanent_phrase(plan_admin.permanent_summary(s, ops))
-            if not _ask_phrase(permanent_confirm, "要核准永久刪除"):
-                raise _Refused("輸入不符，未核准")
-        elif plan_admin.needs_typed_confirmation(summary, cfg):
-            if not _ask_phrase(f"REMOVE {summary.files}", "移除量超過門檻，要核准"):
+        phrase = plan_admin.required_phrase(s, ops, cfg)
+        if phrase:  # 不受 --yes 影響
+            what = "要核准永久刪除" if any(o.permanent for o in ops) else "移除量超過門檻，要核准"
+            if not _ask_phrase(phrase, what):
                 raise _Refused("輸入不符，未核准")
         elif not yes:
             typer.confirm(f"要核准 plan {plan_id} 嗎？核准後 Executor 會實際改動檔案", abort=True)
         try:
-            plan_admin.approve(s, plan_id, permanent_confirm)
+            plan_admin.approve(s, plan_id, phrase, cfg)
         except plan_admin.PlanStateError as exc:
             raise _Refused(str(exc), plan=s.get(Plan, plan_id)) from exc
     typer.secho(f"plan {plan_id} 已核准", fg="green", bold=True)

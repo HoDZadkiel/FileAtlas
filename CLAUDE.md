@@ -27,7 +27,7 @@ FileAtlas/
 │   ├── fileatlas/   # Python 套件本體（唯一進 wheel 的部分）
 │   ├── web/         # 網頁前端原始碼（Vue 3 + Vite + TypeScript）
 │   ├── tests/       # 測試（unit / integration / e2e）
-│   ├── scripts/     # 開發輔助腳本（假資料產生、todo.md → todo.html 等）
+│   ├── scripts/     # 開發輔助腳本（假資料產生、進度紀錄轉 HTML 等）
 │   ├── examples/    # 範例資料：`src/scripts/make_sample_tree.py` 產生 sample-tree/，不入版控，平時不存在
 │   └── sandbox/     # 臨時部署與瀏覽器驗收，不入版控
 ├── config/          # 設定檔範例（不放機密）
@@ -35,7 +35,7 @@ FileAtlas/
 ├── deploy/          # Dockerfile、docker compose（選用）、PyInstaller 與 Inno Setup 打包
 ├── docs/            # 設計文件、使用手冊
 │   └── images/      # 文件用圖
-├── todo.md          # 待辦清單（給 agent 讀；todo.html 由 src/scripts/todo_to_html.py 產生）
+├── todo.md          # 待辦的唯一正本（project-plan 格式；FileAtlas_計畫.html 由 project-plan skill 產生；M1～M16 的舊紀錄在 docs/todo-history.md）
 └── .github/         # CI（workflows/）、贊助連結（FUNDING.yml）
 ```
 

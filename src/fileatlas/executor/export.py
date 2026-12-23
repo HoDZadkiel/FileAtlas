@@ -63,7 +63,7 @@ def build_steps(s: Session, plan_id: int, root: str | None = None, fmt: str = "s
         raise PlanStateError(f"只有 observe 模式的 Plan（suggested）可以匯出；plan {plan_id} 為 {plan.status}")
     problems = check_preconditions(s, target, ops)
     if problems:
-        raise PlanStateError("索引已與 Plan 建立時不同，請重新掃描並讓 agent 重新提出：\n" + "\n".join(problems))
+        raise PlanStateError("索引與 Plan 不符，請重新掃描並讓 agent 重新提出：\n" + "\n".join(problems))
     if root is None:
         root, dirname = target.root_path, os.path.dirname
 

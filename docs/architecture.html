@@ -101,7 +101,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>權限模型</td><td>API key 綁定 target 清單、操作權限、顯示模式、是否可觸發掃描與選用的目錄白名單；生效權限 = key 與 target 上限逐項取較嚴者</td></tr>
 <tr><td>操作模式</td><td>observe / organize / full（見下一節）；target 在 YAML 設定 <code>max_mode</code>，預設 observe</td></tr>
 <tr><td>顯示模式</td><td>clear / masked；target 在 YAML 設定 <code>min_display</code>，預設 clear</td></tr>
-<tr><td>核准</td><td><code>remove</code> 一律需要人工核准；mkdir、move、rename 依 target 的 <code>auto_approve_organize</code>（預設需要核准）</td></tr>
+<tr><td>核准</td><td><code>remove</code> 一律需要人工核准；mkdir、move、rename 依 target 的 <code>auto_approve_organize</code>（預設需要核准）；masked 的 key 含 mkdir 或 rename 時一律需要核准</td></tr>
 <tr><td>搜尋後端（M6）</td><td>不使用 Elasticsearch；SQLite 用 FTS5 trigram，PG 用 pg_trgm，中日韓文字不需斷詞</td></tr>
 <tr><td>內文擷取（M6）</td><td>依 target 開啟（預設關閉），存在 <code>entry_text</code>，只供索引與 LLM 使用，不回傳給 API／MCP；敏感檔與雲端檔不擷取</td></tr>
 <tr><td>LLM（M6）</td><td>可插拔：本機或內網的 OpenAI 相容端點，或 Claude API；依 target 開啟，雲端 provider 需另外設定 <code>allow_cloud</code>；掃描後由 worker 排程，有每輪上限</td></tr>
@@ -137,7 +137,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <div class="wrap" style="margin-top:12px"><table>
 <tr><th>顯示模式</th><th>agent 看到的內容</th></tr>
 <tr><td>clear</td><td>完整的檔名、路徑與特徵</td></tr>
-<tr><td>masked</td><td>檔名與資料夾名換成穩定假名，例如 <code>d_7Q2KM4XA/f_9XA3B2CD.pdf</code>，<strong>保留副檔名</strong>。標題、作者、文字摘要、路徑規則產生的標籤一併隱藏；大小、時間、MIME、解析度、頁數保留，供整理使用。不能用檔名字串搜尋；改名只能使用樣板，例如 <code>{exif_date:%Y-%m-%d}_{seq}{ext}</code>，由伺服器代入真實值</td></tr>
+<tr><td>masked</td><td>檔名與資料夾名換成穩定假名，例如 <code>d_7Q2KM4XA/f_9XA3B2CD.pdf</code>，<strong>保留副檔名</strong>。標題、作者、文字摘要、路徑規則產生的標籤一併隱藏；大小、時間、MIME、解析度、頁數保留，供整理使用。不能用檔名字串搜尋；改名只能使用樣板，例如 <code>{exif_date:%Y-%m-%d}_{seq}{ext}</code>，由伺服器代入真實值；新名稱撞名或不合法時不告訴 agent（避免用來猜真名），改在使用者核准前顯示並擋下</td></tr>
 </table></div>
 <p class="small">假名 = HMAC-SHA256(mask_secret, target_id:entry_id) 取 base32 前 8 碼。同一個檔案每次都是同一個假名，搬移後也不變；假名不存進資料庫。</p>
 

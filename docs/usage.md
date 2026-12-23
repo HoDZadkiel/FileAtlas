@@ -119,6 +119,8 @@ uv run fileatlas oplog [--target t] [--plan id]    # 依時間列出 Executor �
 
 核准畫面：紅色是永久刪除（無法復原），黃底是移入隔離區（可以還原），輸入處正上方列出受影響的檔案（最大的 10 個，資料夾會展開）。索引已與提出時不同的 Plan 會直接拒絕，不會先問。不想要顏色時設環境變數 `NO_COLOR=1`；輸出到檔案時自動不上色。標題、理由與檔名中的控制字元會顯示成 `<U+001B>` 這樣的代碼。
 
+masked 的 key 提出的新資料夾名稱與改名，撞名或不合法時不會告訴 agent（否則能用來猜出真實檔名），而是在 `plan show`／`plan approve` 顯示給你看並擋下；請 `plan reject` 後讓 agent 換個名稱。這類 Plan 即使開了 `auto_approve_organize` 也要人工核准，只有搬移的 Plan 不受影響。
+
 安全機制：Executor 動檔案前會重算 hash，與提出 Plan 時不同就不執行；目的地已有檔案時預設不覆寫，只有操作帶 `replace` 且舊檔符合 target 的 `replaceable` 規則（或內容相同且 `replace_identical: true`）才會取代，舊檔一樣先移入隔離區、可 undo；每份 Plan 的移除量有上限（`max_remove_per_plan`）；核准、還原、purge 等人工操作都寫入 `audit_log`。
 
 ### 永久移除

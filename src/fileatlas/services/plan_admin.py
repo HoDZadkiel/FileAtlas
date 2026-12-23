@@ -9,9 +9,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from fileatlas.config import TargetConfig
+from fileatlas.services.errors import BadRequest
 from fileatlas.store.models import Entry, Plan, PlanOp, ScanTarget, utcnow
 from fileatlas.store.notify import notify_work
 from fileatlas.store.paths import under
+from fileatlas.store.targets import target_config
 from fileatlas.store.tree import tree_digest
 
 
@@ -72,6 +74,14 @@ def needs_typed_confirmation(summary: RemovalSummary, cfg: TargetConfig) -> bool
     return summary.files > cfg.remove_confirm_files or summary.bytes > cfg.remove_confirm_bytes
 
 
+def required_phrase(s: Session, ops: list[PlanOp], cfg: TargetConfig) -> str | None:
+    """核准前使用者必須輸入的確認字串；None＝不需要。含永久移除（D42）一律要，移入隔離區則超過門檻才要（D27）。"""
+    if any(o.permanent for o in ops):
+        return permanent_phrase(permanent_summary(s, ops))
+    summary = removal_summary(s, ops)
+    return f"REMOVE {summary.files}" if needs_typed_confirmation(summary, cfg) else None
+
+
 def get_plan(s: Session, plan_id: int) -> tuple[Plan, ScanTarget, list[PlanOp]]:
     plan = s.get(Plan, plan_id)
     if plan is None:
@@ -81,8 +91,14 @@ def get_plan(s: Session, plan_id: int) -> tuple[Plan, ScanTarget, list[PlanOp]]:
 
 
 def check_preconditions(s: Session, target: ScanTarget, ops: list[PlanOp]) -> list[str]:
-    """與目前索引比對：來源是否仍在原處、內容未變，目的地是否仍空著。"""
+    """與目前索引比對：來源是否仍在原處、內容未變，目的地是否仍空著。
+
+    masked 的 Plan 提出時不檢查名稱（檢查結果會讓 agent 猜出真名），所以名稱是否合法、有沒有改變、
+    同一份 Plan 內有沒有撞名，也在這裡檢查；結果只給人看。"""
+    from fileatlas.services.plans import validate_name  # plans 匯入本模組，不能放在檔案開頭
+
     problems = []
+    claimed: dict[str, int] = {}
     col = Entry.rel_path if target.case_sensitive else func.lower(Entry.rel_path)
     for op in ops:
         if op.status != "pending":
@@ -104,6 +120,16 @@ def check_preconditions(s: Session, target: ScanTarget, ops: list[PlanOp]) -> li
                 problems.append(f"#{op.seq} 資料夾內容已變更：{op.src_rel_path}")
         if op.op != "remove" and op.dst_rel_path:
             key = op.dst_rel_path if target.case_sensitive else op.dst_rel_path.lower()
+            if key in claimed:
+                problems.append(f"#{op.seq} 目的地與 #{claimed[key]} 相同：{op.dst_rel_path}")
+            claimed.setdefault(key, op.seq)
+            if op.op == "rename":
+                try:
+                    validate_name(op.dst_rel_path.rpartition("/")[2])
+                except BadRequest as exc:
+                    problems.append(f"#{op.seq} {exc}")
+                if op.dst_rel_path == op.src_rel_path:
+                    problems.append(f"#{op.seq} 名稱沒有改變：{op.src_rel_path}")
             other = s.scalar(select(Entry.id).where(Entry.target_id == target.id, col == key).limit(1))
             if other is not None and other not in (op.entry_id, op.replace_entry_id):
                 problems.append(f"#{op.seq} 目的地已存在：{op.dst_rel_path}")
@@ -118,18 +144,19 @@ def check_preconditions(s: Session, target: ScanTarget, ops: list[PlanOp]) -> li
     return problems
 
 
-def approve(s: Session, plan_id: int, permanent_confirm: str | None = None) -> Plan:
-    """permanent_confirm：Plan 含永久移除（D42）時，必須是使用者輸入的 `DELETE <檔案數>`。"""
+def approve(s: Session, plan_id: int, typed: str | None = None, cfg: TargetConfig | None = None) -> Plan:
+    """typed：使用者輸入的確認字串，需要時必須與 required_phrase 相同。
+    cfg：判斷移除門檻用的設定（CLI 傳入 YAML 的內容）；省略時用 DB 中的副本。"""
     plan, target, ops = get_plan(s, plan_id)
     if plan.status != "pending_approval":
         raise PlanStateError(f"plan {plan_id} 狀態為 {plan.status}，不能核准")
-    if any(o.permanent for o in ops):
-        phrase = permanent_phrase(permanent_summary(s, ops))
-        if (permanent_confirm or "").strip() != phrase:
-            raise PlanStateError(f"這份 Plan 含永久移除，必須輸入「{phrase}」才能核准")
+    phrase = required_phrase(s, ops, cfg or target_config(target))
+    if phrase and (typed or "").strip() != phrase:
+        why = "含永久移除" if any(o.permanent for o in ops) else "的移除量超過門檻"
+        raise PlanStateError(f"這份 Plan {why}，必須輸入「{phrase}」才能核准")
     problems = check_preconditions(s, target, ops)
     if problems:
-        raise PlanStateError("索引已與 Plan 建立時不同，不能核准（請拒絕後讓 agent 重新提出）：\n" + "\n".join(problems))
+        raise PlanStateError("索引與 Plan 不符，不能核准（請拒絕後讓 agent 重新提出）：\n" + "\n".join(problems))
     plan.status, plan.decided_at, plan.decided_by = "approved", utcnow(), getpass.getuser()
     notify_work(s)
     s.commit()

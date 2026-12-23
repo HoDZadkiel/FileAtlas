@@ -37,7 +37,7 @@
 | D15 | Symlink | 預設不跟隨 symlink 與 junction（可依 target 開啟，並防止迴圈） |
 | D16 | 操作模式 | `observe`：只能提交 Plan 當作建議，由使用者匯出成腳本自行執行。`organize`：Executor 可執行 `mkdir`、`move`、`rename`。`full`：再加上 `remove`。target 在 YAML 設定 `max_mode`（預設 observe），生效的權限不超過上限。M15a 起三種模式是 `rename`／`remove` 權限的預設組合，可分別覆寫（D38） |
 | D17 | 顯示模式 | `clear`：完整顯示。`masked`：檔名與資料夾名換成穩定假名，**保留副檔名**；標題、作者、文字摘要、路徑規則產生的標籤一併隱藏。target 在 YAML 設定 `min_display`（預設 clear），key 只能指定同等或更嚴格的模式 |
-| D18 | 核准 | `remove` 一律需要人工核准（`fileatlas plan approve`）。`mkdir`、`move`、`rename` 依 target 的 `auto_approve_organize` 設定（預設 false，也就是需要核准） |
+| D18 | 核准 | `remove` 一律需要人工核准（`fileatlas plan approve`）。`mkdir`、`move`、`rename` 依 target 的 `auto_approve_organize` 設定（預設 false，也就是需要核准）；masked 的 key 含 mkdir 或 rename 時一律需要核准 |
 | D19 | 移除語意 | 移到 target 內的隔離區 `<root>/.fileatlasdelete/<plan_id>/`（原為 `.fileatlas-quarantine`，由 D41 取代；同磁碟搬移，瞬間完成），保留 30 天（可設定）可還原；隔離區的清除只能由人執行 `fileatlas quarantine purge`（永久移除是另一條路徑，見 D42）。隔離區永遠排除在掃描之外 |
 | D20 | 掃描模式 | 增量與全量混合。兩者都會走完整棵目錄樹比對 metadata；**增量**（`cron`，預設每天）只重讀新增、大小或 mtime 有變、或擷取設定改過的檔案；**全量**（`full_cron`，預設不排程；或 `fileatlas scan --full`）重讀所有檔案內容，hash 改變但大小與 mtime 沒變的檔案記為 modified，並記一筆 `content_changed` 錯誤（被保留 mtime 的工具改寫，或位元損壞）。擷取設定改變時 hash 不可比較，不做此判定。全量涵蓋增量：要求全量時，排隊中的增量直接升級。**觸發只負責排程，執行與否由 worker 依 target 的 `full_policy` 決定**（agent 的 `trigger_scan(full=true)` 與 `full_cron` 都適用）：距上次成功的全量未滿 `min_interval_hours`（預設 24）時改做增量；不在 `window`（如 `01:00-06:00`，worker 當地時間，可跨午夜）內時狀態改為 `deferred`，時段開始後才執行，期間增量照常進行。人工 `fileatlas scan --full` 不受策略限制。Pillow 讀不了的 SVG、HEIC／HEIF 不送進 `image` 擷取器 |
 | D21 | 搜尋後端（M6） | 不使用 Elasticsearch／OpenSearch。全文與檔名搜尋用 DB 內建：SQLite 用 FTS5 trigram tokenizer，PG 用 `pg_trgm`（GIN）；兩者都以 trigram 做子字串比對，中日韓文字不需斷詞。查詢少於 3 個字時退回 `LIKE`。向量搜尋見 D24 |
@@ -198,6 +198,7 @@ Plan 的操作格式與規則（M4 實作）：
 - 依序模擬命名空間：目的地已存在、或已被前面的操作佔用，就拒絕；被前面操作騰出的名稱可以重用。target 不分大小寫時，比對也不分大小寫；只改大小寫的改名是允許的。
 - 新名稱必須三平台都合法：不得含 `<>:"/\|?*` 與控制字元、不能是 `.`、`..`、Windows 保留名（CON、NUL、COM1 等），不能以 `.` 或空白結尾，UTF-8 長度不超過 255 bytes。
 - rename：clear 模式可以直接給新名稱；masked 模式只能用樣板。樣板變數有 `{name}`（原檔名，不含副檔名）、`{ext}`（含點）、`{seq}`（同一份 Plan 內第幾個用樣板的改名，可寫 `{seq:03d}`）、`{mtime:%Y-%m-%d}`、`{exif_date:...}`、`{parent}`，由伺服器代入真實值。缺少資料（例如沒有 EXIF）時拒絕。masked 模式的回應與錯誤訊息中都不會出現樣板代入後的結果。格式中不能再放欄位（例如 `{seq:{name}}`）。
+- masked 的 mkdir、rename（以及搬進同一份 Plan 新建的資料夾）：撞名、名稱沒有改變、代入真名後不合法，提出時一律不回報，不論有沒有猜中，回應都相同；否則 agent 可以用自訂名稱逐一猜出真名。這些問題改由 `plan show`／`plan approve`／`plan export` 告訴使用者，有問題就不能核准或匯出。masked 的 rename 不能帶 `replace`。
 - 任何一個操作不合法，整份 Plan 都不會建立，錯誤訊息會指出是第幾個操作。
 - 腳本匯出（`fileatlas plan export`，只限 suggested）：PowerShell 使用 .NET 的 File / Directory API；sh 使用 POSIX 指令（支援 GNU 與 BSD stat）。每一步都會先確認來源與目的地：檔案比對大小與 mtime（shell 無法計算 xxh3），資料夾只檢查存在；目的地已存在就停止。只改大小寫的改名以暫存名稱分兩步完成。路徑一律以單引號字串輸出並跳脫；agent 提供的標題與理由只出現在已移除換行的單行註解中。ps1 以 UTF-8 BOM 輸出，讓 Windows PowerShell 5.1 能正確讀取。`--root <路徑>` 以指定路徑取代 target 根目錄（例如在容器內匯出、到主機上執行）：必須是該腳本格式的絕對路徑（ps1 為含磁碟機或 UNC 的 Windows 路徑，sh 為 POSIX 路徑），腳本開頭會註明已取代。
 - 核准（`fileatlas plan approve`，只限 pending_approval）：先與目前索引比對前置條件，不一致就拒絕核准。
@@ -262,8 +263,8 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
 3. 把假名與樣板解析成真實路徑；以目前索引中的 size、mtime、hash 記錄為前置條件。
 4. 依生效模式決定後續：
    - **observe**：狀態設為 `suggested`（建議）。使用者執行 `fileatlas plan export <id> --format ps1|sh` 產生腳本。腳本使用真實路徑，每一步都先檢查前置條件，不符合就停止。使用者自行檢查並執行，FileAtlas 不會代為執行。
-   - **organize / full**：含 `remove` 或取代時一律 `pending_approval`；只有 mkdir、move、rename 時，若 target 設定 `auto_approve_organize=true` 就直接 `approved`，否則 `pending_approval`。
-5. 人工核准：`fileatlas plan show <id>`（以真實路徑顯示、列出移入隔離區的數量與總大小，並與目前索引比對差異）→ `plan approve <id>` 或 `plan reject <id>`。移除量超過 `remove_confirm_files`／`remove_confirm_bytes` 時，必須輸入 `REMOVE <數量>` 才能核准，`--yes` 也不能略過（D27；由 CLI 檢查）。含永久移除時一律要輸入 `DELETE <數量>`，`plan_admin.approve` 本身也會檢查（D42）。核准、拒絕等人工操作都寫入 `audit_log`（D29）。
+   - **organize / full**：含 `remove` 或取代時一律 `pending_approval`；只有 mkdir、move、rename 時，若 target 設定 `auto_approve_organize=true` 就直接 `approved`，否則 `pending_approval`。masked 的 key 提出的 Plan 只要含 mkdir 或 rename，就一律 `pending_approval`：自動執行的成敗同樣會透露有沒有猜中。
+5. 人工核准：`fileatlas plan show <id>`（以真實路徑顯示、列出移入隔離區的數量與總大小，並與目前索引比對差異）→ `plan approve <id>` 或 `plan reject <id>`。移除量超過 `remove_confirm_files`／`remove_confirm_bytes` 時，必須輸入 `REMOVE <數量>` 才能核准，`--yes` 也不能略過（D27）。含永久移除時一律要輸入 `DELETE <數量>`（D42）。兩者都由 `plan_admin.approve` 本身檢查，不只靠 CLI。核准、拒絕等人工操作都寫入 `audit_log`（D29）。
 6. Scheduler 輪詢到 `approved` 的 Plan 後，取得 target 鎖，交給 Executor。
 7. Executor 逐一執行操作：把這一步標為 `running`（並更新 Plan 心跳）後 commit → Validator 重新檢查前置條件（大小、修改時間，以及依 target hash 設定重算的 hash，D28）→ 執行 → Journal 記錄為 `done`。`remove` 是把檔案搬進隔離區並寫入 `quarantine_items`（含 hash）；取代是先把舊檔搬進隔離區（`reason=replace`）再搬入新檔，搬入失敗就把舊檔放回原位。永久移除是先搬進隔離區再立即刪除（D42）。遇到第一個失敗就停止，Plan 狀態設為 `partially_done` 或 `failed`。
 8. 每一步完成時直接改寫索引：搬移沿用原 entry id 並記為 `move_method=executor`，移除記為 `quarantined`，最後重算目錄彙總。

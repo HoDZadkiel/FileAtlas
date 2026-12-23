@@ -398,6 +398,19 @@ def test_large_removal_needs_typed_confirmation_even_with_yes(cli):
     assert audit_rows(atlas) == [("cli", "plan.approve", "error"), ("cli", "plan.approve", "ok")]
 
 
+def test_approval_itself_enforces_the_typed_phrase_for_large_removals(ws):
+    """只靠 CLI 詢問的話，之後任何直接呼叫 approve 的介面都會跳過這道確認。"""
+    atlas, root, plan, ex = ws
+    atlas.reconfigure(max_mode="full", remove_confirm_files=1)
+    pid = plan([{"op": "remove", "source": "inbox/a.txt"}, {"op": "remove", "source": "inbox/b.txt"}], approve=False)
+    for wrong in (None, "REMOVE 1", "DELETE 2"):
+        with atlas.sf() as s, pytest.raises(plan_admin.PlanStateError, match="REMOVE 2"):
+            plan_admin.approve(s, pid, wrong)
+        assert plan_status(atlas, pid) == "pending_approval"
+    with atlas.sf() as s:
+        assert plan_admin.approve(s, pid, "REMOVE 2").status == "approved"
+
+
 def test_purge_requires_typing_the_item_count(cli):
     atlas, root, plan, ex, run = cli
     pid = plan([{"op": "remove", "source": "inbox/b.txt"}], approve=False)

@@ -1,4 +1,4 @@
-"""src/scripts/todo_to_html.py：todo.md（給 agent）轉成 todo.html（給人看）。"""
+"""src/scripts/todo_to_html.py：docs/todo-history.md 轉成 HTML。"""
 
 from __future__ import annotations
 
@@ -64,6 +64,6 @@ def test_unknown_line_inside_section_fails_loudly_instead_of_being_dropped():
         todo.parse("## s\n* 用星號的清單\n")
 
 
-def test_real_todo_md_converts():
-    doc = todo.parse((ROOT / "todo.md").read_text(encoding="utf-8"))
-    assert doc["sections"], "todo.md 至少要有一個分類"
+def test_real_history_converts():
+    doc = todo.parse((ROOT / "docs" / "todo-history.md").read_text(encoding="utf-8"))
+    assert doc["sections"], "進度紀錄至少要有一個分類"

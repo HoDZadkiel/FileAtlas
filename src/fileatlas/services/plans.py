@@ -8,6 +8,8 @@
 - 移除與取代合計的項目數不得超過 target 的 max_remove_per_plan（D27）
 - 敏感檔、根目錄不能成為操作對象
 - 有任何一個操作不合法，整份 Plan 拒絕
+- masked 的 key：結果取決於真名的檢查（撞名、名稱沒有改變、代入後不合法）都不在提出時回報，否則 agent 可以
+  用自訂的名稱逐一猜出真名；改在核准前由 plan_admin.check_preconditions 告訴使用者
 """
 
 from __future__ import annotations
@@ -133,7 +135,7 @@ class PlanBuilder:
         self.resolve = resolve  # (path, entry_id) → 既有 Entry（masked 時 path 為假名）
         self.created: set[str] = set()  # 這份 Plan 會佔用的路徑（正規化後）
         self.vacated: set[str] = set()  # 這份 Plan 會騰出的路徑
-        self.planned_dirs: set[str] = set()
+        self.planned_dirs: set[tuple[str, str]] = set()  # (既有的上層資料夾, 完整路徑)
         self.touched: set[int] = set()
         self.sources: list[tuple[int, str]] = []  # (seq, 被搬移 / 改名 / 移除的來源路徑)
         self.dest_dirs: list[tuple[int, str]] = []
@@ -172,25 +174,26 @@ class PlanBuilder:
             Entry.parent_id == parent.id, Entry.kind == "dir", col == (seg if self.case_sensitive else seg.lower())
         ))
 
-    def resolve_dir(self, path: str | None) -> str:
-        """目的資料夾 → 真實 rel_path。可以是既有資料夾，或這份 Plan 前面 mkdir 的資料夾。"""
+    def resolve_dir(self, path: str | None) -> tuple[str, str]:
+        """目的資料夾 → (真實 rel_path, 其中既有的最深一層)。可以是既有資料夾，或這份 Plan 前面 mkdir 的資料夾。"""
         segs = [p for p in (path or "").replace("\\", "/").split("/") if p]
         cur: Entry | None = self.s.scalar(
             select(Entry).where(Entry.target_id == self.acc.target_id, Entry.rel_path == ""))
-        rel = ""
+        rel = real = ""
         for seg in segs:
             child = self._child(cur, seg) if cur is not None else None
             if child is not None and self.acc.scope is not None and not self.acc.scope.visible(child.rel_path):
                 child = None  # 白名單外的資料夾對這把 key 不存在（D39），與真的不存在回同樣的錯誤
             if child is not None:
                 cur, rel = child, child.rel_path
+                real = rel
                 continue
             candidate = _join(rel, unicodedata.normalize("NFC", seg))
-            if self.key(candidate) in self.planned_dirs:
+            if (self.key(real), self.key(candidate)) in self.planned_dirs:
                 cur, rel = None, candidate
                 continue
             raise NotFound(f"找不到目的資料夾：{path}")
-        return rel
+        return rel, real
 
     # ---- 單一操作 -----------------------------------------------------
 
@@ -249,6 +252,14 @@ class PlanBuilder:
         op.entry_id, op.kind, op.src_rel_path = e.id, e.kind, e.rel_path
         if e.kind == "file":
             op.expect_size, op.expect_mtime_ns, op.expect_hash = e.size, e.mtime_ns, e.hash_xx
+
+    def _claim_unchecked(self, dst: str, real: str, src: str | None = None) -> None:
+        """masked 且路徑含 agent 自訂的名稱：不管有沒有撞名，結果都一樣。real：dst 上層中既有的最深一層。
+        也不記進 created，否則同一份 Plan 的下一個操作會透露撞名。"""
+        if self.acc.scope is not None and not self.acc.scope.contains(real):
+            raise Forbidden(SCOPE_DENIED)
+        if src is not None:
+            self.vacated.add(self.key(src))
 
     def _claim(self, dst: str, src: str | None = None, replace: tuple[PlanOp, Entry] | None = None) -> None:
         if self.acc.scope is not None and not self.acc.scope.contains(dst):
@@ -312,12 +323,15 @@ class PlanBuilder:
     def build(self, seq: int, o: PlanOpIn) -> _Built:
         op = PlanOp(seq=seq, op=o.op, status="pending")
         if o.op == "mkdir":
-            parent = self.resolve_dir(o.dest_dir)
-            self.dest_dirs.append((seq, parent))
+            parent, real = self.resolve_dir(o.dest_dir)
+            self.dest_dirs.append((seq, real if self.acc.masked else parent))
             dst = _join(parent, validate_name(o.name))
             self._check_length(dst)
-            self._claim(dst)
-            self.planned_dirs.add(self.key(dst))
+            if self.acc.masked:
+                self._claim_unchecked(dst, real)
+            else:
+                self._claim(dst)
+            self.planned_dirs.add((self.key(real), self.key(dst)))
             op.kind, op.dst_rel_path = "dir", dst
             return _Built(op, {"dest": dst if not self.acc.masked else _join(o.dest_dir or "", o.name)})
 
@@ -334,18 +348,32 @@ class PlanBuilder:
                     op.expect_hash = tree_digest(self.s, e)
                     self._check_length(self._deepest(e), shown=e.rel_path)
             return _Built(op, {"permanent": True} if o.permanent else {})
+        unchecked: str | None = None  # masked 且目的地含自訂名稱：既有的上層資料夾（見 _claim_unchecked）
         if o.op == "move":
-            dest = self.resolve_dir(o.dest_dir)
-            if self.key(dest) == self.key(_parent(e.rel_path)):
+            dest, real = self.resolve_dir(o.dest_dir)
+            if self.acc.masked and dest != real:
+                unchecked = real
+            elif self.key(dest) == self.key(_parent(e.rel_path)):
                 raise BadRequest(f"{self._show(e.rel_path)} 已經在目的資料夾中")
-            if self.key(dest) == self.key(e.rel_path) or self.key(dest).startswith(self.key(e.rel_path) + "/"):
+            known = real if self.acc.masked else dest
+            if self.key(known) == self.key(e.rel_path) or self.key(known).startswith(self.key(e.rel_path) + "/"):
                 raise BadRequest("不能把資料夾搬進它自己底下")
-            self.dest_dirs.append((seq, dest))
+            self.dest_dirs.append((seq, known))
             dst = _join(dest, e.name)
             display = {"dest_dir": dest if not self.acc.masked else o.dest_dir}
         else:  # rename
             if o.template:
-                new = validate_name(render_template(o.template, self._template_values(e)), masked=self.acc.masked)
+                values = self._template_values(e)
+                if self.acc.masked:
+                    if o.replace:
+                        raise BadRequest("masked 模式的 rename 不能使用 replace")
+                    # 只檢查與真名無關的部分；真名代入後的問題在核准前告訴使用者
+                    validate_name(render_template(
+                        o.template, {**values, "name": "x", "parent": values["parent"] and "x"}), masked=True)
+                    new = unicodedata.normalize("NFC", render_template(o.template, values))
+                    unchecked = _parent(e.rel_path)
+                else:
+                    new = validate_name(render_template(o.template, values))
                 op.rename_template = o.template
                 display = {"template": o.template}
             elif self.acc.masked:
@@ -353,13 +381,16 @@ class PlanBuilder:
             else:
                 new = validate_name(o.name)
                 display = {"new_name": new}
-            if new == e.name:
+            if new == e.name and not self.acc.masked:
                 raise BadRequest(f"{self._show(e.rel_path)} 的名稱沒有改變")
             dst = _join(_parent(e.rel_path), new)
             if not self.acc.masked:
                 display["dest"] = dst
         self._check_length(dst)
-        self._claim(dst, src=e.rel_path, replace=(op, e) if o.replace else None)
+        if unchecked is not None:
+            self._claim_unchecked(dst, unchecked, src=e.rel_path)
+        else:
+            self._claim(dst, src=e.rel_path, replace=(op, e) if o.replace else None)
         if op.replace_entry_id is not None:
             self._check_length(dst, quarantine=True)
         op.dst_rel_path = dst
@@ -424,9 +455,12 @@ def propose(s: Session, ctx: AuthContext, acc: TargetAccess, masker: Masker, tit
         raise BadRequest(f"這份 Plan 會移入隔離區 {builder.removal} 個檔案（移除 + 取代），"
                          f"超過上限 {cfg.max_remove_per_plan}；請分成多份 Plan")
 
+    # masked 的自訂名稱沒有在提出時檢查，也不能自動執行：執行成敗同樣會透露有沒有猜中
+    unchecked = acc.masked and any(o.op in ("mkdir", "rename") for o in ops)
     if acc.perms.suggest_only:
         status = "suggested"
-    elif any(b.op.op == "remove" or b.op.replace_entry_id for b in built) or not target.auto_approve_organize:
+    elif any(b.op.op == "remove" or b.op.replace_entry_id for b in built) \
+            or unchecked or not target.auto_approve_organize:
         status = "pending_approval"
     else:
         status = "approved"
@@ -446,14 +480,16 @@ def propose(s: Session, ctx: AuthContext, acc: TargetAccess, masker: Masker, tit
     return plan_view(s, plan, acc, masker, display_paths, extra={b.op.seq: b.display for b in built})
 
 
-def _next_step(status: str, plan_id: int, phrase: str | None) -> str:
-    """phrase：含永久移除時，使用者核准要輸入的確認字串。"""
+def _next_step(status: str, plan_id: int, phrase: str | None, unchecked: bool = False) -> str:
+    """phrase：含永久移除時，使用者核准要輸入的確認字串。unchecked：masked 且含自訂名稱。"""
     typed = f"，並輸入「{phrase}」確認永久刪除（無法復原）" if phrase else ""
-    return {
-        "suggested": f"observe 模式：請使用者以 `fileatlas plan export {plan_id}` 匯出腳本，檢查後自行執行",
-        "pending_approval": f"等待使用者以 `fileatlas plan approve {plan_id}` 核准{typed}",
+    note = "。masked 模式提出時不檢查新名稱是否撞名或不合法，使用者核准前才會看到" if unchecked else ""
+    steps = {
+        "suggested": f"observe 模式：請使用者以 `fileatlas plan export {plan_id}` 匯出腳本，檢查後自行執行{note}",
+        "pending_approval": f"等待使用者以 `fileatlas plan approve {plan_id}` 核准{typed}{note}",
         "approved": "已核准，等待 Executor 執行",
-    }.get(status, "")
+    }
+    return steps.get(status, "")
 
 
 def plan_view(s: Session, plan: Plan, acc: TargetAccess, masker: Masker,
@@ -485,7 +521,8 @@ def plan_view(s: Session, plan: Plan, acc: TargetAccess, masker: Masker,
     view = {
         "plan_id": plan.id, "status": plan.status, "title": plan.title, "rationale": plan.rationale,
         "mode": plan.mode_at_submit, "created": dt_to_iso(plan.created_at),
-        "next_step": _next_step(plan.status, plan.id, permanent_phrase(permanent) if permanent else None),
+        "next_step": _next_step(plan.status, plan.id, permanent_phrase(permanent) if permanent else None,
+                                acc.masked and any(o.op in ("mkdir", "rename") for o in ops)),
         "ops": items, "count": len(items),
     }
     if permanent:  # 與核准時要輸入的 DELETE <數量> 同一個算法（D42）

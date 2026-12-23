@@ -1,7 +1,7 @@
-"""把給 agent 讀的 todo.md 轉成給人看的 todo.html（單一檔案、不載入外部資源）。
+"""把停用的進度紀錄 docs/todo-history.md 轉成 HTML（單一檔案、不載入外部資源）。目前的待辦網頁不是由它產生，見 todo.md。
 
 用法（在專案根目錄）：
-    uv run python src/scripts/todo_to_html.py              # todo.md → todo.html
+    uv run python src/scripts/todo_to_html.py              # docs/todo-history.md → .html
     uv run python src/scripts/todo_to_html.py in.md out.html
 
 每個 `##` 是一個分頁，最前面另有自動彙整的「未完成」分頁；分頁只用 CSS 切換，不需要 script。
@@ -148,8 +148,8 @@ def render(doc: dict) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("src", nargs="?", type=Path, default=ROOT / "todo.md")
-    ap.add_argument("dst", nargs="?", type=Path, default=ROOT / "todo.html")
+    ap.add_argument("src", nargs="?", type=Path, default=ROOT / "docs" / "todo-history.md")
+    ap.add_argument("dst", nargs="?", type=Path, default=ROOT / "docs" / "todo-history.html")
     args = ap.parse_args(argv)
     try:
         doc = parse(args.src.read_text(encoding="utf-8"))

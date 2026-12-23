@@ -2,7 +2,7 @@
 <html lang="zh-Hant"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<title>FileAtlas 進度與待辦清單</title><style>
+<title>FileAtlas 進度紀錄（M1～M16）</title><style>
 :root{--bg:#f7f8fa;--card:#fff;--text:#1d2433;--muted:#5b6475;--line:#e3e6ec;--accent:#2f6fde;--done:#2e8b57}
 @media (prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1d2128;--text:#e6e9ef;--muted:#a3abb9;--line:#2c323c;--accent:#7aa7ff;--done:#5cc28a}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 system-ui,"Microsoft JhengHei","PingFang TC",sans-serif}
@@ -19,10 +19,10 @@ nav label{padding:8px 12px;cursor:pointer;color:var(--muted);border-bottom:3px s
 .panel{display:none}@media print{nav{display:none}.panel{display:block!important}}
 details{color:var(--muted);font-size:13px;margin:0 0 20px}
 #t0:checked~.p0{display:block}#t0:checked~nav label[for=t0]{color:var(--text);font-weight:600;border-color:var(--accent)}#t0:focus-visible~nav label[for=t0]{outline:2px solid var(--accent)}#t1:checked~.p1{display:block}#t1:checked~nav label[for=t1]{color:var(--text);font-weight:600;border-color:var(--accent)}#t1:focus-visible~nav label[for=t1]{outline:2px solid var(--accent)}#t2:checked~.p2{display:block}#t2:checked~nav label[for=t2]{color:var(--text);font-weight:600;border-color:var(--accent)}#t2:focus-visible~nav label[for=t2]{outline:2px solid var(--accent)}#t3:checked~.p3{display:block}#t3:checked~nav label[for=t3]{color:var(--text);font-weight:600;border-color:var(--accent)}#t3:focus-visible~nav label[for=t3]{outline:2px solid var(--accent)}#t4:checked~.p4{display:block}#t4:checked~nav label[for=t4]{color:var(--text);font-weight:600;border-color:var(--accent)}#t4:focus-visible~nav label[for=t4]{outline:2px solid var(--accent)}#t5:checked~.p5{display:block}#t5:checked~nav label[for=t5]{color:var(--text);font-weight:600;border-color:var(--accent)}#t5:focus-visible~nav label[for=t5]{outline:2px solid var(--accent)}#t6:checked~.p6{display:block}#t6:checked~nav label[for=t6]{color:var(--text);font-weight:600;border-color:var(--accent)}#t6:focus-visible~nav label[for=t6]{outline:2px solid var(--accent)}</style></head><body><main>
-<h1>FileAtlas 進度與待辦清單</h1>
-<p class="meta">更新日期：2026-12-23</p>
-<p class="meta">完成 117 / 138（85%）</p>
-<div class="bar" role="progressbar" aria-label="完成比例" aria-valuenow="85" aria-valuemin="0" aria-valuemax="100"><span style="width:85%"></span></div>
+<h1>FileAtlas 進度紀錄（M1～M16）</h1>
+<p class="meta">已停用（2026-12-24），目前的待辦見根目錄 <code>todo.md</code>。</p>
+<p class="meta">完成 119 / 138（86%）</p>
+<div class="bar" role="progressbar" aria-label="完成比例" aria-valuenow="86" aria-valuemin="0" aria-valuemax="100"><span style="width:86%"></span></div>
 <input class="tab" type="radio" name="tab" id="t0" checked>
 <input class="tab" type="radio" name="tab" id="t1">
 <input class="tab" type="radio" name="tab" id="t2">
@@ -30,7 +30,7 @@ details{color:var(--muted);font-size:13px;margin:0 0 20px}
 <input class="tab" type="radio" name="tab" id="t4">
 <input class="tab" type="radio" name="tab" id="t5">
 <input class="tab" type="radio" name="tab" id="t6">
-<nav><label for="t0">未完成（21）</label><label for="t1">M1～M5 核心</label><label for="t2">M6～M11 搜尋與網頁</label><label for="t3">M12～M14 部署與平台</label><label for="t4">M15～M16 權限與安裝</label><label for="t5">品質與效能</label><label for="t6">待決定與未來</label></nav>
+<nav><label for="t0">未完成（19）</label><label for="t1">M1～M5 核心</label><label for="t2">M6～M11 搜尋與網頁</label><label for="t3">M12～M14 部署與平台</label><label for="t4">M15～M16 權限與安裝</label><label for="t5">品質與效能</label><label for="t6">待決定與未來</label></nav>
 <div class="panel p0"><section><h2><span>M9：網頁前端改用 Vue 3（D31）</span><small>11 / 13</small></h2><ul>
 <li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">Nextcloud 用戶端的「忽略的檔案」加入 <code>node_modules</code></span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
 <li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">正式 logo 與主色定案後回填 <code>docs/ui-guidelines.md</code> §5.1</span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
@@ -56,10 +56,6 @@ details{color:var(--muted);font-size:13px;margin:0 0 20px}
 <section><h2><span>M16：Windows 安裝程式（D44）</span><small>4 / 6</small></h2><ul>
 <li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">使用者檢查 M16</span><span class="src">來源：DEVLOG 2026-12-16</span></span></li>
 <li class="sub"><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">這份安裝程式的安裝、升級、移除：在另一個 Windows 帳號跑 <code>smoke_installer.py</code>（使用者的電腦有既有的 <code>mask_secret</code>，測試會拒絕執行）</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
-</ul></section>
-<section><h2><span>安全與權限的修正</span><small>5 / 7</small></h2><ul>
-<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">移除量超過門檻的 <code>REMOVE &lt;數量&gt;</code> 只在 CLI 檢查，<code>plan_admin.approve</code> 沒有再檢查（永久移除的 <code>DELETE &lt;數量&gt;</code> 兩邊都有檢查）</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
-<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">masked 的 key 可用改名樣板猜測真實檔名：猜中時回「名稱沒有改變」或「目的地已存在」</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
 </ul></section>
 <section><h2><span>待使用者決定</span><small>0 / 2</small></h2><ul>
 <li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">交接文件中的使用者分類與使用頻率是推測，待確認</span><span class="src">來源：DEVLOG 2026-10-24</span></span></li>
@@ -236,14 +232,14 @@ details{color:var(--muted);font-size:13px;margin:0 0 20px}
 <li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">12/23 Docker 中斷測試的三個偏差：PG 心跳被掃描交易鎖住、容器重啟後 worker 連續重啟、PID 命名空間與 PID 重用</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
 <li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">掃描中斷後 target 不再被鎖住：行程已結束就立即放行，其他情況等心跳停止 2 分鐘（migration 0018）</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
 </ul></section>
-<section><h2><span>安全與權限的修正</span><small>5 / 7</small></h2><ul>
+<section><h2><span>安全與權限的修正</span><small>7 / 7</small></h2><ul>
 <li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">永久移除資料夾：核准與執行時都要與提出時的內容相同；刪不掉時保留隔離紀錄</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
 <li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">masked 的錯誤訊息不再帶出真實檔名；變更紀錄與錯誤訊息不再透露白名單外的路徑</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
 <li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">移除前檢查隔離區仍在 target 根目錄內</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
 <li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">清除隔離區資料夾前先比對內容，與移入時不同就拒絕</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
 <li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">沒執行過任何步驟的 Plan 不能還原；格式錯誤的分頁 cursor 改回錯誤訊息</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
-<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">移除量超過門檻的 <code>REMOVE &lt;數量&gt;</code> 只在 CLI 檢查，<code>plan_admin.approve</code> 沒有再檢查（永久移除的 <code>DELETE &lt;數量&gt;</code> 兩邊都有檢查）</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
-<li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">masked 的 key 可用改名樣板猜測真實檔名：猜中時回「名稱沒有改變」或「目的地已存在」</span><span class="src">來源：DEVLOG 2026-12-23</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">移除量超過門檻的 <code>REMOVE &lt;數量&gt;</code> 改由 <code>plan_admin.approve</code> 本身檢查，不再只靠 CLI</span><span class="src">來源：DEVLOG 2026-12-24</span></span></li>
+<li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">masked 的 key 不能再用改名樣板或新資料夾名稱猜出真實檔名：猜中與猜錯的回應相同，問題改在核准前告訴使用者</span><span class="src">來源：DEVLOG 2026-12-24</span></span></li>
 </ul></section>
 <section><h2><span>測試與工具</span><small>6 / 6</small></h2><ul>
 <li class="done"><span class="box" role="img" aria-label="已完成">✔</span><span><span class="t">cp950 主控台下 PowerShell 腳本測試失敗，已由 PR HoDZadkiel/FileAtlas#15 修正並合併</span><span class="src">來源：DEVLOG 2026-10-23</span></span></li>
@@ -273,7 +269,8 @@ details{color:var(--muted);font-size:13px;margin:0 0 20px}
 <li><span class="box" role="img" aria-label="未完成">☐</span><span><span class="t">程式碼簽章與 Apple 公證</span></span></li>
 </ul></section></div>
 <details><summary>給 agent 的格式說明</summary>
-<p>給 agent 讀的正式版本；人看的 <code>todo.html</code> 由 <code>uv run python src/scripts/todo_to_html.py</code> 產生，不要手改 HTML。</p>
+<p><strong>已停用（2026-12-24）</strong>：待辦的正本改為根目錄的 <code>todo.md</code>，本檔只留作歷史紀錄，不再更新；未勾選的項目以新的 <code>todo.md</code> 為準。</p>
+<p>同名的 HTML 由 <code>uv run python src/scripts/todo_to_html.py</code> 產生，不要手改。</p>
 <p>格式：<code>## 分頁</code>、<code>### 小節</code>、<code>- [ ]</code> 未完成、<code>- [x]</code> 已完成，縮排兩格為子項目；行尾 <code>（來源：…）</code> 標出處。完成的項目勾選後保留，不刪除；網頁的「未完成」分頁會自動彙整。</p>
 <p>里程碑細節以 <code>docs/architecture.md</code> §8、§12 為準；工作紀錄見 <code>DEVLOG.md</code>。</p>
 </details>

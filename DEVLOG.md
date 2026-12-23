@@ -1283,3 +1283,23 @@
 - 修正 ↑ 2026-12-23 待辦「CSV 與封鎖提示兩項修正沒有跑 Linux、PostgreSQL」：未跑 → `83828d1` 在 WSL2（SQLite＋PostgreSQL 16.14）完整測試 1014 項通過、0 失敗、41 項略過
 - 略過的是 CIFS（10）、瀏覽器 E2E（16，WSL 沒裝 Chromium）與平台或資料庫專屬的測試；封鎖提示的測試只適用 Windows，在 Linux 會略過，Windows 上已通過
 - 改以逐項平均分成 10 組並行、臨時資料庫放記憶體，全程 4 分鐘；臨時容器與資料夾已清除
+
+## 2026-12-24
+
+### 修改內容（Changes）— masked 猜檔名與移除確認
+- `services/plans.py`：masked 的 mkdir、rename（含搬進同一份 Plan 新建的資料夾）不再回報撞名、名稱沒有改變、代入真名後不合法，猜中與猜錯的回應相同；masked 的 rename 不能帶 `replace`；含 mkdir 或 rename 的 masked Plan 一律 `pending_approval`，不受 `auto_approve_organize` 影響（執行成敗同樣會透露結果）
+- `services/plan_admin.py`：上述問題改由 `check_preconditions` 檢查，`plan show`／`approve`／`export` 會顯示並擋下；新增 `required_phrase`，`approve()` 本身檢查 `REMOVE <數量>` 與 `DELETE <數量>`；CLI 改用同一個規則
+- 新增測試：9 種猜法 × observe／organize、白名單目錄名稱、核准與匯出會擋下、直接呼叫 `approve()`；同步 `architecture.md`、`architecture.html`、`usage.md`、設定檔範例、MCP 說明（drawio 沒有受影響的內容）
+
+### 問題與解法（Problems & Solutions）— masked 猜檔名與移除確認
+- 修正 ↑ 2026-12-23 待辦「`REMOVE <數量>` 只在 CLI 檢查」「masked key 可用樣板猜測檔名」：未處理 → 已修正
+- 漏洞比原本記錄的大：新資料夾名稱也能猜，並可用 `{name:.3}` 逐字比對、用長度上限量出名稱長度、用白名單外的拒絕訊息猜出白名單目錄名稱
+- 驗證：新測試在修正前的程式上 26 項失敗、修正後通過；Windows（SQLite）661 項、WSL2（SQLite＋PostgreSQL 16）1067 項通過，0 失敗；Linux 略過瀏覽器 E2E 與 CIFS
+
+### 修改內容（Changes）— 改用 project-plan 管理待辦
+- `todo.md` 改寫成 project-plan 格式（使用者選擇）：7 個階段、40 步，不排日期；產生 `FileAtlas_計畫.html`
+- 原清單與分頁網頁移到 `docs/todo-history.md`／`.html` 並註明停用；`todo_to_html.py` 與其測試改指向該檔；`CLAUDE.md` 更新說明
+- 查證後標為完成：Nextcloud 忽略 `node_modules`（`sync-exclude.lst` 已有）；NAS 與 macOS 驗收移到「待評估」（使用者目前沒有環境），新增 Codex CLI 連線測試
+
+### 待辦事項（TODO）— 改用 project-plan 管理待辦
+- 同一份 Plan 沿用剛騰出的名稱（A 改名後，B 改成 A）：提出時接受，核准時一律回「目的地已存在」→ todo.md

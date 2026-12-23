@@ -159,7 +159,7 @@ def test_exif_date_template(tmp_path, make_atlas):
 # ---- masked ----------------------------------------------------------------
 
 
-@pytest.mark.parametrize("template", ["{name}?", "{parent}:", "{name}.", "{name:300}", "{seq:{name}}", "{mtime:{parent}}"])
+@pytest.mark.parametrize("template", ["{name}?", "{parent}:", "{name}.", "{name:>300}", "{seq:{name}}", "{mtime:{parent}}"])
 def test_masked_template_errors_do_not_reveal_the_real_name(env, template):
     # 樣板由伺服器代入真名：故意寫成不合法的名稱，就能從錯誤訊息把真名套出來
     atlas, svc, key = env
@@ -170,6 +170,121 @@ def test_masked_template_errors_do_not_reveal_the_real_name(env, template):
         logged = s.scalar(select(AuditLog.error).order_by(AuditLog.id.desc()).limit(1))
     for text in (str(exc.value), logged):
         assert "acquisition" not in text and "薪資" not in text
+
+
+# 每一項：(猜的對象, 用猜測 g 組出操作)。d＝薪資、hr＝人事資料、pdf／txt＝薪資底下的檔案，都以 id 或假名指定
+GUESS_OPS = {
+    "改成自己的名稱": ("notes-acquisition", lambda g, p: [{"op": "rename", "source": p["txt"], "template": g + "{ext}"}]),
+    "改成旁邊檔案的名稱": ("2024", lambda g, p: [{"op": "rename", "source": p["txt"], "template": g + ".pdf"}]),
+    "新增同名資料夾": ("薪資", lambda g, p: [{"op": "mkdir", "dest_dir": p["hr"], "name": g}]),
+    "用新資料夾比對前幾個字": ("not", lambda g, p: [
+        {"op": "mkdir", "dest_dir": p["d"], "name": g}, {"op": "rename", "source": p["txt"], "template": "{name:.3}"}]),
+    "加長到上限量名稱長度": ("238", lambda g, p: [
+        {"op": "rename", "source": p["txt"], "template": "{name}" + "a" * int(g)}]),
+    "搬進同名資料夾": ("薪資", lambda g, p: [
+        {"op": "mkdir", "dest_dir": p["hr"], "name": g},
+        {"op": "move", "source": p["txt"], "dest_dir": f"{p['hr']}/{g}"}]),
+    "搬動資料夾並搬進同名資料夾": ("薪資", lambda g, p: [
+        {"op": "mkdir", "dest_dir": p["hr"], "name": g}, {"op": "move", "source": p["d"], "dest_dir": p["public"]},
+        {"op": "move", "source": p["docx"], "dest_dir": f"{p['hr']}/{g}"}]),
+    "假名資料夾底下找得到新資料夾": ("薪資", lambda g, p: [
+        {"op": "mkdir", "dest_dir": p["hr"], "name": g}, {"op": "mkdir", "dest_dir": f"{p['hr']}/{g}", "name": "sub"},
+        {"op": "move", "source": p["docx"], "dest_dir": f"{p['hr']}/{g}/sub"}]),
+    "同一份 Plan 的搬移與新資料夾撞名": ("併購計畫書.docx", lambda g, p: [
+        {"op": "mkdir", "dest_dir": p["public"], "name": g},
+        {"op": "move", "source": p["docx"], "dest_dir": p["public"]}]),
+}
+
+
+def _outcome(svc, k, ops, guess):
+    """agent 看得到的全部結果；去掉每次都不同的編號、時間與自己填的猜測。"""
+    try:
+        r = propose(svc, k, ops)
+    except (BadRequest, NotFound, Forbidden) as exc:
+        return type(exc).__name__, str(exc).replace(guess, "G")
+    r.pop("created")
+    for op in r["ops"]:
+        op.pop("template", None)
+    pid = str(r.pop("plan_id"))
+    return json.dumps(r, ensure_ascii=False).replace(guess, "G").replace(f" {pid}`", " N`")
+
+
+@pytest.mark.parametrize("mode", ["observe", "organize"])
+@pytest.mark.parametrize("case", GUESS_OPS)
+def test_masked_key_cannot_tell_a_right_guess_from_a_wrong_one(env, case, mode):
+    """猜中與猜錯只要有任何差別（錯誤、狀態、欄位），agent 就能反覆提出 Plan 套出真名。"""
+    atlas, svc, key = env
+    atlas.reconfigure(max_mode="organize", auto_approve_organize=True)
+    k = key("m", mode=mode, display="masked")
+    masker = svc._masker
+
+    def shown(rel):
+        parts, out = rel.split("/"), []
+        for i in range(1, len(parts) + 1):
+            e = atlas.entry("/".join(parts[:i]))
+            out.append(masker.name(e.target_id, e.id, e.kind, e.ext))
+        return "/".join(out)
+
+    paths = {"hr": shown("人事資料"), "d": shown("人事資料/薪資"), "public": shown("public"),
+             "txt": shown("人事資料/薪資/notes-acquisition.txt"), "docx": shown("人事資料/併購計畫書.docx")}
+    right, build = GUESS_OPS[case]
+    wrong = "239" if right == "238" else "".join("Z" if c.isascii() else "測" for c in right)
+    # 239：真名 17 位元組，加 239 就超過 255
+    outcomes = [_outcome(svc, k, build(g, paths), g) for g in (right, wrong)]
+    assert outcomes[0] == outcomes[1]
+    assert isinstance(outcomes[0], str), outcomes[0]  # 正常的提案要收下，不是一律拒絕
+    with atlas.sf() as s:  # 自動核准後的執行成敗也會透露結果
+        assert set(s.scalars(select(Plan.status))) == {"suggested" if mode == "observe" else "pending_approval"}
+
+
+@pytest.mark.parametrize(("template", "problem"), [
+    ("2024.pdf", "目的地已存在"), ("notes-acquisition{ext}", "名稱沒有改變"), ("{name}" + "a" * 240, "名稱過長")])
+def test_problems_hidden_from_a_masked_key_still_stop_the_approval(env, template, problem):
+    atlas, svc, key = env
+    atlas.reconfigure(max_mode="organize")
+    txt = atlas.entry("人事資料/薪資/notes-acquisition.txt")
+    r = propose(svc, key("m", mode="organize", display="masked"),
+                [{"op": "rename", "source_id": txt.id, "template": template}])
+    with atlas.sf() as s, pytest.raises(plan_admin.PlanStateError, match=problem):
+        plan_admin.approve(s, r["plan_id"])
+
+
+def test_same_destination_inside_a_masked_plan_stops_the_approval_and_the_export(env):
+    atlas, svc, key = env
+    atlas.reconfigure(max_mode="organize")
+    ids = [atlas.entry(f"public/img{i}.jpg").id for i in range(2)]
+    ops = [{"op": "rename", "source_id": i, "template": "same{ext}"} for i in ids]
+    r = propose(svc, key("m", mode="organize", display="masked"), ops)
+    with atlas.sf() as s, pytest.raises(plan_admin.PlanStateError, match="#2 目的地與 #1 相同"):
+        plan_admin.approve(s, r["plan_id"])
+    r = propose(svc, key("o", display="masked"), ops)
+    with atlas.sf() as s, pytest.raises(plan_admin.PlanStateError, match="#2 目的地與 #1 相同"):
+        export_script(s, r["plan_id"], "sh")
+
+
+def test_masked_plans_without_problems_can_still_be_approved(env):
+    atlas, svc, key = env
+    atlas.reconfigure(max_mode="organize", auto_approve_organize=True)
+    k = key("m", mode="organize", display="masked")
+    img = atlas.entry("public/img0.jpg")
+    r = propose(svc, k, [{"op": "rename", "source_id": img.id, "template": "{name}-{seq:03d}{ext}"}])
+    assert "不檢查新名稱" in r["next_step"]
+    with atlas.sf() as s:
+        assert plan_admin.approve(s, r["plan_id"]).status == "approved"
+    # 只有搬移、沒有自訂名稱：猜不出東西，照設定自動核准
+    e = atlas.entry("public")
+    dest = svc._masker.name(e.target_id, e.id, e.kind, e.ext)
+    docx = atlas.entry("人事資料/併購計畫書.docx")
+    assert propose(svc, k, [{"op": "move", "source_id": docx.id, "dest_dir": dest}])["status"] == "approved"
+
+
+def test_masked_rename_cannot_use_replace_to_test_whether_a_file_exists(env):
+    atlas, svc, key = env
+    atlas.reconfigure(max_mode="full")
+    img = atlas.entry("public/img0.jpg")
+    with pytest.raises(BadRequest, match="replace"):
+        propose(svc, key("m", mode="full", display="masked"),
+                [{"op": "rename", "source_id": img.id, "template": "img1{ext}", "replace": True}])
 
 
 def test_clear_template_errors_still_show_the_resulting_name(env):
