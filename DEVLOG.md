@@ -1203,3 +1203,6 @@
 - 修正 ↑ 2026-12-23 待辦（Linux 測試與中斷修正，duet）「cifs 整合測試仍沒有重跑」：未跑 → `d53be1a` 的 `test_cifs.py` 5 項全部通過、沒有略過（SQLite，範圍同 CI 的 samba job）
 - 環境：WSL2（核心 6.18，cifs 為模組）的臨時容器，Samba 與唯讀／可寫兩個 cifs 掛載都在容器內，參數同 `ci.yml`；需要 `SYS_ADMIN`、`DAC_READ_SEARCH`、`SYS_MODULE` 並唯讀掛入 `/lib/modules`
 - 沒有跑：PostgreSQL 的 5 項（CI 也排除）、`bench_scan.py`；NAS 實機驗收仍待做
+
+### 修改內容（Changes）— 核准畫面確認
+- 沒有改程式碼；以假資料實際執行 `plan approve`，使用者看過一般移除、超過門檻（`REMOVE <數量>`）、永久刪除（`DELETE <數量>`）三種畫面後確認通過；`todo.md` 打勾，重新產生 `todo.html`
