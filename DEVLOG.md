@@ -1312,3 +1312,12 @@
 ### 問題與解法（Problems & Solutions）— 沿用同一份 Plan 騰出的名稱
 - 修正 ↑ 2026-12-24 待辦「同一份 Plan 沿用剛騰出的名稱」：核准時一律被擋 → 已修正；提出時（`PlanBuilder.occupied`）有模擬先後順序，核准與匯出前的檢查原本只看目前索引
 - 驗證：新測試修正前全部失敗、修正後通過；Windows（SQLite，含瀏覽器 E2E）666 項、WSL2（SQLite＋PostgreSQL 16）1075 項通過，0 失敗；Linux 略過瀏覽器 E2E 與 CIFS
+
+### 修改內容（Changes）— Codex CLI 與 agy CLI 連線測試
+- 沒有改程式碼；對象是免安裝版 `44488ff` 的 `fileatlas.exe mcp`（不含 12/24 的修正），假資料、observe 模式、白名單只含「報表」「會議」的臨時 key
+- Codex CLI 0.165.0、agy CLI 1.6.3 都通過：列出資料夾、樹狀、搜尋、提出一份 3 個操作的 Plan（`suggested`），並正確說明要由使用者匯出執行；看不到白名單外的照片與 `.env`；假資料沒有變動，audit 有對應紀錄
+- `docs/usage.md` 新增兩者的設定方式，並各照手冊寫法連線一次；`todo.md` 新增 agy 並勾選，重新產生計畫網頁
+
+### 問題與解法（Problems & Solutions）— Codex CLI 與 agy CLI 連線測試
+- `codex exec` 沒設 `default_tools_approval_mode = "approve"` 時，agent 完全看不到 FileAtlas 的工具，也沒有錯誤訊息（有設 2 次都成功、沒設 3 次都失敗；調長啟動逾時無效）→ 寫進手冊；互動模式沒有測
+- 測試設定沒有留在兩個程式裡，臨時 key 已撤銷

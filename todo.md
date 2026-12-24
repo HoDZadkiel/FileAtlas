@@ -65,14 +65,17 @@
 - [ ] 測試 Claude Desktop 連線
   完成條件：以 fileatlas.exe mcp 連上，能查詢，且看不到白名單外的內容
   來源：docs/usage.md「Windows 免安裝版」；測試資料夾 ~\FileAtlas-claude-test
-- [ ] 測試 Codex CLI 連線
+- [x] 測試 Codex CLI 連線
   完成條件：以 fileatlas.exe mcp 連上，能查詢並提出一份 Plan
   來源：新增；使用者 2026-12-24 指定，本機已安裝 codex-cli 0.165.0
-- [ ] 把兩者的設定步驟寫進 docs/usage.md
-  完成條件：照文件從頭設定一次可以連上
+- [x] 測試 agy CLI 連線
+  完成條件：以 fileatlas.exe mcp 連上，能查詢並提出一份 Plan
+  來源：使用者 2026-12-24 指定；DEVLOG 2026-12-24
+- [ ] 把三者的設定步驟寫進 docs/usage.md
+  完成條件：照文件從頭設定一次可以連上（Codex、agy 已寫入並驗證，剩 Claude Desktop）
   來源：新增
 - [ ] 移除測試用的設定、key 與資料夾
-  完成條件：兩個程式的設定檔已還原，測試 key 已撤銷
+  完成條件：Claude Desktop 的設定檔已還原，測試 key 已撤銷
   來源：新增
 
 ## 安裝程式驗收

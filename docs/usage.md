@@ -249,6 +249,28 @@ copy fileatlas.example.yaml fileatlas.yaml     # 編輯 targets
 }
 ```
 
+**Codex CLI**：在 `~/.codex/config.toml` 加上（路徑用 `/`）。API key 從環境變數帶入，不寫進設定檔：
+
+```toml
+[mcp_servers.fileatlas]
+command = "C:/Apps/fileatlas/fileatlas.exe"
+args = ["mcp"]
+env_vars = ["FILEATLAS_API_KEY"]
+# default_tools_approval_mode = "approve"   # 用 codex exec 時需要，見下方
+```
+
+啟動 Codex 前，先在同一個終端機把環境變數 `FILEATLAS_API_KEY` 設成 `apikey create` 顯示的明文。
+
+以 `codex exec` 非互動執行時沒有人能回答確認，不加最後一行，agent 會看不到任何 FileAtlas 工具。加上後呼叫工具不再逐次詢問；FileAtlas 的變更仍要你在 CLI 核准或自行匯出執行，不受影響。
+
+**agy CLI**（`<key>` 換成明文，會存進 agy 的設定檔）：
+
+```powershell
+agy mcp add --env "FILEATLAS_API_KEY=<key>" fileatlas C:/Apps/fileatlas/fileatlas.exe mcp
+```
+
+agy 以 `-p` 非互動執行時會自動拒絕 MCP 工具；要用的工具得先允許，例如在 `--settings` 的 JSON 檔寫 `{"permissions":{"allow":["mcp(fileatlas/search_files)"]}}`。
+
 攜帶模式下不需要 `FILEATLAS_CONFIG`：設定檔就在 exe 旁邊。
 
 **升級**：先 `.\fileatlas.exe service uninstall`（或結束常駐行程），用新版覆蓋 `fileatlas.exe`、`fileatlasw.exe` 與 `_internal\`（`fileatlas.yaml` 與 `data\` 保留），執行 `.\fileatlas.exe db migrate`，再 `service install`。
