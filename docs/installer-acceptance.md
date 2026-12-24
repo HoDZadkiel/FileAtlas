@@ -58,7 +58,7 @@
   雙擊之前先在 PowerShell 執行：
   Set-Content C:\Users\Public\FileAtlas-test\setup.exe -Stream Zone.Identifier -Value '[ZoneTransfer]','ZoneId=3'
 - [ ] 走完安裝精靈，勾選「登入時自動啟動 FileAtlas 服務」
-  完成條件：文字都是繁體中文、沒有亂碼；自動啟動預設沒有勾選；完成頁有寫設定檔的位置
+  完成條件：文字都是繁體中文、沒有亂碼；自動啟動預設沒有勾選；完成頁有寫設定檔的位置，並完整顯示【試用版】警告、沒有被截斷
 - [ ] 從開始功能表開啟「FileAtlas 設定」
   完成條件：視窗正常開啟，「服務」頁顯示埠 8765 有回應
 - [ ] 加入一個資料夾並掃描

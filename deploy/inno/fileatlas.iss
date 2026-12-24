@@ -39,8 +39,8 @@ OutputBaseFilename={#OutputName}
 Name: "zh_tw"; MessagesFile: "compiler:Default.isl,ChineseTraditional.isl"
 
 [Messages]
-FinishedLabel=FileAtlas 已安裝完成。%n%n設定檔：%LOCALAPPDATA%\fileatlas\fileatlas.yaml（在這裡加入要掃描的資料夾）%n管理 API key 與服務：開始功能表的「FileAtlas 設定」
-FinishedLabelNoIcons=FileAtlas 已安裝完成。
+FinishedLabel=FileAtlas 已安裝完成。%n%n設定檔：%LOCALAPPDATA%\fileatlas\fileatlas.yaml（在這裡加入要掃描的資料夾）%n管理 API key 與服務：開始功能表的「FileAtlas 設定」%n%n【試用版】請先用不重要的小資料夾試用，不要指定整顆磁碟（例如 D:\）或整個使用者資料夾；重要檔案請先備份。
+FinishedLabelNoIcons=FileAtlas 已安裝完成。%n%n【試用版】請先用不重要的小資料夾試用，不要指定整顆磁碟（例如 D:\）或整個使用者資料夾；重要檔案請先備份。
 UninstalledAll=%1 已移除。%n%n以下項目不會自動處理：%n・Claude Desktop 等程式的 MCP 設定中指向 fileatlas.exe 的項目%n・曾經允許的防火牆規則（刪除需要系統管理員）%n・被掃描資料夾裡的 .fileatlasdelete
 
 [Tasks]

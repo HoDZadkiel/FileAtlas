@@ -101,7 +101,7 @@
 - [x] 決定發行方式
   完成條件：選定「恢復 GitHub Actions 自動建置」或「本機打包後手動上傳」
   來源：使用者 2026-12-24 決定用本機腳本 src/scripts/release.py；免費方案的 Actions 額度不夠
-- [ ] 撰寫發行說明（草稿 docs/release-notes-0.1.0.md，待使用者確認）
+- [x] 撰寫發行說明（docs/release-notes-0.1.0.md，使用者 2026-12-24 確認）
   完成條件：含安裝與解除封鎖步驟，並註明 NAS、macOS 尚未實機驗證
   來源：新增；DEVLOG 2026-12-24
 - [ ] 執行 release.py --upload 建立草稿，確認後在 GitHub 按 Publish

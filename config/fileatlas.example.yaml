@@ -33,6 +33,9 @@ web:
   lockout_minutes: 15
   secure_cookie: auto       # auto = 依連線是否 HTTPS；放在 HTTPS 反向代理後面請設 true
 
+# 【試用版】先用檔案不多、內容不重要的小資料夾試用，重要檔案請先備份。
+# 不要指定整顆磁碟或大範圍的資料夾：例如整個 C:/、D:/、使用者資料夾、系統資料夾或整個 NAS 共享。
+# 試用期間 max_mode 建議用 observe（省略時的預設值）：agent 只能查詢與提出建議，不會更動檔案。
 targets:
   # 範例一：NAS 上的照片共享目錄。允許 agent 整理（搬移 / 改名），但每次仍需人工核准
   - name: nas-photos

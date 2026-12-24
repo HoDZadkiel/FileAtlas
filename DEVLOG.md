@@ -1413,3 +1413,14 @@
 ### 修改內容（Changes）— 以 58c61cf 重新產出 0.1.0 正式檔案
 - 沒有改程式碼；以 `release.py` 重新產出「下載」的 `fileatlas-0.1.0-release`，冒煙測試通過，沒有上傳
 - 修正 ↑ 2026-12-24「以 08d9f3c 產出 0.1.0 正式檔案」：驗收與發行用 `08d9f3c` → 改用 `58c61cf`（核准確認與授權原文）；`C:/Users/Public/FileAtlas-test` 的安裝程式已換成同一份
+
+### 修改內容（Changes）— 試用版免責說明
+- `docs/release-notes-0.1.0.md`、`README.md`、`docs/usage.md` 開頭加入試用版警告與免責說明：先用小資料夾、不要指定整顆磁碟、先備份、維持預設權限（使用者要求）
+- 發行說明的設定範例路徑由 `D:/Documents` 改為小的試用資料夾
+- 沒有改程式碼；安裝程式與設定範例裡還沒有這段警告
+
+### 修改內容（Changes）— 安裝完成畫面與設定檔加入試用版警告
+- 修正 ↑ 2026-12-24「試用版免責說明」：安裝程式與設定範例還沒有警告 → 已加入 `deploy/inno/fileatlas.iss` 完成畫面、`deploy/inno/fileatlas.yaml`、`config/fileatlas.example.yaml`
+- 起始設定檔的範例路徑由 `D:/Photos` 改為小的試用資料夾；`test_installer.py` 新增 1 項測試；驗收步驟加上檢查完成畫面
+- 使用者已確認發行說明，`todo.md` 打勾
+- 驗證：Windows 測試 677 項通過、0 失敗；安裝程式可以編譯，完成畫面的實際顯示要在驗收時看

@@ -64,3 +64,11 @@ def test_starter_config_is_valid_and_scans_nothing():
     """第一次安裝就可能勾選常駐：起始設定不能帶範例 target，否則會一直掃不存在的路徑。"""
     raw = yaml.safe_load((INNO / "fileatlas.yaml").read_text(encoding="utf-8"))
     assert Settings(**raw).targets == []
+
+
+def test_trial_warning_is_shown_where_users_pick_the_folder():
+    """不看文件的人也會經過安裝完成畫面與設定檔；少了警告就可能直接填整顆磁碟。"""
+    labels = re.findall(r"^FinishedLabel(?:NoIcons)?=(.+)$", ISS, re.MULTILINE)
+    texts = [*labels, (INNO / "fileatlas.yaml").read_text(encoding="utf-8"),
+             (INNO.parents[1] / "config" / "fileatlas.example.yaml").read_text(encoding="utf-8")]
+    assert len(labels) == 2 and all("【試用版】" in t and "不要指定整顆磁碟" in t for t in texts)

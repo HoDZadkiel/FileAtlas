@@ -2,11 +2,14 @@
 # 全部選項與說明見安裝資料夾（%LOCALAPPDATA%\Programs\FileAtlas）的 fileatlas.example.yaml。
 # 機密（例如 PostgreSQL 密碼）不要寫在這裡，改用使用者層級的環境變數。
 #
+# 【試用版】先用檔案不多、內容不重要的小資料夾試用，重要檔案請先備份。
+# 不要指定整顆磁碟或大範圍的資料夾：例如整個 C:/、D:/、使用者資料夾、系統資料夾或整個 NAS 共享。
+#
 # 加入要掃描的資料夾，把下面的 targets: [] 換成例如：
 #
 # targets:
-#   - name: photos
-#     root: "D:/Photos"
+#   - name: trial
+#     root: "D:/fileatlas-trial"
 #     cron: "0 3 * * *"      # 每天 03:00 掃描（只在常駐時執行）
 
 targets: []
