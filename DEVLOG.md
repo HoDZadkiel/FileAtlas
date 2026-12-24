@@ -1409,3 +1409,7 @@
 - 修正 ↑ 2026-12-24「打包檔附上第三方授權」：影像程式庫的授權都在 Pillow 的授權檔 → Linux 版的 libxcb、libXau、zstd 不在裡面，已另外補上
 - SQLite（public domain）與 Microsoft VC++ Runtime、Universal CRT 只附連結；部分原文取自 Debian 11 的 copyright 檔，版本可能與打包的程式庫不同；沒有經過法律審查
 - 驗證：Windows 測試 676 項通過（分組執行，含瀏覽器測試 16 項）、0 失敗；兩個平台試打包與冒煙測試通過；沒有跑 PostgreSQL 測試
+
+### 修改內容（Changes）— 以 58c61cf 重新產出 0.1.0 正式檔案
+- 沒有改程式碼；以 `release.py` 重新產出「下載」的 `fileatlas-0.1.0-release`，冒煙測試通過，沒有上傳
+- 修正 ↑ 2026-12-24「以 08d9f3c 產出 0.1.0 正式檔案」：驗收與發行用 `08d9f3c` → 改用 `58c61cf`（核准確認與授權原文）；`C:/Users/Public/FileAtlas-test` 的安裝程式已換成同一份
