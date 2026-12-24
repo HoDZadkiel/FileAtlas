@@ -109,6 +109,10 @@ Claude Desktop、Codex CLI 與 agy CLI 的設定方式見[使用手冊](https://
 - **敏感檔**：`.env`、`*.key` 等檔案只記錄存在，不讀取內容，也不能由 agent 提出變更。
 - **第三方擷取外掛**：下載版不會載入，只能使用內建的擷取功能。
 
+## 授權
+
+FileAtlas 採用 Apache License 2.0。使用到的第三方軟體與授權原文在安裝資料夾或解壓資料夾的 `THIRD-PARTY-LICENSES.txt`。
+
 ## 移除
 
 - **Windows 安裝版**：從「設定 → 應用程式 → 已安裝的應用程式」移除，會詢問是否一併刪除設定與索引，預設保留。

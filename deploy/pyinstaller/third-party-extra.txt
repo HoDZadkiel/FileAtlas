@@ -1,0 +1,71 @@
+一、原生程式庫（由下列套件或 Python 帶入；實際包含哪些依平台而定）
+------------------------------------------------------------------------
+OpenSSL                  Apache-2.0                        https://www.openssl.org/source/license.html
+SQLite                   Public domain                     https://www.sqlite.org/copyright.html
+libffi                   MIT                               https://github.com/libffi/libffi/blob/master/LICENSE
+zlib                     Zlib                              https://zlib.net/zlib_license.html
+libpq（PostgreSQL）      PostgreSQL License                https://www.postgresql.org/about/licence/
+MIT Kerberos、libcom_err MIT 等                            https://web.mit.edu/kerberos/krb5-latest/doc/mitK5license.html
+OpenLDAP                 OLDAP-2.8                         https://www.openldap.org/software/release/license.html
+Cyrus SASL               BSD-4-Clause（CMU）               https://github.com/cyrusimap/cyrus-sasl/blob/master/COPYING
+keyutils                 LGPL-2.1-or-later                 https://git.kernel.org/pub/scm/linux/kernel/git/dhowells/keyutils.git
+libselinux               Public domain                     https://github.com/SELinuxProject/selinux
+PCRE                     BSD-3-Clause                      https://www.pcre.org/licence.txt
+libxcrypt                LGPL-2.1-or-later                 https://github.com/besser82/libxcrypt
+ncurses                  X11（MIT 類）                     https://invisible-island.net/ncurses/ncurses-license.html
+libgcc、libstdc++        GPL-3.0 with GCC Runtime Library Exception
+                                                           https://www.gnu.org/licenses/gcc-exception-3.1.html
+Microsoft Visual C++ Runtime、Universal CRT、WebView2 SDK
+                         Microsoft 可轉散布元件            https://visualstudio.microsoft.com/license-terms/
+影像程式庫（libjpeg-turbo、libpng、libwebp 等）的授權原文見下方 Pillow。
+
+二、網頁前端
+------------------------------------------------------------------------
+
+#### vue
+
+The MIT License (MIT)
+
+Copyright (c) 2018-present, Yuxi (Evan) You and Vue contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+#### vue-router
+
+The MIT License (MIT)
+
+Copyright (c) 2019-present Eduardo San Martin Morote
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

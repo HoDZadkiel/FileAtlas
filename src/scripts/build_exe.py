@@ -5,7 +5,7 @@
     uv run python src/scripts/build_exe.py --out <輸出資料夾> [--installer]
 
 產出：
-    <out>/fileatlas/                       解壓後的樣子（執行檔、_internal/、portable、範例設定；
+    <out>/fileatlas/                       解壓後的樣子（執行檔、_internal/、portable、範例設定、授權文件；
                                            Windows 另有無視窗版 fileatlasw.exe）
     <out>/fileatlas-<版本>-<平台>.zip      Windows
     <out>/fileatlas-<版本>-<平台>.tar.gz   macOS（保留執行權限與符號連結，zip 會弄丟）
@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.metadata
 import os
 import platform
 import re
@@ -27,6 +28,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = ROOT / "deploy" / "pyinstaller" / "fileatlas.spec"
+EXTRA_LICENSES = ROOT / "deploy" / "pyinstaller" / "third-party-extra.txt"  # 前端與原生程式庫，手動維護
+LICENSES_NAME = "THIRD-PARTY-LICENSES.txt"
+LICENSE_FILE = re.compile(r"(licen[sc]e|copying|notice)", re.IGNORECASE)
 ISS = ROOT / "deploy" / "inno" / "fileatlas.iss"
 PORTABLE_MARKER = "portable"  # 與 fileatlas.config.PORTABLE_MARKER 相同
 
@@ -45,6 +49,42 @@ def version() -> str:
     return __version__
 
 
+def python_license() -> str:
+    base = Path(sys.base_prefix)
+    candidates = (base / "LICENSE.txt",  # Windows
+                  base / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "LICENSE.txt")
+    path = next((p for p in candidates if p.is_file()), None)
+    if path is None:
+        raise SystemExit(f"找不到 Python 的授權文件：{base}")
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+def distribution_license(dist: importlib.metadata.Distribution) -> str:
+    """一個套件的授權：名稱、版本、授權名稱與原文。沒附原文時列出授權名稱與作者；連名稱都沒有就中止打包。"""
+    meta = dist.metadata
+    names = [c.split(" :: ")[-1] for c in meta.get_all("Classifier") or [] if c.startswith("License ::")]
+    name = meta.get("License-Expression") or "、".join(names) or (meta.get("License") or "").split("\n")[0]
+    texts = [Path(dist.locate_file(f)).read_text(encoding="utf-8", errors="replace").strip()
+             for f in dist.files or [] if LICENSE_FILE.match(f.name) and f.suffix not in (".py", ".pyc")]
+    if not name and not texts:
+        raise SystemExit(f"套件 {meta['Name']} 沒有授權資訊，請查明後補上")
+    if not texts:
+        texts = [f"（套件沒有附授權原文；作者：{meta.get('Author') or meta.get('Author-email') or '未註明'}）"]
+    return "\n\n".join([f"#### {meta['Name']} {dist.version}（{name or '見原文'}）", *texts])
+
+
+def third_party_licenses() -> str:
+    """打包環境裡所有套件的授權。包含 PyInstaller（它的啟動程式在打包檔裡）等建置工具，寧可多列。"""
+    dists = {d.metadata["Name"].lower(): d for d in importlib.metadata.distributions()}
+    dists.pop("fileatlas", None)  # 本專案的授權是另外的 LICENSE
+    return "\n\n".join([
+        "FileAtlas 打包檔包含的第三方軟體與授權\nFileAtlas 本身的授權見 LICENSE。",
+        EXTRA_LICENSES.read_text(encoding="utf-8").strip(),
+        "三、Python 與套件\n" + "-" * 72,
+        f"#### Python {platform.python_version()}", python_license().strip(),
+        *(distribution_license(dists[n]) for n in sorted(dists))]) + "\n"
+
+
 def build(out: Path) -> Path:
     out = out.resolve()
     app = out / "fileatlas"
@@ -56,6 +96,8 @@ def build(out: Path) -> Path:
     (app / PORTABLE_MARKER).write_text("這個檔案讓 FileAtlas 以攜帶模式執行：設定與資料都放在這個資料夾。\n",
                                        encoding="utf-8")
     shutil.copy2(ROOT / "config" / "fileatlas.example.yaml", app / "fileatlas.example.yaml")
+    shutil.copy2(ROOT / "LICENSE", app / "LICENSE")
+    (app / LICENSES_NAME).write_text(third_party_licenses(), encoding="utf-8")
     stem = out / f"fileatlas-{version()}-{platform_tag()}"
     if sys.platform == "win32":
         path = stem.with_name(stem.name + ".zip")

@@ -648,6 +648,7 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
   - 內容與 macOS 版相同（一個執行檔、`portable` 標記）；常駐用 systemd `--user`；設定 App 以預設瀏覽器開啟，不含 `app` extra。
   - `deploy/pyinstaller/entry.py` 在 Linux 啟動時還原 `LD_LIBRARY_PATH`：PyInstaller 讓它指向 `_internal/`，不還原的話，開啟的瀏覽器與 `systemctl` 會誤用裡面的程式庫。
   - `release.yml` 還沒有 Linux 的建置，恢復 workflow 時要補上。
+- **授權文件（2026-12-24）**：`build_exe.py` 打包時產生 `THIRD-PARTY-LICENSES.txt`（Python、打包環境裡所有套件的授權原文），並附上 `LICENSE`；安裝版相同。套件完全沒有授權資訊時中止打包。前端套件與原生程式庫無法自動取得，手動維護在 `deploy/pyinstaller/third-party-extra.txt`；前端新增相依而沒有補上時，單元測試會失敗。
 - 免安裝版共同限制：以 entry point 安裝的第三方 extractor 在免安裝版不會載入。本機建置（2026-12-13）zip 約 77 MB。
 
 ### 12.6 M14：macOS 原生

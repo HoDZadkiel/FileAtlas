@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SUMS, COMMIT = "SHA256SUMS.txt", "commit.txt"
 # 改了這些，打包檔的內容就可能不同
 PACKAGED = ("src/fileatlas", "migrations", "config", "deploy/pyinstaller", "deploy/inno", "pyproject.toml", "uv.lock",
-            "src/scripts/build_exe.py", "src/scripts/build_linux.sh")
+            "LICENSE", "src/scripts/build_exe.py", "src/scripts/build_linux.sh")
 
 
 def step(msg: str) -> None:

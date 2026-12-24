@@ -1382,3 +1382,15 @@
 - 每次打包的檔案都不完全相同，重新打包就等於沒驗收過 → 腳本沿用資料夾裡已有的檔案，並比對 SHA-256 與打包後的程式變更
 - 驗證：全部重新打包、沿用已有檔案兩種流程都試跑到上傳前；有未 commit 的變更時會拒絕；Windows 測試 671 項通過、0 失敗
 - 沒有測：`--upload`（會真的建立草稿）；試跑時略過「已 commit 並 push」的檢查，因為腳本本身還沒 commit，這項檢查由單元測試與另外一次實際執行確認
+
+### 修改內容（Changes）— 打包檔附上第三方授權
+- `build_exe.py`：打包時產生 `THIRD-PARTY-LICENSES.txt`（Python 與打包環境裡所有套件的授權原文）並附上 `LICENSE`；套件沒有任何授權資訊時中止
+- 新增 `deploy/pyinstaller/third-party-extra.txt`（Vue、Vue Router 授權原文與原生程式庫清單，手動維護）
+- `smoke_exe.py` 檢查授權文件；`release.py` 把 `LICENSE` 列入打包內容；新增 `src/tests/unit/test_third_party_licenses.py`（3 項）
+- 更新 `architecture.md`／`.html`、`docs/usage.md`、發行說明草稿
+
+### 問題與解法（Problems & Solutions）— 打包檔附上第三方授權
+- 原本只有 26 個套件帶有套件資訊，其餘的授權原文都沒有進打包檔（含 LGPL 的 psycopg、pystray 以外的多數套件）→ 打包時自動收集
+- `fastmcp-slim`、`proxy_tools` 沒有附授權原文 → 列出授權名稱與作者
+- 原生程式庫只列名稱、授權與連結，沒有逐一附原文；這份文件沒有經過法律審查
+- 驗證：Windows、Linux 試打包與冒煙測試通過；Windows 測試 674 項通過、0 失敗

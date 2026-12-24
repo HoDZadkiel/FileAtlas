@@ -150,6 +150,12 @@ def main() -> None:
     if not (app / "portable").is_file():
         raise SystemExit(f"{app} 沒有 portable 標記檔，不是 build_exe.py 的產出")
 
+    step("授權文件")
+    licenses = (app / "THIRD-PARTY-LICENSES.txt").read_text(encoding="utf-8")
+    missing = [n for n in ("#### Python", "#### psycopg ", "#### SQLAlchemy ", "#### vue\n") if n not in licenses]
+    if missing or not (app / "LICENSE").is_file():
+        raise SystemExit(f"授權文件不完整：缺少 {missing or 'LICENSE'}")
+
     sample = Path(tempfile.mkdtemp(prefix="fileatlas-smoke-"))
     make_sample(sample)
     (app / "fileatlas.yaml").write_text(

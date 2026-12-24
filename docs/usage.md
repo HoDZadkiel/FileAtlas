@@ -213,6 +213,7 @@ fileatlas service uninstall          # 停止並移除
 | `fileatlasw.exe` | 無視窗版：給 `service install` 建立的排程，以及安裝版開始功能表的「FileAtlas 設定」使用 |
 | `portable` | 有這個檔案就是攜帶模式：設定檔為同資料夾的 `fileatlas.yaml`，DB、`mask_secret`、日誌放在 `data\`（D34）。刪掉它則改用使用者設定與資料目錄 |
 | `fileatlas.example.yaml` | 設定範例 |
+| `LICENSE`、`THIRD-PARTY-LICENSES.txt` | FileAtlas 與第三方軟體的授權 |
 | `_internal\` | 程式庫，不要更動 |
 
 **取得 zip**：還沒有正式發行；在 Windows 上以 `uv run python src/scripts/build_exe.py --out <輸出資料夾>` 自行建置（macOS 打包版相同，在 Mac 上執行）。發行後會放在 GitHub Releases。
