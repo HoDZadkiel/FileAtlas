@@ -1321,3 +1321,11 @@
 ### 問題與解法（Problems & Solutions）— Codex CLI 與 agy CLI 連線測試
 - `codex exec` 沒設 `default_tools_approval_mode = "approve"` 時，agent 完全看不到 FileAtlas 的工具，也沒有錯誤訊息（有設 2 次都成功、沒設 3 次都失敗；調長啟動逾時無效）→ 寫進手冊；互動模式沒有測
 - 測試設定沒有留在兩個程式裡，臨時 key 已撤銷
+
+### 修改內容（Changes）— 重新打包（含 12/24 修正）
+- 沒有改程式碼；以 `912ec07` 建置，「下載」新增 `fileatlas-0.1.0-windows-x64-20261224-912ec07.zip`（74.7 MB）與 `…-912ec07-setup.exe`（66.3 MB）；舊的打包檔沒有更動
+- `todo.md` 勾選重新打包，Claude Desktop 連線註明延後；重新產生計畫網頁
+
+### 問題與解法（Problems & Solutions）— 重新打包（含 12/24 修正）
+- 驗證（從 zip 解壓）：`smoke_exe.py` 全部通過；以打包後的 exe 確認 masked 猜中與猜錯檔名的回應相同、猜中的 Plan 核准時被擋、`REMOVE` 輸入錯誤不能核准、沿用同一份 Plan 騰出的名稱可以核准、執行與還原
+- 安裝程式只確認有建置成功，沒有實際安裝，也沒有跑 `smoke_installer.py`（這個帳號有既有的假名密鑰）
