@@ -156,6 +156,20 @@ def test_exif_date_template(tmp_path, make_atlas):
     assert r["ops"][0]["dest"] == "2023-12-24_DSC0001.JPG"
 
 
+@pytest.mark.parametrize("fmt", [
+    pytest.param("ps1", marks=pytest.mark.skipif(sys.platform != "win32", reason="PowerShell 腳本在 Windows 上實際執行")),
+    pytest.param("sh", marks=pytest.mark.skipif(shutil.which("sh") is None, reason="需要 POSIX sh"))])
+def test_exported_script_can_reuse_a_name_freed_earlier(env, tmp_path, fmt):
+    atlas, svc, key = env
+    contents = [(atlas.root / "public" / f"img{i}.jpg").read_text() for i in range(2)]
+    r = propose(svc, key("k"), [{"op": "rename", "source": "public/img0.jpg", "name": "old0.jpg"},
+                                {"op": "rename", "source": "public/img1.jpg", "name": "img0.jpg"}])
+    script = _export(atlas, r["plan_id"], fmt, tmp_path / f"plan.{fmt}")
+    done = _run_ps1(script) if fmt == "ps1" else subprocess.run(["sh", str(script)], capture_output=True)
+    assert done.returncode == 0, done.stderr
+    assert [(atlas.root / "public" / n).read_text() for n in ("old0.jpg", "img0.jpg")] == contents
+
+
 # ---- masked ----------------------------------------------------------------
 
 
@@ -260,6 +274,21 @@ def test_same_destination_inside_a_masked_plan_stops_the_approval_and_the_export
     r = propose(svc, key("o", display="masked"), ops)
     with atlas.sf() as s, pytest.raises(plan_admin.PlanStateError, match="#2 目的地與 #1 相同"):
         export_script(s, r["plan_id"], "sh")
+
+
+def test_name_freed_only_by_a_later_step_still_stops_the_approval(env):
+    """操作依序執行：名稱要在前面的步驟就騰出來。masked 提出時不檢查，所以由核准把關。"""
+    atlas, svc, key = env
+    atlas.reconfigure(max_mode="organize")
+    k = key("m", mode="organize", display="masked")
+    img0, img1 = (atlas.entry(f"public/img{i}.jpg").id for i in range(2))
+    free = {"op": "rename", "source_id": img0, "template": "old{ext}"}
+    reuse = {"op": "rename", "source_id": img1, "template": "img0{ext}"}
+    wrong, right = (propose(svc, k, ops)["plan_id"] for ops in ([reuse, free], [free, reuse]))
+    with atlas.sf() as s, pytest.raises(plan_admin.PlanStateError, match="#1 目的地已存在"):
+        plan_admin.approve(s, wrong)
+    with atlas.sf() as s:
+        assert plan_admin.approve(s, right).status == "approved"
 
 
 def test_masked_plans_without_problems_can_still_be_approved(env):

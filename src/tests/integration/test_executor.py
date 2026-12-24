@@ -49,6 +49,38 @@ def op_states(atlas, plan_id):
 # ---- 正常執行 -------------------------------------------------------------
 
 
+def test_name_freed_by_an_earlier_step_can_be_approved_executed_and_undone(ws):
+    """提出時允許沿用前面騰出的名稱，核准、執行與還原也要一致；否則 agent 提得出、使用者卻永遠核准不了。"""
+    atlas, root, plan, ex = ws
+    ids = {n: atlas.entry(f"inbox/{n}").id for n in ("a.txt", "b.txt", "sub")}
+    pid = plan([
+        {"op": "rename", "source": "inbox/a.txt", "name": "a-old.txt"},
+        {"op": "rename", "source": "inbox/b.txt", "name": "a.txt"},
+        {"op": "move", "source": "inbox/sub", "dest_dir": ""},
+        {"op": "mkdir", "dest_dir": "inbox", "name": "sub"},
+    ])
+    assert ex.execute(pid) == "succeeded"
+    assert (root / "inbox" / "a-old.txt").read_text() == "aaa" and (root / "inbox" / "a.txt").read_text() == "bbbb"
+    assert atlas.entry("inbox/a.txt").id == ids["b.txt"] and atlas.entry("inbox/a-old.txt").id == ids["a.txt"]
+    assert atlas.entry("sub").id == ids["sub"] and atlas.entry("inbox/sub").id != ids["sub"]
+    # 名稱還被 b 佔用時，不能先單獨還原 a
+    ex.undo(pid, op_seq=1)
+    assert op_states(atlas, pid)[0] == ("rename", "done") and (root / "inbox" / "a.txt").read_text() == "bbbb"
+    ex.undo(pid, op_seq=2)
+    ex.undo(pid, op_seq=1)
+    assert (root / "inbox" / "a.txt").read_text() == "aaa" and (root / "inbox" / "b.txt").read_text() == "bbbb"
+    assert {n: atlas.entry(f"inbox/{n}").id for n in ("a.txt", "b.txt")} == {n: ids[n] for n in ("a.txt", "b.txt")}
+
+
+def test_whole_plan_that_reuses_a_name_is_undone_in_reverse(ws):
+    atlas, root, plan, ex = ws
+    pid = plan([{"op": "rename", "source": "inbox/a.txt", "name": "a-old.txt"},
+                {"op": "rename", "source": "inbox/b.txt", "name": "A.txt"}])
+    assert ex.execute(pid) == "succeeded"
+    assert ex.undo(pid) == "undone"
+    assert (root / "inbox" / "a.txt").read_text() == "aaa" and (root / "inbox" / "b.txt").read_text() == "bbbb"
+
+
 def test_execute_all_operation_kinds_and_index_follows(ws):
     atlas, root, plan, ex = ws
     a_id, sub_id, c_id = (atlas.entry(p).id for p in ("inbox/a.txt", "inbox/sub", "inbox/sub/c.txt"))

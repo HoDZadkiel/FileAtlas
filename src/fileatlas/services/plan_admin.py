@@ -99,6 +99,7 @@ def check_preconditions(s: Session, target: ScanTarget, ops: list[PlanOp]) -> li
 
     problems = []
     claimed: dict[str, int] = {}
+    vacated: set[str] = set()  # 前面的操作騰出的名稱，後面可以沿用（與 PlanBuilder.occupied 相同）
     col = Entry.rel_path if target.case_sensitive else func.lower(Entry.rel_path)
     for op in ops:
         if op.status != "pending":
@@ -131,8 +132,10 @@ def check_preconditions(s: Session, target: ScanTarget, ops: list[PlanOp]) -> li
                 if op.dst_rel_path == op.src_rel_path:
                     problems.append(f"#{op.seq} 名稱沒有改變：{op.src_rel_path}")
             other = s.scalar(select(Entry.id).where(Entry.target_id == target.id, col == key).limit(1))
-            if other is not None and other not in (op.entry_id, op.replace_entry_id):
+            if other is not None and other not in (op.entry_id, op.replace_entry_id) and key not in vacated:
                 problems.append(f"#{op.seq} 目的地已存在：{op.dst_rel_path}")
+            if op.src_rel_path:
+                vacated.add(op.src_rel_path if target.case_sensitive else op.src_rel_path.lower())
         if op.replace_entry_id is not None:
             old = s.get(Entry, op.replace_entry_id)
             if old is None or old.rel_path != op.dst_rel_path:

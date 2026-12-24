@@ -195,7 +195,7 @@ Plan 的操作格式與規則（M4 實作）：
 - 操作：`{"op":"mkdir","dest_dir","name"}`、`{"op":"move","source"|"source_id","dest_dir"}`、`{"op":"rename","source"|"source_id","name"|"template"}`、`{"op":"remove","source"|"source_id"}`（加 `"permanent": true` 為永久移除，需要 `permanent` 權限，D42）。move／rename 可加 `"replace": true` 取代目的地的既有檔案（D25）。
 - 路徑一律指「Plan 執行前」的狀態；只有 `dest_dir` 可以指向同一份 Plan 前面 `mkdir` 的資料夾。
 - 同一個項目只能出現在一個操作中；同一份 Plan 不能同時操作某資料夾與它底下的項目（包括把它當目的地）。這樣腳本與 Executor 依序執行時，每一步的路徑都是確定的。
-- 依序模擬命名空間：目的地已存在、或已被前面的操作佔用，就拒絕；被前面操作騰出的名稱可以重用。target 不分大小寫時，比對也不分大小寫；只改大小寫的改名是允許的。
+- 依序模擬命名空間：目的地已存在、或已被前面的操作佔用，就拒絕；被前面操作騰出的名稱可以重用（核准與匯出前的比對也依同樣的順序判斷；被移除的項目不算騰出，要用 `replace`）。target 不分大小寫時，比對也不分大小寫；只改大小寫的改名是允許的。
 - 新名稱必須三平台都合法：不得含 `<>:"/\|?*` 與控制字元、不能是 `.`、`..`、Windows 保留名（CON、NUL、COM1 等），不能以 `.` 或空白結尾，UTF-8 長度不超過 255 bytes。
 - rename：clear 模式可以直接給新名稱；masked 模式只能用樣板。樣板變數有 `{name}`（原檔名，不含副檔名）、`{ext}`（含點）、`{seq}`（同一份 Plan 內第幾個用樣板的改名，可寫 `{seq:03d}`）、`{mtime:%Y-%m-%d}`、`{exif_date:...}`、`{parent}`，由伺服器代入真實值。缺少資料（例如沒有 EXIF）時拒絕。masked 模式的回應與錯誤訊息中都不會出現樣板代入後的結果。格式中不能再放欄位（例如 `{seq:{name}}`）。
 - masked 的 mkdir、rename（以及搬進同一份 Plan 新建的資料夾）：撞名、名稱沒有改變、代入真名後不合法，提出時一律不回報，不論有沒有猜中，回應都相同；否則 agent 可以用自訂名稱逐一猜出真名。這些問題改由 `plan show`／`plan approve`／`plan export` 告訴使用者，有問題就不能核准或匯出。masked 的 rename 不能帶 `replace`。

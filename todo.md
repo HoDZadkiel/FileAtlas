@@ -53,10 +53,10 @@
 - [x] 讓 Nextcloud 忽略 node_modules
   完成條件：用戶端的忽略清單含 node_modules
   來源：DEVLOG 2026-10-24；2026-12-24 查證 sync-exclude.lst 已有這一行
-- [ ] 修正同一份 Plan 沿用剛騰出的名稱時無法核准
+- [x] 修正同一份 Plan 沿用剛騰出的名稱時無法核准
   完成條件：先把 A 改名、再把 B 改成 A 的 Plan 可以核准、執行與還原，並有測試
-  來源：新增；2026-12-24 實測，提出時接受，核准時卻回「目的地已存在」
-- [ ] 驗收：完整測試在 Windows 與 Linux（PostgreSQL 16）全部通過
+  來源：新增；DEVLOG 2026-12-24
+- [x] 驗收：完整測試在 Windows 與 Linux（PostgreSQL 16）全部通過
   完成條件：0 失敗，結果記入 DEVLOG，變更已推送到 main
   來源：新增
 

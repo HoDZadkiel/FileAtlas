@@ -1303,3 +1303,12 @@
 
 ### 待辦事項（TODO）— 改用 project-plan 管理待辦
 - 同一份 Plan 沿用剛騰出的名稱（A 改名後，B 改成 A）：提出時接受，核准時一律回「目的地已存在」→ todo.md
+
+### 修改內容（Changes）— 沿用同一份 Plan 騰出的名稱
+- `services/plan_admin.py`：`check_preconditions` 依序記下前面操作騰出的名稱，後面沿用時不再判定「目的地已存在」；影響 `plan show`／`approve`／`export`
+- 新增 4 個測試函式：核准、執行、單步與整份還原、匯出 ps1／sh、順序相反時仍被擋下；`architecture.md` §5 補充說明（html、drawio 沒有受影響的內容）
+- `todo.md` 勾選並重新產生 `FileAtlas_計畫.html`
+
+### 問題與解法（Problems & Solutions）— 沿用同一份 Plan 騰出的名稱
+- 修正 ↑ 2026-12-24 待辦「同一份 Plan 沿用剛騰出的名稱」：核准時一律被擋 → 已修正；提出時（`PlanBuilder.occupied`）有模擬先後順序，核准與匯出前的檢查原本只看目前索引
+- 驗證：新測試修正前全部失敗、修正後通過；Windows（SQLite，含瀏覽器 E2E）666 項、WSL2（SQLite＋PostgreSQL 16）1075 項通過，0 失敗；Linux 略過瀏覽器 E2E 與 CIFS
