@@ -1452,3 +1452,9 @@
 
 ### 待辦事項（TODO）
 - 修正 ↑ 2026-12-24「以 0c15143 產出正式檔案」：驗收與發行用 `0c15143` → 不再適用，commit 後要重新打包並更新驗收資料夾
+
+### 修改內容（Changes）— 以 014c52b 重新產出 0.1.0 正式檔案
+- 沒有改程式碼；以 `release.py` 重新產出「下載」的 `fileatlas-0.1.0-release`（setup.exe、zip、Linux tar.gz、檢查碼），兩個平台的冒煙測試都通過；還沒有上傳
+- `C:/Users/Public/FileAtlas-test` 的 `setup.exe` 已換成同一個檔案；測試腳本與步驟單沒有變
+- `todo.md`、`FileAtlas_計畫.html`：打包檔的 commit 更新為 `014c52b`
+- 修正 ↑ 2026-12-24「以 0c15143 產出正式檔案並補跑 PostgreSQL 測試」：驗收與發行用 `0c15143` → 改用 `014c52b`（9 項修正與 README）
