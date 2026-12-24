@@ -12,6 +12,7 @@ README 只放最短路徑；本檔收錄完整的指令與設定說明。設計�
 - [常駐服務](#常駐服務)
 - [Windows 安裝版](#windows-安裝版)
 - [Windows 免安裝版](#windows-免安裝版)
+- [Linux 免安裝版](#linux-免安裝版)
 - [macOS 版](#macos-版)
 - [設定 App](#設定-app)
 - [唯讀網頁](#唯讀網頁)
@@ -278,6 +279,29 @@ agy 以 `-p` 非互動執行時會自動拒絕 MCP 工具；要用的工具得�
 **移除**：先執行 `.\fileatlas.exe service uninstall` 再刪除資料夾；直接刪資料夾會留下指向不存在程式的排程工作。
 
 **限制**：以 entry point 安裝的第三方 extractor plugin 在免安裝版中不會載入（只有內建 extractor）。
+
+## Linux 免安裝版
+
+不用 Docker、也不想裝 Python 時使用。需要 x64、glibc 2.28 以上（Debian 10、Ubuntu 20.04、RHEL 8 之後；`ldd --version` 可查），不支援 Alpine 與 ARM。
+
+取得 `fileatlas-<版本>-linux-x64.tar.gz`，解壓到固定的位置，例如 `~/apps`。內容與 Windows 版相同，但只有一個執行檔 `fileatlas`；有 `portable` 標記，設定與 `data/` 都在這個資料夾。
+
+```bash
+mkdir -p ~/apps && tar -xzf fileatlas-<版本>-linux-x64.tar.gz -C ~/apps
+cd ~/apps/fileatlas
+cp fileatlas.example.yaml fileatlas.yaml       # 編輯 targets
+./fileatlas db migrate
+./fileatlas scan <target>
+./fileatlas apikey create --name my-agent --targets <target> --display masked
+./fileatlas service install                    # systemd 使用者服務：http://127.0.0.1:8765
+loginctl enable-linger                         # 選用：登出後仍繼續執行
+```
+
+- **接上 agent**：與 Windows 相同，`command` 改為 `fileatlas` 的完整路徑
+- **設定 App**：`./fileatlas app` 會用預設瀏覽器開啟；沒有桌面環境時，依終端機顯示的網址在本機開啟
+- **升級**：`./fileatlas service uninstall`，用新版覆蓋 `fileatlas` 與 `_internal/`（保留 `fileatlas.yaml` 與 `data/`），執行 `./fileatlas db migrate`，再 `service install`
+- **移除**：先 `./fileatlas service uninstall`，再刪除資料夾
+- **自行建置**：需要 Docker，Windows 上在 WSL 執行：`bash src/scripts/build_linux.sh <輸出資料夾>`
 
 ## macOS 版
 

@@ -16,16 +16,19 @@
 
 | 檔案 | 適合 |
 |------|------|
-| `fileatlas-0.1.0-windows-x64-setup.exe` | 一般使用。安裝給目前的使用者，不需要系統管理員 |
-| `fileatlas-0.1.0-windows-x64.zip` | 不想安裝。程式、設定與資料都放在同一個資料夾 |
+| `fileatlas-0.1.0-windows-x64-setup.exe` | Windows 一般使用。安裝給目前的使用者，不需要系統管理員 |
+| `fileatlas-0.1.0-windows-x64.zip` | Windows，不想安裝。程式、設定與資料都放在同一個資料夾 |
+| `fileatlas-0.1.0-linux-x64.tar.gz` | Linux，解壓後即可執行，不需要 Docker 或 Python |
 
-需要 64 位元 Windows，已在 Windows 11 測試。這一版沒有提供 Linux 與 macOS 的下載檔，請依 [README](https://github.com/HoDZadkiel/FileAtlas/blob/v0.1.0/README.md) 從原始碼執行。
+- Windows：需要 64 位元，已在 Windows 11 測試。
+- Linux：需要 x64 與 glibc 2.28 以上（Debian 10、Ubuntu 20.04、RHEL 8 之後），不支援 Alpine 與 ARM。
+- macOS：這一版沒有提供下載檔，請依 [README](https://github.com/HoDZadkiel/FileAtlas/blob/v0.1.0/README.md) 從原始碼執行。
 
 ## 安裝
 
-兩個檔案都沒有程式碼簽章，Windows 會跳出警告。
+### Windows 安裝版
 
-### 安裝版
+Windows 的兩個檔案都沒有程式碼簽章，會跳出警告。
 
 1. 執行 `fileatlas-0.1.0-windows-x64-setup.exe`。出現「Windows 已保護您的電腦」時，選「其他資訊 → 仍要執行」。
 2. 用記事本開啟 `%LOCALAPPDATA%\fileatlas\fileatlas.yaml`，加入要掃描的資料夾（見下方「設定要掃描的資料夾」）。
@@ -37,7 +40,7 @@
 
 4. 從開始功能表開啟「FileAtlas 設定」，建立 API key。要依排程自動掃描，在同一個視窗啟用常駐。
 
-### 免安裝版
+### Windows 免安裝版
 
 1. 解壓到固定的位置，例如 `C:/Apps/fileatlas`。
 2. 在 PowerShell 解除封鎖。只在警告畫面選「仍要執行」不夠，設定視窗會無法開啟：
@@ -60,6 +63,26 @@
 
 `--display masked` 只讓 agent 看到假名；要顯示真實檔名時改成 `clear`。
 
+### Linux
+
+1. 解壓到固定的位置：
+
+   ```bash
+   mkdir -p ~/apps && tar -xzf fileatlas-0.1.0-linux-x64.tar.gz -C ~/apps
+   cd ~/apps/fileatlas
+   ```
+
+2. 在這個資料夾建立 `fileatlas.yaml`，加入要掃描的資料夾（見下方）。
+3. 建立索引、掃描一次，再建立 API key。明文只顯示這一次，請立即保存：
+
+   ```bash
+   ./fileatlas db migrate
+   ./fileatlas scan docs
+   ./fileatlas apikey create --name my-agent --targets docs --display masked
+   ```
+
+4. 要依排程自動掃描，執行 `./fileatlas service install`（systemd 使用者服務）。登出後仍要執行時，再執行一次 `loginctl enable-linger`。
+
 ### 設定要掃描的資料夾
 
 檔案裡已經有 `targets` 時，改那一段，不要重複加一段。`docs` 是自訂的名稱，路徑用 `/`。
@@ -75,7 +98,7 @@ targets:
 
 ### 連接 agent
 
-Claude Desktop、Codex CLI 與 agy CLI 的設定方式見[使用手冊](https://github.com/HoDZadkiel/FileAtlas/blob/v0.1.0/docs/usage.md#windows-免安裝版)。使用安裝版時，把執行檔路徑換成 `%LOCALAPPDATA%\Programs\FileAtlas\fileatlas.exe` 的完整路徑。
+Claude Desktop、Codex CLI 與 agy CLI 的設定方式見[使用手冊](https://github.com/HoDZadkiel/FileAtlas/blob/v0.1.0/docs/usage.md#windows-免安裝版)。Linux 把執行檔路徑換成 `fileatlas` 的完整路徑。使用 Windows 安裝版時，把執行檔路徑換成 `%LOCALAPPDATA%\Programs\FileAtlas\fileatlas.exe` 的完整路徑。
 
 ## 已知限制
 
@@ -88,7 +111,7 @@ Claude Desktop、Codex CLI 與 agy CLI 的設定方式見[使用手冊](https://
 
 ## 移除
 
-- **安裝版**：從「設定 → 應用程式 → 已安裝的應用程式」移除，會詢問是否一併刪除設定與索引，預設保留。
-- **免安裝版**：啟用過登入時自動啟動的話，先執行 `./fileatlas.exe service uninstall`，再刪除資料夾。
+- **Windows 安裝版**：從「設定 → 應用程式 → 已安裝的應用程式」移除，會詢問是否一併刪除設定與索引，預設保留。
+- **Windows 免安裝版與 Linux**：啟用過自動啟動的話，先執行 `./fileatlas.exe service uninstall`（Linux 為 `./fileatlas service uninstall`），再刪除資料夾。
 
-兩種方式都不會處理被掃描資料夾裡的 `.fileatlasdelete`，也不會移除你在 agent 程式裡加入的連線設定。
+這些方式都不會處理被掃描資料夾裡的 `.fileatlasdelete`，也不會移除你在 agent 程式裡加入的連線設定。

@@ -4,7 +4,8 @@
 
 以攜帶模式執行（資料夾內有 portable 標記檔），所以會在該資料夾寫入 fileatlas.yaml 與 data/。檢查項目：
 db migrate（alembic 讀得到 migration 檔）、scan 範例目錄（各 extractor 的資料檔）、serve 的 /healthz 與 /ui
-（網頁靜態檔）、mcp（stdio）列出 tool；Windows 另外檢查無視窗版 fileatlasw.exe 會把日誌寫到 data/logs。
+（網頁靜態檔）、mcp（stdio）列出 tool；Windows 另外檢查無視窗版 fileatlasw.exe 會把日誌寫到 data/logs；
+Linux 另外檢查設定 App 開啟瀏覽器時的環境變數。
 --service：另外執行 service install／status／uninstall（會真的註冊排程工作或 LaunchAgent，只在 CI 使用）；
 macOS 會真的由 launchd 啟動 serve，確認 /healthz 有回應、日誌寫到 data/logs。
 只用標準函式庫，不依賴專案的 Python 環境。
@@ -119,6 +120,26 @@ def check_mcp(app: Path, key: str) -> list[str]:
         proc.kill()
 
 
+def check_browser_env(app: Path) -> None:
+    """設定 App 開啟的瀏覽器不能收到指向 _internal/ 的 LD_LIBRARY_PATH，否則會載入打包的程式庫而打不開。"""
+    tmp = Path(tempfile.mkdtemp(prefix="fileatlas-smoke-"))
+    browser, seen = tmp / "browser", tmp / "env.txt"
+    browser.write_text(f'#!/bin/sh\necho "$LD_LIBRARY_PATH" > {seen}.tmp && mv {seen}.tmp {seen}\n', encoding="utf-8")
+    browser.chmod(0o755)
+    proc = subprocess.Popen([str(app / "fileatlas"), "app"], env={**os.environ, "BROWSER": str(browser)},
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        deadline = time.monotonic() + 30
+        while not seen.exists():
+            if proc.poll() is not None or time.monotonic() > deadline:
+                raise SystemExit("fileatlas app 沒有開啟瀏覽器")
+            time.sleep(0.2)
+        if str(app) in seen.read_text(encoding="utf-8"):
+            raise SystemExit("瀏覽器收到打包程式的 LD_LIBRARY_PATH")
+    finally:
+        proc.kill()
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("app", type=Path, help="build_exe.py 產出的 fileatlas 資料夾")
@@ -154,6 +175,10 @@ def main() -> None:
     print(f"   {len(tools)} 個 tool：{', '.join(sorted(tools)[:6])} …")
     if "search_files" not in tools:
         raise SystemExit("tool 清單不完整")
+
+    if sys.platform == "linux":
+        step("app：開啟瀏覽器的環境變數")
+        check_browser_env(app)
 
     if sys.platform == "win32":
         step("fileatlasw.exe（無視窗）serve：日誌寫到 data/logs")

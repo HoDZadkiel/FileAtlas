@@ -36,6 +36,8 @@ flowchart LR
 
 **Windows 免安裝版**：取得 `fileatlas-<版本>-windows-x64.zip`（還沒有正式發行，目前要自行建置），解壓到任何資料夾，設定與資料都放在該資料夾內（攜帶模式）。下載後先在 PowerShell 執行 `Get-ChildItem <解壓資料夾> -Recurse | Unblock-File`（執行檔沒有程式碼簽章；只在 SmartScreen 選「仍要執行」時，設定視窗無法開啟）。步驟見 [docs/usage.md 的 Windows 免安裝版](docs/usage.md#windows-免安裝版)。
 
+**Linux 免安裝版**（x64、glibc 2.28 以上）：取得 `fileatlas-<版本>-linux-x64.tar.gz`（還沒有正式發行，目前要自行建置），解壓後即可執行，不需要 Docker 或 Python。步驟見 [docs/usage.md 的 Linux 免安裝版](docs/usage.md#linux-免安裝版)。
+
 **macOS**：用 `uv tool install` 安裝，或使用 Apple Silicon 打包版 `fileatlas-<版本>-macos-arm64.tar.gz`；解壓後執行 `xattr -dr com.apple.quarantine <解壓資料夾>`（沒有簽章與公證），掃描「文件」「桌面」、iCloud 等受保護位置前要先在「完整磁碟取用權限」授權。步驟見 [docs/usage.md 的 macOS 版](docs/usage.md#macos-版)。
 
 **從原始碼執行**：需要 Python 3.12+ 與 [uv](https://docs.astral.sh/uv/)。專案放在 Nextcloud / OneDrive 等同步目錄時，虛擬環境要放在外面。

@@ -1336,3 +1336,27 @@
 ### 問題與解法（Problems & Solutions）— 0.1.0 發行說明草稿
 - 免安裝版的「建立索引、掃描、建立 key」在全新解壓的 `912ec07` 上照做成功；安裝版的步驟依 `fileatlas.iss` 與使用手冊撰寫，沒有實際安裝驗證
 - 說明裡的連結指向 `v0.1.0` tag，推送 tag 後才能開啟
+
+### 修改內容（Changes）— 試建 Linux 免安裝版（WSL）
+- 沒有改程式碼；以 `87993e2` 試建 `fileatlas-0.1.0-linux-x64.tar.gz`（57.7 MB），只放在暫存資料夾，沒有發行
+
+### 問題與解法（Problems & Solutions）— 試建 Linux 免安裝版（WSL）
+- `build_exe.py` 不用修改就能產生 Linux 版；直接在 WSL（Ubuntu 26.04）建置時會帶入新的 `libgcc_s`、`libstdc++`，Debian 11 無法啟動 → 改在 Debian 11 容器建置，glibc 最低需求降為 2.28
+- 驗證（Debian 11 建的版本）：Ubuntu 26.04、Debian 12、Debian 11 的 `smoke_exe.py` 都通過；66 個假檔案（含 PDF、Office、影音）在 Debian 11、12 掃描 0 錯誤；Ubuntu 26.04 由 systemd 使用者服務啟動正常
+- 沒有測：以打包版執行 Plan、連接 PostgreSQL、`fileatlas app`（Linux 用瀏覽器開啟）、arm64
+
+### 修改內容（Changes）— Linux x64 免安裝版列入 0.1.0
+- 使用者決定把 Linux x64 免安裝版列入 0.1.0
+- 新增 `src/scripts/build_linux.sh`（在 Debian 11 容器建置並冒煙測試，Windows 上在 WSL 執行）；`.gitattributes` 固定 `.sh` 為 LF
+- `deploy/pyinstaller/entry.py`：Linux 啟動時還原 `LD_LIBRARY_PATH`；`smoke_exe.py` 新增對應檢查
+- 更新 `architecture.md`／`.html`（`.drawio` 沒有打包內容，不用改）、`docs/usage.md`、`README.md`、`CLAUDE.md`、發行說明草稿、`todo.md` 與計畫網頁
+- 「下載」新增 `fileatlas-0.1.0-linux-x64-20261224.tar.gz`（57.7 MB），以 commit 前的工作目錄建置
+
+### 問題與解法（Problems & Solutions）— Linux x64 免安裝版列入 0.1.0
+- 打包版把指向 `_internal/` 的 `LD_LIBRARY_PATH` 傳給瀏覽器，可能讓瀏覽器載入錯的程式庫 → 進入點還原；新檢查在修正前的版本失敗、修正後通過
+- 修正 ↑ 2026-12-24「試建 Linux 免安裝版」的「沒有測」：Plan 執行與還原（SQLite、PostgreSQL 16）、設定 App（頁面、臨時與常駐服務）已在 Ubuntu 26.04 以打包版測試通過；Debian 10、Rocky Linux 8（glibc 2.28）可掃描與啟動服務；arm64 仍未支援
+- 設定 App 以代替用的瀏覽器程式測試，沒有在真的 Linux 桌面開啟瀏覽器
+- Windows 測試 666 項通過、0 失敗；Linux 測試沒有重跑（`src/fileatlas/` 沒有修改）
+
+### 待辦事項（TODO）— Linux x64 免安裝版列入 0.1.0
+- `release.yml` 補上 Linux 建置（只有恢復 GitHub Actions 時需要）→ TODO.md
