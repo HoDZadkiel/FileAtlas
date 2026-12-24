@@ -1458,3 +1458,20 @@
 - `C:/Users/Public/FileAtlas-test` 的 `setup.exe` 已換成同一個檔案；測試腳本與步驟單沒有變
 - `todo.md`、`FileAtlas_計畫.html`：打包檔的 commit 更新為 `014c52b`
 - 修正 ↑ 2026-12-24「以 0c15143 產出正式檔案並補跑 PostgreSQL 測試」：驗收與發行用 `0c15143` → 改用 `014c52b`（9 項修正與 README）
+
+### 修改內容（Changes）— Claude 連線驗收改用 Claude CLI
+- 新增 `src/scripts/accept_claude_cli.py`：免安裝版解壓到暫存資料夾，掃描範例、發有白名單的 key，再以 `claude -p --mcp-config … --strict-mcp-config` 請 Claude 查詢並提出計畫，核對後全部刪除；MCP 設定不寫進 Claude 的設定檔
+- `docs/installer-acceptance.md`：第 1 階段改為雙擊 `run-claude-test.cmd`；`todo.md`、`FileAtlas_計畫.html` 同步
+- 使用者在另一台電腦執行 `run-smoke.cmd`（`014c52b` 的 setup.exe），全部通過，`todo.md` 該項打勾
+- 驗收檔案放進 `src/sandbox/FileAtlas-test/`（不入版控），供其他電腦經 Nextcloud 取得
+
+### 問題與解法（Problems & Solutions）
+- `claude -p` 預設不等 MCP 連上就開始對話，工具數為 0 → 設定加 `alwaysLoad`，環境變數設 `MCP_CONNECTION_NONBLOCKING=0`
+- 這台電腦的 Claude CLI 登入已過期，沒有跑過真正的對話；已確認真的 CLI 會連上並載入 12 個工具，核對流程以模擬的 claude 驗證（正常會通過，沒提計畫或洩漏檔名會失敗）
+- project-plan 的網頁範本已改為唯讀，重新產生後步驟單與計畫頁都不能打勾 → 步驟單的說明同步修改
+
+### 待辦事項（TODO）
+- 移除 `~/FileAtlas-claude-test` 的測試設定與 key；Claude 的設定步驟還要照 `docs/usage.md` 驗證一次 → todo.md
+
+### 修改內容（Changes）— Claude CLI 連線測試通過
+- 修正 ↑ 2026-12-24「Claude 連線驗收改用 Claude CLI」：沒有跑過真正的對話 → 使用者重新登入後，以真的 Claude CLI 執行 `accept_claude_cli.py` 全部通過（列出 3 個檔案、看不到白名單外的檔案、提出 3 個操作的計畫、檔案沒有搬動），沒有留下設定或暫存檔；`todo.md` 打勾

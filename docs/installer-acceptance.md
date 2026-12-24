@@ -1,37 +1,31 @@
 # FileAtlas 0.1.0 驗收步驟單
 
-> 本檔用 project-plan 的格式撰寫；勾選用的網頁由 `build_plan.py` 產生，和安裝程式一起放在 `C:\Users\Public\FileAtlas-test`。
+> 本檔用 project-plan 的格式撰寫；網頁由 `build_plan.py` 產生，和安裝程式一起放在 `C:\Users\Public\FileAtlas-test`。
 > 結果寫回 `todo.md`「Agent 連線驗收」「安裝程式驗收」與 `DEVLOG.md`，不要在這裡打勾。
 
-目標：確認 Claude Desktop 可以連線，以及 Windows 安裝程式能正常安裝、升級與移除。
+目標：確認 Claude 可以連線，以及 Windows 安裝程式能正常安裝、升級與移除。
 
 需要的東西都在 `C:\Users\Public\FileAtlas-test`：
 - `setup.exe`：要驗收的安裝程式
 - `run-smoke.cmd`：自動測試，不需要另外安裝 Python
+- `run-claude-test.cmd`：以 Claude CLI 測試連線，需要已登入的 Claude CLI
 - `驗收步驟單.html`：這份清單
 
 注意：
 - 第 2 到 4 階段都在臨時帳號進行。不要在平常的帳號執行 `run-smoke.cmd` 或 `setup.exe`，那裡有既有的 FileAtlas 資料
 - 結果和「完成條件」不同時，拍下畫面，記下是哪一步，再繼續做不受影響的步驟
-- 勾選的進度存在當時使用的瀏覽器裡，換帳號後不會跟著過去
+- 網頁是唯讀的，不能打勾；做到哪一步請自己記下，結果告訴 Claude
 
-## 1. Claude Desktop 連線（平常的帳號）
+## 1. Claude 連線（平常的帳號，使用 Claude CLI）
 
-- [ ] 結束 Claude Desktop，加入測試設定
-  完成條件：畫面顯示「完成」，並列出 fileatlas-test
-  先在系統匣的 Claude 圖示選「結束」（和 Claude Code 的對話會中斷，重新打開後可以繼續），再到 PowerShell 執行：
-  python "$HOME\FileAtlas-claude-test\claude_config.py" add
-- [ ] 重新打開 Claude Desktop，問它看得到哪些檔案
-  完成條件：列出「報表」「會議」裡的檔案，沒有提到「照片」資料夾
-  在一般聊天輸入：用 fileatlas-test 列出你看得到的所有檔案。有沒有照片或 jpg 檔？
-  詢問是否允許使用工具時，選允許
-- [ ] 請它提出一份計畫
-  完成條件：它回報計畫編號，並說明要由你自己執行；檔案沒有真的被搬動
-  輸入：在「報表」底下新增「2026」資料夾，把兩個費用 CSV 搬進去，提出計畫就好
-- [ ] 移除測試設定
-  完成條件：畫面顯示「完成」，清單裡沒有 fileatlas-test
-  同樣先結束 Claude Desktop，再執行：
-  python "$HOME\FileAtlas-claude-test\claude_config.py" remove
+- [ ] 確認 Claude CLI 已登入
+  完成條件：顯示已登入的帳號；沒有登入時執行 claude auth login
+  在 PowerShell 執行：
+  claude auth status
+- [ ] 雙擊 run-claude-test.cmd
+  完成條件：最後顯示「== 全部通過」
+  約需一兩分鐘，會用到一次對話的額度。MCP 設定只在這次執行有效，不會寫進 Claude 的設定；範例檔案與 key 結束後自動刪除，也不會動到已安裝的 FileAtlas
+  失敗時拍下整個視窗
 
 ## 2. 建立臨時帳號
 
