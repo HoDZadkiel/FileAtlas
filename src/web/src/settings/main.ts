@@ -7,11 +7,12 @@ import '../styles/app.css'
 const router = createRouter({
   history: createWebHashHistory(),
   routes: [
-    { path: '/', redirect: '/service' },
+    { path: '/', redirect: '/folders' },
+    { path: '/folders', name: 'folders', component: () => import('./views/FoldersView.vue'), meta: { title: '資料夾' } },
     { path: '/service', name: 'service', component: () => import('./views/ServiceView.vue'), meta: { title: '服務' } },
     { path: '/keys', name: 'keys', component: () => import('./views/KeysView.vue'), meta: { title: 'API key' } },
     { path: '/audit', name: 'audit', component: () => import('./views/AuditView.vue'), meta: { title: 'agent 紀錄' } },
-    { path: '/:pathMatch(.*)*', redirect: '/service' },
+    { path: '/:pathMatch(.*)*', redirect: '/folders' },
   ],
   scrollBehavior: () => ({ top: 0 }),
 })

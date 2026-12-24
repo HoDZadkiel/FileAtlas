@@ -64,6 +64,7 @@
 | D42 | 永久移除（M15a 已實作；放寬 D19「刪除只有 purge」） | 使用者 2026-12-12 決定：允許 agent 提出真正刪除。條件全部成立才可執行：key 有 `remove: permanent`、target 設 `allow_permanent_remove: true`（預設 false）、**每份 Plan 一律人工 CLI 核准**（不受 `auto_approve_organize` 影響），核准時顯示「無法復原」並要求輸入 `DELETE <數量>`。Executor 刪除前依 D28 重算 hash，不符就停止；索引中沒有 hash 的檔案（尚未擷取或擷取失敗）不能永久移除，提出時與執行時都拒絕；資料夾在提出時把底下所有項目的指紋（路徑、類型、大小、mtime、hash；`store/tree.py`）記在 `plan_ops.expect_hash`，核准與執行時索引都要與它相同、磁碟也要與索引相同，所以提出後的任何變動即使已掃描進索引也會停止；敏感檔（D14）仍不可操作；`max_remove_per_plan` 照算；每一步寫入操作紀錄，undo 對這類步驟回報「不可還原」。observe 模式匯出的腳本仍只產生安全移除。實作：先移入 `.fileatlasdelete` 再立即刪除；中斷於兩者之間時項目留在 `.fileatlasdelete`，`plan recover` 不自動刪除，由人 purge；移入後刪不掉（被鎖住、唯讀）時該步標為 failed，並建立 `quarantine_items`（`reason=delete`），由人 purge 或 restore。`plan_admin.approve` 本身檢查確認字串，CLI 以外的呼叫者也繞不過；核准後 target 關閉永久移除時 Executor 拒絕執行 |
 | D43 | 本機設定 App（M15b 已實作） | 只在本機使用的設定介面，隨 M13／M14 的免安裝版提供（系統匣圖示＋設定視窗）：切換常駐／臨時與開關服務（D37）、建立與編輯 API key 的權限（D38）、以目錄樹勾選白名單（D39）、檢視 agent 紀錄（D40）。只綁 127.0.0.1、以啟動時產生的一次性 token 驗證，網頁 `/ui` 仍唯讀（D30），REST／MCP 不能呼叫它。**Plan 核准仍只在 CLI**。技術選型（使用者 2026-12-15 決定）：pywebview 包現有 Vue 前端（Windows WebView2、macOS WKWebView）＋本機管理端點，系統匣用 pystray。實作決定（使用者 2026-12-15）：**常駐**交給 M13／M14 的系統服務（App 負責註冊、移除與看狀態，關掉 App 不影響服務）；**臨時**由 App 啟動 `serve --run-mode ephemeral` 子行程，閒置後自行結束；兩者互斥（同一個 DB 只有一個 worker）。Linux 不開原生視窗，以預設瀏覽器開同一個本機頁面、沒有系統匣。系統匣放在獨立的小行程（pywebview 與 pystray 都要主執行緒），以 stdout 傳「開啟／結束」 |
 | D44 | Windows 安裝與移除（M16 已實作） | 使用者 2026-12-16 決定：**Inno Setup 安裝程式，免安裝 zip 保留**（攜帶模式照舊）。單一使用者安裝、不需要系統管理員，程式預設放 `%LOCALAPPDATA%\Programs\FileAtlas`（第一次安裝可選其他位置），不放 `portable` 標記：設定、DB、`mask_secret`、日誌都在 `%LOCALAPPDATA%\fileatlas`，升級不會動到。**安裝時建立**：程式檔、開始功能表「FileAtlas 設定」捷徑（`fileatlasw.exe app`）、「應用程式與功能」的移除項目（Inno 寫入 `HKCU\…\Uninstall`）、第一次安裝時的起始設定（沒有 target）；勾選「登入時自動啟動服務」時執行 `service install`（D36 的排程工作）。FileAtlas 本身不寫其他登錄檔。**移除時清除**：排程工作（只限指向安裝資料夾的）、安裝資料夾裡執行中的行程、程式檔、捷徑、移除項目、Windows 為系統匣圖示記下的設定（`HKCU\Control Panel\NotifyIconSettings` 中指向安裝資料夾的項目）；**資料詢問後才刪、預設保留**（只刪預設位置；`database_url` 指向別處或 PG 時不動）。不處理：被管理目錄裡的 `.fileatlasdelete`（使用者的資料）、Claude Desktop 的 MCP 設定（使用者的檔案，結束頁提醒）、防火牆規則（需要系統管理員，文件說明手動指令）。不簽章（D36） |
+| D45 | 在設定 App 管理掃描設定（M17 已實作；放寬 D43「不修改 target 設定、不觸發掃描」） | 使用者 2026-12-24 決定：App 可以新增、修改、停用要掃描的資料夾，並設定排程、顯示模式、權限上限（observe／organize／full、改名、安全移除）與搬移改名的自動核准（開啟時警告並再次確認）。同日同意加入「立即掃描」（增量，只排進佇列；全量仍只在 CLI）。**永久移除只能改設定檔，Plan 核准與 purge 仍只在 CLI**。YAML 仍是唯一來源（D4）：App 用 PyYAML 的節點位置 直接修改同一份檔案並保留註解，不另存一份設定。REST、MCP、`/ui` 都不能修改。細節見 §15 |
 
 ## 3. 分層與部件職責
 
@@ -85,7 +86,7 @@
 | MCP HTTP | 給遠端 agent 使用；key 以 `Authorization: Bearer` 傳入 | 同上 |
 | 唯讀網頁（M8；M9 改 Vue 3） | `/ui`：靜態頁面（M9 起為 Vue 3 建置產物，D31；`/ui/assets/*` 檔名含 hash、長期快取）＋`/ui/api/*`（帳密登入、session cookie），轉給 AtlasService（interface=`web`） | 寫入任何東西、提出／核准 Plan、回傳檔案內容、接受 API key |
 | CLI (typer) | 使用者與管理指令：`serve`、`api`、`mcp`、`scan`、`runs`（list / show / approve / reject）、`plan`（list / show / approve / reject / export / execute / undo / recover）、`oplog`、`quarantine`（list / restore / purge）、`history prune`、`audit list`、`apikey`（create / edit / list / revoke）、`user`（網頁帳號）、`index rebuild`、`db migrate`、`targets`（sync / list）、`service`（install / uninstall / status，D36）、`app`（開啟設定 App，D43） | 查詢指令同樣要走 Service 層 |
-| 本機設定 App（M15b，D43） | `fileatlas app`：切換服務、管理 API key 與白名單、檢視 agent 紀錄；管理端點只綁 127.0.0.1、一次性 token 換 cookie，寫入都記 audit（interface=`app`） | 核准 Plan、purge、觸發掃描、回傳檔案內容、修改 target 設定 |
+| 本機設定 App（M15b，D43） | `fileatlas app`：切換服務、管理掃描資料夾與立即掃描（D45）、管理 API key 與白名單、檢視 agent 紀錄；管理端點只綁 127.0.0.1、一次性 token 換 cookie，寫入都記 audit（interface=`app`） | 核准 Plan、purge、全量掃描、回傳檔案內容、開啟永久移除 |
 
 ### 3.2 服務層
 
@@ -360,7 +361,7 @@ FileAtlas/
 │  ├─ store/             # db, models, search（FTS5／pg_trgm）, targets, tree（內容指紋）, history, audit, notify, paths
 │  ├─ services/          # atlas（AtlasService 單一入口）, auth, masking, scope（白名單）, plans, plan_admin, shaping, webauth, factory, errors
 │  ├─ api/               # FastAPI
-│  ├─ app/               # 本機設定 App（M15b，D43）：server, control, launcher, tray + static/（Vite 建置產物）
+│  ├─ app/               # 本機設定 App（M15b，D43）：server, control, targets, launcher, tray + static/（Vite 建置產物）
 │  ├─ ui/                # 唯讀網頁（M8／M9）：app.py + static/（Vite 建置產物：index.html、assets/）
 │  └─ mcp/               # FastMCP
 ├─ migrations/           # Alembic
@@ -394,6 +395,7 @@ FileAtlas/
 | M14 | macOS 原生（D32、D36）：launchd 常駐、TCC 權限指南、PyInstaller onedir（Apple Silicon，tar.gz）——**已實作並合併（2026-12-15）**；D7 與 TCC 尚未實機驗證（§12.6） |
 | M15 | Agent 權限與本機設定（D37～D43）——**M15a 已實作並合併（2026-12-15），手動驗收完成（2026-12-23）；M15b 已實作（2026-12-15），使用者檢查通過（2026-12-23），macOS 實機驗收未完成**。M15a：權限細分、目錄白名單、`.fileatlasdelete`、永久移除、agent 紀錄補齊與 `audit list`、臨時模式（CLI）。M15b：本機設定 App（依賴 M13／M14 打包） |
 | M16 | Windows 安裝與移除（D44）：Inno Setup 單一使用者安裝程式、移除時清除排程工作與系統匣設定、資料詢問後才刪；免安裝 zip 保留——**已實作，待使用者檢查**（§14） |
+| M17 | 在設定 App 管理掃描設定（D45）：新增／修改／停用資料夾、排程、權限上限與顯示模式，服務自動套用新設定、立即掃描——**已實作（2026-12-24），待使用者檢查**（§15） |
 | Roadmap | 內嵌 PG 啟動器（pixeltable-pgserver）、事件驅動掃描（watchdog）、程式碼簽章與 Apple 公證 |
 
 每完成一個里程碑都要停下來讓使用者檢查（M6 的三個子階段各自算一個里程碑）。M7、M8 已實作；M9 已實作（§11）；M10 已實作，M11 已取消，M12、M13、M14 已實作並合併（實機驗收未完成，§12）；M15a 已實作並合併、驗收完成，M15b 已實作並經使用者檢查（macOS 實機驗收未完成，§13）；M16 已實作（待檢查，§14）；M6b、M6c 暫緩。
@@ -794,3 +796,64 @@ FileAtlas 本身不寫登錄檔；設定 App 的 WebView2 用私密模式，資�
 - 移除時資料：詢問，預設保留
 - 里程碑：新開 M16（D44），先寫設計，使用者確認後再實作
 
+## 15. M17：在設定 App 管理掃描設定（已實作）
+
+需求來源：使用者 2026-12-24（「windows 的本機設定內建於 app 中，而不是要使用者自己維護 yaml」「模式選擇等等也要內建到 app 中」），同日同意下面的範圍。設計決策見 D45。
+
+### 15.1 範圍
+
+| 項目 | App | 說明 |
+|------|-----|------|
+| 新增資料夾 | 可以 | 名稱、位置；其餘用預設值（`observe`、`clear`、每天 03:00） |
+| 修改排程、顯示模式 | 可以 | 增量 `cron` 以「每天／每週＋時間」選擇，其他寫法顯示原文並可直接編輯；`min_display` |
+| 修改權限上限 | 可以 | `max_mode`、`max_rename`、`max_remove`（只有 none／safe） |
+| 搬移與改名的自動核准 | 可以 | 開啟時說明後果並再次確認；後端也要求 `confirm_auto_approve` |
+| 立即掃描 | 可以 | 增量，只排進佇列、由服務執行；全量仍只在 CLI。使用者 2026-12-24 同意 |
+| 停用、重新啟用 | 可以 | 寫入 `enabled`；索引與歷史保留。App 不提供刪除 |
+| 改名稱或位置 | 不行 | 索引以它們辨識：改位置會讓整批檔案被當成刪除。要換位置就新增一個並停用舊的 |
+| 永久移除 | 不行 | 只能改設定檔。設定檔已開啟的會顯示，App 可以調低，不能調回去 |
+| 核准 Plan、purge、還原 | 不行 | 維持只在 CLI |
+| 其他設定（`sensitive`、`exclude`、`exec_root`、`content_index`、`replaceable`、移除門檻、資料庫等） | 不行 | 畫面標示「另有進階設定」並可開啟設定檔；App 儲存時原樣保留 |
+
+常駐／臨時模式的切換沿用現有的「服務」頁。
+
+### 15.2 設定檔的讀寫
+
+- YAML 仍是唯一來源。改用另一份檔案或 DB 存 App 的設定，會出現兩份不一致的設定，不採用。
+- 用 PyYAML 解析出每個值在檔案中的位置，只替換那幾個字，或在該處插入一行；註解、順序與其他設定原封不動。原本設計用 `ruamel.yaml` 整份重新輸出，但它把下一段前面的註解掛在上一個欄位，增刪欄位時註解會跑位，所以不採用，也不用新增套件。
+- 重新讀出來的結果必須剛好是要改的欄位，否則不儲存（例如 YAML 錨點會連帶改到別的資料夾）。
+- 寫入步驟：① 比對畫面載入時的檔案雜湊，不同就拒絕並要求重新載入（使用者可能同時在編輯）② 修改後的全文先寫到同資料夾的暫存檔，用 `load_settings` 完整驗證 ③ 原檔備份為 `fileatlas.yaml.bak` ④ `os.replace` 換上。任何一步失敗都不動原檔。
+- 設定檔有語法錯誤、是唯讀，或 `targets` 由環境變數提供時：App 只顯示，不能修改，並說明原因。
+- 寫入後立即 `sync_targets`，App 其他頁面與 API key 的白名單馬上看得到新資料夾。
+
+### 15.3 位置檢查
+
+後端檢查，不能只靠畫面：
+
+- **拒絕**：不存在或不是資料夾；與其他啟用中的 target 重疊（同一份檔案會被索引兩次）；FileAtlas 的資料夾或安裝資料夾；Windows 系統資料夾。
+- **警告後再次確認**：整顆磁碟、使用者資料夾、網路位置。和免責說明的試用提醒一致。
+- Windows／macOS 的「瀏覽」用 pywebview 的資料夾對話框，由 launcher 注入；瀏覽器模式直接輸入路徑。管理端點不提供列出磁碟內容的 API。
+
+### 15.4 服務套用新設定
+
+現況：`serve` 只在啟動時讀設定，worker、排程與 Executor 用的都是當時那一份，所以改了設定要重新啟動。Windows 停止常駐是強制結束，會中斷執行中的掃描或 Plan，不適合每次儲存都做。
+
+- worker 在每次 tick 開始前比對設定檔的雜湊；有變就重新載入 `targets`、`sync_targets`、重新登記 cron。tick 內依序處理掃描與 Plan，所以不會在執行到一半時換設定。
+- 權限調低後，已核准但還沒執行的 Plan 會依新的上限重新檢查（現有行為，D38）；target 停用後也不執行（M17 新增）。每次執行 Plan 前也要檢查一次設定，不能讓調低的權限等到下一個 tick 才生效。
+- 新檔案不合法：沿用舊設定，記錯誤日誌，App 的服務頁顯示「設定檔有錯誤，仍使用先前的設定」。
+- 只重新載入 `targets`。資料庫、網頁登入、日誌等設定仍要重新啟動。手動編輯設定檔也同樣自動套用。
+
+### 15.5 管理端點與畫面
+
+- `GET /api/config/targets`：設定檔雜湊、每個 target 的可編輯欄位、是否另有進階設定、能不能修改與原因。
+- `POST /api/config/targets`（新增）、`POST /api/config/targets/{name}`（修改、停用）、`POST /api/config/targets/{name}/scan`（立即掃描）、`POST /api/pick-folder`、`POST /api/open-config`。沿用 D43 的 Host 檢查、token、`X-FileAtlas-App` 與 audit；audit 記改變前後的值（`app.target.create`／`app.target.edit`／`app.scan`）。設定檔在畫面載入後被改過回 409；位置有風險或開啟自動核准而沒有確認回 428。
+- 後端用固定欄位的模型接收，未知欄位一律拒絕；`max_remove` 不接受 `permanent`，也不接受 `allow_permanent_remove`。
+- 新增「資料夾」頁，放在側邊欄第一項：清單（名稱、位置、上次掃描、權限、顯示、狀態）與編輯表單。沒有任何資料夾時顯示新增引導。權限用一般說法呈現（「只能查詢與建議」「可以整理」「可以整理與移除」），設定值放在旁邊。依 `docs/ui-guidelines.md`。
+- 側邊欄「target 的權限上限要改設定檔」等文字要一併更新。
+
+### 15.6 測試與完成條件
+
+- 註解與未知設定保留；檔案同時被改過時拒絕；驗證失敗時原檔不變；每一種位置檢查。
+- 送出 `permanent`、`allow_permanent_remove`、未知欄位都被拒絕；沒有確認時不能開啟自動核准；REST、MCP、`/ui` 沒有對應端點。
+- worker 不重新啟動就套用新增、停用與排程；調低權限後，已核准的 Plan 不會執行；設定檔寫壞時服務照常。
+- 完成條件：全新安裝後不開 YAML，就能在 App 加入資料夾並讓 agent 查到檔案。

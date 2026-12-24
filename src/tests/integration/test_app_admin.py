@@ -261,11 +261,135 @@ def test_service_switches_are_audited(app_env):
 
 
 def test_the_app_offers_no_plan_approval_purge_scan_or_file_content(app_env):
-    """D43：核准只在 CLI；App 不提供 purge、掃描、檔案內容。"""
+    """D43、D45：核准只在 CLI；App 不提供 purge、檔案內容。掃描只有「立即掃描」這一個（增量）。"""
     _, client, _ = app_env
     paths = {getattr(r, "path", "") for r in client.app.routes}
-    for word in ("plan", "approve", "purge", "quarantine", "scan", "content", "download", "file"):
+    assert [p for p in paths if "scan" in p] == ["/api/config/targets/{name}/scan"]
+    for word in ("plan", "approve", "purge", "quarantine", "content", "download", "file", "undo", "remove"):
         assert not any(word in p for p in paths), (word, paths)
+
+
+# ---- 掃描資料夾（D45）---------------------------------------------------------------
+
+
+def add_folder(client: TestClient, root: Path, /, **kw):  # noqa: ANN201
+    digest = client.get("/api/config/targets").json()["digest"]
+    return client.post("/api/config/targets", headers=POST, json={"digest": digest, "name": "new", "root": str(root), **kw})
+
+
+def edit_folder(client: TestClient, name: str, /, **kw):  # noqa: ANN201
+    digest = client.get("/api/config/targets").json()["digest"]
+    return client.post(f"/api/config/targets/{name}", headers=POST, json={"digest": digest, **kw})
+
+
+def folder(client: TestClient, name: str = "new") -> dict:
+    return next(t for t in client.get("/api/config/targets").json()["items"] if t["name"] == name)
+
+
+def test_first_setup_needs_no_yaml_editing(app_env, tmp_path):
+    """M17 的完成條件：加入資料夾、立即掃描，服務（不重新啟動）處理後 agent 就查得到檔案。"""
+    from fileatlas.config import load_settings
+    from fileatlas.worker import Worker
+
+    atlas, client, ctl = app_env
+    login(client)
+    worker = Worker(atlas.sf, load_settings(ctl.config), ctl.config)
+    worker.tick()  # 服務在加入資料夾之前就已經在執行
+    write_file(tmp_path / "新資料夾" / "hello.txt")
+    assert add_folder(client, tmp_path / "新資料夾").status_code == 200
+    assert folder(client) | {"root": None} == {
+        "name": "new", "root": None, "enabled": True, "cron": "0 3 * * *", "full_cron": None, "min_display": "clear",
+        "rename": False, "remove": "none", "auto_approve": False, "advanced": [], "synced": True, "files": None,
+        "scan": None}
+    r = client.post("/api/config/targets/new/scan", headers=POST)
+    assert r.status_code == 200 and r.json()["already_pending"] is False
+    assert client.post("/api/config/targets/new/scan", headers=POST).json()["already_pending"] is True
+    assert folder(client)["scan"]["status"] == "queued" and folder(client)["scan"]["mode"] == "incremental"
+    assert worker.tick()["scans"] == 1
+    assert folder(client)["scan"]["status"] == "succeeded" and folder(client)["files"] == 1
+
+    key = client.post("/api/keys", headers=POST, json={"name": "a", "targets": ["new"]}).json()["plaintext"]
+    svc = build_service(atlas.settings, atlas.sf)
+    assert [i["name"] for i in svc.invoke("search_files", key, "test", target="new")["items"]] == ["hello.txt"]
+    assert [(a.tool, a.status) for a in audits(atlas, "app.target.")] == [("app.target.create", "ok")]
+    assert len(audits(atlas, "app.scan")) == 2
+
+
+def test_folder_api_cannot_reach_permanent_remove_or_other_settings(app_env, tmp_path):
+    atlas, client, ctl = app_env
+    login(client)
+    root = tmp_path / "new"
+    root.mkdir()
+    assert add_folder(client, root).status_code == 200
+    before = ctl.config.read_bytes()
+    for bad in ({"remove": "permanent"}, {"allow_permanent_remove": True}, {"max_remove": "permanent"},
+                {"exec_root": "C:/"}, {"root": "C:/"}, {"name": "x"}, {"sensitive": []}):
+        assert edit_folder(client, "new", **bad).status_code == 422, bad
+    assert add_folder(client, root, remove="permanent").status_code == 422
+    assert ctl.config.read_bytes() == before
+
+
+def test_auto_approval_needs_confirmation_however_it_becomes_effective(app_env, tmp_path):
+    """自動核准與改名權限要同時開啟才有作用；分兩次開啟時，第二次才真正生效，也要問。"""
+    _, client, _ = app_env
+    login(client)
+    root = tmp_path / "new"
+    root.mkdir()
+    assert add_folder(client, root, rename=True, auto_approve=True).status_code == 428
+    assert add_folder(client, root, auto_approve=True).status_code == 200  # 還不能改名，沒有作用
+    assert edit_folder(client, "new", rename=True).status_code == 428
+    assert folder(client)["rename"] is False
+    assert edit_folder(client, "new", rename=True, confirm_auto_approve=True).status_code == 200
+    assert edit_folder(client, "new", cron="0 5 * * *").status_code == 200  # 已經開啟的不再問
+    assert edit_folder(client, "new", auto_approve=False).status_code == 200
+    assert edit_folder(client, "new", auto_approve=True).status_code == 428
+
+
+def test_risky_location_needs_confirmation_and_reused_name_is_refused(app_env, tmp_path):
+    atlas, client, ctl = app_env
+    login(client)
+    r = add_folder(client, tmp_path)  # 裡面有設定檔與資料庫
+    assert r.status_code == 428 and "FileAtlas 自己的檔案" in r.json()["detail"]
+    root = tmp_path / "other"
+    root.mkdir()
+    # t 已不在設定檔裡，但索引還在：指到別的位置會把舊檔案都當成刪除
+    r = client.post("/api/config/targets", headers=POST, json={
+        "digest": client.get("/api/config/targets").json()["digest"], "name": "t", "root": str(root)})
+    assert r.status_code == 400 and "換一個名稱" in r.json()["detail"]
+    assert ctl.config.read_text(encoding="utf-8") == "targets: []\n"
+
+
+def test_edits_are_audited_with_before_and_after_and_stale_pages_are_refused(app_env, tmp_path):
+    atlas, client, ctl = app_env
+    login(client)
+    (tmp_path / "new").mkdir()
+    add_folder(client, tmp_path / "new")
+    stale = client.get("/api/config/targets").json()["digest"]
+    assert edit_folder(client, "new", rename=True, remove="safe").status_code == 200
+    row = audits(atlas, "app.target.edit")[-1]
+    assert row.params["before"] == {"max_mode": "observe"} and row.params["after"] == {"max_mode": "full"}
+    r = client.post("/api/config/targets/new", headers=POST, json={"digest": stale, "enabled": False})
+    assert r.status_code == 409 and folder(client)["enabled"] is True
+    assert edit_folder(client, "new", enabled=False).status_code == 200
+    assert client.post("/api/config/targets/new/scan", headers=POST).status_code == 400  # 停用的不能掃描
+
+
+def test_broken_config_is_shown_with_the_settings_still_in_use(app_env):
+    _, client, ctl = app_env
+    login(client)
+    ctl.config.write_text("targets: [\n", encoding="utf-8")
+    d = client.get("/api/config/targets").json()
+    assert d["editable"] is False and "設定檔有錯誤" in d["reason"] and [t["name"] for t in d["items"]] == ["t"]
+    assert "設定檔有錯誤" in client.get("/api/status").json()["config_error"]
+
+
+def test_folder_picker_exists_only_with_a_native_window(app_env):
+    _, client, _ = app_env
+    login(client)
+    assert client.get("/api/config/targets").json()["can_pick"] is False
+    assert client.post("/api/pick-folder", headers=POST).status_code == 404
+    client.app.state.pick_folder = lambda: "D:/x"
+    assert client.post("/api/pick-folder", headers=POST).json() == {"path": "D:/x"}
 
 
 # ---- Controller（不經 HTTP）------------------------------------------------------
@@ -451,7 +575,9 @@ def test_native_window_allows_the_csv_download(monkeypatch):
         settings=settings, create_window=lambda *_a, **_k: window, start=lambda: at_start.update(settings)))
     monkeypatch.setattr(launcher.subprocess, "Popen",
                         lambda *_a, **_k: SimpleNamespace(stdout=io.StringIO(""), poll=lambda: 0))
-    launcher.run_window(SimpleNamespace(launch_url="http://127.0.0.1:1/auth?t=x"))
+    app = SimpleNamespace(state=SimpleNamespace(pick_folder=None))
+    launcher.run_window(SimpleNamespace(launch_url="http://127.0.0.1:1/auth?t=x", app=app))
+    assert app.state.pick_folder is not None  # 視窗模式才有資料夾對話框
     assert at_start["ALLOW_DOWNLOADS"] is True
 
 

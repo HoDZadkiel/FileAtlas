@@ -1,6 +1,6 @@
 # FileAtlas 網頁介面設計準則
 
-> 最後更新：2026-12-16（UI/UX 驗證修正）。對象：之後修改 `/ui` 與本機設定 App 的人與 AI agent。
+> 最後更新：2026-12-24（M17：設定 App 的「資料夾」頁）。對象：之後修改 `/ui` 與本機設定 App 的人與 AI agent。
 > 修改網頁介面前先讀本檔；本檔與 `CLAUDE.md` 的禁止事項、`docs/architecture.md` D30／D31 衝突時，以後兩者為準。
 
 本檔記錄 M9 介面採用的規則，讓之後新增或修改畫面時有一致的依據。M15b 的本機設定 App 共用同一套 token、元件與詞彙，但功能範圍不同，見 §14。實作在 `src/web/`：設計 token 與元件樣式在 `src/web/src/styles/app.css`，狀態詞彙在 `src/web/src/utils/labels.ts`，共用元件在 `src/web/src/components/`。
@@ -239,17 +239,18 @@
 
 `fileatlas app` 的設定視窗（`src/web/app.html`、`src/web/src/settings/`，產物在 `src/fileatlas/app/static`）。它**不是** `/ui`：只在本機、由管理端點 `src/fileatlas/app/server.py` 提供，所以 §2 的「全站唯讀」不適用；其餘規則（CSP、不載入外部資源、禁止 `v-html`、token、元件、文案、無障礙、三態）全部照舊。
 
-- **功能範圍固定**：服務（常駐／臨時切換）、API key（建立、修改 rename／remove／顯示與白名單、撤銷）、agent 紀錄（每頁 50 筆，預設只看 REST 與 MCP；篩選、匯出 CSV）。不得加入核准／拒絕／執行／還原 Plan、purge、觸發掃描、檔案內容或修改 target 設定；新增頁面或功能要先和專案擁有者確認（`CLAUDE.md` 禁止事項）
-- **版型**：與 `AppShell` 相同的側邊欄＋頂列，但用自己的 `SettingsApp.vue`（3 個選單項目、頂列顯示「本機設定」），不共用 `/ui` 的 session、`TargetPicker` 或登入頁；頂列與側邊欄底部要說明核准仍只在 CLI
+- **功能範圍固定**：資料夾（新增、修改、停用、立即掃描；D45）、服務（常駐／臨時切換）、API key（建立、修改 rename／remove／顯示與白名單、撤銷）、agent 紀錄（每頁 50 筆，預設只看 REST 與 MCP；篩選、匯出 CSV）。不得加入核准／拒絕／執行／還原 Plan、purge、全量掃描、檔案內容、開啟永久移除；新增頁面或功能要先和專案擁有者確認（`CLAUDE.md` 禁止事項）
+- **版型**：與 `AppShell` 相同的側邊欄＋頂列，但用自己的 `SettingsApp.vue`（4 個選單項目、頂列顯示「本機設定」），不共用 `/ui` 的 session、`TargetPicker` 或登入頁；頂列與側邊欄底部要說明核准仍只在 CLI
 - **API**：只用 `src/settings/api.ts`（同源、POST 帶 `X-FileAtlas-App: 1`）；錯誤沿用 `HttpError`，直接顯示後端的 `detail`
 - **寫入按鈕**：主要動作用 `btn`（啟用常駐、啟動臨時服務、建立 key、儲存）；破壞性或可逆的動作用 `btn-secondary`／`btn-ghost`（停用常駐、停止、修改、撤銷）。撤銷要兩步：先「撤銷」，再出現「確定撤銷」與「取消」；不用瀏覽器的 `confirm()`
 - **key 明文**：只在建立後以 `.secret` 區塊顯示一次，搭配 `alert-warning` 說明關掉後無法再看，並提供複製；不寫進網址、紀錄或 localStorage
 - **服務狀態**：啟動臨時服務後每秒更新一次，不等啟動要求結束；按鈕停用時，原因寫在同一張卡片
 - **永久移除要多確認一次**：key 變成永久移除時，第一次送出只顯示確認區塊（主要按鈕是「改用安全移除」），按「確定允許永久刪除」才儲存；後端以 `confirm_permanent` 檢查，不能只靠畫面。原本就是永久移除的 key 改其他設定時不再問
+- **資料夾頁**：權限用一般說法，設定值放括號（`FOLDER_LEVEL`）；位置有風險與開啟自動核准時後端回 428，畫面顯示確認區塊，主要按鈕是「返回修改」；內容改了就要重新確認。排程用「每天／每週＋時間」，看不懂的 cron 顯示原文、不翻譯（後端的數字 0 是星期一）。設定檔不能修改時停用按鈕，原因寫在清單上方
 - **建立 key**：target 不預設成「全部」，要使用者自己選；「可以觸發掃描」屬於權限區
 - **白名單目錄樹**（`components/ScopeNode.vue`）：`.scope-box` 內的 `.scope-tree`，展開時才向後端讀子資料夾；勾選上層後，子資料夾顯示為已勾選且停用（代表已涵蓋）；沒有子資料夾的列以 `.scope-spacer`（與 `.btn-icon` 同寬 36px）對齊
 - **表單**：`fieldset`＋`legend.label` 分組（全域已移除瀏覽器預設框線）；核取方塊用 `.check`；危險選項（永久移除）旁邊一律放 `alert-danger` 說明前提與 CLI 確認
-- **新增的共用項目**：`Icon` 的 `chevronDown`；`app.css` 的 `.scope-*`、`.check`、`.secret`、`fieldset`／`legend` 重設；`labels.ts` 的 `REMOVE_LEVEL`、`KEY_PRESET`、`DISPLAY_MODE`、`KEY_STATE`、`AUDIT_STATUS`、`AUDIT_INTERFACE`
+- **新增的共用項目**：`Icon` 的 `chevronDown`；`app.css` 的 `.scope-*`、`.check`、`.input-action`（輸入框＋按鈕）、`.secret`、`fieldset`／`legend` 重設；`labels.ts` 的 `REMOVE_LEVEL`、`KEY_PRESET`、`DISPLAY_MODE`、`KEY_STATE`、`FOLDER_LEVEL`、`FOLDER_STATE`、`AUDIT_STATUS`、`AUDIT_INTERFACE`
 - **建置**：`npm run build` 同時建置 `/ui` 與設定 App（`vite.app.config.ts`）；兩份產物與原始碼放在同一個 commit
 - **驗收**：`src/tests/integration/test_app_admin.py`（本機限定、一次性 token、CSRF、audit、沒有核准等路由）；畫面以 `fileatlas app --browser` 在 1440px／390px、淺色／深色檢查
 

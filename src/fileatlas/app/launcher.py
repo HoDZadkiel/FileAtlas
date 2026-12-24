@@ -87,7 +87,7 @@ class AdminServer:
 
         self.port = free_port()
         self.token = secrets.token_urlsafe(32)
-        app = create_admin_app(build_sessions(settings), settings, Controller(config, service_port), self.port,
+        self.app = app = create_admin_app(build_sessions(settings), settings, Controller(config, service_port), self.port,
                                self.token)
         self._server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=self.port, log_level="warning",
                                                      access_log=False))
@@ -128,6 +128,13 @@ def run_window(server: AdminServer) -> None:
     webview.settings["ALLOW_DOWNLOADS"] = True  # 預設會默默取消下載，「匯出 CSV」就沒有反應
     state = {"quitting": False}
     window = webview.create_window("FileAtlas 設定", server.launch_url, width=1180, height=820, min_size=(720, 560))
+
+    def pick_folder() -> str | None:
+        kind = webview.FileDialog.FOLDER if hasattr(webview, "FileDialog") else webview.FOLDER_DIALOG
+        chosen = window.create_file_dialog(kind)
+        return chosen[0] if chosen else None
+
+    server.app.state.pick_folder = pick_folder
 
     def on_closing() -> bool:
         if state["quitting"]:

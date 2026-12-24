@@ -5,7 +5,8 @@
 - 啟動時產生一次性 token：視窗開 `/auth?t=<token>`，換成 HttpOnly、SameSite=Strict 的 cookie 後 token 立即失效
 - POST 必須帶 `X-FileAtlas-App: 1`（跨站表單送不出自訂標頭）；有 Origin 時必須是自己
 - 每個寫入操作寫 audit_log（interface=app，caller=作業系統使用者）
-- 不提供：Plan 核准、purge、觸發掃描、檔案內容、修改 target 設定（這些照舊只在 CLI 或設定檔）
+- 掃描資料夾（D45）：新增、修改、停用與立即掃描（增量，只排進佇列）；永久移除與其他進階設定仍只能改設定檔
+- 不提供：Plan 核准、purge、全量掃描、檔案內容（這些照舊只在 CLI）
 """
 
 from __future__ import annotations
@@ -24,18 +25,22 @@ from typing import Annotated, Literal
 from fastapi import Cookie, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
 from fileatlas.app.control import ControlError, Controller
-from fileatlas.config import Settings
+from fileatlas.app.targets import NeedsConfirm, TargetsFile, check_overlap, check_root, permission_changes
+from fileatlas.config import Settings, TargetConfig
 from fileatlas.services.auth import create_key, edit_key, key_perms, parse_scope, revoke_key
 from fileatlas.services.errors import BadRequest, ServiceError
 from fileatlas.services.shaping import dt_to_iso, parse_iso
 from fileatlas.store.audit import list_audit
-from fileatlas.store.models import ApiKey, AuditLog, Entry, ScanTarget
-from fileatlas.store.targets import target_config
+from fileatlas.store.models import ApiKey, AuditLog, Entry, ScanRun, ScanTarget
+from fileatlas.store.targets import sync_targets, target_config
+from fileatlas.surveyor.queue import enqueue
 from fileatlas.ui.app import IMMUTABLE, SECURITY_HEADERS
 
 COOKIE = "fa_app"
@@ -76,6 +81,57 @@ class KeyEdit(BaseModel):
     scope: dict[str, list[str]] | None = None  # 取代整份白名單；{} 或 null 搭配 clear_scope
     clear_scope: bool = False
     confirm_permanent: bool = False
+
+
+class TargetIn(BaseModel):
+    """新增掃描資料夾（D45）。未知欄位一律拒絕：進階設定與永久移除只能改設定檔。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    digest: str  # 畫面載入時的設定檔內容；期間被改過就拒絕
+    name: str = Field(pattern=r"^[A-Za-z0-9_.-]+$", max_length=100)
+    root: str = Field(min_length=1)
+    cron: str = "0 3 * * *"
+    min_display: Literal["clear", "masked"] = "clear"
+    rename: bool = False
+    remove: Literal["none", "safe"] = "none"
+    auto_approve: bool = False
+    confirm_auto_approve: bool = False
+    confirm_location: bool = False
+
+
+class TargetEdit(BaseModel):
+    """修改掃描資料夾；沒給的欄位不變。名稱與位置不能改（索引以它們辨識檔案）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    digest: str
+    cron: str | None = None
+    min_display: Literal["clear", "masked"] | None = None
+    rename: bool | None = None
+    remove: Literal["none", "safe"] | None = None
+    auto_approve: bool | None = None
+    enabled: bool | None = None
+    confirm_auto_approve: bool = False
+
+
+def _check_auto_approve(before: bool, after: bool, confirmed: bool) -> None:
+    """before／after：搬移與改名會不會不經核准就執行。權限與自動核准分兩次開啟也要問。"""
+    if after and not before and not confirmed:
+        raise NeedsConfirm("開啟後，AI 提出的搬移與改名會直接執行，不會先等你核准")
+
+
+def _target_view(t: TargetConfig, advanced: list[str], row: ScanTarget | None, run: ScanRun | None,
+                 files: int | None) -> dict:
+    p = t.max_perms
+    return {
+        "name": t.name, "root": str(t.root), "enabled": t.enabled, "cron": t.cron, "full_cron": t.full_cron,
+        "min_display": t.min_display, "rename": p.rename, "remove": p.remove, "auto_approve": t.auto_approve_organize,
+        "advanced": advanced, "synced": row is not None, "files": files,
+        "scan": None if run is None else {
+            "id": run.id, "status": run.status, "mode": run.mode, "notes": run.notes, "scanned": run.scanned,
+            "queued_at": dt_to_iso(run.queued_at), "finished_at": dt_to_iso(run.finished_at)},
+    }
 
 
 def _check_permanent(remove: str | None, before: str | None, confirmed: bool) -> None:
@@ -123,6 +179,10 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
     allowed_host = f"127.0.0.1:{port}"
     origin = f"http://{allowed_host}"
     state = {"token": token, "session": None}
+    app.state.pick_folder = None  # 有原生視窗時由 launcher 換成資料夾對話框；瀏覽器模式直接輸入路徑
+    targets_file = TargetsFile(controller.config)
+    db = make_url(settings.database_url)
+    own_files = [controller.config] + ([Path(db.database)] if db.drivername.startswith("sqlite") and db.database else [])
     caller = getpass.getuser()
 
     @app.middleware("http")
@@ -182,7 +242,9 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
     @app.get("/api/status")
     def status(fa_app: Sess = None) -> dict:
         require(fa_app)
-        return {**controller.status().as_dict(), "config": str(controller.config), "run_mode": settings.run_mode,
+        snap = targets_file.snapshot()
+        return {**controller.status().as_dict(), "config": str(controller.config),
+                "config_error": snap.reason if snap.settings is None else None, "run_mode": settings.run_mode,
                 "idle_minutes": settings.ephemeral_idle_minutes, "user": caller}
 
     @app.post("/api/service/resident")
@@ -198,6 +260,129 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
         if start:
             return act("app.service.ephemeral_start", {}, lambda: {"pid": controller.start_ephemeral()})
         return act("app.service.ephemeral_stop", {}, lambda: {"stopped": controller.stop_ephemeral()})
+
+    # ---- 掃描資料夾（D45）------------------------------------------------------
+
+    @app.get("/api/config/targets")
+    def config_targets(fa_app: Sess = None) -> dict:
+        require(fa_app)
+        snap = targets_file.snapshot()
+        with sf() as s:
+            rows = {t.name: t for t in s.scalars(select(ScanTarget))}
+            if snap.settings is not None:
+                cfgs = snap.settings.targets
+            else:  # 設定檔有錯誤：顯示服務仍在使用的設定
+                cfgs = [target_config(t) for t in rows.values()]
+            items = []
+            for cfg in sorted(cfgs, key=lambda c: c.name.lower()):
+                row = rows.get(cfg.name)
+                run = files = None
+                if row is not None:
+                    run = s.scalar(select(ScanRun).where(ScanRun.target_id == row.id).order_by(ScanRun.id.desc()).limit(1))
+                    files = s.scalar(select(Entry.subtree_files).where(Entry.target_id == row.id, Entry.rel_path == ""))
+                items.append(_target_view(cfg, snap.advanced.get(cfg.name, []), row, run, files))
+        return {"digest": snap.digest, "config": str(controller.config), "editable": snap.reason is None,
+                "reason": snap.reason, "can_pick": app.state.pick_folder is not None, "items": items}
+
+    def sync(new: Settings) -> None:
+        for attempt in (1, 2):  # 服務可能同時在套用同一份設定而先寫入
+            try:
+                with sf() as s:
+                    sync_targets(s, new)
+                return
+            except SQLAlchemyError as exc:
+                if attempt == 2:
+                    raise ControlError("設定已儲存，但資料庫忙碌中，還沒有套用；服務執行時會自動套用，"
+                                       "請稍後重新整理") from exc
+
+    def current() -> Settings:
+        snap = targets_file.snapshot()
+        if snap.reason is not None or snap.settings is None:
+            raise ControlError(snap.reason or "設定檔無法修改")
+        return snap.settings
+
+    @app.post("/api/config/targets")
+    def config_target_add(body: TargetIn, fa_app: Sess = None) -> dict:
+        require(fa_app)
+        params = body.model_dump(exclude={"digest"})
+
+        def run() -> dict:
+            now = current()
+            if any(t.name == body.name for t in now.targets):
+                raise ControlError(f"已經有名稱是「{body.name}」的資料夾")
+            root, warnings = check_root(body.root, now.targets, own_files)
+            with sf() as s:  # 從設定檔拿掉的 target，索引仍在；換了位置會把舊檔案全部當成刪除
+                old = s.scalar(select(ScanTarget.root_path).where(ScanTarget.name == body.name))
+            if old is not None and Path(old) != root:
+                raise ControlError(f"「{body.name}」這個名稱以前用在 {old}，請換一個名稱")
+            _check_auto_approve(False, body.auto_approve and body.rename, body.confirm_auto_approve)
+            if warnings and not body.confirm_location:
+                raise NeedsConfirm("；".join(warnings) + "。建議先用檔案不多的小資料夾試用")
+            values = {"name": body.name, "root": root.as_posix(), "cron": body.cron, "min_display": body.min_display,
+                      **{"max_mode": "observe", **permission_changes(TargetConfig(name=body.name, root=root),
+                                                                     body.rename, body.remove)},
+                      "auto_approve_organize": body.auto_approve}
+            sync(targets_file.add(body.digest, values))
+            return {"ok": True}
+
+        return act("app.target.create", params, run)
+
+    @app.post("/api/config/targets/{name}")
+    def config_target_edit(name: str, body: TargetEdit, fa_app: Sess = None) -> dict:
+        require(fa_app)
+        asked = body.model_dump(exclude={"digest", "confirm_auto_approve"}, exclude_none=True)
+        params: dict = {"name": name, **asked}
+
+        def run() -> dict:
+            now = current()
+            cfg = next((t for t in now.targets if t.name == name), None)
+            if cfg is None:
+                raise ControlError(f"設定檔裡沒有「{name}」")
+            changes = permission_changes(cfg, body.rename, body.remove)
+            for key, value in (("cron", body.cron), ("min_display", body.min_display), ("enabled", body.enabled),
+                               ("auto_approve_organize", body.auto_approve)):
+                if value is not None and value != getattr(cfg, key):
+                    changes[key] = value
+            params["before"] = {k: getattr(cfg, k) for k in changes}
+            params["after"] = changes
+            if changes.get("enabled"):
+                check_overlap(cfg.root, [t for t in now.targets if t.name != name])
+            auto = changes.get("auto_approve_organize", cfg.auto_approve_organize)
+            rename = cfg.max_perms.rename if body.rename is None else body.rename
+            _check_auto_approve(cfg.auto_approve_organize and cfg.max_perms.rename, auto and rename,
+                                body.confirm_auto_approve)
+            if changes:
+                sync(targets_file.edit(body.digest, name, changes))
+            return {"ok": True}
+
+        return act("app.target.edit", params, run)
+
+    @app.post("/api/config/targets/{name}/scan")
+    def config_target_scan(name: str, fa_app: Sess = None) -> dict:
+        """立即掃描：只把增量掃描排進佇列，由服務執行。全量掃描仍只在 CLI。"""
+        require(fa_app)
+
+        def run() -> dict:
+            with sf() as s:
+                row = s.scalar(select(ScanTarget).where(ScanTarget.name == name))
+                if row is None or not row.enabled:
+                    raise ControlError(f"「{name}」不存在或已停用，不能掃描")
+                r = enqueue(s, row.id, "manual")
+                return {"run_id": r.run.id, "already_pending": r.already_pending}
+
+        return act("app.scan", {"name": name}, run)
+
+    @app.post("/api/pick-folder")
+    def pick(fa_app: Sess = None) -> dict:
+        require(fa_app)
+        if app.state.pick_folder is None:
+            raise HTTPException(404, detail="這個模式沒有資料夾對話框，請直接輸入路徑")
+        return {"path": app.state.pick_folder()}
+
+    @app.post("/api/open-config")
+    def open_config(fa_app: Sess = None) -> dict:
+        require(fa_app)
+        return act("app.config.open", {}, lambda: (controller.open_config(), {"ok": True})[1])
 
     # ---- target 與目錄樹（只讀索引，不走訪檔案系統）------------------------------
 

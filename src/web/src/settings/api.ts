@@ -51,6 +51,7 @@ export interface ServiceStatus {
   responding: boolean
   version: string | null
   config: string
+  config_error: string | null
   run_mode: string
   idle_minutes: number
   user: string
@@ -63,6 +64,31 @@ export interface TargetInfo {
   max_rename: boolean
   max_remove: string
   min_display: string
+}
+
+export interface FolderInfo {
+  name: string
+  root: string
+  enabled: boolean
+  cron: string
+  full_cron: string | null
+  min_display: string
+  rename: boolean
+  remove: string
+  auto_approve: boolean
+  advanced: string[]
+  synced: boolean
+  files: number | null
+  scan: { id: number; status: string; mode: string; notes: string | null; scanned: number; queued_at: string | null; finished_at: string | null } | null
+}
+
+export interface FolderList {
+  digest: string
+  config: string
+  editable: boolean
+  reason: string | null
+  can_pick: boolean
+  items: FolderInfo[]
 }
 
 export interface DirItem {

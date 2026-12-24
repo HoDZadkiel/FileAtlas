@@ -6,6 +6,7 @@ YAML 路徑依序取：load_settings() 參數 → 環境變數 FILEATLAS_CONFIG 
 
 from __future__ import annotations
 
+import hashlib
 import os
 import sys
 from datetime import time
@@ -13,14 +14,16 @@ from pathlib import Path
 from time import time_ns
 from typing import Literal
 
+from apscheduler.triggers.cron import CronTrigger
 from platformdirs import user_config_dir, user_data_dir
-from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
+from pydantic import BaseModel, Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
     SettingsConfigDict,
     YamlConfigSettingsSource,
 )
+from yaml import YAMLError
 
 from fileatlas.perms import PRESETS, Perms
 
@@ -344,3 +347,42 @@ def load_settings(config_path: Path | str | None = None) -> Settings:
         model_config = SettingsConfigDict(**{**Settings.model_config, "yaml_file": path, "yaml_file_encoding": "utf-8"})
 
     return _Settings()
+
+
+def config_digest(path: Path) -> str | None:
+    """設定檔內容的雜湊，用來判斷有沒有被改過；檔案不存在時為 None。"""
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except FileNotFoundError:
+        return None
+
+
+def check_crons(targets: list[TargetConfig]) -> None:
+    for t in targets:
+        for expr in (t.cron, t.full_cron):
+            if expr:
+                try:
+                    CronTrigger.from_crontab(expr)
+                except ValueError as exc:
+                    raise ValueError(f"{t.name} 的排程「{expr}」不正確：{exc}") from exc
+
+
+def load_checked(path: Path) -> Settings:
+    """載入並檢查排程；有任何錯誤都引發 ValueError，訊息不含設定值。"""
+    try:
+        settings = load_settings(path)
+        check_crons(settings.targets)
+    except (ValidationError, YAMLError) as exc:
+        raise ValueError(config_error(exc)) from exc
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ValueError("讀不到設定檔，或不是 UTF-8 編碼") from exc
+    return settings
+
+
+def config_error(exc: ValidationError | YAMLError) -> str:
+    """一行說明，不含設定值（可能有資料庫密碼）。"""
+    if isinstance(exc, ValidationError):
+        return "；".join(f"{'.'.join(map(str, e['loc'])) or '設定'}：{e['msg'].removeprefix('Value error, ')}"
+                        for e in exc.errors())
+    mark = getattr(exc, "problem_mark", None)
+    return f"YAML 格式不正確{f'（第 {mark.line + 1} 行）' if mark else ''}"

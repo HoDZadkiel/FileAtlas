@@ -172,6 +172,8 @@ class Executor:
 
     def _check_mode(self, ctx: _Context, ops: list[PlanOp]) -> None:
         # 核准後 target 的上限可能被調低：以「提交時的權限」與「目前的 target 上限」逐項取較嚴格者
+        if not ctx.cfg.enabled:
+            raise ExecutorError("target 已停用")
         perms = Perms(ctx.plan.rename_at_submit, ctx.plan.remove_at_submit).cap(ctx.cfg.max_perms)
         if perms.suggest_only:
             raise ExecutorError(f"目前的權限為 {perms.describe()}，Executor 不能執行（只能匯出腳本）")

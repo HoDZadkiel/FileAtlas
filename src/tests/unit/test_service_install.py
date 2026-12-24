@@ -326,3 +326,15 @@ def test_other_platforms_are_refused(monkeypatch):
     monkeypatch.setattr(sys, "platform", "freebsd14")
     out = CliRunner().invoke(app, ["service", "status"])
     assert out.exit_code == 1 and "還不支援" in out.output
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows 的主控台視窗")
+def test_state_queries_do_not_open_a_console_window():
+    """設定 App 沒有主控台；子行程沒有指定不開視窗的話，每次切到「服務」頁都會閃出一個黑窗。"""
+    child = "import ctypes; print(ctypes.windll.kernel32.GetConsoleWindow())"
+    parent = ("import sys; from fileatlas.platform import service; "
+              f"print(service._run([sys.executable, '-c', {child!r}]).stdout.strip())")
+    # DETACHED_PROCESS：和 fileatlasw.exe 一樣沒有主控台；直接呼叫的話，子行程會沿用測試的主控台，測不出來
+    res = subprocess.run([sys.executable, "-c", parent], capture_output=True, text=True, check=True,
+                         creationflags=subprocess.DETACHED_PROCESS)
+    assert res.stdout.strip() == "0"

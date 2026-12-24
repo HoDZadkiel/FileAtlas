@@ -47,7 +47,7 @@ OutputBaseFilename={#OutputName}
 Name: "zh_tw"; MessagesFile: "compiler:Default.isl,ChineseTraditional.isl"
 
 [Messages]
-FinishedLabel=FileAtlas 已安裝完成。%n%n設定檔：%LOCALAPPDATA%\fileatlas\fileatlas.yaml（在這裡加入要掃描的資料夾）%n掃描：開始功能表的「FileAtlas 命令列」，執行 fileatlas scan <名稱>%n管理 API key 與服務：開始功能表的「FileAtlas 設定」%n%n【試用版】請先用不重要的小資料夾試用，不要指定整顆磁碟（例如 D:\）或整個使用者資料夾；重要檔案請先備份。
+FinishedLabel=FileAtlas 已安裝完成。%n%n下一步：從開始功能表開啟「FileAtlas 設定」，加入要掃描的資料夾、啟動服務、建立 API key%n進階設定：%LOCALAPPDATA%\fileatlas\fileatlas.yaml%n%n【試用版】請先用不重要的小資料夾試用，不要指定整顆磁碟（例如 D:\）或整個使用者資料夾；重要檔案請先備份。
 FinishedLabelNoIcons=FileAtlas 已安裝完成。%n%n【試用版】請先用不重要的小資料夾試用，不要指定整顆磁碟（例如 D:\）或整個使用者資料夾；重要檔案請先備份。
 UninstalledAll=%1 已移除。%n%n以下項目不會自動處理：%n・Claude Desktop 等程式的 MCP 設定中指向 fileatlas.exe 的項目%n・曾經允許的防火牆規則（刪除需要系統管理員）%n・被掃描資料夾裡的 .fileatlasdelete
 
@@ -73,8 +73,8 @@ Name: "{userdesktop}\FileAtlas 設定"; Filename: "{app}\fileatlasw.exe"; Parame
 Name: "{userprograms}\FileAtlas 命令列"; Filename: "{cmd}"; Parameters: "/k title FileAtlas"; WorkingDir: "{app}"; IconFilename: "{app}\fileatlasw.exe"
 
 [Run]
-Filename: "{sys}\notepad.exe"; Parameters: """{#DataDir}\fileatlas.yaml"""; Description: "開啟設定檔，加入要掃描的資料夾"; Flags: nowait postinstall skipifsilent; Check: IsFirstInstall
-Filename: "{app}\fileatlasw.exe"; Parameters: "app"; Description: "{cm:LaunchProgram,FileAtlas 設定}"; Flags: nowait postinstall skipifsilent unchecked
+Filename: "{app}\fileatlasw.exe"; Parameters: "app"; Description: "開啟「FileAtlas 設定」，加入要掃描的資料夾"; Flags: nowait postinstall skipifsilent; Check: IsFirstInstall
+Filename: "{app}\fileatlasw.exe"; Parameters: "app"; Description: "{cm:LaunchProgram,FileAtlas 設定}"; Flags: nowait postinstall skipifsilent unchecked; Check: not IsFirstInstall
 
 [Code]
 const

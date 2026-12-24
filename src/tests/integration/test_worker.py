@@ -360,3 +360,83 @@ def test_postgres_notify_wakes_worker_for_scans_and_approved_plans(ws):
 def _plan_status(atlas, pid):
     with atlas.sf() as s:
         return s.get(Plan, pid).status
+
+
+# ---- 不重新啟動就套用設定（D45）------------------------------------------------------
+
+
+def _config(tmp_path, root, extra: str = "", more: str = ""):  # noqa: ANN001, ANN202
+    p = tmp_path / "live.yaml"
+    p.write_text(f"targets:\n  - name: t\n    root: '{root.as_posix()}'\n{extra}{more}", encoding="utf-8")
+    return p
+
+
+@pytest.mark.parametrize("change", ["    max_mode: observe\n", "    max_mode: full\n    enabled: false\n"])
+def test_tightened_settings_stop_plans_approved_earlier(ws, tmp_path, change):
+    """在 App 調低權限或停用資料夾後，之前核准、還沒執行的 Plan 不能照舊的設定動檔案。"""
+    atlas, root, plan, _ = ws
+    config = _config(tmp_path, root, "    max_mode: full\n")
+    w = Worker(atlas.sf, atlas.settings, config)
+    w.tick()
+    pid = plan([{"op": "rename", "source": "keep.txt", "name": "kept.txt"}])
+    _config(tmp_path, root, change)
+    w.tick()
+    assert (root / "keep.txt").exists()
+    with atlas.sf() as s:
+        assert s.get(Plan, pid).status == "failed"
+
+
+def test_settings_tightened_during_a_tick_apply_to_the_next_plan(ws, tmp_path, monkeypatch):
+    atlas, root, plan, _ = ws
+    config = _config(tmp_path, root, "    max_mode: full\n")
+    w = Worker(atlas.sf, atlas.settings, config)
+    w.tick()
+    first = plan([{"op": "rename", "source": "keep.txt", "name": "kept.txt"}])
+    second = plan([{"op": "rename", "source": "inbox/a.txt", "name": "z.txt"}])
+    run = w._executor.execute
+
+    def execute(plan_id):  # noqa: ANN001, ANN202
+        status = run(plan_id)
+        _config(tmp_path, root, "    max_mode: observe\n")  # 第一份執行期間，使用者調低權限
+        return status
+
+    monkeypatch.setattr(w._executor, "execute", execute)
+    w.tick()
+    with atlas.sf() as s:
+        assert (s.get(Plan, first).status, s.get(Plan, second).status) == ("succeeded", "failed")
+    assert (root / "inbox" / "a.txt").exists()
+
+
+def test_new_folders_and_schedules_apply_without_restart_and_a_broken_file_is_ignored(ws, tmp_path):
+    atlas, root, _, _ = ws
+    config = _config(tmp_path, root)
+    other = tmp_path / "other"
+    other.mkdir()
+    w = Worker(atlas.sf, atlas.settings, config)
+    sched = w.start(poll_seconds=3600)
+    try:
+        assert _wait_until(lambda: w._config_seen is not None)
+        _config(tmp_path, root, "    cron: '15 7 * * *'\n", f"  - name: other\n    root: '{other.as_posix()}'\n")
+        assert w.reload_targets() is True and w.reload_targets() is False  # 沒再改就不重做
+        assert {j.id for j in sched.get_jobs()} >= {"cron:t", "cron:other", "lease"}
+        assert "hour='7', minute='15'" in str(sched.get_job("cron:t").trigger)
+        for bad in ("targets: [\n", "targets:\n  - name: t\n    root: x\n    cron: 'nope'\n"):
+            config.write_text(bad, encoding="utf-8")
+            assert w.reload_targets() is False
+            assert [t.name for t in atlas.settings.targets] == ["t", "other"] and sched.get_job("cron:other")
+        _config(tmp_path, root, "    enabled: false\n")
+        w.reload_targets()
+        assert [j.id for j in sched.get_jobs()] == ["lease"]
+    finally:
+        w.stop(sched)
+
+
+def test_ephemeral_mode_never_gets_schedules_from_a_reload(ws, tmp_path):
+    atlas, root, _, _ = ws
+    w = Worker(atlas.sf, atlas.settings, _config(tmp_path, root))
+    sched = w.start(poll_seconds=3600, cron=False)
+    try:
+        assert _wait_until(lambda: w._config_seen is not None)
+        assert [j.id for j in sched.get_jobs()] == ["lease"]
+    finally:
+        w.stop(sched)

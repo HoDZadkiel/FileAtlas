@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from yaml import YAMLError
 
-from fileatlas.config import Settings, load_settings
+from fileatlas.config import Settings, config_error, load_settings
 from fileatlas.store.db import create_db_engine, migration_status, session_factory, upgrade
 from fileatlas.executor.export import export_script
 from fileatlas.services import plan_admin, webauth
@@ -76,15 +76,6 @@ class _Refused(typer.Exit):
         self.reason = "(masked)" if plan is not None and plan.display_at_submit == "masked" else reason
 
 
-def _config_error(exc: ValidationError | YAMLError) -> str:
-    """一行說明，不含設定值（可能有資料庫密碼）。"""
-    if isinstance(exc, ValidationError):
-        return "；".join(f"{'.'.join(map(str, e['loc'])) or '設定'}：{e['msg'].removeprefix('Value error, ')}"
-                        for e in exc.errors())
-    mark = getattr(exc, "problem_mark", None)
-    return f"YAML 格式不正確{f'（第 {mark.line + 1} 行）' if mark else ''}"
-
-
 @dataclass
 class _State:
     config: Path | None
@@ -98,7 +89,7 @@ class _State:
                 self._settings = load_settings(self.config)
             except (ValidationError, YAMLError) as exc:
                 self.invalid = True
-                raise _Refused(f"設定檔有錯誤：{_config_error(exc)}", code=2) from exc
+                raise _Refused(f"設定檔有錯誤：{config_error(exc)}", code=2) from exc
         return self._settings
 
 
@@ -1143,7 +1134,7 @@ def serve(
         from fileatlas.surveyor.lease import LeaseHeld
         from fileatlas.worker import Worker
 
-        worker = Worker(sf, settings)
+        worker = Worker(sf, settings, _config_path(ctx.obj))
         try:
             sched = worker.start(poll_seconds, cron=not ephemeral)
         except LeaseHeld as exc:

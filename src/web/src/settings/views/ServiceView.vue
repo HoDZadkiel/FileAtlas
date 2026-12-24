@@ -85,6 +85,8 @@ function startEphemeral(): void {
   <template v-else-if="data">
     <div v-if="actionError" class="alert alert-danger" role="alert"><Icon name="alert" :size="16" /><span>{{ actionError }}</span></div>
 
+    <div v-if="data.config_error" class="alert alert-warning" role="alert"><Icon name="alert" :size="16" /><span>{{ data.config_error }}。執行中的服務仍使用先前的設定；重新啟動前請先修正設定檔。</span></div>
+
     <div class="kpis">
       <div class="card kpi">
         <div class="kpi-top"><span class="kpi-icon"><Icon name="database" :size="16" /></span>目前模式</div>

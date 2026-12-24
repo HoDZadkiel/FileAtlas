@@ -529,6 +529,8 @@ a.name-link { display: inline; }
 .scope-box { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; max-height: 360px; overflow: auto; background: var(--surface); }
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 legend { padding: 0; margin-bottom: 4px; }
+.input-action { display: flex; gap: 8px; }
+.input-action .input { flex: 1; min-width: 0; }
 .check { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--text-2); cursor: pointer; }
 .check input { accent-color: var(--accent); width: 16px; height: 16px; }
 .secret { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: var(--radius); background: var(--surface-2); border: 1px solid var(--border); }

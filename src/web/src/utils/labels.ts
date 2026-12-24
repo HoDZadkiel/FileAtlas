@@ -108,6 +108,16 @@ export const KEY_PRESET = table({
   custom: ['自訂', 'accent'],
 })
 
+// 掃描資料夾（D45）：權限上限用一般說法，設定值放在括號
+export const FOLDER_LEVEL = table({
+  observe: ['查詢與建議（observe）', 'muted'],
+  organize: ['可以整理（organize）', 'info'],
+  full: ['可以整理與移除（full）', 'warning'],
+  custom: ['自訂', 'accent'],
+})
+
+export const FOLDER_STATE = table({ disabled: ['已停用', 'muted'], never: ['尚未掃描', 'muted'], auto: ['搬移改名自動核准', 'warning'] })
+
 export const DISPLAY_MODE = table({ clear: ['真實檔名', 'neutral'], masked: ['masked（假名）', 'warning'] })
 
 export const KEY_STATE = table({ active: ['有效', 'success'], revoked: ['已撤銷', 'muted'] })
@@ -174,6 +184,10 @@ const AUDIT_TOOL: Record<string, string> = {
   'app.apikey.create': '建立 API key',
   'app.apikey.edit': '修改 API key',
   'app.apikey.revoke': '撤銷 API key',
+  'app.target.create': '加入掃描資料夾',
+  'app.target.edit': '修改掃描資料夾',
+  'app.scan': '立即掃描',
+  'app.config.open': '開啟設定檔',
   'app.service.resident_on': '啟用常駐服務',
   'app.service.resident_off': '停用常駐服務',
   'app.service.ephemeral_start': '啟動臨時服務',

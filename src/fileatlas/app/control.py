@@ -107,6 +107,16 @@ class Controller:
     def status(self) -> Status:
         return Status(service_platform(), self.resident_state(), self.child_pid(), self.port, self._probe(self.port))
 
+    def open_config(self) -> None:
+        """用文字編輯器開啟設定檔（進階設定只能在那裡改）。"""
+        if not self.config.is_file():
+            raise ControlError(f"找不到設定檔：{self.config}")
+        cmd = {"win32": ["notepad.exe"], "darwin": ["open", "-t"]}.get(sys.platform, ["xdg-open"])
+        try:
+            self._popen([*cmd, str(self.config)])
+        except OSError as exc:
+            raise ControlError(f"無法開啟編輯器，請自行開啟：{self.config}") from exc
+
     def enable_resident(self) -> None:
         """註冊成登入時自動啟動的系統服務並立即啟動（以目前使用者身分）。"""
         plat = service_platform()

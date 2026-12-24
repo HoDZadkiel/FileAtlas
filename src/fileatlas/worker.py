@@ -7,6 +7,7 @@
 同一個資料庫只能有一個 worker：start() 先取得租約（surveyor/lease.py），執行中每 30 秒續約。
 tick 在獨立的執行緒中循環：每 poll_seconds 一次，或被喚醒時立即執行——worker 自己排入掃描時，
 以及 PostgreSQL 收到 NOTIFY（其他行程排入掃描或核准 Plan，store/notify.py）時。
+給了設定檔位置時，每次 tick 與每次執行 Plan 前檢查它有沒有被改過，有就套用新的 targets（D45）；其他設定要重新啟動。
 """
 
 from __future__ import annotations
@@ -15,19 +16,21 @@ import logging
 import threading
 import time
 from datetime import datetime, timedelta, tzinfo
+from pathlib import Path
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from fileatlas.config import Settings
+from fileatlas.config import Settings, config_digest, load_checked
 from fileatlas.executor.runner import Executor, ExecutorError
 from fileatlas.metrics import HISTORY_PRUNED, PLAN_EXECUTIONS, SCAN_DURATION
 from fileatlas.store.audit import prune_audit
 from fileatlas.store.history import prune_history
 from fileatlas.store.models import Plan, ScanRun, ScanTarget, utcnow
 from fileatlas.store.notify import WorkListener, is_postgres
+from fileatlas.store.targets import sync_targets
 from fileatlas.surveyor import lease
 from fileatlas.surveyor.queue import decide_full, enqueue, last_full_finished
 from fileatlas.surveyor.runner import ScanRunner
@@ -38,9 +41,12 @@ HISTORY_PRUNE_INTERVAL = timedelta(days=1)
 
 
 class Worker:
-    def __init__(self, sf: sessionmaker[Session], settings: Settings) -> None:
+    def __init__(self, sf: sessionmaker[Session], settings: Settings, config: Path | None = None) -> None:
         self._sf = sf
         self._settings = settings
+        self._config = config
+        self._config_seen: str | None = None  # 已套用（或已回報錯誤）的設定檔內容；None = 還沒檢查過
+        self._scheduler: BackgroundScheduler | None = None  # 有排 cron 時才有值
         self._scanner = ScanRunner(sf, settings)
         self._executor = Executor(sf, settings)
         self.tz: tzinfo | None = None  # 全量時段的時區；None = worker 所在系統的時區
@@ -51,6 +57,45 @@ class Worker:
         self._stopping = threading.Event()
         self._loop_thread: threading.Thread | None = None
         self._listener: WorkListener | None = None
+
+    def reload_targets(self) -> bool:
+        """設定檔有改就套用新的 targets，回傳是否有套用。scanner 與 executor 用的是同一個 settings 物件，
+        而且都在 tick 的執行緒內依序執行，所以不會在做到一半時換設定。檔案有錯誤時沿用先前的設定。"""
+        if self._config is None:
+            return False
+        try:
+            digest = config_digest(self._config)
+            if digest is None or digest == self._config_seen:
+                return False
+            new = load_checked(self._config)
+        except (OSError, ValueError) as exc:
+            log.error("設定檔有錯誤，沿用先前的設定：%s", exc)
+            if not isinstance(exc, OSError):
+                self._config_seen = digest  # 同一份錯誤的內容只記一次
+            return False
+        self._settings.targets = new.targets  # 先換掉：就算下面寫資料庫失敗，調低的權限也已經生效
+        with self._sf() as s:
+            r = sync_targets(s, new)
+        self._schedule_crons()
+        self._config_seen = digest
+        if r.created or r.updated or r.disabled:
+            log.info("已套用新的設定：新增 %s｜更新 %s｜停用 %s", r.created or "-", r.updated or "-", r.disabled or "-")
+        return True
+
+    def _schedule_crons(self) -> None:
+        sched = self._scheduler
+        if sched is None:
+            return
+        for job in sched.get_jobs():
+            if job.id.startswith("cron"):
+                job.remove()
+        for t in self._settings.targets:
+            if t.enabled:
+                sched.add_job(self.enqueue_scan, CronTrigger.from_crontab(t.cron), args=[t.name],
+                              id=f"cron:{t.name}", coalesce=True, max_instances=1)
+                if t.full_cron:
+                    sched.add_job(self.enqueue_scan, CronTrigger.from_crontab(t.full_cron), args=[t.name],
+                                  kwargs={"full": True}, id=f"cron-full:{t.name}", coalesce=True, max_instances=1)
 
     def enqueue_scan(self, target_name: str, trigger: str = "cron", full: bool = False) -> int | None:
         """把掃描放進佇列；已有可涵蓋的排程就不重複放（規則見 surveyor/queue.py）。"""
@@ -93,6 +138,7 @@ class Worker:
     def tick(self, now: datetime | None = None) -> dict:
         """處理所有排隊中的掃描，再處理所有已核准的 Plan。回傳處理數量。"""
         done = {"scans": 0, "plans": 0}
+        self.reload_targets()
         for report, target in self._executor.recover():  # 上次行程中斷而卡在 executing 的 Plan（D26）
             log.warning("中斷復原：%s", report, extra={"target": target})
             if target is not None:
@@ -122,6 +168,7 @@ class Worker:
         with self._sf() as s:
             approved = list(s.scalars(select(Plan.id).where(Plan.status == "approved").order_by(Plan.id)))
         for plan_id in approved:
+            self.reload_targets()  # 前面的掃描或 Plan 可能跑很久；這段期間調低的權限要立刻生效
             try:
                 status = self._executor.execute(plan_id)
             except ExecutorError as exc:
@@ -209,13 +256,9 @@ class Worker:
         sched = BackgroundScheduler()
         sched.add_job(self._renew_lease, "interval", seconds=lease.RENEW_SECONDS, id="lease",
                       coalesce=True, max_instances=1)
-        for t in self._settings.targets if cron else []:
-            if t.enabled:
-                sched.add_job(self.enqueue_scan, CronTrigger.from_crontab(t.cron), args=[t.name],
-                              id=f"cron:{t.name}", coalesce=True, max_instances=1)
-                if t.full_cron:
-                    sched.add_job(self.enqueue_scan, CronTrigger.from_crontab(t.full_cron), args=[t.name],
-                                  kwargs={"full": True}, id=f"cron-full:{t.name}", coalesce=True, max_instances=1)
+        if cron:
+            self._scheduler = sched
+            self._schedule_crons()
         sched.start()
         self._stopping.clear()
         self._wake.set()  # 啟動後立即 tick 一次

@@ -33,7 +33,9 @@ class ServiceError(Exception):
 
 
 def _run(cmd: Sequence[str]) -> subprocess.CompletedProcess:
-    return subprocess.run(list(cmd), capture_output=True, text=True, check=False)  # 參數固定、不經 shell
+    # 設定 App 沒有主控台：不加這個旗標，Windows 會為 powershell、schtasks 另開一個黑窗
+    flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
+    return subprocess.run(list(cmd), capture_output=True, text=True, check=False, **flags)  # 參數固定、不經 shell
 
 
 @dataclass(frozen=True)

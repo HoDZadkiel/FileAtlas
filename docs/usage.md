@@ -207,7 +207,7 @@ fileatlas service uninstall          # 停止並移除
 | 設定檔、索引資料庫、`mask_secret`、日誌 | `%LOCALAPPDATA%\fileatlas` | **詢問，預設保留** |
 
 - **安裝位置**：不能選設定與資料庫的資料夾、免安裝版的資料夾、已有其他檔案的資料夾、沒有寫入權限的位置（例如 `C:\Program Files`）或網路磁碟。升級會沿用原位置；要換位置，先移除（選擇保留資料）再重新安裝
-- **第一次設定**：編輯 `%LOCALAPPDATA%\fileatlas\fileatlas.yaml`，在 `targets` 加入要掃描的資料夾（完整範例在安裝資料夾的 `fileatlas.example.yaml`），先掃描一次（見下一項的命令；App 才看得到這個 target，也才能勾選資料夾白名單），再到「FileAtlas 設定」建立 API key。常駐中修改設定後，要停用再啟用常駐才會生效
+- **第一次設定**：開啟「FileAtlas 設定」，在「資料夾」加入要掃描的位置並按「立即掃描」，在「服務」啟動服務，再到「API key」建立 key。進階設定在 `%LOCALAPPDATA%\fileatlas\fileatlas.yaml`（完整範例是安裝資料夾的 `fileatlas.example.yaml`），也可以從「資料夾」頁開啟
 - **命令列**：從開始功能表開啟「FileAtlas 命令列」，執行 `fileatlas scan <target>`；安裝程式不會改 PATH，其他終端機要寫完整路徑，例如 `& "$env:LOCALAPPDATA\Programs\FileAtlas\fileatlas.exe" scan <target>`。Claude Desktop 的 MCP 設定與下面免安裝版相同，`command` 換成這個路徑
 - **升級**：直接執行新版的安裝程式。會先結束執行中的 FileAtlas（包含 MCP 連線），中途取消或失敗時還原舊版，設定與資料保留，資料庫自動升級，服務原本在執行就會再啟動
 - **移除**：「設定 → 應用程式 → 已安裝的應用程式 → FileAtlas」。安靜移除 `unins000.exe /VERYSILENT` 會保留資料，加上 `/DELETEDATA` 才刪除
@@ -362,18 +362,24 @@ Claude Desktop 的設定與 Windows 相同，`command` 改為 `/Users/<你>/Apps
 
 ## 設定 App
 
-在這台電腦上用視窗管理服務、API key 與 agent 紀錄（D43），不必記 CLI 參數：
+在這台電腦上用視窗管理掃描資料夾、服務、API key 與 agent 紀錄（D43），不必記 CLI 參數：
 
 ```powershell
 uv run fileatlas app                  # Windows／macOS：開設定視窗，並在系統匣（選單列）放圖示
 uv run fileatlas app --browser        # 改用預設瀏覽器開啟（Linux 一律如此）
 ```
 
+- **資料夾**（D45）：加入、修改、停用要掃描的資料夾，設定排程、AI 的權限上限、是否用假名，以及搬移改名的自動核准（開啟時會再確認一次）。寫入的就是設定檔 `fileatlas.yaml`：只改到動過的值，註解與其他設定保留，改之前的內容存成 `fileatlas.yaml.bak`
+  - **立即掃描**：做一次增量掃描，由服務執行；服務沒有執行時先排隊，啟動後才開始。全量掃描仍用 CLI 的 `scan --full`
+  - 名稱與位置建立後不能改（索引以它們辨識檔案）：要換位置，加入新的、停用舊的。停用後不再掃描、AI 查不到，已核准但還沒執行的 Plan 也不會執行；索引保留，可以重新啟用
+  - 不接受系統資料夾、FileAtlas 自己的資料夾、和其他資料夾重疊的位置；整顆磁碟、使用者資料夾、網路位置要再確認一次
+  - 設定檔有錯誤、是唯讀，或 `targets` 由環境變數提供時，只能看、不能改
 - **服務**：常駐＝登入時自動啟動的系統服務（同 `fileatlas service install`，App 負責啟用、停用與看狀態）；臨時＝由 App 啟動 `serve --run-mode ephemeral`，閒置 `ephemeral_idle_minutes` 分鐘後自行結束。兩者只能擇一；埠上已有其他 FileAtlas 在執行時不能啟用常駐。按「停止」時臨時服務會正常結束（跑完目前的步驟、釋放 worker 租約），可以馬上再啟動；啟動失敗會顯示原因。結束 App 不會停止服務：常駐照常執行，臨時閒置後自己結束。`--port` 指定服務的埠（預設 8765）
 - **API key**：建立（明文只顯示一次）、修改 rename／remove／顯示、撤銷；目錄白名單以樹狀勾選（讀索引，未掃描的資料夾不會出現）。key 可存取哪些 target、可否觸發掃描在建立後不能改，要改請撤銷後重建
 - **永久移除的確認**：把 key 設成永久移除時會再問一次，按「確定允許永久刪除」才會儲存，避免誤選；CLI 的 `--remove permanent` 是明確輸入的，不另外詢問
 - **agent 紀錄**：預設只列出 agent 的呼叫（REST 與 MCP），來源改成「全部」可看到網頁、CLI 等；依時間、key、動作、結果、來源篩選，匯出 CSV（視窗會先問存檔位置；UTF-8 含 BOM，Excel 可直接開；以 `=`、`+`、`-`、`@` 開頭的內容前面會加 `'`，避免被 Excel 當成公式）
-- **不能在 App 做的事**：核准 Plan、purge、觸發掃描、看檔案內容；target 的權限上限（`max_rename`、`max_remove`、`allow_permanent_remove`）也只能改設定檔
+- **不能在 App 做的事**：核准 Plan、purge、全量掃描、看檔案內容；永久移除（`max_remove: permanent`、`allow_permanent_remove`）與其他進階設定只能改設定檔
+- **改設定檔後不用重新啟動服務**：執行中的 worker 在下一次檢查（預設 10 秒）與每次執行 Plan 前套用新的 `targets`，在 App 改或自己編輯都一樣；檔案有錯誤時沿用先前的設定並記在日誌。資料庫、網頁登入、日誌等其他設定仍要重新啟動
 - 安全：App 自己的管理頁只聽 `127.0.0.1` 的隨機埠，網址帶一次性 token，第一次開啟後就失效；agent 的 REST／MCP 與網頁 `/ui` 都不能呼叫它。在 App 做的每個變更都記在 agent 紀錄（來源「設定 App」）
 - 視窗與系統匣需要 `app` extra：`uv sync --extra app`（免安裝版已內建）。沒有安裝時自動改用瀏覽器。Windows 的視窗用系統內建的 WebView2；關閉視窗只是隱藏，要結束請在系統匣圖示選「結束 FileAtlas 設定」
 

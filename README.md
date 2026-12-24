@@ -102,7 +102,7 @@ FileAtlas/
 
 ## Roadmap
 
-0.1.0 包含 M1～M16 的功能（M6b、M6c 暫緩，M11 已取消）。部分平台與 NAS 的實機驗收還在進行，待辦見 [todo.md](todo.md)。
+0.1.0 包含 M1～M17 的功能（M6b、M6c 暫緩，M11 已取消）。部分平台與 NAS 的實機驗收還在進行，待辦見 [todo.md](todo.md)。
 
 - [x] M1–M5：骨架、Extractor、REST／MCP、Plan、Executor 與隔離區、serve／metrics／部署檔
 - [x] M6a：標籤與全文搜尋
@@ -116,6 +116,7 @@ FileAtlas/
 - [x] M15a：Agent 權限（常駐／臨時模式、權限細分、目錄白名單、`.fileatlasdelete`、永久移除、agent 紀錄）
 - [x] M15b：本機設定 App（`fileatlas app`：服務模式、API key 權限、白名單勾選、agent 紀錄；pywebview＋現有 Vue）
 - [x] M16：Windows 安裝程式（Inno Setup；移除時清除排程工作與系統匣設定，資料詢問後才刪）
+- [x] M17：在設定 App 管理掃描資料夾（新增、修改、停用、排程、權限上限、立即掃描；直接修改 YAML 並保留註解，服務自動套用）
 - [ ] M6b／M6c：LLM 摘要與標籤、embedding 語意搜尋（暫緩）
 
 各里程碑細節見 [docs/architecture.md](docs/architecture.md)。

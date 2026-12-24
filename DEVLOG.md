@@ -1491,3 +1491,32 @@
 - Windows 的本機設定與模式選擇內建於 App，不用自己維護 YAML（要先改 D43 與 CLAUDE.md 的限制）→ TODO.md
 - App 內加入基本使用教學，包含如何讓 agent 連線 → TODO.md
 - 修正 ↑ 2026-12-24「以 014c52b 重新產出 0.1.0 正式檔案」：驗收與發行用 `014c52b` → 安裝程式已改，commit 後要重新打包
+
+### 修改內容（Changes）— 設定 App 黑窗與 M17 設計
+- `platform/service.py`：呼叫 `powershell`、`schtasks` 時不開主控台視窗；設定 App 切到「服務」頁不再跳出黑窗，啟用、停用常駐也一樣
+- `docs/architecture.md` §15（新增，D45、M17）、`architecture.html`、`CLAUDE.md`、`todo.md`：在設定 App 管理掃描設定的設計，還沒有實作；`.drawio` 畫的是已實作的功能，實作時再改
+
+### 問題與解法（Problems & Solutions）
+- 黑窗的測試一開始沒有修正也會通過，因為子行程沿用測試的主控台 → 改從沒有主控台的行程呼叫，確認修正前會失敗
+- `serve` 只在啟動時讀設定，Windows 停止常駐又是強制結束 → 設計為 worker 自動重新載入 `targets`，不重新啟動服務
+- 實測 `ruamel.yaml` 修改設定範例可以保留註解，PyYAML 不行 → 設計採用前者
+
+### 待辦事項（TODO）
+- 使用者確認 M17 設計，並決定 App 能不能觸發掃描 → TODO.md
+
+### 修改內容（Changes）— M17：在設定 App 管理掃描資料夾
+- `app/targets.py`（新增）：讀寫 YAML 的掃描資料夾、位置檢查、權限對應；`app/server.py`：`/api/config/targets`（新增、修改、停用、立即掃描）、`/api/pick-folder`、`/api/open-config`；`app/launcher.py`：資料夾對話框；`app/control.py`：開啟設定檔
+- `worker.py`、`cli.py`：每次 tick 與每次執行 Plan 前檢查設定檔，有變就套用新的 `targets` 並重排 cron，不用重新啟動；`config.py`：設定檔檢查移到這裡共用
+- `executor/runner.py`：target 停用後，已核准的 Plan 不再執行（原本仍會執行）
+- `src/web/src/settings/`：新增「資料夾」頁（預設首頁）、`FolderForm.vue`、`schedule.ts`；重新建置兩份前端產物
+- `deploy/inno/`：完成畫面改為開啟「FileAtlas 設定」，不再叫使用者用記事本編輯設定檔
+- `CLAUDE.md`、`docs/architecture.*`、`docs/ui-guidelines.md`、`docs/usage.md`、`README.md`、`todo.md` 同步
+
+### 問題與解法（Problems & Solutions）
+- 修正 ↑ 2026-12-24：設計採用 `ruamel.yaml` → 不採用（整份重新輸出時，增刪欄位會讓註解跑位）；改用 PyYAML 找出值的位置，只替換那幾個字，不新增套件
+- 自動核准與改名權限要同時開啟才有作用，分兩次開啟會繞過確認 → 以「實際會不會自動執行」判斷，後端檢查
+- 從設定檔拿掉的 target 仍有索引，同名指到別的位置會把舊檔案當成刪除 → 拒絕，要求換名稱
+- 驗證：unit＋integration 736、e2e 16、前端 19 項通過（PostgreSQL 略過）；以隔離的設定與埠實際操作加入資料夾、立即掃描、服務不重啟就套用新資料夾；1211px 深色與 390px 淺色看過畫面
+
+### 待辦事項（TODO）
+- 使用者以重新打包的版本檢查「資料夾」頁與黑窗修正 → TODO.md

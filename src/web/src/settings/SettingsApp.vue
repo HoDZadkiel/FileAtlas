@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 設定 App 的框架：側邊欄（服務、API key、agent 紀錄）＋頂列。只在本機執行，核准 Plan 仍只在 CLI。
+// 設定 App 的框架：側邊欄（資料夾、服務、API key、agent 紀錄）＋頂列。只在本機執行，核准 Plan 仍只在 CLI。
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import Icon, { type IconName } from '@/components/Icon.vue'
@@ -8,6 +8,7 @@ import { useShellFocus } from '@/composables/useShellFocus'
 const route = useRoute()
 const navOpen = ref(false)
 const NAV: { name: string; label: string; icon: IconName }[] = [
+  { name: 'folders', label: '資料夾', icon: 'folder' },
   { name: 'service', label: '服務', icon: 'database' },
   { name: 'keys', label: 'API key', icon: 'lock' },
   { name: 'audit', label: 'agent 紀錄', icon: 'history' },
@@ -25,7 +26,7 @@ watch(title, (t) => (document.title = t ? `${t} · FileAtlas 設定` : 'FileAtla
   <div class="shell">
     <aside id="sidebar" ref="sidebar" class="sidebar" :class="{ open: navOpen }" aria-label="側邊欄">
       <div class="sidebar-head">
-        <RouterLink :to="{ name: 'service' }" class="brand">
+        <RouterLink :to="{ name: 'folders' }" class="brand">
           <span class="brand-mark"><Icon name="logo" :size="19" /></span>
           <span class="brand-name">FileAtlas 設定</span>
         </RouterLink>
@@ -41,7 +42,7 @@ watch(title, (t) => (document.title = t ? `${t} · FileAtlas 設定` : 'FileAtla
       </nav>
       <div class="sidebar-foot">
         <Icon name="shield" :size="14" />
-        <span>只在這台電腦上使用。核准 Plan、purge 仍只能在 CLI 執行；target 的權限上限要改設定檔。</span>
+        <span>只在這台電腦上使用。核准 Plan、purge 仍只能在 CLI 執行；永久移除只能在設定檔開啟。</span>
       </div>
     </aside>
     <div v-if="navOpen" class="backdrop" aria-hidden="true" @click="closeNav"></div>

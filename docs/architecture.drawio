@@ -34,7 +34,7 @@
         <mxCell id="ifCli" value="CLI&#10;(typer，含核准)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="L1">
           <mxGeometry x="434" y="40" width="125" height="55" as="geometry" />
         </mxCell>
-        <mxCell id="ifApp" value="設定 App（本機）&#10;服務 · key · 紀錄&#10;（不含核准）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="L1">
+        <mxCell id="ifApp" value="設定 App（本機）&#10;資料夾 · 服務 · key · 紀錄&#10;（不含核准）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="L1">
           <mxGeometry x="572" y="40" width="125" height="55" as="geometry" />
         </mxCell>
 

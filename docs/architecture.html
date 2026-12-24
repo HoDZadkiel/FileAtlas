@@ -118,6 +118,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>網路檔案系統</td><td>偵測 cifs／smb；網路錯誤連續發生就中止 run 且不刪除；時鐘偏差容許值、讀取節流；SQLite 放在網路磁碟上就拒絕啟動；SMB 帳密由使用者在作業系統掛載時提供，不由 FileAtlas 管理</td></tr>
 <tr><td>背景常駐與打包</td><td><code>fileatlas service install</code>：Windows 工作排程器、macOS launchd、Linux systemd --user。PyInstaller onedir：Windows zip、macOS 與 Linux x64 為 tar.gz（Linux 版固定在 Debian 11 容器建置，需要 glibc 2.28 以上），並附上第三方授權文件；<strong>不做程式碼簽章與 Apple 公證</strong>，文件說明手動放行方式</td></tr>
 <tr><td>Windows 安裝與移除（M16 已實作）</td><td>Inno Setup 單一使用者安裝程式（不需要系統管理員，安裝前要同意免責說明；預設安裝到 <code>%LOCALAPPDATA%\Programs\FileAtlas</code>，第一次安裝可選其他位置），免安裝 zip 保留。安裝時建立程式檔、開始功能表捷徑、「應用程式與功能」的移除項目，勾選時註冊登入啟動的排程工作；移除時清除設定 App 與系統匣行程、排程工作、程式檔、捷徑、移除項目與系統匣圖示設定，索引資料庫、設定與日誌<strong>詢問後才刪、預設保留</strong>（D44）</td></tr>
+<tr><td>在設定 App 管理掃描設定（M17）</td><td>App 可以新增、修改、停用掃描資料夾，設定排程、顯示模式、權限上限與搬移改名的自動核准；永久移除仍只能改設定檔，核准與 purge 仍只在 CLI。YAML 仍是唯一來源，App 直接修改同一份檔案並保留註解；服務自動套用新設定；可以「立即掃描」（增量，由服務執行）</td></tr>
 <tr><td>網頁前端框架（M9）</td><td>前端改用 Vue 3＋Vite＋TypeScript：原始碼在 <code>src/web/</code>，建置產物 commit 到 <code>src/fileatlas/ui/static/</code>，安裝與執行都不需要 Node（只有改前端時需要）。只用 vue 與 vue-router，不用元件庫；不載入外部資源、CSP 不放寬、禁止 <code>v-html</code>。登入、session、唯讀限制與 <code>/ui/api</code> 不變</td></tr>
 <tr><td>移除語意</td><td>搬到 <code>&lt;root&gt;/.fileatlasdelete/</code>（D41；舊的 <code>.fileatlas-quarantine</code> 照舊可還原），保留 30 天可還原；真正刪除只有人執行 <code>quarantine purge</code>，或經 CLI 人工核准的永久移除（D42）</td></tr>
 <tr><td>掃描模式</td><td>增量＋全量混合：增量（<code>cron</code>）只重讀有變的檔案；全量（<code>full_cron</code> 或 <code>scan --full</code>）重讀所有內容，抓出 mtime 沒變的內容變更或位元損壞。agent 也能請求全量，但只是排程：worker 依 <code>full_policy</code> 決定執行、延後到允許時段（deferred），或因距上次全量太近改做增量；人工 <code>scan --full</code> 不受限</td></tr>
@@ -157,7 +158,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>MCP（stdio）</td><td>給本機 Claude Desktop / Code 使用，key 從 <code>FILEATLAS_API_KEY</code> 讀取</td></tr>
 <tr><td>MCP（HTTP）</td><td>給遠端 agent 使用，以 <code>Authorization: Bearer</code> 傳 key</td></tr>
 <tr><td>CLI</td><td><code>serve</code> <code>api</code> <code>mcp</code> <code>scan</code> <code>runs</code>（list / show / approve / reject）<code>plan</code>（list / show / approve / reject / export / execute / undo / recover）<code>oplog</code> <code>quarantine</code>（list / restore / purge）<code>history prune</code> <code>audit list</code> <code>apikey</code>（create / edit / list / revoke）<code>user</code>（網頁帳號）<code>index rebuild</code> <code>db migrate</code> <code>targets</code> <code>service</code>（install / uninstall / status）<code>app</code>。<strong>核准只能在這裡執行</strong></td></tr>
-<tr><td>本機設定 App（M15b）</td><td><code>fileatlas app</code>：切換服務、管理 API key 與白名單、檢視 agent 紀錄；只綁 127.0.0.1，不能核准 Plan、purge、觸發掃描或修改 target 設定</td></tr>
+<tr><td>本機設定 App（M15b）</td><td><code>fileatlas app</code>：切換服務、管理掃描資料夾與立即掃描、管理 API key 與白名單、檢視 agent 紀錄；只綁 127.0.0.1，不能核准 Plan、purge、全量掃描或開啟永久移除</td></tr>
 </table></div></div>
 
 <div class="layer sv"><h3>服務層：所有查詢與操作的唯一入口</h3>
@@ -315,6 +316,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>M14</td><td>macOS 原生：launchd 常駐、TCC 權限指南、Apple Silicon 打包（tar.gz）——已實作並合併；D7 與 TCC 尚未實機驗證</td></tr>
 <tr><td>M15</td><td>Agent 權限與本機設定：常駐／臨時模式、權限細分（改名、安全移除、永久移除、真實檔名）、目錄白名單、agent 紀錄補齊、<code>.fileatlasdelete</code>；本機設定 App——M15a 已實作並合併、驗收完成；M15b（本機設定 App：pywebview＋現有 Vue，<code>fileatlas app</code>）已實作，使用者檢查通過，macOS 實機驗收未完成</td></tr>
 <tr><td>M16</td><td>Windows 安裝與移除：Inno Setup 安裝程式、移除時清除排程工作與系統匣設定、資料詢問後才刪；免安裝 zip 保留——已實作，待檢查</td></tr>
+<tr><td>M17</td><td>在設定 App 管理掃描設定：資料夾、排程、權限上限、顯示模式，服務自動套用；立即掃描——已實作，待使用者檢查</td></tr>
 <tr><td>Roadmap</td><td>內嵌 PG 啟動器、事件驅動掃描、程式碼簽章與公證</td></tr>
 </table></div>
 
