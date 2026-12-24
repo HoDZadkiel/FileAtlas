@@ -1,0 +1,94 @@
+# FileAtlas 0.1.0
+
+第一個發行版本。FileAtlas 定時掃描你指定的資料夾，把目錄結構與檔案特徵存進索引，讓 AI agent 只透過查詢索引了解檔案，不直接接觸檔案系統。
+
+## 主要功能
+
+- **掃描與變更歷史**：唯讀掃描，依排程找出新增、修改、搬移與刪除的檔案。
+- **搜尋**：檔名、類型、標籤、重複檔，以及 txt、md、PDF、Office 內文的全文搜尋。內文只留在索引裡，不會傳給 agent。
+- **變更要經過你**：agent 只能提出計畫（Plan）。由你匯出腳本自行執行，或在命令列核准後由 FileAtlas 執行，執行後可以還原。
+- **移除可以復原**：移除的檔案會搬進同一個資料夾的 `.fileatlasdelete`。永久刪除預設關閉。
+- **權限**：每把 API key 可以限定能看的資料夾、能不能改名或移除，也可以只顯示假名，不透露真實檔名。
+- **紀錄**：agent 的每次查詢與每個執行步驟都有紀錄。
+- **介面**：MCP、REST、唯讀網頁，以及管理 API key 與背景服務的設定視窗。
+
+## 下載哪一個檔案
+
+| 檔案 | 適合 |
+|------|------|
+| `fileatlas-0.1.0-windows-x64-setup.exe` | 一般使用。安裝給目前的使用者，不需要系統管理員 |
+| `fileatlas-0.1.0-windows-x64.zip` | 不想安裝。程式、設定與資料都放在同一個資料夾 |
+
+需要 64 位元 Windows，已在 Windows 11 測試。這一版沒有提供 Linux 與 macOS 的下載檔，請依 [README](https://github.com/HoDZadkiel/FileAtlas/blob/v0.1.0/README.md) 從原始碼執行。
+
+## 安裝
+
+兩個檔案都沒有程式碼簽章，Windows 會跳出警告。
+
+### 安裝版
+
+1. 執行 `fileatlas-0.1.0-windows-x64-setup.exe`。出現「Windows 已保護您的電腦」時，選「其他資訊 → 仍要執行」。
+2. 用記事本開啟 `%LOCALAPPDATA%\fileatlas\fileatlas.yaml`，加入要掃描的資料夾（見下方「設定要掃描的資料夾」）。
+3. 在 PowerShell 掃描一次：
+
+   ```powershell
+   & "$env:LOCALAPPDATA\Programs\FileAtlas\fileatlas.exe" scan docs
+   ```
+
+4. 從開始功能表開啟「FileAtlas 設定」，建立 API key。要依排程自動掃描，在同一個視窗啟用常駐。
+
+### 免安裝版
+
+1. 解壓到固定的位置，例如 `C:/Apps/fileatlas`。
+2. 在 PowerShell 解除封鎖。只在警告畫面選「仍要執行」不夠，設定視窗會無法開啟：
+
+   ```powershell
+   Get-ChildItem C:/Apps/fileatlas -Recurse | Unblock-File
+   ```
+
+3. 在同一個資料夾建立 `fileatlas.yaml`，加入要掃描的資料夾（見下方）。
+4. 建立索引、掃描一次，再建立 API key。明文只顯示這一次，請立即保存：
+
+   ```powershell
+   cd C:/Apps/fileatlas
+   ./fileatlas.exe db migrate
+   ./fileatlas.exe scan docs
+   ./fileatlas.exe apikey create --name my-agent --targets docs --display masked
+   ```
+
+要依排程自動掃描，再執行 `./fileatlas.exe service install`，之後登入時會自動啟動。
+
+`--display masked` 只讓 agent 看到假名；要顯示真實檔名時改成 `clear`。
+
+### 設定要掃描的資料夾
+
+檔案裡已經有 `targets` 時，改那一段，不要重複加一段。`docs` 是自訂的名稱，路徑用 `/`。
+
+```yaml
+targets:
+  - name: docs
+    root: "D:/Documents"
+    cron: "0 3 * * *"        # 每天 03:00 掃描；背景服務執行時才有作用
+```
+
+這樣設定時 agent 只能查詢與提出建議，FileAtlas 不會執行任何變更。其他設定見同一個壓縮檔或安裝資料夾裡的 `fileatlas.example.yaml`。
+
+### 連接 agent
+
+Claude Desktop、Codex CLI 與 agy CLI 的設定方式見[使用手冊](https://github.com/HoDZadkiel/FileAtlas/blob/v0.1.0/docs/usage.md#windows-免安裝版)。使用安裝版時，把執行檔路徑換成 `%LOCALAPPDATA%\Programs\FileAtlas\fileatlas.exe` 的完整路徑。
+
+## 已知限制
+
+- **NAS**：可以掃描掛載到電腦的共享資料夾，但還沒有在實際的 NAS 上驗證，建議先用不重要的資料夾試用。
+- **macOS**：程式支援從原始碼執行，但還沒有在實際的 Mac 上驗證。
+- **公司電腦**：有應用程式控制原則（AppLocker、WDAC）時可能無法執行，需要管理者放行。
+- **索引資料庫**：不能放在網路磁碟上。
+- **敏感檔**：`.env`、`*.key` 等檔案只記錄存在，不讀取內容，也不能由 agent 提出變更。
+- **第三方擷取外掛**：下載版不會載入，只能使用內建的擷取功能。
+
+## 移除
+
+- **安裝版**：從「設定 → 應用程式 → 已安裝的應用程式」移除，會詢問是否一併刪除設定與索引，預設保留。
+- **免安裝版**：啟用過登入時自動啟動的話，先執行 `./fileatlas.exe service uninstall`，再刪除資料夾。
+
+兩種方式都不會處理被掃描資料夾裡的 `.fileatlasdelete`，也不會移除你在 agent 程式裡加入的連線設定。

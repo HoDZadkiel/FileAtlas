@@ -98,9 +98,9 @@
 - [ ] 決定發行方式
   完成條件：選定「恢復 GitHub Actions 自動建置」或「本機打包後手動上傳」
   來源：architecture.md §12.5；Release workflow 目前停用，恢復時要加上 --installer 才會含安裝程式
-- [ ] 撰寫發行說明
+- [ ] 撰寫發行說明（草稿 docs/release-notes-0.1.0.md，待使用者確認）
   完成條件：含安裝與解除封鎖步驟，並註明 NAS、macOS 尚未實機驗證
-  來源：新增
+  來源：新增；DEVLOG 2026-12-24
 - [ ] 推送 v0.1.0 tag 並發布 Release
   完成條件：Release 上有 zip 與 setup.exe，內容與驗收過的版本相同
   來源：architecture.md §12.5
