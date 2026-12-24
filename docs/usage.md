@@ -199,15 +199,16 @@ fileatlas service uninstall          # 停止並移除
 
 | 安裝時建立 | 位置 | 移除時 |
 |------|------|------|
-| 程式檔 | `%LOCALAPPDATA%\Programs\FileAtlas` | 刪除 |
-| 開始功能表「FileAtlas 設定」 | 使用者的開始功能表 | 刪除 |
+| 程式檔 | 預設 `%LOCALAPPDATA%\Programs\FileAtlas`，第一次安裝可選其他位置 | 刪除 |
+| 「FileAtlas 設定」「FileAtlas 命令列」捷徑 | 使用者的開始功能表；勾選時桌面也有「FileAtlas 設定」 | 刪除 |
 | 「應用程式與功能」的項目 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall` | 刪除 |
 | 排程工作「FileAtlas」（勾選「登入時自動啟動」，或之後在設定 App 啟用常駐） | 工作排程器 | 停止並刪除 |
 | 系統匣圖示的顯示設定（Windows 自己記的） | `HKCU\Control Panel\NotifyIconSettings` | 刪除 |
 | 設定檔、索引資料庫、`mask_secret`、日誌 | `%LOCALAPPDATA%\fileatlas` | **詢問，預設保留** |
 
+- **安裝位置**：不能選設定與資料庫的資料夾、免安裝版的資料夾、已有其他檔案的資料夾、沒有寫入權限的位置（例如 `C:\Program Files`）或網路磁碟。升級會沿用原位置；要換位置，先移除（選擇保留資料）再重新安裝
 - **第一次設定**：編輯 `%LOCALAPPDATA%\fileatlas\fileatlas.yaml`，在 `targets` 加入要掃描的資料夾（完整範例在安裝資料夾的 `fileatlas.example.yaml`），先掃描一次（見下一項的命令；App 才看得到這個 target，也才能勾選資料夾白名單），再到「FileAtlas 設定」建立 API key。常駐中修改設定後，要停用再啟用常駐才會生效
-- **命令列**：`& "$env:LOCALAPPDATA\Programs\FileAtlas\fileatlas.exe" scan <target>`；安裝程式不會改 PATH。Claude Desktop 的 MCP 設定與下面免安裝版相同，`command` 換成這個路徑
+- **命令列**：從開始功能表開啟「FileAtlas 命令列」，執行 `fileatlas scan <target>`；安裝程式不會改 PATH，其他終端機要寫完整路徑，例如 `& "$env:LOCALAPPDATA\Programs\FileAtlas\fileatlas.exe" scan <target>`。Claude Desktop 的 MCP 設定與下面免安裝版相同，`command` 換成這個路徑
 - **升級**：直接執行新版的安裝程式。會先結束執行中的 FileAtlas（包含 MCP 連線），中途取消或失敗時還原舊版，設定與資料保留，資料庫自動升級，服務原本在執行就會再啟動
 - **移除**：「設定 → 應用程式 → 已安裝的應用程式 → FileAtlas」。安靜移除 `unins000.exe /VERYSILENT` 會保留資料，加上 `/DELETEDATA` 才刪除
 - **移除時不處理**：Claude Desktop 等程式的 MCP 設定、放在其他位置的資料庫（`database_url`）、被掃描資料夾裡的 `.fileatlasdelete`。曾把服務開放給其他電腦並允許防火牆時，以系統管理員執行 `netsh advfirewall firewall delete rule name=all program="%LOCALAPPDATA%\Programs\FileAtlas\fileatlasw.exe"`（命令提示字元；`fileatlas.exe` 也允許過的話再執行一次）

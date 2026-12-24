@@ -63,7 +63,7 @@
 | D41 | 安全移除目錄 `.fileatlasdelete`（M15a 已實作；取代 D19 的目錄名） | 安全移除改為移到 `<root>/.fileatlasdelete/<plan_id>/<原相對路徑>`，目錄結構與原位置相同；有 `exec_root` 時建在 `exec_root` 下。保留天數、還原、purge 規則不變（D19、D28）。既有 `.fileatlas-quarantine` 的項目照舊記錄路徑、照舊可還原與 purge，不搬移；兩個目錄名都永遠排除在掃描之外 |
 | D42 | 永久移除（M15a 已實作；放寬 D19「刪除只有 purge」） | 使用者 2026-12-12 決定：允許 agent 提出真正刪除。條件全部成立才可執行：key 有 `remove: permanent`、target 設 `allow_permanent_remove: true`（預設 false）、**每份 Plan 一律人工 CLI 核准**（不受 `auto_approve_organize` 影響），核准時顯示「無法復原」並要求輸入 `DELETE <數量>`。Executor 刪除前依 D28 重算 hash，不符就停止；索引中沒有 hash 的檔案（尚未擷取或擷取失敗）不能永久移除，提出時與執行時都拒絕；資料夾在提出時把底下所有項目的指紋（路徑、類型、大小、mtime、hash；`store/tree.py`）記在 `plan_ops.expect_hash`，核准與執行時索引都要與它相同、磁碟也要與索引相同，所以提出後的任何變動即使已掃描進索引也會停止；敏感檔（D14）仍不可操作；`max_remove_per_plan` 照算；每一步寫入操作紀錄，undo 對這類步驟回報「不可還原」。observe 模式匯出的腳本仍只產生安全移除。實作：先移入 `.fileatlasdelete` 再立即刪除；中斷於兩者之間時項目留在 `.fileatlasdelete`，`plan recover` 不自動刪除，由人 purge；移入後刪不掉（被鎖住、唯讀）時該步標為 failed，並建立 `quarantine_items`（`reason=delete`），由人 purge 或 restore。`plan_admin.approve` 本身檢查確認字串，CLI 以外的呼叫者也繞不過；核准後 target 關閉永久移除時 Executor 拒絕執行 |
 | D43 | 本機設定 App（M15b 已實作） | 只在本機使用的設定介面，隨 M13／M14 的免安裝版提供（系統匣圖示＋設定視窗）：切換常駐／臨時與開關服務（D37）、建立與編輯 API key 的權限（D38）、以目錄樹勾選白名單（D39）、檢視 agent 紀錄（D40）。只綁 127.0.0.1、以啟動時產生的一次性 token 驗證，網頁 `/ui` 仍唯讀（D30），REST／MCP 不能呼叫它。**Plan 核准仍只在 CLI**。技術選型（使用者 2026-12-15 決定）：pywebview 包現有 Vue 前端（Windows WebView2、macOS WKWebView）＋本機管理端點，系統匣用 pystray。實作決定（使用者 2026-12-15）：**常駐**交給 M13／M14 的系統服務（App 負責註冊、移除與看狀態，關掉 App 不影響服務）；**臨時**由 App 啟動 `serve --run-mode ephemeral` 子行程，閒置後自行結束；兩者互斥（同一個 DB 只有一個 worker）。Linux 不開原生視窗，以預設瀏覽器開同一個本機頁面、沒有系統匣。系統匣放在獨立的小行程（pywebview 與 pystray 都要主執行緒），以 stdout 傳「開啟／結束」 |
-| D44 | Windows 安裝與移除（M16 已實作） | 使用者 2026-12-16 決定：**Inno Setup 安裝程式，免安裝 zip 保留**（攜帶模式照舊）。單一使用者安裝、不需要系統管理員，程式放 `%LOCALAPPDATA%\Programs\FileAtlas`，不放 `portable` 標記：設定、DB、`mask_secret`、日誌都在 `%LOCALAPPDATA%\fileatlas`，升級不會動到。**安裝時建立**：程式檔、開始功能表「FileAtlas 設定」捷徑（`fileatlasw.exe app`）、「應用程式與功能」的移除項目（Inno 寫入 `HKCU\…\Uninstall`）、第一次安裝時的起始設定（沒有 target）；勾選「登入時自動啟動服務」時執行 `service install`（D36 的排程工作）。FileAtlas 本身不寫其他登錄檔。**移除時清除**：排程工作（只限指向安裝資料夾的）、安裝資料夾裡執行中的行程、程式檔、捷徑、移除項目、Windows 為系統匣圖示記下的設定（`HKCU\Control Panel\NotifyIconSettings` 中指向安裝資料夾的項目）；**資料詢問後才刪、預設保留**（只刪預設位置；`database_url` 指向別處或 PG 時不動）。不處理：被管理目錄裡的 `.fileatlasdelete`（使用者的資料）、Claude Desktop 的 MCP 設定（使用者的檔案，結束頁提醒）、防火牆規則（需要系統管理員，文件說明手動指令）。不簽章（D36） |
+| D44 | Windows 安裝與移除（M16 已實作） | 使用者 2026-12-16 決定：**Inno Setup 安裝程式，免安裝 zip 保留**（攜帶模式照舊）。單一使用者安裝、不需要系統管理員，程式預設放 `%LOCALAPPDATA%\Programs\FileAtlas`（第一次安裝可選其他位置），不放 `portable` 標記：設定、DB、`mask_secret`、日誌都在 `%LOCALAPPDATA%\fileatlas`，升級不會動到。**安裝時建立**：程式檔、開始功能表「FileAtlas 設定」捷徑（`fileatlasw.exe app`）、「應用程式與功能」的移除項目（Inno 寫入 `HKCU\…\Uninstall`）、第一次安裝時的起始設定（沒有 target）；勾選「登入時自動啟動服務」時執行 `service install`（D36 的排程工作）。FileAtlas 本身不寫其他登錄檔。**移除時清除**：排程工作（只限指向安裝資料夾的）、安裝資料夾裡執行中的行程、程式檔、捷徑、移除項目、Windows 為系統匣圖示記下的設定（`HKCU\Control Panel\NotifyIconSettings` 中指向安裝資料夾的項目）；**資料詢問後才刪、預設保留**（只刪預設位置；`database_url` 指向別處或 PG 時不動）。不處理：被管理目錄裡的 `.fileatlasdelete`（使用者的資料）、Claude Desktop 的 MCP 設定（使用者的檔案，結束頁提醒）、防火牆規則（需要系統管理員，文件說明手動指令）。不簽章（D36） |
 
 ## 3. 分層與部件職責
 
@@ -760,8 +760,9 @@ FileAtlas 本身不寫登錄檔；設定 App 的 WebView2 用私密模式，資�
 ### 14.2 安裝
 
 - `deploy/inno/fileatlas.iss`（Inno Setup 6.4 以上）與自備的繁體中文文字 `ChineseTraditional.isl`（Inno 沒有內建，未翻譯的沿用英文）；`src/scripts/build_exe.py --installer` 在 onedir 建好後呼叫 `ISCC`，產出 `fileatlas-<版本>-windows-x64-setup.exe`；`--installer-only` 沿用既有的 onedir。找不到 Inno Setup 時在開始建置前就失敗
-- `PrivilegesRequired=lowest`，固定安裝到 `{localappdata}\Programs\FileAtlas`，不提供選擇；`AppId` 固定，升級覆蓋同一個位置
-- 安裝內容：onedir 全部檔案（**不含** `portable` 標記，也排除在 onedir 試跑留下的 `fileatlas.yaml` 與 `data\`）；開始功能表「FileAtlas 設定」→ `fileatlasw.exe app`；第一次安裝時建立 `%LOCALAPPDATA%\fileatlas\fileatlas.yaml`（已存在就不動，移除時也不當成程式檔刪除）
+- `PrivilegesRequired=lowest`，預設安裝到 `{localappdata}\Programs\FileAtlas`，第一次安裝可以選其他位置（使用者 2026-12-24 決定）；`AppId` 固定，升級沿用原位置、不再詢問。不接受：設定與資料庫的資料夾及其上下層（移除時可能一起刪掉）、免安裝版的資料夾、已有其他檔案的資料夾、沒有寫入權限的位置、網路磁碟。頁面與 `PrepareToInstall` 都檢查，`/DIR` 也繞不過
+- 第一頁是使用前須知與免責說明（`deploy/inno/disclaimer.txt`），要選同意才能繼續；安靜安裝不顯示
+- 安裝內容：onedir 全部檔案（**不含** `portable` 標記，也排除在 onedir 試跑留下的 `fileatlas.yaml` 與 `data\`）；開始功能表「FileAtlas 設定」→ `fileatlasw.exe app`、「FileAtlas 命令列」→ 在安裝資料夾開啟 `cmd`（不改 PATH）；勾選時建立桌面捷徑；第一次安裝時建立 `%LOCALAPPDATA%\fileatlas\fileatlas.yaml`（已存在就不動，移除時也不當成程式檔刪除），完成頁可直接用記事本開啟
   - 起始設定是 `deploy/inno/fileatlas.yaml`（`targets: []`），不是設定範例：範例帶有示範用的 target 與 cron，常駐時會一直掃不存在的路徑。完整範例留在安裝資料夾
 - 安裝後：`fileatlas.exe db migrate`（升級時同樣會跑）；勾選「登入時自動啟動服務」時執行 `fileatlas.exe service install`（預設不勾；之後也能在設定 App 切換）。失敗時顯示錯誤與可手動執行的指令，安裝照常完成
 - 升級：覆蓋檔案前停止排程工作、結束安裝資料夾裡的 FileAtlas 行程（設定 App、系統匣、服務、MCP），再把舊的 `_internal\` 與兩個執行檔改名為 `*.old`：檔案全部換好才刪除，中途取消或失敗就還原（Inno 復原時只刪新檔，不還原舊檔）。服務原本在執行的話，完成後（還原後也一樣）再啟動；原本沒在執行就不啟動。已經是常駐時不再顯示勾選框，`service install` 設定的埠不會被改掉
@@ -782,7 +783,7 @@ FileAtlas 本身不寫登錄檔；設定 App 的 WebView2 用私密模式，資�
 
 ### 14.4 驗證
 
-- `src/scripts/smoke_installer.py <setup.exe>`：安靜安裝、加上常駐、升級中途失敗後還原、服務執行中升級、移除（保留資料）、`/DELETEDATA`、常駐設定失敗時恢復別份的服務，逐項確認有建立、有清除，並確認別份 FileAtlas 的排程工作與系統匣設定沒有動到。已有安裝版、排程工作或 `%LOCALAPPDATA%\fileatlas` 時拒絕執行
+- `src/scripts/smoke_installer.py <setup.exe>`：安靜安裝、加上常駐、升級中途失敗後還原、服務執行中升級、移除（保留資料）、`/DELETEDATA`、常駐設定失敗時恢復別份的服務、自訂安裝位置與擋下不安全的位置，逐項確認有建立、有清除，並確認別份 FileAtlas 的排程工作與系統匣設定沒有動到。已有安裝版、排程工作或 `%LOCALAPPDATA%\fileatlas` 時拒絕執行
 - `src/tests/unit/test_installer.py`：安裝程式寫死的常數（工作名稱、資料夾、排除清單、AppId）與程式一致
 - 互動畫面（2026-12-16 實機）：安裝精靈、完成頁、移除確認、刪除資料的詢問（預設「否」）與結束訊息
 - GitHub Actions 停用中（§11.5）：在本機建置與測試；恢復時要在 `release.yml` 加上 `--installer` 並把 setup.exe 放進草稿 Release（尚未加入，無法驗證 runner 有沒有 Inno Setup）

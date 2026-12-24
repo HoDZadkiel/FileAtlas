@@ -42,12 +42,12 @@
 
 Windows 的兩個檔案都沒有程式碼簽章，會跳出警告。
 
-1. 執行 `fileatlas-0.1.0-windows-x64-setup.exe`。出現「Windows 已保護您的電腦」時，選「其他資訊 → 仍要執行」。
+1. 執行 `fileatlas-0.1.0-windows-x64-setup.exe`。出現「Windows 已保護您的電腦」時，選「其他資訊 → 仍要執行」。閱讀並同意使用前須知，再選安裝位置（一般用預設即可）。
 2. 用記事本開啟 `%LOCALAPPDATA%\fileatlas\fileatlas.yaml`，加入要掃描的資料夾（見下方「設定要掃描的資料夾」）。
-3. 在 PowerShell 掃描一次：
+3. 從開始功能表開啟「FileAtlas 命令列」，掃描一次：
 
-   ```powershell
-   & "$env:LOCALAPPDATA\Programs\FileAtlas\fileatlas.exe" scan docs
+   ```bat
+   fileatlas scan docs
    ```
 
 4. 從開始功能表開啟「FileAtlas 設定」，建立 API key。要依排程自動掃描，在同一個視窗啟用常駐。

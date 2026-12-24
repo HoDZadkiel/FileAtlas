@@ -72,3 +72,19 @@ def test_trial_warning_is_shown_where_users_pick_the_folder():
     texts = [*labels, (INNO / "fileatlas.yaml").read_text(encoding="utf-8"),
              (INNO.parents[1] / "config" / "fileatlas.example.yaml").read_text(encoding="utf-8")]
     assert len(labels) == 2 and all("【試用版】" in t and "不要指定整顆磁碟" in t for t in texts)
+
+
+def test_disclaimer_must_be_accepted_before_installing():
+    """完成頁的警告在檔案裝好之後才出現；風險要在安裝前就看到並同意。"""
+    name = re.search(r"^LicenseFile=(.+)$", ISS, re.MULTILINE)[1].strip()
+    raw = (INNO / name).read_bytes()
+    assert raw.startswith(b"\xef\xbb\xbf")  # 沒有 BOM 的話 Inno 用 ANSI 讀，中文會變亂碼
+    text = raw.decode("utf-8-sig")
+    assert all(t in text for t in ("試用版", "不要指定整顆磁碟", "備份", "Apache License 2.0", "不附任何明示或默示的保證"))
+
+
+def test_install_location_is_checked_on_every_path():
+    """升級與 /DIR 不經過選擇位置的頁面；只在頁面上檢查的話，程式可能裝進資料庫的資料夾，移除時一起刪掉。"""
+    prepare = ISS[ISS.index("function PrepareToInstall"):ISS.index("function RunCli")]
+    page = ISS[ISS.index("function NextButtonClick"):ISS.index("function UpdateReadyMemo")]
+    assert "DirProblem" in prepare and "DirProblem" in page

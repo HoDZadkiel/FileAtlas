@@ -20,7 +20,15 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 DefaultDirName={localappdata}\Programs\FileAtlas
-DisableDirPage=yes
+; 使用前須知與免責說明：要選「我同意」才能繼續（安靜安裝不顯示）
+LicenseFile=disclaimer.txt
+; 第一次安裝可以選位置；升級沿用原本的位置，不再詢問（換位置會留下兩份程式，要先移除再安裝）
+DisableDirPage=auto
+; 已存在的資料夾由 [Code] 的 DirProblem 檢查：不是空的、也不是 FileAtlas 就不能用
+DirExistsWarning=no
+; 常駐在登入時啟動，網路磁碟可能還沒連上
+AllowNetworkDrive=no
+AllowUNCPath=no
 AlwaysShowDirOnReadyPage=yes
 DisableProgramGroupPage=yes
 ; 附加工作每次都從不勾選開始：使用者可能已經在設定 App 停用常駐，升級時不能自動開回來
@@ -39,11 +47,12 @@ OutputBaseFilename={#OutputName}
 Name: "zh_tw"; MessagesFile: "compiler:Default.isl,ChineseTraditional.isl"
 
 [Messages]
-FinishedLabel=FileAtlas 已安裝完成。%n%n設定檔：%LOCALAPPDATA%\fileatlas\fileatlas.yaml（在這裡加入要掃描的資料夾）%n管理 API key 與服務：開始功能表的「FileAtlas 設定」%n%n【試用版】請先用不重要的小資料夾試用，不要指定整顆磁碟（例如 D:\）或整個使用者資料夾；重要檔案請先備份。
+FinishedLabel=FileAtlas 已安裝完成。%n%n設定檔：%LOCALAPPDATA%\fileatlas\fileatlas.yaml（在這裡加入要掃描的資料夾）%n掃描：開始功能表的「FileAtlas 命令列」，執行 fileatlas scan <名稱>%n管理 API key 與服務：開始功能表的「FileAtlas 設定」%n%n【試用版】請先用不重要的小資料夾試用，不要指定整顆磁碟（例如 D:\）或整個使用者資料夾；重要檔案請先備份。
 FinishedLabelNoIcons=FileAtlas 已安裝完成。%n%n【試用版】請先用不重要的小資料夾試用，不要指定整顆磁碟（例如 D:\）或整個使用者資料夾；重要檔案請先備份。
 UninstalledAll=%1 已移除。%n%n以下項目不會自動處理：%n・Claude Desktop 等程式的 MCP 設定中指向 fileatlas.exe 的項目%n・曾經允許的防火牆規則（刪除需要系統管理員）%n・被掃描資料夾裡的 .fileatlasdelete
 
 [Tasks]
+Name: "desktopicon"; Description: "在桌面建立「FileAtlas 設定」捷徑"; Flags: unchecked
 Name: "resident"; Description: "登入時自動啟動 FileAtlas 服務（之後可在「FileAtlas 設定」切換）"; Flags: unchecked; Check: ResidentNotInstalledHere
 
 [Files]
@@ -59,8 +68,12 @@ Type: files; Name: "{app}\fileatlasw.exe.old"
 
 [Icons]
 Name: "{userprograms}\FileAtlas 設定"; Filename: "{app}\fileatlasw.exe"; Parameters: "app"; WorkingDir: "{app}"
+Name: "{userdesktop}\FileAtlas 設定"; Filename: "{app}\fileatlasw.exe"; Parameters: "app"; WorkingDir: "{app}"; Tasks: desktopicon
+; 安裝程式不改 PATH：從這裡開啟的命令列可以直接執行 fileatlas，不必記安裝位置
+Name: "{userprograms}\FileAtlas 命令列"; Filename: "{cmd}"; Parameters: "/k title FileAtlas"; WorkingDir: "{app}"; IconFilename: "{app}\fileatlasw.exe"
 
 [Run]
+Filename: "{sys}\notepad.exe"; Parameters: """{#DataDir}\fileatlas.yaml"""; Description: "開啟設定檔，加入要掃描的資料夾"; Flags: nowait postinstall skipifsilent; Check: IsFirstInstall
 Filename: "{app}\fileatlasw.exe"; Parameters: "app"; Description: "{cm:LaunchProgram,FileAtlas 設定}"; Flags: nowait postinstall skipifsilent unchecked
 
 [Code]
@@ -72,6 +85,7 @@ var
   RestartTask: Boolean;
   BackedUp: Boolean;
   BackupDir: String;
+  FirstInstall: Boolean;
 
 function InstallDir: String;
 begin
@@ -288,6 +302,72 @@ begin
     Remove(BackupItem(I) + '.old');
 end;
 
+// ---- 安裝位置 ----
+
+function IsFirstInstall: Boolean;
+begin
+  Result := FirstInstall;
+end;
+
+// Path 就是 Dir，或在 Dir 底下
+function SameOrInside(const Path, Dir: String): Boolean;
+begin
+  Result := Pos(Lowercase(AddBackslash(Dir)), Lowercase(AddBackslash(Path))) = 1;
+end;
+
+function IsFileAtlasDir(const Dir: String): Boolean;
+begin
+  // .old：上次升級中途斷電，執行檔還沒改回來
+  Result := FileExists(AddBackslash(Dir) + 'fileatlas.exe') or FileExists(AddBackslash(Dir) + 'fileatlas.exe.old');
+end;
+
+function IsEmptyOrMissing(const Dir: String): Boolean;
+var
+  Rec: TFindRec;
+begin
+  Result := True;
+  if FindFirst(AddBackslash(Dir) + '*', Rec) then
+  try
+    repeat
+      if (Rec.Name <> '.') and (Rec.Name <> '..') then
+        Result := False;
+    until not Result or not FindNext(Rec);
+  finally
+    FindClose(Rec);
+  end;
+end;
+
+// 在最接近的既有上層試建資料夾。不試建檔案：一般使用者可以在 C:\ 建立資料夾，但不能建立檔案
+function CanCreateIn(Dir: String): Boolean;
+var
+  Probe: String;
+begin
+  while not DirExists(Dir) and (ExtractFileDir(Dir) <> Dir) do
+    Dir := ExtractFileDir(Dir);
+  Probe := AddBackslash(Dir) + 'fileatlas-setup-' + GetDateTimeString('yyyymmddhhnnss', #0, #0);
+  Result := CreateDir(Probe);
+  if Result then
+    RemoveDir(Probe);
+end;
+
+// 不能安裝在這裡的原因；可以時回傳空字串
+function DirProblem: String;
+var
+  Dir, Data: String;
+begin
+  Result := '';
+  Dir := RemoveBackslashUnlessRoot(ExpandFileName(InstallDir));
+  Data := ExpandConstant('{#DataDir}');
+  if SameOrInside(Dir, Data) or SameOrInside(Data, Dir) then
+    Result := Dir + ' 和設定、索引資料庫的資料夾（' + Data + '）重疊，移除程式時可能刪到資料。請改用其他位置。'
+  else if FileExists(AddBackslash(Dir) + 'portable') then
+    Result := Dir + ' 是免安裝版（攜帶模式）的資料夾，請改用其他位置。'
+  else if not IsEmptyOrMissing(Dir) and not IsFileAtlasDir(Dir) then
+    Result := Dir + ' 裡已經有其他檔案，請改用空的或新的資料夾。'
+  else if not CanCreateIn(Dir) then
+    Result := '沒有權限寫入 ' + Dir + '。安裝程式不使用系統管理員權限，請改用自己可以寫入的位置。';
+end;
+
 // ---- 安裝 ----
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -295,7 +375,14 @@ var
   Other: String;
 begin
   Result := True;
-  if (CurPageID = wpSelectTasks) and WizardIsTaskSelected('resident') then
+  if CurPageID = wpSelectDir then
+  begin
+    Other := DirProblem;
+    Result := Other = '';
+    if not Result then
+      SuppressibleMsgBox(Other, mbError, MB_OK, IDOK);
+  end
+  else if (CurPageID = wpSelectTasks) and WizardIsTaskSelected('resident') then
   begin
     Other := TaskTarget;
     if Other <> '' then
@@ -307,7 +394,7 @@ end;
 function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo,
   MemoGroupInfo, MemoTasksInfo: String): String;
 begin
-  Result := MemoDirInfo;
+  Result := MemoDirInfo + NewLine + NewLine + '設定與索引資料庫：' + NewLine + Space + ExpandConstant('{#DataDir}');
   if MemoTasksInfo <> '' then
     Result := Result + NewLine + NewLine + MemoTasksInfo;
   if FileExists(AddBackslash(InstallDir) + 'fileatlas.exe') then
@@ -317,12 +404,10 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  Result := '';
-  if FileExists(AddBackslash(InstallDir) + 'portable') then
-  begin
-    Result := InstallDir + ' 是免安裝版（攜帶模式）的資料夾，請改用其他位置。';
+  Result := DirProblem;  // 升級或以 /DIR 指定時不會經過選擇位置的頁面，這裡再檢查一次
+  if Result <> '' then
     Exit;
-  end;
+  FirstInstall := not FileExists(ExpandConstant('{#DataDir}\fileatlas.yaml'));
   if InInstallDir(TaskTarget) and TaskRunning then
   begin
     RestartTask := True;

@@ -1475,3 +1475,19 @@
 
 ### 修改內容（Changes）— Claude CLI 連線測試通過
 - 修正 ↑ 2026-12-24「Claude 連線驗收改用 Claude CLI」：沒有跑過真正的對話 → 使用者重新登入後，以真的 Claude CLI 執行 `accept_claude_cli.py` 全部通過（列出 3 個檔案、看不到白名單外的檔案、提出 3 個操作的計畫、檔案沒有搬動），沒有留下設定或暫存檔；`todo.md` 打勾
+
+### 修改內容（Changes）— 完善 Windows 安裝流程
+- `deploy/inno/fileatlas.iss`、`disclaimer.txt`（新增）、`ChineseTraditional.isl`：第一頁為使用前須知與免責說明，同意才能繼續；第一次安裝可選位置，升級沿用原位置；新增「FileAtlas 命令列」與可選的桌面捷徑；第一次安裝完成時可直接開啟設定檔；準備頁列出資料位置
+- 安裝位置不接受設定與資料庫的資料夾（含上下層）、免安裝版的資料夾、已有其他檔案的資料夾、沒有寫入權限的位置、網路磁碟；頁面與 `PrepareToInstall` 都檢查
+- `smoke_installer.py`、`test_installer.py` 加入對應檢查；`docs/architecture.md`、`.html`、`usage.md`、發行說明、驗收步驟單同步（`.drawio` 沒有寫到安裝位置，不用改）
+
+### 問題與解法（Problems & Solutions）
+- Inno 選資料夾時會自動補上 `FileAtlas`，選 `%LOCALAPPDATA%` 就會變成資料庫的資料夾 → 位置檢查以不分大小寫比對並擋下
+- 這個帳號有既有資料，不能跑正式安裝程式，也沒有 Windows 沙箱 → 以不同 AppId、資料夾與假執行檔編譯隔離版，實測 7 種擋下的位置、自訂目錄、升級、移除與每一頁畫面，全部符合預期；正式版的 `smoke_installer.py` 還沒有跑
+
+### 待辦事項（TODO）
+- 完善 Windows 安裝流程（等使用者驗收）→ TODO.md
+- 完善 icon → TODO.md
+- Windows 的本機設定與模式選擇內建於 App，不用自己維護 YAML（要先改 D43 與 CLAUDE.md 的限制）→ TODO.md
+- App 內加入基本使用教學，包含如何讓 agent 連線 → TODO.md
+- 修正 ↑ 2026-12-24「以 014c52b 重新產出 0.1.0 正式檔案」：驗收與發行用 `014c52b` → 安裝程式已改，commit 後要重新打包

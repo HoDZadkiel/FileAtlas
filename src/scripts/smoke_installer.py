@@ -29,6 +29,7 @@ TASK = "FileAtlas"
 PORT = 8765
 LOCAL, ROAMING = Path(os.environ["LOCALAPPDATA"]), Path(os.environ["APPDATA"])
 APP = LOCAL / "Programs" / "FileAtlas"
+SHORTCUT_CLI = ROAMING / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "FileAtlas 命令列.lnk"
 SHORTCUT = ROAMING / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "FileAtlas 設定.lnk"
 
 
@@ -109,11 +110,11 @@ def install(setup: Path, *extra: str, expect: int = 0, env: dict[str, str] | Non
     check(res.returncode == expect, f"安裝程式結束代碼 {res.returncode}（日誌 {log}）")
 
 
-def uninstall(*extra: str) -> None:
-    exe = APP / "unins000.exe"
+def uninstall(*extra: str, app: Path = APP) -> None:
+    exe = app / "unins000.exe"
     res = subprocess.run([str(exe), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", *extra], check=False, timeout=300)
     check(res.returncode == 0, f"移除程式結束代碼 {res.returncode}")
-    wait_for(lambda: not APP.exists(), "安裝資料夾已刪除", 30)  # 移除程式最後才刪掉自己
+    wait_for(lambda: not app.exists(), "安裝資料夾已刪除", 30)  # 移除程式最後才刪掉自己
 
 
 def add_tray_setting(name: str, exe: Path) -> str:
@@ -127,7 +128,7 @@ def check_removed() -> None:
     check(task_target() is None, "排程工作已刪除")
     check(not processes(), "沒有殘留的行程")
     check(not key_exists(UNINSTALL_KEY), "「應用程式與功能」的項目已刪除")
-    check(not SHORTCUT.exists(), "開始功能表捷徑已刪除")
+    check(not SHORTCUT.exists() and not SHORTCUT_CLI.exists(), "開始功能表捷徑已刪除")
 
 
 def main() -> None:
@@ -154,7 +155,7 @@ def main() -> None:
         install(setup)
         check((APP / "fileatlas.exe").is_file() and (APP / "fileatlasw.exe").is_file(), "程式檔")
         check(not any((APP / n).exists() for n in ("portable", "data", "fileatlas.yaml")), "不是攜帶模式、沒有夾帶資料")
-        check(SHORTCUT.is_file() and key_exists(UNINSTALL_KEY), "捷徑與「應用程式與功能」的項目")
+        check(SHORTCUT.is_file() and SHORTCUT_CLI.is_file() and key_exists(UNINSTALL_KEY), "捷徑與「應用程式與功能」的項目")
         check("targets: []" in config.read_text(encoding="utf-8"), "建立起始設定檔")
         check(db.is_file(), "資料庫已建立")
         check(task_target() is None, "沒勾選就不建立排程工作")
@@ -221,6 +222,22 @@ def main() -> None:
         subprocess.run(["schtasks", "/End", "/TN", TASK], check=True, capture_output=True)
         uninstall("/DELETEDATA")
         subprocess.run(["schtasks", "/Delete", "/TN", TASK, "/F"], check=True, capture_output=True)
+        check_removed()
+        check(not data.exists(), "設定與資料已刪除")
+
+        step("自訂安裝位置：擋下不安全的位置，升級留在原位置")
+        base = Path(tempfile.mkdtemp(prefix="fileatlas-smoke-dir-"))
+        used, custom = base / "used", base / "我的 程式"
+        used.mkdir()
+        (used / "mine.txt").write_text("使用者的檔案", encoding="utf-8")
+        for bad in (data, LOCAL, used):  # 資料庫的資料夾、它的上層、已有其他檔案
+            install(setup, f"/DIR={bad}", expect=1)
+        check(not data.exists() and [p.name for p in used.iterdir()] == ["mine.txt"], "被擋下時沒有寫入任何檔案")
+        install(setup, f"/DIR={custom}")
+        check((custom / "fileatlas.exe").is_file() and not APP.exists(), "安裝到自訂位置")
+        install(setup)
+        check((custom / "fileatlas.exe").is_file() and not APP.exists(), "升級留在自訂位置")
+        uninstall("/DELETEDATA", app=custom)
         check_removed()
         check(not data.exists(), "設定與資料已刪除")
     finally:

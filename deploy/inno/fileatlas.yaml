@@ -1,5 +1,5 @@
 # FileAtlas 設定（安裝程式第一次安裝時建立；升級與移除都不會覆蓋）
-# 全部選項與說明見安裝資料夾（%LOCALAPPDATA%\Programs\FileAtlas）的 fileatlas.example.yaml。
+# 全部選項與說明見安裝資料夾的 fileatlas.example.yaml（從開始功能表開啟「FileAtlas 命令列」，就是在安裝資料夾）。
 # 機密（例如 PostgreSQL 密碼）不要寫在這裡，改用使用者層級的環境變數。
 #
 # 【試用版】先用檔案不多、內容不重要的小資料夾試用，重要檔案請先備份。
