@@ -130,7 +130,7 @@ masked 的 key 提出的新資料夾名稱與改名，撞名或不合法時不�
 
 1. key 的權限是 `--remove permanent`；
 2. target 設定 `max_remove: permanent` 與 `allow_permanent_remove: true`；
-3. 每份含永久移除的 Plan 都由你在 CLI 核准：`plan approve` 會列出要刪除的檔案並要求輸入 `DELETE <檔案數>`。即使加 `--yes` 或開了 `auto_approve_organize` 也一樣。
+3. 每份含永久移除的 Plan 都由你在 CLI 核准：`plan approve` 會列出要刪除的檔案並要求輸入 `DELETE <檔案數>`；同一份 Plan 的一般移除也超過門檻時，要一起輸入，例如 `DELETE 1 REMOVE 25`。即使加 `--yes` 或開了 `auto_approve_organize` 也一樣。
 
 ```yaml
 targets:

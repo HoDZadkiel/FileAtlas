@@ -75,11 +75,13 @@ def needs_typed_confirmation(summary: RemovalSummary, cfg: TargetConfig) -> bool
 
 
 def required_phrase(s: Session, ops: list[PlanOp], cfg: TargetConfig) -> str | None:
-    """核准前使用者必須輸入的確認字串；None＝不需要。含永久移除（D42）一律要，移入隔離區則超過門檻才要（D27）。"""
-    if any(o.permanent for o in ops):
-        return permanent_phrase(permanent_summary(s, ops))
+    """核准前使用者必須輸入的確認字串；None＝不需要。含永久移除（D42）一律要，移入隔離區則超過門檻才要（D27）；
+    兩者都有時要一起輸入（例如 DELETE 1 REMOVE 25），免得只確認了刪除而漏看大量移除。"""
+    parts = [permanent_phrase(permanent_summary(s, ops))] if any(o.permanent for o in ops) else []
     summary = removal_summary(s, ops)
-    return f"REMOVE {summary.files}" if needs_typed_confirmation(summary, cfg) else None
+    if needs_typed_confirmation(summary, cfg):
+        parts.append(f"REMOVE {summary.files}")
+    return " ".join(parts) or None
 
 
 def get_plan(s: Session, plan_id: int) -> tuple[Plan, ScanTarget, list[PlanOp]]:

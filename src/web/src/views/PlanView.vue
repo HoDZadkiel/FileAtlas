@@ -36,7 +36,7 @@ const commands = computed<{ text: string; cmd: string }[]>(() => {
     case 'pending_approval':
       return [
         ...(removeCount.value || permanentCount.value || replaceCount.value ? [{ text: '先在主機上看清楚會動到哪些檔案', cmd: `fileatlas plan show ${n}` }] : []),
-        { text: permanentCount.value ? `核准（要輸入 DELETE ${plan.permanent_files} 才會生效）` : '核准', cmd: `fileatlas plan approve ${n}` },
+        { text: permanentCount.value ? `核准（要輸入 ${plan.approval_phrase} 才會生效）` : '核准', cmd: `fileatlas plan approve ${n}` },
         { text: '拒絕', cmd: `fileatlas plan reject ${n}` },
       ]
     case 'succeeded':
@@ -88,7 +88,7 @@ const rowClass = (o: PlanOpView) => (o.op === 'remove' ? 'op-remove' : undefined
       <Icon name="alert" :size="16" />
       <span v-if="undecided">
         <strong>這個 Plan 會永久刪除 {{ formatNumber(p.permanent_files) }} 個檔案，不經過隔離區，無法復原。</strong>
-        <template v-if="p.status === 'pending_approval'">核准時必須在 CLI 輸入 <code>DELETE {{ p.permanent_files }}</code>。</template>
+        <template v-if="p.status === 'pending_approval'">核准時必須在 CLI 輸入 <code>{{ p.approval_phrase }}</code>。</template>
       </span>
       <span v-else>這個 Plan 含 {{ formatNumber(permanentCount) }} 個永久刪除操作：不經過隔離區，已刪除的檔案無法復原。</span>
     </div>

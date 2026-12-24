@@ -106,6 +106,21 @@ def test_permanent_remove_is_never_auto_approved_and_needs_the_typed_phrase(pws)
     approve(r["plan_id"], "DELETE 1")
 
 
+def test_permanent_remove_does_not_hide_a_large_quarantine_removal(pws):
+    """只要求 DELETE 的話，同一份 Plan 裡超過門檻的一般移除就沒有人確認過（D27）。"""
+    atlas, root, propose, approve, ex = pws
+    ops = [{"op": "remove", "source": "inbox/a.txt", "permanent": True}, {"op": "remove", "source": "inbox/sub"}]
+    atlas.reconfigure(**PERMANENT, remove_confirm_files=2)  # 剛好等於門檻：不用另外確認
+    assert propose(ops)["approval_phrase"] == "DELETE 1"
+    atlas.reconfigure(**PERMANENT, remove_confirm_files=1)
+    r = propose(ops)
+    assert r["approval_phrase"] == "DELETE 1 REMOVE 2" and "「DELETE 1 REMOVE 2」" in r["next_step"]
+    for wrong in (None, "DELETE 1", "REMOVE 2", "DELETE 2 REMOVE 1"):
+        with pytest.raises(plan_admin.PlanStateError, match="DELETE 1 REMOVE 2"):
+            approve(r["plan_id"], wrong)
+    approve(r["plan_id"], "DELETE 1 REMOVE 2")
+
+
 def test_plan_view_counts_the_same_files_the_approval_phrase_asks_for(pws):
     # 網頁依這個數字顯示「會永久刪除 N 個檔案」與 DELETE N；資料夾以底下的檔案數計，移入隔離區的不算
     atlas, _, propose, *_ = pws

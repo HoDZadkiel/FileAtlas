@@ -188,4 +188,5 @@ export interface PlanDetail {
   next_step: string
   ops: PlanOpView[]
   permanent_files?: number
+  approval_phrase?: string
 }

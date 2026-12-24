@@ -44,6 +44,14 @@ def test_package_without_text_is_reported_and_without_any_license_stops_the_buil
         build_exe.distribution_license(_dist(tmp_path / "b", ""))
 
 
+def test_every_listed_native_library_has_its_license_text(build_exe):
+    """清單寫了「原文見後」，少了檔案時讀者找不到，打包也不會有錯誤。"""
+    listed = re.findall(r"^\[([^\]]+)\]", build_exe.EXTRA_LICENSES.read_text(encoding="utf-8"), re.MULTILINE)
+    files = {p.stem: p.read_text(encoding="utf-8") for p in build_exe.NATIVE_LICENSES.glob("*.txt")}
+    assert sorted(listed) == sorted(files)
+    assert all(len(text) > 500 for text in files.values())
+
+
 def test_every_frontend_dependency_is_listed(build_exe):
     """前端打包成 JS 後看不出用了哪些套件；新增相依時要一起補授權原文。"""
     extra = build_exe.EXTRA_LICENSES.read_text(encoding="utf-8")

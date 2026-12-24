@@ -152,7 +152,7 @@ def main() -> None:
 
     step("授權文件")
     licenses = (app / "THIRD-PARTY-LICENSES.txt").read_text(encoding="utf-8")
-    missing = [n for n in ("#### Python", "#### psycopg ", "#### SQLAlchemy ", "#### vue\n") if n not in licenses]
+    missing = [n for n in ("#### Python", "#### psycopg ", "#### SQLAlchemy ", "#### vue\n", "#### [openssl]") if n not in licenses]
     if missing or not (app / "LICENSE").is_file():
         raise SystemExit(f"授權文件不完整：缺少 {missing or 'LICENSE'}")
 

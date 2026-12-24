@@ -32,7 +32,7 @@ from fileatlas.services.auth import AuthContext, TargetAccess
 from fileatlas.services.errors import BadRequest, Forbidden, NotFound
 from fileatlas.services.masking import Masker
 from fileatlas.services.shaping import dt_to_iso
-from fileatlas.services.plan_admin import permanent_phrase, permanent_summary
+from fileatlas.services.plan_admin import permanent_summary, required_phrase
 from fileatlas.store.models import Entry, Feature, Plan, PlanOp, ScanTarget
 from fileatlas.store.notify import notify_work
 from fileatlas.store.paths import under
@@ -518,15 +518,18 @@ def plan_view(s: Session, plan: Plan, acc: TargetAccess, masker: Masker,
             item["error"] = o.error if not acc.masked else "(masked)"
         items.append(item)
     permanent = permanent_summary(s, ops) if any(o.permanent for o in ops) else None
+    # 與核准時要輸入的字串同一個來源（D42）；門檻用 DB 中的設定副本
+    phrase = required_phrase(s, ops, target_config(s.get(ScanTarget, plan.target_id))) if permanent else None
     view = {
         "plan_id": plan.id, "status": plan.status, "title": plan.title, "rationale": plan.rationale,
         "mode": plan.mode_at_submit, "created": dt_to_iso(plan.created_at),
-        "next_step": _next_step(plan.status, plan.id, permanent_phrase(permanent) if permanent else None,
+        "next_step": _next_step(plan.status, plan.id, phrase,
                                 acc.masked and any(o.op in ("mkdir", "rename") for o in ops)),
         "ops": items, "count": len(items),
     }
-    if permanent:  # 與核准時要輸入的 DELETE <數量> 同一個算法（D42）
+    if permanent:
         view["permanent_files"] = permanent.files
+        view["approval_phrase"] = phrase
     return view
 
 

@@ -1398,3 +1398,14 @@
 ### 修改內容（Changes）— 以 08d9f3c 產出 0.1.0 正式檔案
 - 沒有改程式碼；以 `release.py` 產出「下載」的 `fileatlas-0.1.0-release`（Windows 安裝程式與 zip、Linux tar.gz、`SHA256SUMS.txt`），冒煙測試通過，沒有上傳
 - 修正 ↑ 2026-12-24「安裝程式驗收步驟單」：驗收與發行用 `b807a42` → 改用 `08d9f3c`（加入第三方授權文件）；`C:/Users/Public/FileAtlas-test` 的安裝程式已換成同一份
+
+### 修改內容（Changes）— 核准確認與原生程式庫授權原文
+- `services/plan_admin.py`：同一份 Plan 有永久移除、一般移除也超過門檻時，核准要一起輸入（例如 `DELETE 1 REMOVE 25`）；原本只要求 `DELETE <數量>`
+- `services/plans.py`、`PlanView.vue`：Plan 詳情新增 `approval_phrase`，網頁與 `next_step` 顯示同一個字串；重新建置 `ui/static`
+- 新增 `deploy/pyinstaller/native-licenses/`（18 項原生程式庫的授權，加上 LGPL 2.1、GPL 3.0 全文），由 `build_exe.py` 附進 `THIRD-PARTY-LICENSES.txt`
+- 新增 2 項測試；更新 `architecture.md`／`.html`、`docs/usage.md`、`docs/ui-guidelines.md`
+
+### 問題與解法（Problems & Solutions）— 核准確認與原生程式庫授權原文
+- 修正 ↑ 2026-12-24「打包檔附上第三方授權」：影像程式庫的授權都在 Pillow 的授權檔 → Linux 版的 libxcb、libXau、zstd 不在裡面，已另外補上
+- SQLite（public domain）與 Microsoft VC++ Runtime、Universal CRT 只附連結；部分原文取自 Debian 11 的 copyright 檔，版本可能與打包的程式庫不同；沒有經過法律審查
+- 驗證：Windows 測試 676 項通過（分組執行，含瀏覽器測試 16 項）、0 失敗；兩個平台試打包與冒煙測試通過；沒有跑 PostgreSQL 測試

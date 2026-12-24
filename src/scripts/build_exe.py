@@ -29,6 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = ROOT / "deploy" / "pyinstaller" / "fileatlas.spec"
 EXTRA_LICENSES = ROOT / "deploy" / "pyinstaller" / "third-party-extra.txt"  # 前端與原生程式庫，手動維護
+NATIVE_LICENSES = ROOT / "deploy" / "pyinstaller" / "native-licenses"  # 上面列出的原生程式庫，各一個原文檔
 LICENSES_NAME = "THIRD-PARTY-LICENSES.txt"
 LICENSE_FILE = re.compile(r"(licen[sc]e|copying|notice)", re.IGNORECASE)
 ISS = ROOT / "deploy" / "inno" / "fileatlas.iss"
@@ -82,7 +83,9 @@ def third_party_licenses() -> str:
         EXTRA_LICENSES.read_text(encoding="utf-8").strip(),
         "三、Python 與套件\n" + "-" * 72,
         f"#### Python {platform.python_version()}", python_license().strip(),
-        *(distribution_license(dists[n]) for n in sorted(dists))]) + "\n"
+        *(distribution_license(dists[n]) for n in sorted(dists)),
+        "四、原生程式庫授權原文\n" + "-" * 72,
+        *(f"#### [{p.stem}]\n\n{p.read_text(encoding='utf-8').strip()}" for p in sorted(NATIVE_LICENSES.glob("*.txt")))]) + "\n"
 
 
 def build(out: Path) -> Path:

@@ -1,23 +1,38 @@
-一、原生程式庫（由下列套件或 Python 帶入；實際包含哪些依平台而定）
+一、原生程式庫（由套件或 Python 帶入；實際包含哪些依平台而定）
 ------------------------------------------------------------------------
-OpenSSL                  Apache-2.0                        https://www.openssl.org/source/license.html
-SQLite                   Public domain                     https://www.sqlite.org/copyright.html
-libffi                   MIT                               https://github.com/libffi/libffi/blob/master/LICENSE
-zlib                     Zlib                              https://zlib.net/zlib_license.html
-libpq（PostgreSQL）      PostgreSQL License                https://www.postgresql.org/about/licence/
-MIT Kerberos、libcom_err MIT 等                            https://web.mit.edu/kerberos/krb5-latest/doc/mitK5license.html
-OpenLDAP                 OLDAP-2.8                         https://www.openldap.org/software/release/license.html
-Cyrus SASL               BSD-4-Clause（CMU）               https://github.com/cyrusimap/cyrus-sasl/blob/master/COPYING
-keyutils                 LGPL-2.1-or-later                 https://git.kernel.org/pub/scm/linux/kernel/git/dhowells/keyutils.git
-libselinux               Public domain                     https://github.com/SELinuxProject/selinux
-PCRE                     BSD-3-Clause                      https://www.pcre.org/licence.txt
-libxcrypt                LGPL-2.1-or-later                 https://github.com/besser82/libxcrypt
-ncurses                  X11（MIT 類）                     https://invisible-island.net/ncurses/ncurses-license.html
-libgcc、libstdc++        GPL-3.0 with GCC Runtime Library Exception
-                                                           https://www.gnu.org/licenses/gcc-exception-3.1.html
-Microsoft Visual C++ Runtime、Universal CRT、WebView2 SDK
-                         Microsoft 可轉散布元件            https://visualstudio.microsoft.com/license-terms/
+以下每一項的授權原文在本檔的「四、原生程式庫授權原文」，以方括號內的名稱對應。
+
+[openssl] OpenSSL：Apache-2.0
+[libffi] libffi：MIT
+[zlib] zlib：Zlib
+[postgresql] libpq（PostgreSQL）：PostgreSQL License
+[krb5] MIT Kerberos：MIT 等
+[libcom_err] libcom_err：MIT 類
+[openldap] OpenLDAP：OLDAP-2.8
+[cyrus-sasl] Cyrus SASL：BSD-4-Clause（CMU）
+[libselinux] libselinux：Public domain
+[pcre] PCRE：BSD-3-Clause
+[ncurses] ncurses：X11（MIT 類）
+[libxau] libXau：MIT 類
+[libxcb] libxcb：MIT 類
+[zstd] Zstandard：BSD-3-Clause
+[keyutils] keyutils（libkeyutils）：LGPL-2.0-or-later，全文見 lgpl-2.1
+[libxcrypt] libxcrypt（libcrypt）：LGPL-2.1-or-later 等，全文見 lgpl-2.1
+[gcc-runtime] libgcc、libstdc++：GPL-3.0 加 GCC Runtime Library Exception，全文見 gpl-3.0
+[webview2] Microsoft Edge WebView2 SDK：BSD-3-Clause
+[lgpl-2.1] GNU LGPL 2.1 全文：供上列程式庫引用
+[gpl-3.0] GNU GPL 3.0 全文：供上列程式庫引用
+
+沒有附原文的項目：
+SQLite：Public domain，https://www.sqlite.org/copyright.html
+Microsoft Visual C++ Runtime、Universal CRT：Microsoft 可轉散布元件，https://visualstudio.microsoft.com/license-terms/
 影像程式庫（libjpeg-turbo、libpng、libwebp 等）的授權原文見下方 Pillow。
+
+LGPL 程式庫都是未經修改、可以個別替換的動態連結檔，原始碼：
+psycopg https://github.com/psycopg/psycopg
+pystray https://github.com/moses-palmer/pystray
+keyutils https://git.kernel.org/pub/scm/linux/kernel/git/dhowells/keyutils.git
+libxcrypt https://github.com/besser82/libxcrypt
 
 二、網頁前端
 ------------------------------------------------------------------------

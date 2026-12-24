@@ -264,7 +264,7 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
 4. 依生效模式決定後續：
    - **observe**：狀態設為 `suggested`（建議）。使用者執行 `fileatlas plan export <id> --format ps1|sh` 產生腳本。腳本使用真實路徑，每一步都先檢查前置條件，不符合就停止。使用者自行檢查並執行，FileAtlas 不會代為執行。
    - **organize / full**：含 `remove` 或取代時一律 `pending_approval`；只有 mkdir、move、rename 時，若 target 設定 `auto_approve_organize=true` 就直接 `approved`，否則 `pending_approval`。masked 的 key 提出的 Plan 只要含 mkdir 或 rename，就一律 `pending_approval`：自動執行的成敗同樣會透露有沒有猜中。
-5. 人工核准：`fileatlas plan show <id>`（以真實路徑顯示、列出移入隔離區的數量與總大小，並與目前索引比對差異）→ `plan approve <id>` 或 `plan reject <id>`。移除量超過 `remove_confirm_files`／`remove_confirm_bytes` 時，必須輸入 `REMOVE <數量>` 才能核准，`--yes` 也不能略過（D27）。含永久移除時一律要輸入 `DELETE <數量>`（D42）。兩者都由 `plan_admin.approve` 本身檢查，不只靠 CLI。核准、拒絕等人工操作都寫入 `audit_log`（D29）。
+5. 人工核准：`fileatlas plan show <id>`（以真實路徑顯示、列出移入隔離區的數量與總大小，並與目前索引比對差異）→ `plan approve <id>` 或 `plan reject <id>`。移除量超過 `remove_confirm_files`／`remove_confirm_bytes` 時，必須輸入 `REMOVE <數量>` 才能核准，`--yes` 也不能略過（D27）。含永久移除時一律要輸入 `DELETE <數量>`（D42）。兩種情況都有時要一起輸入，例如 `DELETE 1 REMOVE 25`（2026-12-24）。都由 `plan_admin.approve` 本身檢查，不只靠 CLI。核准、拒絕等人工操作都寫入 `audit_log`（D29）。
 6. Scheduler 輪詢到 `approved` 的 Plan 後，取得 target 鎖，交給 Executor。
 7. Executor 逐一執行操作：把這一步標為 `running`（並更新 Plan 心跳）後 commit → Validator 重新檢查前置條件（大小、修改時間，以及依 target hash 設定重算的 hash，D28）→ 執行 → Journal 記錄為 `done`。`remove` 是把檔案搬進隔離區並寫入 `quarantine_items`（含 hash）；取代是先把舊檔搬進隔離區（`reason=replace`）再搬入新檔，搬入失敗就把舊檔放回原位。永久移除是先搬進隔離區再立即刪除（D42）。遇到第一個失敗就停止，Plan 狀態設為 `partially_done` 或 `failed`。
 8. 每一步完成時直接改寫索引：搬移沿用原 entry id 並記為 `move_method=executor`，移除記為 `quarantined`，最後重算目錄彙總。
@@ -648,7 +648,7 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
   - 內容與 macOS 版相同（一個執行檔、`portable` 標記）；常駐用 systemd `--user`；設定 App 以預設瀏覽器開啟，不含 `app` extra。
   - `deploy/pyinstaller/entry.py` 在 Linux 啟動時還原 `LD_LIBRARY_PATH`：PyInstaller 讓它指向 `_internal/`，不還原的話，開啟的瀏覽器與 `systemctl` 會誤用裡面的程式庫。
   - `release.yml` 還沒有 Linux 的建置，恢復 workflow 時要補上。
-- **授權文件（2026-12-24）**：`build_exe.py` 打包時產生 `THIRD-PARTY-LICENSES.txt`（Python、打包環境裡所有套件的授權原文），並附上 `LICENSE`；安裝版相同。套件完全沒有授權資訊時中止打包。前端套件與原生程式庫無法自動取得，手動維護在 `deploy/pyinstaller/third-party-extra.txt`；前端新增相依而沒有補上時，單元測試會失敗。
+- **授權文件（2026-12-24）**：`build_exe.py` 打包時產生 `THIRD-PARTY-LICENSES.txt`（Python、打包環境裡所有套件的授權原文），並附上 `LICENSE`；安裝版相同。套件完全沒有授權資訊時中止打包。前端套件與原生程式庫無法自動取得，手動維護在 `deploy/pyinstaller/third-party-extra.txt`，原生程式庫的授權原文在 `native-licenses/`；前端新增相依、或列出的原生程式庫缺少原文時，單元測試會失敗。
 - 免安裝版共同限制：以 entry point 安裝的第三方 extractor 在免安裝版不會載入。本機建置（2026-12-13）zip 約 77 MB。
 
 ### 12.6 M14：macOS 原生
