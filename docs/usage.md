@@ -401,6 +401,15 @@ uv run pytest                  # PG 測試需設定 FILEATLAS_TEST_PG_URL，否�
 
 **CI**（`.github/workflows/ci.yml`）：GitHub Actions 目前停用，push 不會跑任何檢查；推送前請在本機跑 pytest，改了前端還要跑下面的 lint、型別檢查、測試與建置。恢復後（`gh workflow enable`）每次 push 會在 Windows、Linux、macOS（Python 3.12、3.13）跑全部測試，Linux 另外連 PostgreSQL 16 跑一次；另有前端 `web` job（lint、型別檢查、Vitest、建置後比對產物）與瀏覽器 `e2e` job（Playwright＋Chromium）。
 
+**發行**：在 Windows 執行，Linux 版經 WSL 的 Docker 建置；需要 `gh`（已登入）、`uv` 與 Inno Setup 6。版本號在 `src/fileatlas/__init__.py`，發行說明是 `docs/release-notes-<版本>.md`，兩者都要先 commit 並 push。
+
+```powershell
+python src/scripts/release.py <資料夾>            # 打包、冒煙測試、產生 SHA256SUMS.txt，不上傳
+python src/scripts/release.py <資料夾> --upload   # 驗收後執行：上傳同一份檔案，建立草稿 Release
+```
+
+資料夾裡已有的打包檔會沿用，不重新打包。驗收後又改了程式時會拒絕上傳，要換新資料夾重做。草稿只有 repo 協作者看得到；在 GitHub 按 Publish release 後才會建立 `v<版本>` 標籤並正式發行。
+
 **網頁前端**（M9，D31）：原始碼在 `src/web/`（Vue 3＋Vite＋TypeScript），建置產物 commit 在 `src/fileatlas/ui/static/`，所以安裝、執行、wheel、Docker 都不需要 Node；只有修改前端時才需要 Node 22 LTS：
 
 ```bash

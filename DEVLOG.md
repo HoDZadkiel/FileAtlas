@@ -1371,3 +1371,14 @@
 - 這台電腦沒有可用的第二個帳號（只有 Codex 沙箱用的）→ 步驟單改為建立臨時本機帳號 `fatest`
 - 舊的測試 key 沒有設白名單，測不出「看不到白名單外的內容」→ 換新 key；用 MCP 直接查詢確認看不到照片與 `.env`
 - 驗證：免安裝版 `smoke_exe.py` 通過；步驟單的設定檔與下載標記指令已在暫存資料夾試過；安裝、升級、移除的步驟依 `fileatlas.iss` 與設定 App 的程式撰寫，還沒有實際走過
+
+### 修改內容（Changes）— 本機一鍵發行腳本
+- 使用者決定用本機腳本發行；停用 GitHub Actions 的原因是免費方案的額度不夠支援專案開發（寫入 `CLAUDE.md`、`architecture.md`）
+- 新增 `src/scripts/release.py`：檢查 repo → 打包 Windows 與 Linux 版 → 冒煙測試 → SHA-256 → 加 `--upload` 才建立草稿 Release；標籤在使用者按 Publish 時才建立
+- 新增 `src/tests/unit/test_release.py`（5 項）；更新 `docs/usage.md`、`architecture.md`／`.html`、`todo.md` 與計畫網頁
+- 「下載」新增 `fileatlas-0.1.0-release` 資料夾：驗收中的 Windows 檔案（`b807a42`）、從同一個 commit 建置的 Linux 版、`SHA256SUMS.txt`、`commit.txt`
+
+### 問題與解法（Problems & Solutions）— 本機一鍵發行腳本
+- 每次打包的檔案都不完全相同，重新打包就等於沒驗收過 → 腳本沿用資料夾裡已有的檔案，並比對 SHA-256 與打包後的程式變更
+- 驗證：全部重新打包、沿用已有檔案兩種流程都試跑到上傳前；有未 commit 的變更時會拒絕；Windows 測試 671 項通過、0 失敗
+- 沒有測：`--upload`（會真的建立草稿）；試跑時略過「已 commit 並 push」的檢查，因為腳本本身還沒 commit，這項檢查由單元測試與另外一次實際執行確認

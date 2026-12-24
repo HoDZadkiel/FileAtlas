@@ -322,7 +322,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 
 <p>M9 重點：Vite 輸出相對路徑、資源檔名含 hash 並長期快取，<code>index.html</code> 與 API 維持 no-store；路由用 hash 模式並沿用 M8 的網址；CI 新增 web job（lint、型別檢查、單元測試、建置後比對產物）；Playwright E2E 檢查各頁、無 CSP 違規、masked 不出現真實名稱。<code>node_modules</code> 不進 git，Nextcloud 用戶端另外忽略。介面重新設計（側邊欄 target 卡、手機抽屜選單與卡片式表格、骨架載入、Plan 頁可複製的 CLI 指令），功能與 M8 相同。已實作，細節見 <code>architecture.md</code> §11（§11.8 為實作紀錄）。</p>
 
-<p>M10～M14 重點：同一套程式碼依用途有不同的預設部署方式（NAS：使用者自行掛載到個人電腦；Linux：Docker＋bind mount，或 x64 免安裝版；macOS：原生；Windows：安裝程式或免安裝 exe），差別只在打包與預設設定，讀寫分離、Plan、CLI 核准、audit 等原則不變。發行：Windows、macOS 與 Linux x64 的打包檔放 GitHub Releases（尚未發行過）；不發行 Docker 映像，只提供 Dockerfile 讓使用者自行建置。細節見 <code>architecture.md</code> §12。</p>
+<p>M10～M14 重點：同一套程式碼依用途有不同的預設部署方式（NAS：使用者自行掛載到個人電腦；Linux：Docker＋bind mount，或 x64 免安裝版；macOS：原生；Windows：安裝程式或免安裝 exe），差別只在打包與預設設定，讀寫分離、Plan、CLI 核准、audit 等原則不變。發行：Windows、macOS 與 Linux x64 的打包檔放 GitHub Releases（尚未發行過；以本機腳本 <code>release.py</code> 打包、測試並建立草稿，由使用者確認後發布）；不發行 Docker 映像，只提供 Dockerfile 讓使用者自行建置。細節見 <code>architecture.md</code> §12。</p>
 
 <p>M15 重點（D37～D42 已於 M15a 實作，D43 已於 M15b 實作）：臨時模式 5 分鐘內沒有 agent 呼叫就自行結束；API key 權限拆成「改名」「移除：不可／安全／永久」「顯示：真實／假名」；可勾選 target 內的目錄白名單，白名單外對該 key 完全不存在；安全移除改到 <code>&lt;root&gt;/.fileatlasdelete/&lt;plan_id&gt;/&lt;原路徑&gt;</code>；永久移除需 target 開啟且每份 Plan 都在 CLI 人工核准、輸入 <code>DELETE &lt;數量&gt;</code>。設定集中在只綁本機的設定 App（<code>fileatlas app</code>：常駐交給系統服務、臨時由 App 啟動子行程；Windows／macOS 為原生視窗＋系統匣，Linux 以瀏覽器開啟），網頁 <code>/ui</code> 仍唯讀、核准仍只在 CLI。細節見 <code>architecture.md</code> §13。</p>
 

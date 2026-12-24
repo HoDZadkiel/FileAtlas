@@ -98,13 +98,13 @@
 - [x] 建置並測試 Linux x64 免安裝版
   完成條件：固定的建置腳本；Plan、PostgreSQL、設定 App 與常駐在打包版上都通過
   來源：使用者 2026-12-24 決定；DEVLOG 2026-12-24
-- [ ] 決定發行方式
+- [x] 決定發行方式
   完成條件：選定「恢復 GitHub Actions 自動建置」或「本機打包後手動上傳」
-  來源：architecture.md §12.5；Release workflow 目前停用，恢復時要加上 --installer 才會含安裝程式，並補上 Linux 的建置
+  來源：使用者 2026-12-24 決定用本機腳本 src/scripts/release.py；免費方案的 Actions 額度不夠
 - [ ] 撰寫發行說明（草稿 docs/release-notes-0.1.0.md，待使用者確認）
   完成條件：含安裝與解除封鎖步驟，並註明 NAS、macOS 尚未實機驗證
   來源：新增；DEVLOG 2026-12-24
-- [ ] 推送 v0.1.0 tag 並發布 Release
+- [ ] 執行 release.py --upload 建立草稿，確認後在 GitHub 按 Publish
   完成條件：Release 上有 zip、setup.exe 與 Linux 的 tar.gz，內容與驗收過的版本相同
   來源：architecture.md §12.5
 - [ ] 驗收：從 GitHub 下載後重新安裝一次

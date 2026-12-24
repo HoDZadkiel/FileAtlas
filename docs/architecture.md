@@ -636,7 +636,7 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 - 攜帶模式（D34）；`fileatlas service install` 建立登入時啟動的工作排程器工作（D36）。
 - Claude Desktop 的 MCP 設定範例直接指向 `fileatlas.exe mcp`。
 - CI（Windows）：建置 exe 後冒煙測試：`db migrate`、`scan` 範例目錄、`serve` 的 `/healthz`、`mcp` 列出 tool。
-- 發行：zip 上傳到 GitHub Releases（私人 repo，只有有權限的帳號能下載）。目前尚未發行過，`Release` workflow 也已停用（2026-12-15），需要時自行建置。
+- 發行：zip 上傳到 GitHub Releases（私人 repo，只有有權限的帳號能下載）。目前尚未發行過。用本機腳本 `src/scripts/release.py` 發行（使用者 2026-12-24 決定；免費方案的 GitHub Actions 額度不夠支援開發，`CI` 與 `Release` workflow 停用中）：從 commit 的內容打包 Windows 與 Linux 版並冒煙測試，記錄 commit 與 SHA-256，驗收後加 `--upload` 上傳同一份檔案。驗收後改過會影響打包內容的檔案、或打包檔被換過時拒絕上傳。只建立草稿 Release，標籤在使用者按 Publish 時才由 GitHub 建立。
 - 不簽章：README 說明下載後在 PowerShell 執行 `Unblock-File`（清除「從網際網路下載」標記）。只在 SmartScreen 選「仍要執行」時，.NET 仍拒絕載入帶標記的 DLL，設定視窗無法開啟；`fileatlas app` 會先檢查並提示解除封鎖的指令。簽章成本評估見 §12.8。
 - **已實作（2026-12-13）**，使用者決定：
   - 一次 Analysis 產生兩個執行檔、共用 `_internal/`：`fileatlas.exe`（主控台；CLI 與 Claude Desktop 的 `mcp`）與 `fileatlasw.exe`（無視窗；只給排程啟動 `serve`，登入時不會跳出主控台視窗）。無主控台時 `sys.stderr` 是 `None`，`fileatlas/__main__.py` 先把輸出導到資料目錄的 `logs/fileatlas.log`（超過 10 MB 輪替一次）。`deploy/pyinstaller/fileatlas.spec` 收進 migrations（alembic 讀 .py 原始檔）、網頁靜態檔、puremagic 資料檔、psycopg；不用 UPX（容易被防毒誤判）；以 Python UTF-8 模式執行（`X utf8=1`），否則英文版 Windows（cp1252）把輸出導向檔案或管線時，印中文訊息會出錯。`src/scripts/build_exe.py` 加上 `portable` 標記檔與設定範例後打包成 `fileatlas-<版本>-windows-x64.zip`。
