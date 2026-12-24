@@ -122,7 +122,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>移除語意</td><td>搬到 <code>&lt;root&gt;/.fileatlasdelete/</code>（D41；舊的 <code>.fileatlas-quarantine</code> 照舊可還原），保留 30 天可還原；真正刪除只有人執行 <code>quarantine purge</code>，或經 CLI 人工核准的永久移除（D42）</td></tr>
 <tr><td>掃描模式</td><td>增量＋全量混合：增量（<code>cron</code>）只重讀有變的檔案；全量（<code>full_cron</code> 或 <code>scan --full</code>）重讀所有內容，抓出 mtime 沒變的內容變更或位元損壞。agent 也能請求全量，但只是排程：worker 依 <code>full_policy</code> 決定執行、延後到允許時段（deferred），或因距上次全量太近改做增量；人工 <code>scan --full</code> 不受限</td></tr>
 <tr><td>Windows owner</td><td>不擷取（NULL）</td></tr>
-<tr><td>敏感檔</td><td>只記錄存在，也不能成為 Plan 的操作對象；預設規則包含 <code>.env*</code> <code>*.key</code> <code>*.pem</code> <code>id_rsa*</code> <code>*.kdbx</code> <code>*.pfx</code> 等</td></tr>
+<tr><td>敏感檔</td><td>只記錄存在，也不能成為 Plan 的操作對象（含有敏感檔的資料夾也不能整個搬移、改名或移除）；預設規則包含 <code>.env*</code> <code>*.key</code> <code>*.pem</code> <code>id_rsa*</code> <code>*.kdbx</code> <code>*.pfx</code> 等</td></tr>
 <tr><td>Symlink</td><td>預設不跟隨 symlink 與 junction</td></tr>
 </table></div>
 

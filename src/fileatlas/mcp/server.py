@@ -214,7 +214,7 @@ def create_mcp(svc: AtlasService) -> FastMCP:
         也可以用 source_id（其他 tool 回傳的 id）取代 source。
 
         規則：同一個項目只能出現一次；不能同時操作某資料夾與它底下的項目；目的地已存在就整份拒絕（不覆寫）；
-        敏感檔不能操作。masked 模式下請使用假名路徑，rename 只能用 template
+        敏感檔與含有敏感檔的資料夾不能操作。masked 模式下請使用假名路徑，rename 只能用 template
         （可用 name / ext / seq / mtime / exif_date / parent，日期可加格式如 {mtime:%Y%m}），不能用 replace；
         新名稱是否撞名或不合法不會在提出時回報，由使用者核准前確認，含 mkdir 或 rename 的計畫一律需要核准。
         任何一個操作不合法，整份計畫都不會建立，錯誤訊息會指出是第幾個操作。"""

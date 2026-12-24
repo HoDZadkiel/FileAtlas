@@ -32,7 +32,9 @@ def create_db_engine(url: str) -> Engine:
         engine = create_engine(url, connect_args={"timeout": 30})
 
         @event.listens_for(engine, "connect")
-        def _sqlite_pragmas(dbapi_conn, _record):  # noqa: ANN001
+        def _sqlite_setup(dbapi_conn, _record):  # noqa: ANN001
+            # 內建的 lower() 只轉 ASCII，與程式中的 str.lower() 對不起來（É、Д、全形英文）；索引都不使用 lower()
+            dbapi_conn.create_function("lower", 1, lambda v: None if v is None else str(v).lower(), deterministic=True)
             cur = dbapi_conn.cursor()
             cur.execute("PRAGMA journal_mode=WAL")
             cur.execute("PRAGMA foreign_keys=ON")

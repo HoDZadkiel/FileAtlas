@@ -117,7 +117,9 @@ def build_missing(out: Path, version: str, commit: str) -> None:
                 t.extractall(src, filter="data")
             dist = (build_windows if platform == "windows" else build_linux)(src, work)
             for n in names:
-                shutil.copy2(dist / n, out / n)
+                part = out / f"{n}.part"  # 複製中斷時不會留下檔名正確、內容不完整的打包檔
+                shutil.copy2(dist / n, part)
+                os.replace(part, out / n)
 
 
 def main() -> None:

@@ -46,7 +46,7 @@ from fileatlas.store.models import (
 from fileatlas.surveyor.lease import release_interrupted_scans
 from fileatlas.surveyor.rules import Rules
 from fileatlas.store.paths import under
-from fileatlas.store.tree import tree_digest
+from fileatlas.store.tree import sensitive_inside, tree_digest
 from fileatlas.surveyor.runner import delete_subtrees, recompute_aggregates
 from fileatlas.surveyor.tags import recompute_rule_tags
 
@@ -296,7 +296,11 @@ class Executor:
                     reports.append((f"plan {plan.id}：仍在執行中（最後心跳 {beat:%H:%M:%S}），未處理", None))
                     continue
                 target = s.get(ScanTarget, plan.target_id)
-                ctx = _Context(s, self._settings, target, plan)
+                try:
+                    ctx = _Context(s, self._settings, target, plan)
+                except KeyError:  # 沒有設定就不知道根目錄與規則；不能讓 worker 因此停擺，等設定加回來再復原
+                    reports.append((f"plan {plan.id}：未處理，設定檔中沒有 target「{target.name}」", None))
+                    continue
                 try:
                     ctx.check_mounts()
                 except ExecutorError as exc:
@@ -409,12 +413,29 @@ class _Context:
         kind = "dir" if st_mod.S_ISDIR(st.st_mode) else "file" if st_mod.S_ISREG(st.st_mode) else "symlink"
         if kind != op.kind:
             raise OpFailed(f"來源類型已改變：{e.rel_path}")
+        if kind == "dir":
+            found = sensitive_inside(self.s, e) or self._sensitive_on_disk(e.rel_path, src)
+            if found:
+                raise OpFailed(f"資料夾內有敏感檔，不能操作：{found}")
         self._check_idle(st, e.rel_path)
         if kind == "file" and (st.st_size, st.st_mtime_ns) != (op.expect_size, op.expect_mtime_ns):
             raise OpFailed(f"來源內容已變更（大小或修改時間不同）：{e.rel_path}")
         if kind == "file" and op.expect_hash:
             self._check_hash(src, st.st_size, op.expect_hash, e.hash_partial, e.rel_path)
         return e, src
+
+    def _sensitive_on_disk(self, rel: str, path: str) -> str | None:
+        """資料夾底下第一個敏感檔（只看名稱）：上次掃描之後才出現的也要擋下。排除規則內的項目與掃描時一樣略過。"""
+        for dirpath, dirnames, filenames in os.walk(path):
+            sub = os.path.relpath(dirpath, path).replace(os.sep, "/")
+            base = rel if sub == "." else f"{rel}/{sub}"
+            for name in filenames:
+                child = unicodedata.normalize("NFC", f"{base}/{name}")
+                if self.rules.evaluate(child, "file").sensitive:
+                    return child
+            dirnames[:] = [n for n in dirnames
+                           if not self.rules.evaluate(unicodedata.normalize("NFC", f"{base}/{n}"), "dir").excluded]
+        return None
 
     def _check_idle(self, st: os.stat_result, rel: str) -> None:
         """min_idle_minutes：以實際的 mtime 再確認一次（資料夾只看本身，不逐檔遞迴）。"""
@@ -668,13 +689,19 @@ class _Context:
                                else os.path.basename(src))
             self._check_inside(src, dst)
             self._check_dest(dst, src)
+            replaced = self._quarantined(op, "replace") if op.replace_entry_id is not None else None
+            if op.replace_entry_id is not None:
+                check_restorable(self, replaced)  # 先確認舊檔放得回來，再動檔案
             fsops.move(src, dst)
+            if op.replace_entry_id is not None:
+                try:
+                    restore_item(self, replaced)  # 被取代的舊檔放回原位
+                except Exception:
+                    fsops.move(dst, src)  # 放不回來：回到執行後的狀態，與索引一致，之後才能再還原
+                    raise
             self._reindex_move(e, op.src_rel_path, parent, renamed=op.op == "rename")
             self._history(e.id, "moved", e.kind, op.dst_rel_path, op.src_rel_path, size=e.size, hash_=e.hash_xx)
-            if op.replace_entry_id is None:
-                return False
-            restore_item(self, self._quarantined(op, "replace"))  # 被取代的舊檔放回原位
-            return True
+            return op.replace_entry_id is not None
         if op.op == "remove":
             restore_item(self, self._quarantined(op, "remove"))
             return True
@@ -795,15 +822,19 @@ class _Context:
         return "failed", f"需要人工確認：取代 {op.dst_rel_path} 時中斷，檔案狀態不一致"
 
 
-def restore_item(ctx: _Context, item: QuarantineItem | None) -> None:
+def check_restorable(ctx: _Context, item: QuarantineItem | None) -> None:
     if item is None or item.restored_at or item.purged_at:
         raise OpFailed("隔離項目已還原或已清除")
-    src = ctx.path(item.quarantine_rel_path)
-    dst = ctx.path(item.original_rel_path)
-    if not os.path.lexists(src):
+    if not os.path.lexists(ctx.path(item.quarantine_rel_path)):
         raise OpFailed(f"隔離區中找不到：{item.quarantine_rel_path}")
     if ctx._entry(_parent(item.original_rel_path)) is None:
         raise OpFailed(f"原本的上層資料夾已不存在：{_parent(item.original_rel_path) or '/'}")
+
+
+def restore_item(ctx: _Context, item: QuarantineItem | None) -> None:
+    check_restorable(ctx, item)
+    src = ctx.path(item.quarantine_rel_path)
+    dst = ctx.path(item.original_rel_path)
     ctx._check_inside(dst)
     ctx._check_dest(dst)
     fsops.move(src, dst)

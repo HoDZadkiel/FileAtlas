@@ -12,6 +12,7 @@ from __future__ import annotations
 import ntpath
 import os
 import posixpath
+import re
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -120,7 +121,8 @@ def _header(plan, target, comment: str, root: str | None) -> list[str]:  # noqa:
 
 
 def _ps(s: str) -> str:
-    return "'" + s.replace("'", "''") + "'"
+    # PowerShell 把 U+2018～U+201B 也當成單引號；每個都要重複一次，否則檔名能結束字串並執行其中的指令
+    return "'" + re.sub("(['\u2018-\u201b])", r"\1\1", s) + "'"
 
 
 PS_PRELUDE = r"""$ErrorActionPreference = 'Stop'

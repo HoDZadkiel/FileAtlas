@@ -1429,3 +1429,26 @@
 - 沒有改程式碼；以 `release.py` 重新產出「下載」的 `fileatlas-0.1.0-release`，冒煙測試通過，沒有上傳
 - 修正 ↑ 2026-12-24「以 58c61cf 重新產出 0.1.0 正式檔案」：驗收與發行用 `58c61cf` → 改用 `0c15143`（試用版警告）；`C:/Users/Public/FileAtlas-test` 的安裝程式與步驟單已更新
 - 修正 ↑ 2026-12-24「核准確認與原生程式庫授權原文」：沒有跑 PostgreSQL 測試 → 已在 WSL 以臨時的 PostgreSQL 16 容器跑 `0c15143` 的 unit＋integration（SQLite 與 PostgreSQL），1087 項通過、27 項略過、0 失敗；略過的是其他平台、SQLite 專屬或需要 CIFS／服務環境的測試
+
+### 修改內容（Changes）— README 改為 0.1.0 正式版內容
+- `README.md`：「還沒有正式發行」改為從 GitHub Releases 下載，加入檔案對照表、檢查碼與發行說明連結；版本徽章改為 0.1.0；保留試用版警告
+- `README.md`：0.1.0 沒有 macOS 下載檔，移除原本的打包版說明，改寫為從原始碼安裝；更新 Roadmap 的目前狀態
+- `docs/usage.md`：免安裝版取得方式同步改為 GitHub Releases
+- 檢查程式碼（code review）找到 9 項需要修正的問題，還沒有修改程式
+
+### 修改內容（Changes）— 修正程式碼檢查找到的 9 項問題
+- `executor/export.py`：匯出的 ps1 把彎引號（U+2018～U+201B）也重複一次來跳脫，檔名不能再夾帶指令
+- `services/plans.py`、`services/plan_admin.py`、`executor/runner.py`、`store/tree.py`：含敏感檔的資料夾不能搬移、改名或移除；提出、核准與執行前都檢查，執行前也檢查磁碟上新出現的檔案
+- `executor/runner.py`：還原「取代」前先確認舊檔放得回來，放不回來時把檔案搬回；中斷的 Plan 缺少 target 設定時只回報，不再讓 worker 停擺
+- `surveyor/runner.py`：讀檔前先 commit，走訪目錄時最久 5 秒 commit 一次，掃描期間 agent 的查詢不再因 SQLite 寫入鎖逾時
+- `store/db.py`：SQLite 的 `lower()` 改為與 Python 一致，非 ASCII 大寫名稱可以正確比對
+- `services/atlas.py`：masked 的 key 查詢未掃描的 target 回傳 NotFound；`executor/fsops.py`：只改大小寫失敗時改回原名
+- `src/scripts/release.py`：先複製成 `.part` 再改名，中斷的複製不會被當成完成的打包檔
+- `test_review_fixes.py`、`test_fsops.py`、`test_release.py`：每項都有測試，修正前會失敗；`docs/architecture.md`、`.html` 與發行說明同步敏感檔規則（`.drawio` 沒有寫到這個細節，不用改）
+
+### 問題與解法（Problems & Solutions）
+- 讀檔前先 commit 會讓「大小與時間已更新、內容還沒讀」的狀態留在資料庫，此時中斷，下次掃描會沿用舊 hash → 先標 `needs_recheck`，讀完再還原，並加中斷測試
+- Windows 704 項通過；WSL（SQLite＋臨時 PostgreSQL 16）1135 項通過、30 項略過，都沒有失敗；略過的是其他平台、另一種資料庫專屬或需要 CIFS／服務環境的測試
+
+### 待辦事項（TODO）
+- 修正 ↑ 2026-12-24「以 0c15143 產出正式檔案」：驗收與發行用 `0c15143` → 不再適用，commit 後要重新打包並更新驗收資料夾

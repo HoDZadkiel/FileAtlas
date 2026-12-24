@@ -1,4 +1,4 @@
-"""資料夾內容的指紋：永久移除（D42）用來確認要刪的仍是提出 Plan 時的那些檔案。"""
+"""資料夾底下內容的查詢：指紋（永久移除 D42 用來確認要刪的仍是提出 Plan 時的那些檔案）與敏感檔（D14）。"""
 
 from __future__ import annotations
 
@@ -20,3 +20,9 @@ def tree_digest(s: Session, e: Entry) -> str:
     items = sorted([p[len(e.rel_path) + 1:], k, *((size, mtime, h) if k != "dir" else ())]
                    for p, k, size, mtime, h in rows)  # 在 Python 排序：各資料庫的字串排序規則不同
     return hashlib.sha256(json.dumps(items).encode()).hexdigest()
+
+
+def sensitive_inside(s: Session, e: Entry) -> str | None:
+    """索引中 e 底下的第一個敏感檔。敏感檔不能成為 Plan 的操作對象，經由上層資料夾一起動到也不行（D14）。"""
+    return s.scalar(select(Entry.rel_path).where(
+        Entry.target_id == e.target_id, Entry.is_sensitive, under(Entry.rel_path, e.rel_path)).limit(1))

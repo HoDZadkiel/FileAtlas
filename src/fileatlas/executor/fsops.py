@@ -86,7 +86,14 @@ def move(src: str, dst: str) -> None:
     tmp = dst + ".fa-tmp"
     _ensure_absent(tmp)
     _rename(src, tmp)
-    _rename(tmp, dst)
+    try:
+        _rename(tmp, dst)
+    except (FsOpError, OSError) as exc:
+        try:
+            _rename(tmp, src)
+        except (FsOpError, OSError):
+            raise FsOpError(f"改名途中失敗，也無法改回原名；檔案目前的名稱是 {tmp}（{exc}）") from exc
+        raise
 
 
 def _rename(src: str, dst: str) -> None:

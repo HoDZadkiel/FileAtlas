@@ -68,6 +68,7 @@ log = logging.getLogger("fileatlas.surveyor")
 
 HEARTBEAT_SECONDS = lease.RENEW_SECONDS
 DELETE_CHUNK = 500
+MAX_LOCK_SECONDS = 5  # 走訪目錄期間，最久多久 commit 一次
 
 
 class ScanAborted(Exception):
@@ -282,6 +283,7 @@ class _Scan:
         self.extractors = active_extractors(load_extractors(), self.opts)
         self.sig = signature(self.extractors, self.opts)
         self.jobs: list[Job] = []
+        self.unread: dict[int, bool] = {}  # 內容有變、還沒重讀的 entry id -> 原本的 needs_recheck
         self.pending_hist: dict[int, EntryHistory] = {}  # 等擷取完補上 new_hash 的歷史紀錄
         self.pool: ThreadPoolExecutor | None = None
         self.prematched: dict[int, int] = {}  # 搬移預配對：新 entry id -> 沿用擷取結果的來源 entry id
@@ -340,7 +342,7 @@ class _Scan:
             select(func.count()).select_from(Entry).where(Entry.target_id == self.target.id, Entry.rel_path != "")
         )
         queue = deque([_Dir(root.id, "", to_os_path(str(Path(self.cfg.root))), 0)])
-        dirs_done = 0
+        dirs_done, last_commit = 0, time.monotonic()
         with ThreadPoolExecutor(max_workers=self.settings.extract_workers, thread_name_prefix="extract") as pool:
             self.pool = pool
             while queue:
@@ -349,10 +351,10 @@ class _Scan:
                 if len(self.jobs) >= self.settings.extract_batch:
                     self._flush_jobs()
                 dirs_done += 1
-                if dirs_done % self.settings.batch_dirs == 0:
+                if dirs_done % self.settings.batch_dirs == 0 or time.monotonic() - last_commit > MAX_LOCK_SECONDS:
                     self._flush_jobs()
-                    self._hold_lock()
-                    self.s.commit()
+                    self._commit()
+                    last_commit = time.monotonic()
             self._flush_jobs()
         self._finalize(total_before)
 
@@ -363,6 +365,10 @@ class _Scan:
         self.s.flush()  # 先送出這一批的索引變更，鎖住 scan_runs 的時間只剩 commit 本身
         if not lease.beat_scan(self.s, self.run.id, **self.run.values()):
             raise _LockLost
+
+    def _commit(self) -> None:
+        self._hold_lock()
+        self.s.commit()
 
     def _root_entry(self) -> Entry:
         root = self.s.scalar(select(Entry).where(Entry.target_id == self.target.id, Entry.rel_path == ""))
@@ -449,7 +455,7 @@ class _Scan:
                 if entry.id in reused:
                     continue
                 self._plan_extraction(entry, os.path.join(d.os_path, o.fs.os_name),
-                                      force=self.full or name in changed)
+                                      force=self.full or name in changed, changed=name in changed)
 
         children: list[_Dir] = []
         for entry, o in current.values():
@@ -594,7 +600,7 @@ class _Scan:
                                      extracted_at=text.extracted_at))
         self.s.flush()
 
-    def _plan_extraction(self, e: Entry, os_path: str, force: bool) -> None:
+    def _plan_extraction(self, e: Entry, os_path: str, force: bool, changed: bool) -> None:
         if e.is_sensitive:
             # 敏感檔不保留任何內容特徵；若之前（規則變更前）擷取過，一併清除
             if e.hash_xx or e.extract_sig:
@@ -606,18 +612,29 @@ class _Scan:
             return  # 讀內容會觸發雲端下載；保留檔案仍在本機時擷取的結果
         if not force and e.extract_sig == self.sig:
             return
+        if changed and e.extract_sig is not None:
+            # 讀檔前會先 commit 新的大小與時間；此時中斷的話，靠這個標記讓下次掃描重讀，不沿用舊的擷取結果
+            self.unread[e.id], e.needs_recheck = e.needs_recheck, True
         meta = FileMeta(e.rel_path, e.name, e.ext, e.size)
         self.jobs.append(Job(e.id, os_path, meta, e.mtime_ns))
 
     def _flush_jobs(self) -> None:
-        if not self.jobs:
-            return
+        """讀檔時不能有未 commit 的寫入：SQLite 只有一把寫入鎖，占著它讀大檔的話，要寫 audit_log 的查詢全部會逾時。
+        所以每一批都先 commit、讀完整批，再一起寫入。"""
         jobs, self.jobs = self.jobs, []
-        results = self.pool.map(lambda j: run_job(j, self.extractors, self.opts, self.throttle), jobs)
+        size = self.settings.extract_batch
+        for i in range(0, len(jobs), size):
+            self._commit()
+            self._save_results(list(self.pool.map(
+                lambda j: run_job(j, self.extractors, self.opts, self.throttle), jobs[i : i + size])))
+
+    def _save_results(self, results: list[JobResult]) -> None:
         for res in results:  # 執行緒只做檔案 I/O；DB 寫入一律在主執行緒
             e = self.s.get(Entry, res.entry_id)
             if e is None:
                 continue
+            if e.id in self.unread:
+                e.needs_recheck = self.unread.pop(e.id)
             if res.open_error is not None:
                 error_type, msg = res.open_error
                 if error_type == "vanished":

@@ -37,7 +37,7 @@ from fileatlas.store.models import Entry, Feature, Plan, PlanOp, ScanTarget
 from fileatlas.store.notify import notify_work
 from fileatlas.store.paths import under
 from fileatlas.store.targets import target_config
-from fileatlas.store.tree import tree_digest
+from fileatlas.store.tree import sensitive_inside, tree_digest
 from fileatlas.surveyor.rules import Rules
 from fileatlas.surveyor.tags import match_rule
 
@@ -205,6 +205,10 @@ class PlanBuilder:
             raise BadRequest("不能對根目錄操作")
         if e.is_sensitive:
             raise Forbidden("敏感檔不能成為 Plan 的操作對象")
+        # 白名單外的來源稍後會被拒絕，這裡不能先透露裡面有敏感檔（D39）
+        if e.kind == "dir" and (self.acc.scope is None or self.acc.scope.contains(e.rel_path)) \
+                and sensitive_inside(self.s, e):
+            raise Forbidden(f"{self._show(e.rel_path)} 內有敏感檔，整個資料夾不能成為 Plan 的操作對象")
         self._check_idle(e)
         if e.id in self.touched:
             raise BadRequest("同一個項目只能出現在一個操作中")

@@ -90,3 +90,29 @@ def test_names_match_what_the_build_scripts_produce(release, monkeypatch):
 def test_every_packaged_path_exists(release):
     """清單裡的路徑打錯或改名時，git diff 不會報錯，只會漏掉那個檔案的變更。"""
     assert [p for p in release.PACKAGED if not (release.ROOT / p).exists()] == []
+
+
+def test_interrupted_copy_is_not_reused_as_a_finished_package(release, repo, tmp_path, monkeypatch):
+    """複製到一半中斷：下次要重新打包，不能沿用半個檔案並替它寫檢查碼。"""
+    out, dist = tmp_path / "out", tmp_path / "dist"
+    out.mkdir()
+    dist.mkdir()
+    names = {"linux": ["a.tar.gz"]}
+    (dist / "a.tar.gz").write_bytes(b"complete")
+    builds = []
+    monkeypatch.setattr(release, "package_names", lambda _: names)
+    monkeypatch.setattr(release, "build_linux", lambda *_: builds.append(1) or dist)
+    monkeypatch.setattr(release, "git", lambda *a, **_: _git(repo, *a))
+    real = release.shutil.copy2
+
+    def interrupted(src, dst):
+        Path(dst).write_bytes(b"comp")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(release.shutil, "copy2", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        release.build_missing(out, "0.1.0", "HEAD")
+    monkeypatch.setattr(release.shutil, "copy2", real)
+    release.build_missing(out, "0.1.0", "HEAD")
+    assert len(builds) == 2 and (out / "a.tar.gz").read_bytes() == b"complete"
+    assert [p.name for p in out.iterdir()] == ["a.tar.gz"]

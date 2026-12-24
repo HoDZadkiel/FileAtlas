@@ -5,6 +5,7 @@ from __future__ import annotations
 import ctypes
 import errno
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -114,3 +115,26 @@ def test_fallback_without_hardlink_support(tmp_path, monkeypatch, race):
         fsops.move(str(src), str(dst))
     fsops.move(str(src), str(tmp_path / "c.txt"))
     assert (tmp_path / "c.txt").read_text(encoding="utf-8") == "new"
+
+
+@pytest.mark.parametrize("restorable", [True, False])
+def test_failed_case_change_puts_the_original_name_back(tmp_path, monkeypatch, restorable):
+    """兩段式改名的第二步被防毒或同步程式擋下：檔案不能留在暫存名稱；改不回來時要說出檔案現在叫什麼。"""
+    src, dst = str(tmp_path / "Report.txt"), str(tmp_path / "report.txt")
+    Path(src).write_text("a", encoding="utf-8")
+    monkeypatch.setattr(fsops, "is_case_variant", lambda *_: True)  # 區分大小寫的檔案系統上也能測
+    real = fsops.rename_noreplace
+
+    def locked(a, b):
+        if b == dst or (b == src and not restorable):
+            raise PermissionError(13, "locked", b)
+        real(a, b)
+
+    monkeypatch.setattr(fsops, "rename_noreplace", locked)
+    if restorable:
+        with pytest.raises(PermissionError):
+            fsops.move(src, dst)
+        assert [p.name for p in tmp_path.iterdir()] == ["Report.txt"]
+    else:
+        with pytest.raises(fsops.FsOpError, match=r"report\.txt\.fa-tmp"):
+            fsops.move(src, dst)

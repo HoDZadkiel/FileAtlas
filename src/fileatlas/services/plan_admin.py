@@ -14,7 +14,7 @@ from fileatlas.store.models import Entry, Plan, PlanOp, ScanTarget, utcnow
 from fileatlas.store.notify import notify_work
 from fileatlas.store.paths import under
 from fileatlas.store.targets import target_config
-from fileatlas.store.tree import tree_digest
+from fileatlas.store.tree import sensitive_inside, tree_digest
 
 
 class PlanStateError(Exception):
@@ -119,6 +119,8 @@ def check_preconditions(s: Session, target: ScanTarget, ops: list[PlanOp]) -> li
                 or (op.expect_hash and e.hash_xx and e.hash_xx != op.expect_hash)
             ):
                 problems.append(f"#{op.seq} 來源內容已變更：{op.src_rel_path}")
+            if e.kind == "dir" and (found := sensitive_inside(s, e)):
+                problems.append(f"#{op.seq} 資料夾內有敏感檔，不能操作：{found}")
             if op.permanent and e.kind == "dir" and tree_digest(s, e) != op.expect_hash:
                 problems.append(f"#{op.seq} 資料夾內容已變更：{op.src_rel_path}")
         if op.op != "remove" and op.dst_rel_path:

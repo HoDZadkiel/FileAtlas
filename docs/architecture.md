@@ -33,7 +33,7 @@
 | D11 | 文字摘要 | 預設關閉，依 target 開啟；預設 200 字元（`text_snippet_chars`，最多 2000）；敏感檔與雲端檔一律不擷取；masked 模式下一律不回傳 |
 | D12 | 權限模型 | API key 綁定：可存取的 target 清單、操作權限、顯示模式、`can_trigger_scan`，以及選用的目錄白名單。key 的權限不能超過 target 的上限（見 D16、D17；M15a 起權限細分見 D38、白名單見 D39） |
 | D13 | Windows owner | 不擷取，owner 欄位為 NULL |
-| D14 | 敏感檔 | 只記錄存在與基本 metadata，不擷取任何內容特徵（含 hash）；**也不能成為 Plan 的操作對象**。預設規則：`.env*`、`*.key`、`*.pem`、`id_rsa*`、`id_ed25519*`、`*.kdbx`、`*.pfx`、`*.p12` |
+| D14 | 敏感檔 | 只記錄存在與基本 metadata，不擷取任何內容特徵（含 hash）；**也不能成為 Plan 的操作對象**，含有敏感檔的資料夾也不能整個搬移、改名或移除（提出、核准時依索引檢查，Executor 執行前再依磁碟上的名稱檢查；被 `exclude` 排除的項目不檢查）。預設規則：`.env*`、`*.key`、`*.pem`、`id_rsa*`、`id_ed25519*`、`*.kdbx`、`*.pfx`、`*.p12` |
 | D15 | Symlink | 預設不跟隨 symlink 與 junction（可依 target 開啟，並防止迴圈） |
 | D16 | 操作模式 | `observe`：只能提交 Plan 當作建議，由使用者匯出成腳本自行執行。`organize`：Executor 可執行 `mkdir`、`move`、`rename`。`full`：再加上 `remove`。target 在 YAML 設定 `max_mode`（預設 observe），生效的權限不超過上限。M15a 起三種模式是 `rename`／`remove` 權限的預設組合，可分別覆寫（D38） |
 | D17 | 顯示模式 | `clear`：完整顯示。`masked`：檔名與資料夾名換成穩定假名，**保留副檔名**；標題、作者、文字摘要、路徑規則產生的標籤一併隱藏。target 在 YAML 設定 `min_display`（預設 clear），key 只能指定同等或更嚴格的模式 |
@@ -226,7 +226,7 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
    - kind 改變：視為刪除加新增。
    - lstat 時檔案已消失：計入 vanished，不算錯誤。
 8. 新增與修改的檔案送進 Extractor Pipeline（MIME → hash → 依類型的 plugin）。例外是**搬移預配對**：`inode_stable` 的 target 做增量掃描時，新出現的檔案若與索引中某個檔案的 (device, inode)、大小、mtime、副檔名都相同，就沿用它的 hash 與 features，不開檔（每個目錄一次查詢，用 `ix_entries_target_inode` 索引）；全量掃描時所有檔案都送進去，hash 改變但大小與 mtime 沒變的記為 modified。敏感檔與雲端檔只記 metadata。
-9. 每 N 個目錄批次寫入並 commit 一次（刪除留到最後）。
+9. 每 N 個目錄批次寫入並 commit 一次，超過 5 秒也會 commit（刪除留到最後）。讀檔擷取特徵之前先 commit，讀完一批再寫入：SQLite 只有一把寫入鎖，讀檔時占著它會讓要寫 audit_log 的查詢逾時。內容有變、還沒重讀的檔案先標 `needs_recheck`，中斷後下次掃描會重讀。
 10. mtime 落在「掃描開始時間減時間精度」之後的檔案，標記 `needs_recheck`，下一輪強制重新擷取。
 11. 全部目錄走完、待擷取的檔案都處理完後，進行移動配對（`surveyor/moves.py`，純邏輯）。配對在安全閥之前執行，所以「大規模整理資料夾」不會被誤判成大量刪除：
     1. inode 配對（僅限 `inode_stable` 的 target，僅限檔案）：同一個 (device, inode)，**且內容證據一致**（hash 相同，或 size 與 mtime 都相同）。只看 inode 不夠，因為 ext4 等檔案系統會很快重用剛釋放的 inode。

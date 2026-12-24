@@ -2,12 +2,12 @@
 
 > 目錄測繪與索引系統：定時掃描指定資料夾，把目錄結構與檔案特徵存入資料庫，讓 AI agent 只透過查詢索引理解與管理檔案
 
-![type](https://img.shields.io/badge/type-software-blue) ![status](https://img.shields.io/badge/status-M16-green) ![license](https://img.shields.io/badge/license-Apache--2.0-lightgrey)
+![type](https://img.shields.io/badge/type-software-blue) [![version](https://img.shields.io/badge/version-0.1.0-green)](https://github.com/HoDZadkiel/FileAtlas/releases) ![license](https://img.shields.io/badge/license-Apache--2.0-lightgrey)
 
 ![系統架構](docs/images/architecture.svg)
 
 > [!WARNING]
-> **目前是試用版，可能有尚未發現的問題。**
+> **0.1.0 是第一個發行版本，仍在試用階段，可能有尚未發現的問題。**
 >
 > - **先用小資料夾試用**：選一個檔案不多、內容不重要的資料夾。
 > - **不要指定整顆磁碟或大範圍的資料夾**：例如整個 `C:/`、`D:/`、使用者資料夾、系統資料夾或整個 NAS 共享。
@@ -42,13 +42,23 @@ flowchart LR
 
 ## 快速開始
 
-**Windows 安裝版**：執行 `fileatlas-<版本>-windows-x64-setup.exe`（還沒有正式發行，目前要自行建置；不需要系統管理員），從「應用程式與功能」移除；移除時會詢問是否刪除資料。詳見 [docs/usage.md](docs/usage.md#windows-安裝版)。
+從 [GitHub Releases](https://github.com/HoDZadkiel/FileAtlas/releases) 下載：
 
-**Windows 免安裝版**：取得 `fileatlas-<版本>-windows-x64.zip`（還沒有正式發行，目前要自行建置），解壓到任何資料夾，設定與資料都放在該資料夾內（攜帶模式）。下載後先在 PowerShell 執行 `Get-ChildItem <解壓資料夾> -Recurse | Unblock-File`（執行檔沒有程式碼簽章；只在 SmartScreen 選「仍要執行」時，設定視窗無法開啟）。步驟見 [docs/usage.md 的 Windows 免安裝版](docs/usage.md#windows-免安裝版)。
+| 檔案 | 適合 |
+|------|------|
+| `fileatlas-0.1.0-windows-x64-setup.exe` | Windows 一般使用，安裝給目前的使用者 |
+| `fileatlas-0.1.0-windows-x64.zip` | Windows 免安裝版 |
+| `fileatlas-0.1.0-linux-x64.tar.gz` | Linux 免安裝版（x64、glibc 2.28 以上） |
 
-**Linux 免安裝版**（x64、glibc 2.28 以上）：取得 `fileatlas-<版本>-linux-x64.tar.gz`（還沒有正式發行，目前要自行建置），解壓後即可執行，不需要 Docker 或 Python。步驟見 [docs/usage.md 的 Linux 免安裝版](docs/usage.md#linux-免安裝版)。
+同一頁的 `SHA256SUMS.txt` 是各檔案的 SHA-256 檢查碼。這一版的變更與安裝步驟見 [0.1.0 發行說明](docs/release-notes-0.1.0.md)。
 
-**macOS**：用 `uv tool install` 安裝，或使用 Apple Silicon 打包版 `fileatlas-<版本>-macos-arm64.tar.gz`；解壓後執行 `xattr -dr com.apple.quarantine <解壓資料夾>`（沒有簽章與公證），掃描「文件」「桌面」、iCloud 等受保護位置前要先在「完整磁碟取用權限」授權。步驟見 [docs/usage.md 的 macOS 版](docs/usage.md#macos-版)。
+**Windows 安裝版**：執行 `setup.exe`，不需要系統管理員。執行檔沒有程式碼簽章，出現 SmartScreen 警告時選「其他資訊 → 仍要執行」。從「應用程式與功能」移除，移除時會詢問是否刪除資料。詳見 [docs/usage.md](docs/usage.md#windows-安裝版)。
+
+**Windows 免安裝版**：把 zip 解壓到任何資料夾，設定與資料都放在該資料夾內（攜帶模式）。下載後先在 PowerShell 執行 `Get-ChildItem <解壓資料夾> -Recurse | Unblock-File`（執行檔沒有程式碼簽章；只在 SmartScreen 選「仍要執行」時，設定視窗無法開啟）。步驟見 [docs/usage.md 的 Windows 免安裝版](docs/usage.md#windows-免安裝版)。
+
+**Linux 免安裝版**：解壓後即可執行，不需要 Docker 或 Python；不支援 Alpine 與 ARM。步驟見 [docs/usage.md 的 Linux 免安裝版](docs/usage.md#linux-免安裝版)。
+
+**macOS**：0.1.0 沒有提供下載檔，請用 `uv tool install` 從原始碼安裝；尚未在實機完整驗收。掃描「文件」「桌面」、iCloud 等受保護位置前要先在「完整磁碟取用權限」授權。步驟見 [docs/usage.md 的 macOS 版](docs/usage.md#macos-版)。
 
 **從原始碼執行**：需要 Python 3.12+ 與 [uv](https://docs.astral.sh/uv/)。專案放在 Nextcloud / OneDrive 等同步目錄時，虛擬環境要放在外面。
 
@@ -92,7 +102,7 @@ FileAtlas/
 
 ## Roadmap
 
-目前階段：M1～M16 已實作（M6b、M6c 暫緩，M11 已取消）；M16 等待使用者檢查，M12～M14、M15b、M16 還有實機驗收項目，見 [todo.md](todo.md)。
+0.1.0 包含 M1～M16 的功能（M6b、M6c 暫緩，M11 已取消）。部分平台與 NAS 的實機驗收還在進行，待辦見 [todo.md](todo.md)。
 
 - [x] M1–M5：骨架、Extractor、REST／MCP、Plan、Executor 與隔離區、serve／metrics／部署檔
 - [x] M6a：標籤與全文搜尋

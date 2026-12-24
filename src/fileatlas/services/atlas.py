@@ -222,6 +222,8 @@ class AtlasService:
             return e
         # masked：逐層以假名比對子項
         e = c.s.scalar(select(Entry).where(Entry.target_id == acc.target_id, Entry.rel_path == ""))
+        if e is None:  # 還沒掃描過
+            raise NotFound(f"找不到路徑：{path or '/'}")
         for seg in segments:
             match = None
             for child in c.s.scalars(select(Entry).where(Entry.parent_id == e.id)):

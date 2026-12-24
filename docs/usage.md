@@ -226,7 +226,7 @@ fileatlas service uninstall          # 停止並移除
 | `LICENSE`、`THIRD-PARTY-LICENSES.txt` | FileAtlas 與第三方軟體的授權 |
 | `_internal\` | 程式庫，不要更動 |
 
-**取得 zip**：還沒有正式發行；在 Windows 上以 `uv run python src/scripts/build_exe.py --out <輸出資料夾>` 自行建置（macOS 打包版相同，在 Mac 上執行）。發行後會放在 GitHub Releases。
+**取得 zip**：從 [GitHub Releases](https://github.com/HoDZadkiel/FileAtlas/releases) 下載。要自行建置時，在 Windows 上執行 `uv run python src/scripts/build_exe.py --out <輸出資料夾>`（macOS 打包版相同，在 Mac 上執行）。
 
 **解除封鎖**：執行檔沒有程式碼簽章，Windows 會標記為「從網際網路下載」。在 PowerShell 執行一次：
 
