@@ -14,6 +14,7 @@ import shutil
 import sys
 import tempfile
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -127,6 +128,19 @@ def edit_target(text: str, name: str, changes: dict[str, object]) -> str:
         else:
             text = _insert_line(text, named.end_mark.index, f"{' ' * item.start_mark.column}{key}: {_scalar(value)}")
     return text
+
+
+def set_value(text: str, key: str, value: object) -> str:
+    """改最外層的一個設定；沒有這一項時加在檔尾。"""
+    root = yaml.compose(text, yaml.SafeLoader)
+    if root is not None and (not isinstance(root, yaml.MappingNode) or root.flow_style):
+        raise ControlError("設定檔的最外層不是逐行的「名稱: 值」格式，請直接編輯設定檔")
+    old = None if root is None else _get(root, key)
+    if old is None:
+        return (text.rstrip("\n") + "\n\n" if text.strip() else "") + f"{key}: {_scalar(value)}\n"
+    start, end = old.start_mark.index, old.end_mark.index
+    gap = " " if start and text[start - 1] == ":" else ""
+    return text[:start] + gap + _scalar(value) + text[end:]
 
 
 # ---- 位置檢查（15.3）---------------------------------------------------------
@@ -244,12 +258,22 @@ class TargetsFile:
         return Snapshot(digest, settings, reason, advanced)
 
     def add(self, digest: str, cfg: dict[str, object]) -> Settings:
-        return self._write(digest, str(cfg["name"]), cfg, new=True)
+        name = str(cfg["name"])
+        return self._write(digest, lambda t: add_target(t, cfg), lambda b, a: self._verify(b, a, name, cfg))
 
     def edit(self, digest: str, name: str, changes: dict[str, object]) -> Settings:
-        return self._write(digest, name, changes, new=False)
+        return self._write(digest, lambda t: edit_target(t, name, changes),
+                           lambda b, a: self._verify(b, a, name, changes))
 
-    def _write(self, digest: str, name: str, values: dict[str, object], new: bool) -> Settings:
+    def set_port(self, digest: str, port: int) -> Settings:
+        def verify(before: Settings, after: Settings) -> None:
+            if after.port != port or before.model_dump(exclude={"port"}) != after.model_dump(exclude={"port"}):
+                raise ControlError("沒有儲存：環境變數 FILEATLAS_PORT 蓋過設定檔，或這份設定檔的寫法會連帶改到其他設定")
+
+        return self._write(digest, lambda t: set_value(t, "port", port), verify)
+
+    def _write(self, digest: str, change: Callable[[str], str],
+               verify: Callable[[Settings, Settings], None]) -> Settings:
         with self._lock:
             snap = self.snapshot()
             if digest != snap.digest:
@@ -257,14 +281,14 @@ class TargetsFile:
             if snap.reason is not None or snap.settings is None:
                 raise ControlError(snap.reason or "設定檔無法修改")
             raw = self._raw()
-            text = _text(raw)
-            text = add_target(text, values) if new else edit_target(text, name, values)
+            text = change(_text(raw))
             if b"\r\n" in raw:
                 text = text.replace("\n", "\r\n")
             data = (BOM if raw.startswith(BOM) else b"") + text.encode("utf-8")
-            return self._replace(raw, data, snap.settings, name, values)
+            before = snap.settings
+            return self._replace(raw, data, lambda after: verify(before, after))
 
-    def _replace(self, old: bytes, new: bytes, before: Settings, name: str, expect: dict[str, object]) -> Settings:
+    def _replace(self, old: bytes, new: bytes, verify: Callable[[Settings], None]) -> Settings:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             fd, tmp = tempfile.mkstemp(prefix=".fileatlas-", suffix=".tmp", dir=self.path.parent)
@@ -279,7 +303,7 @@ class TargetsFile:
                 after = load_checked(Path(tmp))
             except ValueError as exc:
                 raise ControlError(f"設定不正確，沒有儲存：{exc}") from exc
-            self._verify(before, after, name, expect)
+            verify(after)
             if self.path.exists():
                 shutil.copymode(self.path, tmp)
                 shutil.copy2(self.path, f"{self.path}.bak")

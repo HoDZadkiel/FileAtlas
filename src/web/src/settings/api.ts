@@ -57,6 +57,14 @@ export interface ServiceStatus {
   user: string
 }
 
+export interface PortInfo {
+  digest: string
+  config: string
+  editable: boolean
+  reason: string | null
+  port: number
+}
+
 export interface TargetInfo {
   name: string
   enabled: boolean

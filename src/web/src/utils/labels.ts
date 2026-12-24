@@ -188,6 +188,7 @@ const AUDIT_TOOL: Record<string, string> = {
   'app.target.edit': '修改掃描資料夾',
   'app.scan': '立即掃描',
   'app.config.open': '開啟設定檔',
+  'app.config.port': '修改服務的埠',
   'app.service.resident_on': '啟用常駐服務',
   'app.service.resident_off': '停用常駐服務',
   'app.service.ephemeral_start': '啟動臨時服務',

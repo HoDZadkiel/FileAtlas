@@ -12,13 +12,23 @@ import { api, type ServiceStatus } from '../api'
 const tick = ref(0)
 const { data, error, loading, reload } = useLoader(tick, () => api.get<ServiceStatus>('/status'))
 const busy = ref(false)
+const starting = ref(false)
 const actionError = ref<string | null>(null)
 
 const PLATFORM: Record<string, string> = { windows: 'Windows 工作排程器', macos: 'macOS LaunchAgent', linux: 'systemd 使用者服務' }
 
+const portText = computed(() => {
+  const s = data.value
+  if (!s) return ''
+  if (s.responding) return `服務正在使用埠 ${s.port}（版本 ${s.version}）`
+  if (starting.value || s.ephemeral_running) return '啟動中，還沒有回應'
+  return s.resident_installed ? '服務沒有回應' : `啟動後會使用埠 ${s.port}`
+})
+
 const mode = computed<Label>(() => {
   const s = data.value
   if (!s) return { text: '—', tone: 'muted' }
+  if (starting.value && !s.responding) return { text: '啟動中', tone: 'info' }
   if (s.resident_installed) return { text: '常駐', tone: 'success' }
   if (s.ephemeral_running && !s.responding) return { text: '臨時（啟動中）', tone: 'info' }
   if (s.ephemeral_running) return { text: '臨時（閒置後結束）', tone: 'info' }
@@ -28,11 +38,26 @@ const mode = computed<Label>(() => {
 
 const endpoint = computed(() => (data.value ? `http://127.0.0.1:${data.value.port}/mcp` : ''))
 
-const starting = ref(false)
 const POLL_MS = 1000
 const POLL_LIMIT = 15 // 啟動要求結束後最多再等幾次
+const REFRESH_MS = 10_000
 let left = false
-onBeforeUnmount(() => (left = true))
+
+/** 服務也會在畫面之外改變（閒置後結束、從 CLI 啟停），停在這一頁時定期更新。單次失敗保留目前畫面，下次再試。 */
+const refresher = setInterval(async () => {
+  if (!data.value || loading.value || busy.value || starting.value || document.hidden) return
+  try {
+    const next = await api.get<ServiceStatus>('/status')
+    if (!busy.value && !starting.value) data.value = next // 等待期間按了啟動或停止：這份已經過時
+  } catch {
+    /* 下次再試 */
+  }
+}, REFRESH_MS)
+
+onBeforeUnmount(() => {
+  left = true
+  clearInterval(refresher)
+})
 
 /** 啟動期間每秒更新狀態：服務一有回應畫面就變，不必等啟動要求結束。單次失敗不打斷，下一秒再試。 */
 async function watchStart(request: Promise<void>): Promise<void> {
@@ -46,7 +71,7 @@ async function watchStart(request: Promise<void>): Promise<void> {
     } catch {
       continue
     }
-    if (data.value.responding || (done && !data.value.ephemeral_running)) break
+    if (data.value.responding || (done && !data.value.ephemeral_running && !data.value.resident_installed)) break
   }
   starting.value = false
 }
@@ -66,6 +91,11 @@ async function run(path: string, params: Record<string, boolean>): Promise<void>
 
 function startEphemeral(): void {
   void watchStart(run('/service/ephemeral', { start: true }))
+}
+
+/** 註冊完成時服務還在啟動，要過幾秒才有回應。 */
+function enableResident(): void {
+  void watchStart(run('/service/resident', { enable: true }))
 }
 </script>
 
@@ -91,7 +121,7 @@ function startEphemeral(): void {
       <div class="card kpi">
         <div class="kpi-top"><span class="kpi-icon"><Icon name="database" :size="16" /></span>目前模式</div>
         <div class="kpi-value"><StatusChip :label="mode" size="lg" /></div>
-        <div class="kpi-sub">{{ data.responding ? `埠 ${data.port} 有回應（${data.version}）` : `埠 ${data.port} 沒有回應` }}</div>
+        <div class="kpi-sub">{{ portText }}</div>
       </div>
     </div>
 
@@ -102,12 +132,12 @@ function startEphemeral(): void {
           <p class="small">登入後自動啟動並一直執行：排程掃描照常進行，agent 隨時可以連線。</p>
           <p class="small muted">狀態：{{ data.resident ?? '沒有安裝' }}</p>
           <div class="form-actions">
-            <button v-if="!data.resident_installed" type="button" class="btn" :disabled="busy || !data.platform || data.ephemeral_running || data.responding" @click="run('/service/resident', { enable: true })">啟用常駐</button>
+            <button v-if="!data.resident_installed" type="button" class="btn" :disabled="busy || starting || !data.platform || data.ephemeral_running || data.responding" @click="enableResident">啟用常駐</button>
             <button v-else type="button" class="btn btn-secondary" :disabled="busy" @click="run('/service/resident', { enable: false })">停用常駐</button>
           </div>
           <p v-if="data.ephemeral_running" class="small muted">臨時服務正在執行；要改用常駐，請先停止它。</p>
-          <p v-else-if="!data.resident_installed && data.responding" class="small muted">埠 {{ data.port }} 上已有 FileAtlas 在執行（不是這個 App 啟動的）；請先停止它，再啟用常駐。</p>
-          <p v-else-if="data.resident_installed && !data.responding" class="small muted">已安裝但埠 {{ data.port }} 沒有回應。若常駐服務是用其他埠安裝的，請以 <code>fileatlas app --port &lt;埠&gt;</code> 開啟。</p>
+          <p v-else-if="!data.resident_installed && data.responding" class="small muted">另一個 FileAtlas 服務正在執行，不是從這個 App 啟動的；請先停止它，再啟用常駐。</p>
+          <p v-else-if="data.resident_installed && !data.responding && !starting" class="small muted">已啟用常駐，但服務沒有回應。請停用後再啟用一次；仍然不行時，到<RouterLink :to="{ name: 'settings' }">設定</RouterLink>換一個埠。</p>
         </div>
       </section>
 
@@ -115,13 +145,13 @@ function startEphemeral(): void {
         <div class="card-head"><h2>臨時</h2><span class="meta">閒置 {{ data.idle_minutes }} 分鐘後結束</span></div>
         <div class="card-body stack-sm">
           <p class="small">需要時才啟動：{{ data.idle_minutes }} 分鐘沒有 agent 呼叫、也沒有待處理的掃描或 Plan 就自行結束；不跑排程掃描。</p>
-          <p class="small muted">狀態：{{ data.ephemeral_running ? `${data.responding ? '執行中' : '啟動中，還沒有回應'}（pid ${data.ephemeral_pid}）` : starting ? '啟動中' : '未執行' }}</p>
+          <p class="small muted">狀態：{{ data.ephemeral_running ? `${data.responding ? '執行中' : '啟動中，還沒有回應'}（pid ${data.ephemeral_pid}）` : starting && !data.resident_installed ? '啟動中' : '未執行' }}</p>
           <div class="form-actions">
-            <button v-if="!data.ephemeral_running" type="button" class="btn" :disabled="busy || data.resident_installed || data.responding" @click="startEphemeral">{{ starting ? '啟動中…' : '啟動臨時服務' }}</button>
+            <button v-if="!data.ephemeral_running" type="button" class="btn" :disabled="busy || starting || data.resident_installed || data.responding" @click="startEphemeral">{{ starting && !data.resident_installed ? '啟動中…' : '啟動臨時服務' }}</button>
             <button v-else type="button" class="btn btn-secondary" :disabled="busy" @click="run('/service/ephemeral', { start: false })">停止</button>
           </div>
           <p v-if="data.resident_installed" class="small muted">已啟用常駐；要改用臨時，請先停用常駐。</p>
-          <p v-else-if="data.responding && !data.ephemeral_running" class="small muted">埠 {{ data.port }} 上已有 FileAtlas 在執行（不是這個 App 啟動的）；請先停止它，再啟動臨時服務。</p>
+          <p v-else-if="data.responding && !data.ephemeral_running" class="small muted">另一個 FileAtlas 服務正在執行，不是從這個 App 啟動的；請先停止它，再啟動臨時服務。</p>
         </div>
       </section>
     </div>
@@ -130,7 +160,7 @@ function startEphemeral(): void {
       <div class="card-head"><h2>連線資訊</h2></div>
       <div class="card-body">
         <dl class="dl">
-          <dt>MCP 端點</dt><dd><code class="path">{{ endpoint }}</code></dd>
+          <dt>MCP 端點</dt><dd><code class="path">{{ endpoint }}</code>（<RouterLink :to="{ name: 'settings' }">修改埠</RouterLink>）</dd>
           <dt>設定檔</dt><dd><code class="path">{{ data.config }}</code></dd>
           <dt>使用者</dt><dd>{{ data.user }}</dd>
         </dl>

@@ -141,7 +141,7 @@ function back(): void { // 設定檔可能在填寫期間被改過，回清單�
           <template #cell-scan="{ row }">
             <StatusChip :label="row.scan ? label(SCAN_STATUS, row.scan.status) : label(FOLDER_STATE, 'never')" />
             <div v-if="row.scan?.finished_at" class="xs muted">{{ formatTime(row.scan.finished_at) }}<template v-if="row.files !== null">・{{ formatNumber(row.files) }} 檔</template></div>
-            <div v-if="row.scan?.notes && ['failed', 'suspicious', 'skipped'].includes(row.scan.status)" class="xs muted">{{ row.scan.notes }}</div>
+            <div v-if="row.scan?.notes && ['failed', 'suspicious', 'skipped'].includes(row.scan.status)" class="xs muted">{{ row.scan.notes.replace(/^\w+: /, '') }}</div>
           </template>
           <template #cell-schedule="{ row }"><span class="small">{{ describeCron(row.cron) }}</span><div v-if="row.full_cron" class="xs muted">全量：{{ describeCron(row.full_cron) }}</div></template>
           <template #cell-perms="{ row }">

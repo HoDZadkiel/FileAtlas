@@ -400,7 +400,7 @@ class _Scan:
         self.net_streak = 0
         if d.rel_path == "":
             if not fs_list and not errs:
-                raise ScanAborted("根目錄為空，疑似掛載點消失；本次不做任何刪除")
+                raise ScanAborted("資料夾是空的，沒有檔案可以掃描；如果裡面應該有檔案，請確認磁碟或網路位置已連線。本次不做任何刪除")
             self.s.get(Entry, d.id).mtime_ns = os.stat(d.os_path).st_mtime_ns
 
         for e in errs:

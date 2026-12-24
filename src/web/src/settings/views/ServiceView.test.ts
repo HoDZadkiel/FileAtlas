@@ -1,0 +1,69 @@
+// @vitest-environment jsdom
+// 服務啟動後要過幾秒才有回應，也會在畫面之外結束；畫面停在舊狀態，使用者會以為沒有成功而重複操作。
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { createApp, type App } from 'vue'
+
+const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
+vi.mock('../api', () => ({ api: { get, post } }))
+import ServiceView from './ServiceView.vue'
+
+const stopped = {
+  platform: 'windows', resident: null as string | null, resident_installed: false, ephemeral_running: false,
+  ephemeral_pid: null, port: 8765, responding: false, version: null as string | null, config: 'c', config_error: null,
+  run_mode: 'resident', idle_minutes: 5, user: 'u',
+}
+const booting = { ...stopped, resident: 'Running', resident_installed: true }
+const running = { ...booting, responding: true, version: '0.1.0' }
+
+let app: App
+let el: HTMLElement
+const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+const modeText = () => el.querySelector('.kpi')?.textContent ?? ''
+
+function mount(): void {
+  app = createApp(ServiceView)
+  app.component('RouterLink', { render: () => null })
+  app.mount(el)
+}
+
+beforeEach(async () => {
+  vi.useFakeTimers()
+  get.mockReset().mockResolvedValue(stopped)
+  post.mockReset().mockResolvedValue({ ok: true })
+  el = document.createElement('div')
+  mount()
+  await wait(0)
+})
+afterEach(() => {
+  app.unmount()
+  vi.useRealTimers()
+})
+
+it('啟用常駐後，服務一有回應畫面就更新，不必按重新整理', async () => {
+  get.mockResolvedValue(booting)
+  const button = [...el.querySelectorAll('button')].find((b) => b.textContent === '啟用常駐')
+  button!.click()
+  await wait(3000)
+  expect(post).toHaveBeenCalledWith('/service/resident', { enable: true })
+  expect(modeText()).toContain('啟動中')
+  get.mockResolvedValue(running)
+  await wait(1000)
+  expect(modeText()).toContain('正在使用埠 8765')
+})
+
+it('服務在畫面之外啟動或結束時，畫面會自己更新', async () => {
+  get.mockResolvedValue(running)
+  await wait(10_000)
+  expect(modeText()).toContain('正在使用埠 8765')
+  get.mockResolvedValue(stopped)
+  await wait(10_000)
+  expect(modeText()).toContain('未執行')
+})
+
+it('離開頁面後不再查詢', async () => {
+  app.unmount()
+  const calls = get.mock.calls.length
+  await wait(60_000)
+  expect(get.mock.calls.length).toBe(calls)
+  mount()
+})

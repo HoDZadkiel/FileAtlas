@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 設定 App 的框架：側邊欄（資料夾、服務、API key、agent 紀錄）＋頂列。只在本機執行，核准 Plan 仍只在 CLI。
+// 設定 App 的框架：側邊欄（資料夾、服務、API key、agent 紀錄、設定）＋頂列。只在本機執行，核准 Plan 仍只在 CLI。
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import Icon, { type IconName } from '@/components/Icon.vue'
@@ -12,6 +12,7 @@ const NAV: { name: string; label: string; icon: IconName }[] = [
   { name: 'service', label: '服務', icon: 'database' },
   { name: 'keys', label: 'API key', icon: 'lock' },
   { name: 'audit', label: 'agent 紀錄', icon: 'history' },
+  { name: 'settings', label: '設定', icon: 'sliders' },
 ]
 const title = computed(() => (route.meta.title as string | undefined) ?? '')
 const sidebar = ref<HTMLElement | null>(null)
@@ -35,7 +36,7 @@ watch(title, (t) => (document.title = t ? `${t} · FileAtlas 設定` : 'FileAtla
         </button>
       </div>
       <nav class="nav" aria-label="主選單">
-        <span class="nav-label">設定</span>
+        <span class="nav-label">管理</span>
         <RouterLink v-for="n in NAV" :key="n.name" :to="{ name: n.name }" :aria-current="route.name === n.name ? 'page' : undefined">
           <Icon :name="n.icon" />{{ n.label }}
         </RouterLink>

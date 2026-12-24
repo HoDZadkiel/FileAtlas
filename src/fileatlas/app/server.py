@@ -115,6 +115,13 @@ class TargetEdit(BaseModel):
     confirm_auto_approve: bool = False
 
 
+class PortIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    digest: str
+    port: int = Field(ge=1024, le=65535)  # 1024 以下在 Linux／macOS 需要管理者權限
+
+
 def _check_auto_approve(before: bool, after: bool, confirmed: bool) -> None:
     """before／after：搬移與改名會不會不經核准就執行。權限與自動核准分兩次開啟也要問。"""
     if after and not before and not confirmed:
@@ -371,6 +378,21 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
                 return {"run_id": r.run.id, "already_pending": r.already_pending}
 
         return act("app.scan", {"name": name}, run)
+
+    @app.get("/api/config/port")
+    def config_port(fa_app: Sess = None) -> dict:
+        require(fa_app)
+        snap = targets_file.snapshot()
+        return {"digest": snap.digest, "config": str(controller.config), "editable": snap.reason is None,
+                "reason": snap.reason, "port": controller.port}
+
+    @app.post("/api/config/port")
+    def config_port_set(body: PortIn, fa_app: Sess = None) -> dict:
+        """修改服務使用的埠；由 App 管理的服務會重新啟動。"""
+        require(fa_app)
+        return act("app.config.port", {"before": controller.port, "after": body.port}, lambda: {
+            "restarted": controller.change_port(body.port, lambda: targets_file.set_port(body.digest, body.port)),
+            "port": body.port})
 
     @app.post("/api/pick-folder")
     def pick(fa_app: Sess = None) -> dict:

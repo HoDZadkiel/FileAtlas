@@ -1000,7 +1000,7 @@ def _service(state: _State):
 def serve_api(
     ctx: typer.Context,
     host: Annotated[str, typer.Option(help="預設只聽本機；對外開放請確認防火牆與 TLS")] = "127.0.0.1",
-    port: int = 8765,
+    port: Annotated[int | None, typer.Option(help="預設取設定檔的 port（8765）")] = None,
 ) -> None:
     """啟動 REST API（Authorization: Bearer <API key>）。"""
     import uvicorn
@@ -1009,7 +1009,7 @@ def serve_api(
     from fileatlas.logs import configure_logging, uvicorn_kwargs
 
     configure_logging(ctx.obj.settings.log)
-    uvicorn.run(create_app(_service(ctx.obj)), host=host, port=port, **uvicorn_kwargs(ctx.obj.settings.log))
+    uvicorn.run(create_app(_service(ctx.obj)), host=host, port=port or ctx.obj.settings.port, **uvicorn_kwargs(ctx.obj.settings.log))
 
 
 @app.command("mcp")
@@ -1053,7 +1053,7 @@ def serve_mcp(
 @app.command("app")
 def app_cmd(
     ctx: typer.Context,
-    port: Annotated[int, typer.Option(help="服務（serve）使用的埠：常駐與臨時服務都用這個埠")] = 8765,
+    port: Annotated[int | None, typer.Option(help="服務（serve）使用的埠：常駐與臨時服務都用這個埠；預設取設定檔的 port（8765）")] = None,
     browser: Annotated[bool, typer.Option("--browser", help="用預設瀏覽器開啟，不開原生視窗（Linux 一律如此）")] = False,
     tray_helper: Annotated[bool, typer.Option("--tray-helper", hidden=True)] = False,
 ) -> None:
@@ -1069,7 +1069,7 @@ def app_cmd(
     t0 = time.perf_counter()
     _write_audit(ctx.obj, "app.start", {"browser": browser}, "ok", None, t0)
     try:
-        run_app(ctx.obj.settings, _config_path(ctx.obj), port, browser, echo=typer.echo)
+        run_app(ctx.obj.settings, _config_path(ctx.obj), port or ctx.obj.settings.port, browser, echo=typer.echo)
     except DatabaseNotReady as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(2) from exc
@@ -1084,7 +1084,8 @@ def serve(
     ctx: typer.Context,
     only: Annotated[str, typer.Option(help="要啟動的元件，逗號分隔：worker,api,mcp（網頁 /ui 隨 api 提供）")] = "worker,api,mcp",
     host: Annotated[str, typer.Option(help="預設只聽本機；對外開放請確認防火牆與 TLS")] = "127.0.0.1",
-    port: Annotated[int, typer.Option(help="REST（/）、網頁（/ui）、MCP（/mcp）、/healthz、/metrics 共用的埠")] = 8765,
+    port: Annotated[int | None, typer.Option(
+        help="REST（/）、網頁（/ui）、MCP（/mcp）、/healthz、/metrics 共用的埠；預設取設定檔的 port（8765）")] = None,
     metrics_port: Annotated[int, typer.Option(help="只啟動 worker 時，/metrics 使用的埠")] = 9108,
     poll_seconds: Annotated[float, typer.Option(help="worker 檢查佇列的間隔")] = 10,
     run_mode: Annotated[str | None, typer.Option(
@@ -1110,6 +1111,7 @@ def serve(
         typer.echo("--only 只能是 worker、api、mcp 的組合", err=True)
         raise typer.Exit(1)
     settings = ctx.obj.settings
+    port = port or settings.port
     mode = run_mode or settings.run_mode
     if mode not in ("resident", "ephemeral"):
         typer.echo("--run-mode 只能是 resident 或 ephemeral", err=True)
@@ -1246,7 +1248,7 @@ def _config_path(state: _State) -> Path:
 @service_app.command("install")
 def service_install(
     ctx: typer.Context,
-    port: Annotated[int, typer.Option(help="serve 使用的埠")] = 8765,
+    port: Annotated[int | None, typer.Option(help="serve 使用的埠；預設取設定檔的 port（8765）")] = None,
     start: Annotated[bool, typer.Option("--start/--no-start", help="安裝後立即啟動")] = True,
 ) -> None:
     """登入時自動啟動 `fileatlas serve`（以目前使用者身分，不需要系統管理員）。重複執行會以新設定覆蓋。"""
@@ -1259,7 +1261,7 @@ def service_install(
     if not config.is_file():
         typer.echo(f"找不到設定檔：{config}（請先建立，或以 --config 指定）", err=True)
         raise typer.Exit(1)
-    cmd = service.serve_command(config, ["--port", str(port)])
+    cmd = service.serve_command(config, ["--port", str(port or ctx.obj.settings.port)])
     try:
         if plat == "windows":
             with tempfile.TemporaryDirectory() as tmp:

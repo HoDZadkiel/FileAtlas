@@ -10,7 +10,7 @@ import pytest
 
 from fileatlas.app import targets as mod
 from fileatlas.app.control import ControlError
-from fileatlas.app.targets import ConfigChanged, TargetsFile, check_root, permission_changes
+from fileatlas.app.targets import ConfigChanged, TargetsFile, check_root, permission_changes, set_value
 from fileatlas.config import TargetConfig, load_settings
 
 FULL = """\
@@ -174,3 +174,13 @@ def test_unsafe_locations(tmp_path, monkeypatch):
     monkeypatch.setattr(mod, "_system_dirs", lambda: [])
     disk = "C:\\" if sys.platform == "win32" else "/"
     assert "整顆磁碟" in check_root(disk, [], [])[1][0]
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("port: 1  # 註解\nrun_mode: resident\n", "port: 9000  # 註解\nrun_mode: resident\n"),
+    ("port:\ntargets: []\n", "port: 9000\ntargets: []\n"),
+    ("targets: []\n# 結尾的註解\n", "targets: []\n# 結尾的註解\n\nport: 9000\n"),
+    ("", "port: 9000\n"),
+])
+def test_port_is_changed_in_place(text, expected):
+    assert set_value(text, "port", 9000) == expected

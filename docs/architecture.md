@@ -64,7 +64,7 @@
 | D42 | 永久移除（M15a 已實作；放寬 D19「刪除只有 purge」） | 使用者 2026-12-12 決定：允許 agent 提出真正刪除。條件全部成立才可執行：key 有 `remove: permanent`、target 設 `allow_permanent_remove: true`（預設 false）、**每份 Plan 一律人工 CLI 核准**（不受 `auto_approve_organize` 影響），核准時顯示「無法復原」並要求輸入 `DELETE <數量>`。Executor 刪除前依 D28 重算 hash，不符就停止；索引中沒有 hash 的檔案（尚未擷取或擷取失敗）不能永久移除，提出時與執行時都拒絕；資料夾在提出時把底下所有項目的指紋（路徑、類型、大小、mtime、hash；`store/tree.py`）記在 `plan_ops.expect_hash`，核准與執行時索引都要與它相同、磁碟也要與索引相同，所以提出後的任何變動即使已掃描進索引也會停止；敏感檔（D14）仍不可操作；`max_remove_per_plan` 照算；每一步寫入操作紀錄，undo 對這類步驟回報「不可還原」。observe 模式匯出的腳本仍只產生安全移除。實作：先移入 `.fileatlasdelete` 再立即刪除；中斷於兩者之間時項目留在 `.fileatlasdelete`，`plan recover` 不自動刪除，由人 purge；移入後刪不掉（被鎖住、唯讀）時該步標為 failed，並建立 `quarantine_items`（`reason=delete`），由人 purge 或 restore。`plan_admin.approve` 本身檢查確認字串，CLI 以外的呼叫者也繞不過；核准後 target 關閉永久移除時 Executor 拒絕執行 |
 | D43 | 本機設定 App（M15b 已實作） | 只在本機使用的設定介面，隨 M13／M14 的免安裝版提供（系統匣圖示＋設定視窗）：切換常駐／臨時與開關服務（D37）、建立與編輯 API key 的權限（D38）、以目錄樹勾選白名單（D39）、檢視 agent 紀錄（D40）。只綁 127.0.0.1、以啟動時產生的一次性 token 驗證，網頁 `/ui` 仍唯讀（D30），REST／MCP 不能呼叫它。**Plan 核准仍只在 CLI**。技術選型（使用者 2026-12-15 決定）：pywebview 包現有 Vue 前端（Windows WebView2、macOS WKWebView）＋本機管理端點，系統匣用 pystray。實作決定（使用者 2026-12-15）：**常駐**交給 M13／M14 的系統服務（App 負責註冊、移除與看狀態，關掉 App 不影響服務）；**臨時**由 App 啟動 `serve --run-mode ephemeral` 子行程，閒置後自行結束；兩者互斥（同一個 DB 只有一個 worker）。Linux 不開原生視窗，以預設瀏覽器開同一個本機頁面、沒有系統匣。系統匣放在獨立的小行程（pywebview 與 pystray 都要主執行緒），以 stdout 傳「開啟／結束」 |
 | D44 | Windows 安裝與移除（M16 已實作） | 使用者 2026-12-16 決定：**Inno Setup 安裝程式，免安裝 zip 保留**（攜帶模式照舊）。單一使用者安裝、不需要系統管理員，程式預設放 `%LOCALAPPDATA%\Programs\FileAtlas`（第一次安裝可選其他位置），不放 `portable` 標記：設定、DB、`mask_secret`、日誌都在 `%LOCALAPPDATA%\fileatlas`，升級不會動到。**安裝時建立**：程式檔、開始功能表「FileAtlas 設定」捷徑（`fileatlasw.exe app`）、「應用程式與功能」的移除項目（Inno 寫入 `HKCU\…\Uninstall`）、第一次安裝時的起始設定（沒有 target）；勾選「登入時自動啟動服務」時執行 `service install`（D36 的排程工作）。FileAtlas 本身不寫其他登錄檔。**移除時清除**：排程工作（只限指向安裝資料夾的）、安裝資料夾裡執行中的行程、程式檔、捷徑、移除項目、Windows 為系統匣圖示記下的設定（`HKCU\Control Panel\NotifyIconSettings` 中指向安裝資料夾的項目）；**資料詢問後才刪、預設保留**（只刪預設位置；`database_url` 指向別處或 PG 時不動）。不處理：被管理目錄裡的 `.fileatlasdelete`（使用者的資料）、Claude Desktop 的 MCP 設定（使用者的檔案，結束頁提醒）、防火牆規則（需要系統管理員，文件說明手動指令）。不簽章（D36） |
-| D45 | 在設定 App 管理掃描設定（M17 已實作；放寬 D43「不修改 target 設定、不觸發掃描」） | 使用者 2026-12-24 決定：App 可以新增、修改、停用要掃描的資料夾，並設定排程、顯示模式、權限上限（observe／organize／full、改名、安全移除）與搬移改名的自動核准（開啟時警告並再次確認）。同日同意加入「立即掃描」（增量，只排進佇列；全量仍只在 CLI）。**永久移除只能改設定檔，Plan 核准與 purge 仍只在 CLI**。YAML 仍是唯一來源（D4）：App 用 PyYAML 的節點位置 直接修改同一份檔案並保留註解，不另存一份設定。REST、MCP、`/ui` 都不能修改。細節見 §15 |
+| D45 | 在設定 App 管理掃描設定（M17 已實作；放寬 D43「不修改 target 設定、不觸發掃描」） | 使用者 2026-12-24 決定：App 可以新增、修改、停用要掃描的資料夾，並設定排程、顯示模式、權限上限（observe／organize／full、改名、安全移除）與搬移改名的自動核准（開啟時警告並再次確認）。同日同意加入「立即掃描」（增量，只排進佇列；全量仍只在 CLI）。**永久移除只能改設定檔，Plan 核准與 purge 仍只在 CLI**。YAML 仍是唯一來源（D4）：App 用 PyYAML 的節點位置 直接修改同一份檔案並保留註解，不另存一份設定。REST、MCP、`/ui` 都不能修改。2026-12-24 另加入服務使用的埠（設定檔 `port`，預設 8765；`--port` 可覆寫）。細節見 §15 |
 
 ## 3. 分層與部件職責
 
@@ -86,7 +86,7 @@
 | MCP HTTP | 給遠端 agent 使用；key 以 `Authorization: Bearer` 傳入 | 同上 |
 | 唯讀網頁（M8；M9 改 Vue 3） | `/ui`：靜態頁面（M9 起為 Vue 3 建置產物，D31；`/ui/assets/*` 檔名含 hash、長期快取）＋`/ui/api/*`（帳密登入、session cookie），轉給 AtlasService（interface=`web`） | 寫入任何東西、提出／核准 Plan、回傳檔案內容、接受 API key |
 | CLI (typer) | 使用者與管理指令：`serve`、`api`、`mcp`、`scan`、`runs`（list / show / approve / reject）、`plan`（list / show / approve / reject / export / execute / undo / recover）、`oplog`、`quarantine`（list / restore / purge）、`history prune`、`audit list`、`apikey`（create / edit / list / revoke）、`user`（網頁帳號）、`index rebuild`、`db migrate`、`targets`（sync / list）、`service`（install / uninstall / status，D36）、`app`（開啟設定 App，D43） | 查詢指令同樣要走 Service 層 |
-| 本機設定 App（M15b，D43） | `fileatlas app`：切換服務、管理掃描資料夾與立即掃描（D45）、管理 API key 與白名單、檢視 agent 紀錄；管理端點只綁 127.0.0.1、一次性 token 換 cookie，寫入都記 audit（interface=`app`） | 核准 Plan、purge、全量掃描、回傳檔案內容、開啟永久移除 |
+| 本機設定 App（M15b，D43） | `fileatlas app`：切換服務與修改埠、管理掃描資料夾與立即掃描（D45）、管理 API key 與白名單、檢視 agent 紀錄；管理端點只綁 127.0.0.1、一次性 token 換 cookie，寫入都記 audit（interface=`app`） | 核准 Plan、purge、全量掃描、回傳檔案內容、開啟永久移除 |
 
 ### 3.2 服務層
 
@@ -846,7 +846,7 @@ FileAtlas 本身不寫登錄檔；設定 App 的 WebView2 用私密模式，資�
 ### 15.5 管理端點與畫面
 
 - `GET /api/config/targets`：設定檔雜湊、每個 target 的可編輯欄位、是否另有進階設定、能不能修改與原因。
-- `POST /api/config/targets`（新增）、`POST /api/config/targets/{name}`（修改、停用）、`POST /api/config/targets/{name}/scan`（立即掃描）、`POST /api/pick-folder`、`POST /api/open-config`。沿用 D43 的 Host 檢查、token、`X-FileAtlas-App` 與 audit；audit 記改變前後的值（`app.target.create`／`app.target.edit`／`app.scan`）。設定檔在畫面載入後被改過回 409；位置有風險或開啟自動核准而沒有確認回 428。
+- `POST /api/config/targets`（新增）、`POST /api/config/targets/{name}`（修改、停用）、`POST /api/config/targets/{name}/scan`（立即掃描）、`POST /api/pick-folder`、`POST /api/open-config`、`GET／POST /api/config/port`。沿用 D43 的 Host 檢查、token、`X-FileAtlas-App` 與 audit；audit 記改變前後的值（`app.target.create`／`app.target.edit`／`app.scan`）。設定檔在畫面載入後被改過回 409；位置有風險或開啟自動核准而沒有確認回 428。
 - 後端用固定欄位的模型接收，未知欄位一律拒絕；`max_remove` 不接受 `permanent`，也不接受 `allow_permanent_remove`。
 - 新增「資料夾」頁，放在側邊欄第一項：清單（名稱、位置、上次掃描、權限、顯示、狀態）與編輯表單。沒有任何資料夾時顯示新增引導。權限用一般說法呈現（「只能查詢與建議」「可以整理」「可以整理與移除」），設定值放在旁邊。依 `docs/ui-guidelines.md`。
 - 側邊欄「target 的權限上限要改設定檔」等文字要一併更新。
@@ -857,3 +857,9 @@ FileAtlas 本身不寫登錄檔；設定 App 的 WebView2 用私密模式，資�
 - 送出 `permanent`、`allow_permanent_remove`、未知欄位都被拒絕；沒有確認時不能開啟自動核准；REST、MCP、`/ui` 沒有對應端點。
 - worker 不重新啟動就套用新增、停用與排程；調低權限後，已核准的 Plan 不會執行；設定檔寫壞時服務照常。
 - 完成條件：全新安裝後不開 YAML，就能在 App 加入資料夾並讓 agent 查到檔案。
+
+### 15.7 服務使用的埠
+
+- 設定檔 `port`；`serve`、`api`、`app`、`service install` 沒有給 `--port` 時都用它。獨立的 `mcp --transport http` 仍是 8766。
+- App 修改時先確認新的埠可以使用（同時試 `0.0.0.0` 與 `127.0.0.1`），再寫入設定檔，最後讓常駐或臨時服務以新的埠重新啟動；服務沒有執行時只儲存。
+- 執行中的服務不是從 App 啟動時拒絕修改；重新啟動失敗時說明埠已經儲存。寫入 audit（`app.config.port`）。

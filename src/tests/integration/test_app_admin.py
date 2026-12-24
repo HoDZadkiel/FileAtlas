@@ -603,3 +603,76 @@ def test_blocked_portable_build_tells_the_user_how_to_unblock(tmp_path, monkeypa
     done = subprocess.run(["powershell", "-NoProfile", "-Command", command], capture_output=True, check=False)
     assert done.returncode == 0
     launcher.check_not_blocked()  # 照提示的指令執行後就能開啟（路徑含單引號也可以）
+
+
+def set_port(client: TestClient, port: int, **kw):  # noqa: ANN003, ANN201
+    body = {"digest": client.get("/api/config/port").json()["digest"], "port": port, **kw}
+    return client.post("/api/config/port", headers=POST, json=body)
+
+
+def unused_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def test_changing_the_port_saves_it_and_moves_the_running_service(app_env):
+    """只改設定檔、不重新啟動的話，服務會留在舊的埠，App 卻去問新的埠，看起來像服務壞了。"""
+    from fileatlas.config import load_settings
+
+    atlas, client, ctl = app_env
+    login(client)
+    ctl.config.write_text("# 我的註解\ntargets: []  # 之後再加\n", encoding="utf-8")
+    ctl.resident = "Running"
+    new = unused_port()
+    r = set_port(client, new)
+    assert r.json() == {"restarted": True, "port": new}
+    assert ctl.calls == ["resident_off", "resident_on"] and ctl.port == new
+    assert load_settings(ctl.config).port == new
+    assert ctl.config.read_text(encoding="utf-8").startswith("# 我的註解\ntargets: []  # 之後再加\n")
+    newer = unused_port()
+    ctl.resident = None  # 沒有在執行：只儲存，不要替使用者啟動
+    assert set_port(client, newer).json()["restarted"] is False
+    assert ctl.config.read_text(encoding="utf-8").count("port:") == 1 and ctl.port == newer
+    assert client.get("/api/status").json()["port"] == newer
+    assert [(a.status, a.params["after"]) for a in audits(atlas, "app.config.port")] == [("ok", new), ("ok", newer)]
+
+
+def test_an_unusable_port_changes_nothing(app_env):
+    """先停掉服務才發現新埠不能用，服務就回不來了。"""
+    _, client, ctl = app_env
+    login(client)
+    ctl.resident = "Running"
+    before = ctl.config.read_bytes()
+    for host in ("0.0.0.0", "127.0.0.1"):
+        with socket.socket() as other:
+            other.bind((host, 0))
+            other.listen()
+            r = set_port(client, other.getsockname()[1])
+        assert r.status_code == 400 and "已被其他程式使用" in r.json()["detail"], host
+    assert set_port(client, 80).status_code == 422
+    assert set_port(client, unused_port(), digest="old").status_code == 409
+    assert ctl.config.read_bytes() == before and ctl.calls == [] and ctl.port == 8765
+
+
+def test_port_is_not_changed_under_a_service_the_app_does_not_manage(app_env):
+    _, client, ctl = app_env
+    login(client)
+    ctl._probe = lambda _p: "0.1.0"
+    r = set_port(client, unused_port())
+    assert r.status_code == 400 and "不是從這個 App 啟動" in r.json()["detail"] and ctl.port == 8765
+
+
+def test_failed_restart_says_the_port_was_saved(app_env):
+    _, client, ctl = app_env
+    login(client)
+    ctl.resident = "Running"
+
+    def broken() -> None:
+        raise ControlError("啟動排程工作失敗")
+
+    ctl.enable_resident = broken  # type: ignore[method-assign]
+    new = unused_port()
+    r = set_port(client, new)
+    assert "並儲存" in r.json()["detail"] and "啟動排程工作失敗" in r.json()["detail"]
+    assert ctl.port == new  # 之後在「服務」頁啟動時要用新的埠

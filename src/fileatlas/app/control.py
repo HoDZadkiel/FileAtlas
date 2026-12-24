@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -66,6 +67,21 @@ class Status:
         return {"platform": self.platform, "resident": self.resident, "resident_installed": self.resident is not None,
                 "ephemeral_running": self.ephemeral_pid is not None, "ephemeral_pid": self.ephemeral_pid,
                 "port": self.port, "responding": self.responding is not None, "version": self.responding}
+
+
+def port_free(port: int) -> bool:
+    """這個埠現在能不能給服務使用；被其他程式使用或被系統保留時為 False。"""
+    for host in ("0.0.0.0", "127.0.0.1"):  # Windows 允許兩個程式分別聽這兩個位址，只試一個會漏掉
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            if sys.platform == "win32":
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            else:  # 剛關閉的連線（TIME_WAIT）不算被使用
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                s.bind((host, port))
+            except OSError:
+                return False
+    return True
 
 
 class Controller:
@@ -177,6 +193,35 @@ class Controller:
             if self._probe(self.port) is not None or time.monotonic() >= deadline:
                 return self._child.pid  # 逾時仍在執行：可能還在啟動，狀態頁會再確認
             self._sleep(0.5)
+
+    def change_port(self, port: int, save: Callable[[], object]) -> bool:
+        """改用另一個埠；save 寫入設定檔。由這個 App 管理的服務會換到新的埠；回傳有沒有重新啟動服務。"""
+        if port == self.port:
+            save()
+            return False
+        resident, ephemeral = self.resident_state() is not None, self.child_pid() is not None
+        if not resident and not ephemeral and self._probe(self.port) is not None:
+            raise ControlError("執行中的 FileAtlas 不是從這個 App 啟動的，無法替它換埠；請先停止它，再修改")
+        if not port_free(port):
+            raise ControlError(f"埠 {port} 已被其他程式使用，或被系統保留，請換一個")
+        save()
+        old = self.port
+        try:
+            if resident:
+                self.disable_resident()
+                deadline = time.monotonic() + self._stop_timeout
+                while self._probe(old) is not None and time.monotonic() < deadline:
+                    self._sleep(0.5)  # 舊的還沒結束就啟動新的，新的會因為 worker 租約被占用而結束
+            elif ephemeral:
+                self.stop_ephemeral()
+            self.port = port
+            if resident:
+                self.enable_resident()
+            elif ephemeral:
+                self.start_ephemeral()
+        except ControlError as exc:
+            raise ControlError(f"埠已改成 {port} 並儲存，但服務沒有重新啟動，請到「服務」頁處理：{exc}") from exc
+        return resident or ephemeral
 
     def _last_error(self) -> str:
         lines: list[str] = []

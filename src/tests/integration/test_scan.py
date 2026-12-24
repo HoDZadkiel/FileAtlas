@@ -188,7 +188,7 @@ def test_empty_root_is_treated_as_vanished_mount(tree, make_atlas):
     shutil.rmtree(tree)
     tree.mkdir()
     run = atlas.scan()
-    assert run.status == "failed" and "掛載" in run.notes
+    assert run.status == "failed" and "已連線" in run.notes
     assert atlas.paths() == BASE_PATHS
 
 

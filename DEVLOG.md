@@ -1540,3 +1540,21 @@
 
 ### 待辦事項（TODO）
 - 使用者確認升級時的免責說明與安裝位置頁 → TODO.md
+
+## 2026-12-25
+
+### 修改內容（Changes）
+- `ServiceView.vue`：啟用常駐後也持續查詢狀態，平時每 10 秒更新；改寫埠的文字；新增 `ServiceView.test.ts`
+- 新增「設定」頁（`SettingsView.vue`）與 `/api/config/port`；設定檔新增 `port`，`serve`、`api`、`app`、`service install` 以它為預設；`control.py`：`port_free`、`change_port`；`targets.py`：`set_port`
+- `surveyor/runner.py`：空資料夾的訊息改為說明資料夾是空的，保護行為不變；「資料夾」頁不再顯示例外名稱
+- `CLAUDE.md`、`docs/architecture.md`、`docs/architecture.html`、`docs/ui-guidelines.md`、`docs/usage.md`、`config/fileatlas.example.yaml`、`todo.md` 同步
+- 這台電腦的 opencode 設定加入 FileAtlas MCP（專案外）：observe 的 key 存在單獨檔案，`opencode mcp list` 顯示已連線
+
+### 問題與解法（Problems & Solutions）
+- 模式不刷新：啟用常駐的要求在排程註冊後就結束，當時服務還沒有回應，之後沒有再查 → 改為查到有回應為止
+- Windows 允許兩個程式分別聽 `0.0.0.0` 與 `127.0.0.1` 的同一個埠，只試一個會誤判可用 → 兩個都試
+- 驗證：unit 268、integration 475（PostgreSQL 略過）；其中 2 項失敗，修正後重跑所屬範圍通過；前端 22 項通過；隔離環境以臨時服務實際換埠。常駐服務換埠只用測試替身驗證
+
+### 待辦事項（TODO）
+- 啟用常駐失敗時看不到 Windows 的錯誤原因（編碼） → TODO.md
+- 以打包版確認「設定」頁換埠後常駐服務會重新啟動 → TODO.md

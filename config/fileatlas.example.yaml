@@ -16,6 +16,8 @@ extract_workers: 4        # 特徵擷取執行緒數；NAS 建議調低以免壓
 # （沒有 agent 呼叫、也沒有待處理的掃描或 Plan）就結束，且不跑 cron。serve --run-mode 可覆寫。
 # stdio MCP 一律套用閒置結束。
 run_mode: resident
+# 服務（REST、網頁 /ui、MCP /mcp）使用的埠；也可以在設定 App 的「設定」修改
+# port: 8765
 ephemeral_idle_minutes: 5
 audit_days: 365           # agent 行為紀錄（audit_log）保留天數；0 = 永久保留（D40）
 
