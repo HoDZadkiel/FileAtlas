@@ -1520,3 +1520,13 @@
 
 ### 待辦事項（TODO）
 - 使用者以重新打包的版本檢查「資料夾」頁與黑窗修正 → TODO.md
+
+### 修改內容（Changes）— 重新打包供驗收
+- 從 `9e90cfc` 打包 Windows 免安裝版與安裝程式（Python 3.12，冒煙測試通過），更新驗收資料夾；`docs/installer-acceptance.md` 改為在 App 的「資料夾」頁操作
+
+### 問題與解法（Problems & Solutions）
+- 使用者回報仍有黑窗：電腦上執行中的是修正前的安裝版。偵測開啟 App 時新出現的視窗：舊版有主控台視窗，新版沒有
+- 第一次打包漏了指定 Python 版本，用成 3.14 → 棄用，改用 `release.py` 的打包流程（3.12）重建
+
+### 待辦事項（TODO）
+- 以新的 `setup.exe` 升級後驗收 → TODO.md
