@@ -7,24 +7,16 @@ pywebview 與 pystray 都要在主執行緒執行（macOS 一定要），所以�
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 SHOW, QUIT = "show", "quit"
 
 
-def icon_image(size: int = 64):  # noqa: ANN201 — PIL.Image
-    """品牌色方塊＋地圖線條（與網頁的 brand-mark 一致；不載入圖檔）。"""
-    from PIL import Image, ImageDraw
+def icon_image():  # noqa: ANN201 — PIL.Image
+    """圖檔由 src/scripts/make_icons.py 產生。"""
+    from PIL import Image
 
-    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    d.rounded_rectangle((0, 0, size - 1, size - 1), radius=size // 5, fill=(79, 70, 229, 255))
-    s = size / 24
-    pts = [(3, 6), (9, 3), (15, 6), (21, 3), (21, 18), (15, 21), (9, 18), (3, 21), (3, 6)]
-    w = max(2, size // 16)
-    d.line([(x * s, y * s) for x, y in pts], fill="white", width=w, joint="curve")
-    d.line([(9 * s, 3 * s), (9 * s, 18 * s)], fill="white", width=w)
-    d.line([(15 * s, 6 * s), (15 * s, 21 * s)], fill="white", width=w)
-    return img
+    return Image.open(Path(__file__).with_name("tray.png"))
 
 
 def _emit(word: str) -> None:

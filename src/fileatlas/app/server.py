@@ -16,6 +16,7 @@ import getpass
 import io
 import json
 import secrets
+import sys
 import time
 from collections.abc import Callable
 from datetime import datetime
@@ -33,7 +34,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from fileatlas.app.control import ControlError, Controller
 from fileatlas.app.targets import NeedsConfirm, TargetsFile, check_overlap, check_root, permission_changes
-from fileatlas.config import Settings, TargetConfig
+from fileatlas.config import Settings, TargetConfig, default_config_path
+from fileatlas.platform.service import mcp_command
 from fileatlas.services.auth import create_key, edit_key, key_perms, parse_scope, revoke_key
 from fileatlas.services.errors import BadRequest, ServiceError
 from fileatlas.services.shaping import dt_to_iso, parse_iso
@@ -253,6 +255,16 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
         return {**controller.status().as_dict(), "config": str(controller.config),
                 "config_error": snap.reason if snap.settings is None else None, "run_mode": settings.run_mode,
                 "idle_minutes": settings.ephemeral_idle_minutes, "user": caller}
+
+    @app.get("/api/connect")
+    def connect(fa_app: Sess = None) -> dict:
+        """agent 連線設定要用的值；設定檔不在預設位置時，agent 要用環境變數指定。"""
+        require(fa_app)
+        cmd = mcp_command()
+        config = Path(controller.config).resolve()
+        return {"command": cmd.program, "args": list(cmd.args),
+                "config": None if config == default_config_path().resolve() else str(config),
+                "url": f"http://127.0.0.1:{controller.port}/mcp", "windows": sys.platform == "win32"}
 
     @app.post("/api/service/resident")
     def resident(enable: bool, fa_app: Sess = None) -> dict:

@@ -38,6 +38,10 @@ CloseApplications=no
 UninstallDisplayName=FileAtlas
 UninstallDisplayIcon={app}\fileatlasw.exe
 WizardStyle=modern
+; 圖示由 src/scripts/make_icons.py 產生
+SetupIconFile=..\pyinstaller\fileatlas.ico
+WizardImageFile=wizard.bmp
+WizardSmallImageFile=wizard-small.bmp
 Compression=lzma2/max
 SolidCompression=yes
 OutputDir={#OutputDir}

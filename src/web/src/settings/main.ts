@@ -12,6 +12,7 @@ const router = createRouter({
     { path: '/service', name: 'service', component: () => import('./views/ServiceView.vue'), meta: { title: '服務' } },
     { path: '/keys', name: 'keys', component: () => import('./views/KeysView.vue'), meta: { title: 'API key' } },
     { path: '/audit', name: 'audit', component: () => import('./views/AuditView.vue'), meta: { title: 'agent 紀錄' } },
+    { path: '/guide', name: 'guide', component: () => import('./views/GuideView.vue'), meta: { title: '使用教學' } },
     { path: '/settings', name: 'settings', component: () => import('./views/SettingsView.vue'), meta: { title: '設定' } },
     { path: '/:pathMatch(.*)*', redirect: '/folders' },
   ],

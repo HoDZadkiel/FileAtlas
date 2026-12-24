@@ -153,10 +153,7 @@ button, input, select { font: inherit; color: inherit; }
 .sidebar-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 6px; }
 .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); }
 .brand:hover { text-decoration: none; color: var(--text); }
-.brand-mark {
-  display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px;
-  background: linear-gradient(135deg, #6366f1, #8b5cf6); color: #fff; box-shadow: var(--shadow-sm);
-}
+.brand-mark { width: 32px; height: 32px; }
 .brand-name { font-weight: 700; font-size: 17px; letter-spacing: -0.02em; }
 
 .nav { display: flex; flex-direction: column; gap: 2px; }
@@ -436,11 +433,14 @@ a.name-link { display: inline; }
 
 .cmd {
   display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 14px; border-radius: var(--radius);
-  background: #0f172a; color: #e2e8f0; font-family: var(--font-mono); font-size: var(--fs-sm); overflow-x: auto;
+  background: #0f172a; color: #e2e8f0; font-family: var(--font-mono); font-size: var(--fs-sm);
 }
 .cmd .prompt { color: #818cf8; user-select: none; }
-.cmd code { background: none; color: inherit; padding: 0; flex: 1 1 auto; white-space: pre; }
-.cmd .btn { background: rgba(255, 255, 255, 0.08); color: #e2e8f0; height: 28px; }
+.cmd code { background: none; color: inherit; padding: 0; flex: 1 1 auto; min-width: 0; overflow-x: auto; white-space: pre; } /* 只捲動文字，複製按鈕固定看得到 */
+.steps { margin: 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: 16px; }
+.steps > li { display: list-item; }
+.steps > li > * + * { margin-top: 6px; }
+.cmd .btn { flex: none; align-self: flex-start; background: rgba(255, 255, 255, 0.08); color: #e2e8f0; height: 28px; }
 .cmd .btn:hover { background: rgba(255, 255, 255, 0.16); }
 
 /* ---- 頂列元件 -------------------------------------------------------- */
@@ -471,7 +471,7 @@ a.name-link { display: inline; }
     var(--bg);
 }
 .login-card { width: 100%; max-width: 400px; padding: 32px 28px; display: flex; flex-direction: column; gap: 18px; box-shadow: var(--shadow-lg); }
-.login-card .brand-mark { width: 40px; height: 40px; border-radius: 11px; }
+.login-card .brand-mark { width: 40px; height: 40px; }
 .login-head { display: flex; flex-direction: column; gap: 6px; }
 .login-head h1 { font-size: 22px; }
 .login-foot { font-size: var(--fs-xs); color: var(--muted); line-height: 1.6; }

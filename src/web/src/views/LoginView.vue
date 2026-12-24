@@ -33,7 +33,7 @@ async function submit(): Promise<void> {
     <form class="card login-card" novalidate @submit.prevent="submit">
       <div class="login-head">
         <div class="row">
-          <span class="brand-mark"><Icon name="logo" :size="22" /></span>
+          <img class="brand-mark" src="@/assets/icon-small.svg" alt="" />
           <span class="brand-name">FileAtlas</span>
           <span class="badge-readonly"><Icon name="shield" :size="13" />唯讀</span>
         </div>

@@ -132,7 +132,9 @@ function back(): void { // 設定檔可能在填寫期間被改過，回清單�
       </div>
 
       <section class="card">
-        <EmptyState v-if="!data.items.length" icon="folder" title="還沒有資料夾" text="按「加入資料夾」選擇第一個要掃描的位置；建議先用檔案不多的小資料夾試用。" />
+        <EmptyState v-if="!data.items.length" icon="folder" title="還沒有資料夾" text="按「加入資料夾」選擇第一個要掃描的位置；建議先用檔案不多的小資料夾試用。">
+          <RouterLink :to="{ name: 'guide' }">第一次使用？看使用教學</RouterLink>
+        </EmptyState>
         <DataTable v-else :columns="columns" :rows="data.items" :row-key="(f) => f.name" caption="掃描資料夾清單">
           <template #cell-name="{ row }">
             <div class="row"><strong>{{ row.name }}</strong><StatusChip v-if="!row.enabled" :label="label(FOLDER_STATE, 'disabled')" /></div>

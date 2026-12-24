@@ -86,7 +86,7 @@
 | MCP HTTP | 給遠端 agent 使用；key 以 `Authorization: Bearer` 傳入 | 同上 |
 | 唯讀網頁（M8；M9 改 Vue 3） | `/ui`：靜態頁面（M9 起為 Vue 3 建置產物，D31；`/ui/assets/*` 檔名含 hash、長期快取）＋`/ui/api/*`（帳密登入、session cookie），轉給 AtlasService（interface=`web`） | 寫入任何東西、提出／核准 Plan、回傳檔案內容、接受 API key |
 | CLI (typer) | 使用者與管理指令：`serve`、`api`、`mcp`、`scan`、`runs`（list / show / approve / reject）、`plan`（list / show / approve / reject / export / execute / undo / recover）、`oplog`、`quarantine`（list / restore / purge）、`history prune`、`audit list`、`apikey`（create / edit / list / revoke）、`user`（網頁帳號）、`index rebuild`、`db migrate`、`targets`（sync / list）、`service`（install / uninstall / status，D36）、`app`（開啟設定 App，D43） | 查詢指令同樣要走 Service 層 |
-| 本機設定 App（M15b，D43） | `fileatlas app`：切換服務與修改埠、管理掃描資料夾與立即掃描（D45）、管理 API key 與白名單、檢視 agent 紀錄；管理端點只綁 127.0.0.1、一次性 token 換 cookie，寫入都記 audit（interface=`app`） | 核准 Plan、purge、全量掃描、回傳檔案內容、開啟永久移除 |
+| 本機設定 App（M15b，D43） | `fileatlas app`：切換服務與修改埠、管理掃描資料夾與立即掃描（D45）、管理 API key 與白名單、檢視 agent 紀錄、使用教學與 agent 連線設定；管理端點只綁 127.0.0.1、一次性 token 換 cookie，寫入都記 audit（interface=`app`） | 核准 Plan、purge、全量掃描、回傳檔案內容、開啟永久移除 |
 
 ### 3.2 服務層
 
@@ -846,7 +846,7 @@ FileAtlas 本身不寫登錄檔；設定 App 的 WebView2 用私密模式，資�
 ### 15.5 管理端點與畫面
 
 - `GET /api/config/targets`：設定檔雜湊、每個 target 的可編輯欄位、是否另有進階設定、能不能修改與原因。
-- `POST /api/config/targets`（新增）、`POST /api/config/targets/{name}`（修改、停用）、`POST /api/config/targets/{name}/scan`（立即掃描）、`POST /api/pick-folder`、`POST /api/open-config`、`GET／POST /api/config/port`。沿用 D43 的 Host 檢查、token、`X-FileAtlas-App` 與 audit；audit 記改變前後的值（`app.target.create`／`app.target.edit`／`app.scan`）。設定檔在畫面載入後被改過回 409；位置有風險或開啟自動核准而沒有確認回 428。
+- `POST /api/config/targets`（新增）、`POST /api/config/targets/{name}`（修改、停用）、`POST /api/config/targets/{name}/scan`（立即掃描）、`POST /api/pick-folder`、`POST /api/open-config`、`GET／POST /api/config/port`、`GET /api/connect`（agent 連線設定要用的程式位置、設定檔與網址，不含 key）。沿用 D43 的 Host 檢查、token、`X-FileAtlas-App` 與 audit；audit 記改變前後的值（`app.target.create`／`app.target.edit`／`app.scan`）。設定檔在畫面載入後被改過回 409；位置有風險或開啟自動核准而沒有確認回 428。
 - 後端用固定欄位的模型接收，未知欄位一律拒絕；`max_remove` 不接受 `permanent`，也不接受 `allow_permanent_remove`。
 - 新增「資料夾」頁，放在側邊欄第一項：清單（名稱、位置、上次掃描、權限、顯示、狀態）與編輯表單。沒有任何資料夾時顯示新增引導。權限用一般說法呈現（「只能查詢與建議」「可以整理」「可以整理與移除」），設定值放在旁邊。依 `docs/ui-guidelines.md`。
 - 側邊欄「target 的權限上限要改設定檔」等文字要一併更新。

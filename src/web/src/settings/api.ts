@@ -57,6 +57,14 @@ export interface ServiceStatus {
   user: string
 }
 
+export interface ConnectInfo {
+  command: string
+  args: string[]
+  config: string | null
+  url: string
+  windows: boolean
+}
+
 export interface PortInfo {
   digest: string
   config: string

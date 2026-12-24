@@ -3,7 +3,7 @@
 import { ref } from 'vue'
 import Icon from './Icon.vue'
 
-const props = defineProps<{ command: string }>()
+const props = defineProps<{ command: string; config?: boolean }>() // config：設定或文字，不是在終端機執行的指令
 const copied = ref(false)
 
 async function copy(): Promise<void> {
@@ -19,9 +19,9 @@ async function copy(): Promise<void> {
 
 <template>
   <div class="cmd">
-    <span class="prompt" aria-hidden="true">$</span>
+    <span v-if="!config" class="prompt" aria-hidden="true">$</span>
     <code>{{ command }}</code>
-    <button type="button" class="btn btn-sm" :aria-label="`複製指令：${command}`" @click="copy">
+    <button type="button" class="btn btn-sm" :aria-label="config ? '複製這段內容' : `複製指令：${command}`" @click="copy">
       <Icon :name="copied ? 'check' : 'copy'" :size="14" />{{ copied ? '已複製' : '複製' }}
     </button>
   </div>

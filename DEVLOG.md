@@ -1558,3 +1558,25 @@
 ### 待辦事項（TODO）
 - 啟用常駐失敗時看不到 Windows 的錯誤原因（編碼） → TODO.md
 - 以打包版確認「設定」頁換埠後常駐服務會重新啟動 → TODO.md
+
+### 修改內容（Changes）
+- 設定 App 新增「使用教學」頁（`GuideView.vue`、`ConnectGuide.vue`、`connect.ts`）與 `GET /api/connect`；建立 key 後的畫面也顯示已帶入 key 的連線設定
+- `platform/service.py`：`mcp_command()`，agent 要用有主控台的 `fileatlas.exe`
+- `CommandBox`：複製按鈕固定顯示，`/ui` 一起套用
+- `docs/`、`todo.md` 同步；`27530ae` 重新打包，冒煙測試通過
+
+### 問題與解法（Problems & Solutions）
+- 連線設定的驗證：Claude Code、Codex、agy 用隔離設定執行產生的指令，opencode 2.6.7 讀取產生的設定檔；Claude Desktop 只以產生的設定內容連線，沒有在程式內操作
+- opencode 的 `mcp list` 在背景服務剛載入時會顯示「No MCP servers configured」，過幾秒再查就正常
+
+### 待辦事項（TODO）
+- 使用者提供圖示後，套用到執行檔、安裝程式、捷徑、系統匣與網頁 → TODO.md
+
+### 修改內容（Changes）
+- 收錄使用者提供的圖示 `src/web/src/assets/icon.svg`；另畫小尺寸簡化版 `icon-small.svg`，取代 `favicon.svg` 與 `Icon` 的 `logo`
+- 新增 `src/scripts/make_icons.py`，產生 `deploy/pyinstaller/fileatlas.ico`、`deploy/inno/wizard*.bmp`、`src/fileatlas/app/tray.png`
+- 套用到執行檔（`fileatlas.spec`）、安裝程式（`fileatlas.iss`）、系統匣（`tray.py`）、`/ui` 與設定 App
+
+### 問題與解法（Problems & Solutions）
+- 原圖縮到 16～48px 時格線糊在一起，深藍色在深色工作列上看不清楚 → 64px 以下用有淺色外框的簡化版
+- 驗證：安裝程式以隔離版本實際走過安裝、升級與移除；執行檔與系統匣的圖示要重新打包後確認

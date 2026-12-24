@@ -676,3 +676,32 @@ def test_failed_restart_says_the_port_was_saved(app_env):
     r = set_port(client, new)
     assert "並儲存" in r.json()["detail"] and "啟動排程工作失敗" in r.json()["detail"]
     assert ctl.port == new  # 之後在「服務」頁啟動時要用新的埠
+
+
+def test_agent_settings_point_at_a_console_program_and_this_config(app_env, tmp_path, monkeypatch):
+    """App 由無視窗的 fileatlasw.exe 執行，agent 照著填會連不上；設定檔不在預設位置時也要指定。"""
+    from fileatlas.app import server
+
+    _, client, ctl = app_env
+    assert client.get("/api/connect").status_code == 401
+    login(client)
+    exe = tmp_path / "fileatlasw.exe"
+    exe.touch()
+    console = tmp_path / "fileatlas.exe"
+    console.touch()
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(exe))
+    monkeypatch.setattr(sys, "platform", "win32")
+    r = client.get("/api/connect").json()
+    assert (r["command"], r["args"]) == (str(console), ["mcp"])
+    assert r["config"] == str(Path(ctl.config).resolve())
+    monkeypatch.setattr(server, "default_config_path", lambda: ctl.config)
+    assert client.get("/api/connect").json()["config"] is None
+
+
+def test_tray_icon_file_is_part_of_the_package():
+    """系統匣在另一個行程執行，缺圖檔時只會默默沒有圖示。"""
+    from fileatlas.app.tray import icon_image
+
+    img = icon_image()
+    assert img.size == (64, 64) and img.convert("RGBA").getpixel((0, 0))[3] == 0  # 透明背景

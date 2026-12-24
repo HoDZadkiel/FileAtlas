@@ -1,6 +1,6 @@
 # FileAtlas 網頁介面設計準則
 
-> 最後更新：2026-12-24（設定 App 的「資料夾」「設定」頁）。對象：之後修改 `/ui` 與本機設定 App 的人與 AI agent。
+> 最後更新：2026-12-24（設定 App 的「資料夾」「使用教學」「設定」頁）。對象：之後修改 `/ui` 與本機設定 App 的人與 AI agent。
 > 修改網頁介面前先讀本檔；本檔與 `CLAUDE.md` 的禁止事項、`docs/architecture.md` D30／D31 衝突時，以後兩者為準。
 
 本檔記錄 M9 介面採用的規則，讓之後新增或修改畫面時有一致的依據。M15b 的本機設定 App 共用同一套 token、元件與詞彙，但功能範圍不同，見 §14。實作在 `src/web/`：設計 token 與元件樣式在 `src/web/src/styles/app.css`，狀態詞彙在 `src/web/src/utils/labels.ts`，共用元件在 `src/web/src/components/`。
@@ -83,7 +83,7 @@
 | `--accent-soft`／`--accent-ink` | 選中項目底色／其文字 | `#eef0ff`／`#3730a3` | `#23244a`／`#c7c9fd` |
 | `--focus` | 鍵盤焦點外框 | `#6366f1` | `#a5a8fb` |
 
-品牌色目前是 indigo（`--accent`）；品牌標誌是 indigo→violet 漸層方塊內的地圖線條圖示（`brand-mark`）。正式 logo 與主色尚未定案，定案後只改 token 與 `Icon.vue` 的 `logo`。
+主色目前是 indigo（`--accent`），尚未定案，定案後只改 token。圖示已定案（2026-12-25）：深藍色檔案、青綠路線、琥珀色定位點。原圖 `src/web/src/assets/icon.svg` 用在 128px 以上；`icon-small.svg` 是 64px 以下的簡化版（沒有格線、線條較粗、有淺色外框），用在 `brand-mark`、favicon 與系統匣。改圖後執行 `src/scripts/make_icons.py`，並 commit 產生的 `.ico`、`.bmp`、`tray.png`。
 
 ### 5.2 語意色調（tone）
 
@@ -233,14 +233,14 @@
 
 - 準則跟著實作走：改了 token、元件或規則，同一個 commit 更新本檔，並在 `DEVLOG.md` 記錄。
 - 牽涉 §2 硬性限制的改動，必須先改 `CLAUDE.md`／`docs/architecture.md` 並經專案擁有者同意，本檔不能單獨放寬。
-- 尚待專案擁有者決定、決定後要回填本檔的事項：正式 logo 與主色、使用者分類與使用頻率、容量 treemap 等新視覺化是否排入里程碑。
+- 尚待專案擁有者決定、決定後要回填本檔的事項：主色、使用者分類與使用頻率、容量 treemap 等新視覺化是否排入里程碑。
 
 ## 14. 本機設定 App（M15b，D43）
 
 `fileatlas app` 的設定視窗（`src/web/app.html`、`src/web/src/settings/`，產物在 `src/fileatlas/app/static`）。它**不是** `/ui`：只在本機、由管理端點 `src/fileatlas/app/server.py` 提供，所以 §2 的「全站唯讀」不適用；其餘規則（CSP、不載入外部資源、禁止 `v-html`、token、元件、文案、無障礙、三態）全部照舊。
 
-- **功能範圍固定**：資料夾（新增、修改、停用、立即掃描；D45）、服務（常駐／臨時切換）、API key（建立、修改 rename／remove／顯示與白名單、撤銷）、agent 紀錄（每頁 50 筆，預設只看 REST 與 MCP；篩選、匯出 CSV）、設定（服務使用的埠）。不得加入核准／拒絕／執行／還原 Plan、purge、全量掃描、檔案內容、開啟永久移除；新增頁面或功能要先和專案擁有者確認（`CLAUDE.md` 禁止事項）
-- **版型**：與 `AppShell` 相同的側邊欄＋頂列，但用自己的 `SettingsApp.vue`（5 個選單項目、頂列顯示「本機設定」），不共用 `/ui` 的 session、`TargetPicker` 或登入頁；頂列與側邊欄底部要說明核准仍只在 CLI
+- **功能範圍固定**：資料夾（新增、修改、停用、立即掃描；D45）、服務（常駐／臨時切換）、API key（建立、修改 rename／remove／顯示與白名單、撤銷）、agent 紀錄（每頁 50 筆，預設只看 REST 與 MCP；篩選、匯出 CSV）、使用教學（設定步驟與進度、各 agent 的連線設定、計畫的核准指令；只有說明，不能在這裡核准）、設定（服務使用的埠）。不得加入核准／拒絕／執行／還原 Plan、purge、全量掃描、檔案內容、開啟永久移除；新增頁面或功能要先和專案擁有者確認（`CLAUDE.md` 禁止事項）
+- **版型**：與 `AppShell` 相同的側邊欄＋頂列，但用自己的 `SettingsApp.vue`（6 個選單項目、頂列顯示「本機設定」），不共用 `/ui` 的 session、`TargetPicker` 或登入頁；頂列與側邊欄底部要說明核准仍只在 CLI
 - **API**：只用 `src/settings/api.ts`（同源、POST 帶 `X-FileAtlas-App: 1`）；錯誤沿用 `HttpError`，直接顯示後端的 `detail`
 - **寫入按鈕**：主要動作用 `btn`（啟用常駐、啟動臨時服務、建立 key、儲存）；破壞性或可逆的動作用 `btn-secondary`／`btn-ghost`（停用常駐、停止、修改、撤銷）。撤銷要兩步：先「撤銷」，再出現「確定撤銷」與「取消」；不用瀏覽器的 `confirm()`
 - **key 明文**：只在建立後以 `.secret` 區塊顯示一次，搭配 `alert-warning` 說明關掉後無法再看，並提供複製；不寫進網址、紀錄或 localStorage
@@ -248,6 +248,8 @@
 - **永久移除要多確認一次**：key 變成永久移除時，第一次送出只顯示確認區塊（主要按鈕是「改用安全移除」），按「確定允許永久刪除」才儲存；後端以 `confirm_permanent` 檢查，不能只靠畫面。原本就是永久移除的 key 改其他設定時不再問
 - **服務頁**：啟動期間每秒查一次、平時每 10 秒更新；埠的文字要說明是「服務正在使用」，不要寫成像被別的程式占用
 - **資料夾頁**：權限用一般說法，設定值放括號（`FOLDER_LEVEL`）；位置有風險與開啟自動核准時後端回 428，畫面顯示確認區塊，主要按鈕是「返回修改」；內容改了就要重新確認。排程用「每天／每週＋時間」，看不懂的 cron 顯示原文、不翻譯（後端的數字 0 是星期一）。設定檔不能修改時停用按鈕，原因寫在清單上方
+- **使用教學頁**：連線設定由 `src/settings/connect.ts` 產生，格式要和 `docs/usage.md` 一致；改格式時要用該 agent 的 CLI 實際加入並連線。剛建立 key 時，同一份設定（`components/ConnectGuide.vue`）會帶入明文，關閉後就消失
+- **`CommandBox`**：長內容只捲動文字，複製按鈕固定在右上角；設定檔內容或文字用 `config`，不顯示 `$`
 - **建立 key**：target 不預設成「全部」，要使用者自己選；「可以觸發掃描」屬於權限區
 - **白名單目錄樹**（`components/ScopeNode.vue`）：`.scope-box` 內的 `.scope-tree`，展開時才向後端讀子資料夾；勾選上層後，子資料夾顯示為已勾選且停用（代表已涵蓋）；沒有子資料夾的列以 `.scope-spacer`（與 `.btn-icon` 同寬 36px）對齊
 - **表單**：`fieldset`＋`legend.label` 分組（全域已移除瀏覽器預設框線）；核取方塊用 `.check`；危險選項（永久移除）旁邊一律放 `alert-danger` 說明前提與 CLI 確認

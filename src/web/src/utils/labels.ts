@@ -120,6 +120,9 @@ export const FOLDER_STATE = table({ disabled: ['已停用', 'muted'], never: ['�
 
 export const DISPLAY_MODE = table({ clear: ['真實檔名', 'neutral'], masked: ['masked（假名）', 'warning'] })
 
+// 使用教學的步驟（settings/views/GuideView.vue）
+export const SETUP_STEP = table({ done: ['已完成', 'success'], todo: ['尚未完成', 'muted'] })
+
 export const KEY_STATE = table({ active: ['有效', 'success'], revoked: ['已撤銷', 'muted'] })
 
 // audit_log 的結果（services/atlas.py、cli.py、app/server.py）

@@ -10,6 +10,7 @@ import StatusChip from '@/components/StatusChip.vue'
 import { useLoader } from '@/composables/useLoader'
 import { DISPLAY_MODE, KEY_PRESET, KEY_STATE, REMOVE_LEVEL, label } from '@/utils/labels'
 import { api, type ApiKeyInfo, type TargetInfo } from '../api'
+import ConnectGuide from '../components/ConnectGuide.vue'
 import KeyForm from '../components/KeyForm.vue'
 
 const tick = ref(0)
@@ -93,6 +94,9 @@ async function revoke(name: string): Promise<void> {
         <code>{{ created.plaintext }}</code>
         <button type="button" class="btn btn-sm" @click="copy(created.plaintext)"><Icon :name="copied ? 'check' : 'copy'" :size="14" />{{ copied ? '已複製' : '複製' }}</button>
       </div>
+      <h3>連接 agent</h3>
+      <p class="small muted">下面的設定已經帶入這把 key，可以直接複製。</p>
+      <ConnectGuide :api-key="created.plaintext" />
       <div class="form-actions"><button type="button" class="btn btn-secondary btn-sm" @click="created = null; copied = false">我已保存</button></div>
     </div>
   </section>

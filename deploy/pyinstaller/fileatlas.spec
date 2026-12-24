@@ -47,6 +47,7 @@ OPTIONS = [("X utf8=1", None, "OPTION")]
 def _exe(name, console):
     return EXE(  # noqa: F821
         pyz, a.scripts, OPTIONS, exclude_binaries=True, name=name, console=console,
+        icon=str(Path(SPECPATH) / "fileatlas.ico") if sys.platform == "win32" else None,  # noqa: F821
         upx=False,  # UPX 壓縮過的執行檔容易被防毒誤判
     )
 

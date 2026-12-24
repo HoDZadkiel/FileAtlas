@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 設定 App 的框架：側邊欄（資料夾、服務、API key、agent 紀錄、設定）＋頂列。只在本機執行，核准 Plan 仍只在 CLI。
+// 設定 App 的框架：側邊欄（資料夾、服務、API key、agent 紀錄、使用教學、設定）＋頂列。只在本機執行，核准 Plan 仍只在 CLI。
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import Icon, { type IconName } from '@/components/Icon.vue'
@@ -12,6 +12,7 @@ const NAV: { name: string; label: string; icon: IconName }[] = [
   { name: 'service', label: '服務', icon: 'database' },
   { name: 'keys', label: 'API key', icon: 'lock' },
   { name: 'audit', label: 'agent 紀錄', icon: 'history' },
+  { name: 'guide', label: '使用教學', icon: 'book' },
   { name: 'settings', label: '設定', icon: 'sliders' },
 ]
 const title = computed(() => (route.meta.title as string | undefined) ?? '')
@@ -28,7 +29,7 @@ watch(title, (t) => (document.title = t ? `${t} · FileAtlas 設定` : 'FileAtla
     <aside id="sidebar" ref="sidebar" class="sidebar" :class="{ open: navOpen }" aria-label="側邊欄">
       <div class="sidebar-head">
         <RouterLink :to="{ name: 'folders' }" class="brand">
-          <span class="brand-mark"><Icon name="logo" :size="19" /></span>
+          <img class="brand-mark" src="@/assets/icon-small.svg" alt="" />
           <span class="brand-name">FileAtlas 設定</span>
         </RouterLink>
         <button type="button" class="btn btn-ghost btn-icon sidebar-close" aria-label="關閉選單" @click="closeNav">

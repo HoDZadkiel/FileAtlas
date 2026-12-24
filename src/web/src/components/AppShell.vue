@@ -47,7 +47,7 @@ function onTarget(name: string): void {
     <aside id="sidebar" ref="sidebar" class="sidebar" :class="{ open: navOpen }" aria-label="側邊欄">
       <div class="sidebar-head">
         <RouterLink :to="{ name: 'browse' }" class="brand">
-          <span class="brand-mark"><Icon name="logo" :size="19" /></span>
+          <img class="brand-mark" src="@/assets/icon-small.svg" alt="" />
           <span class="brand-name">FileAtlas</span>
         </RouterLink>
         <button type="button" class="btn btn-ghost btn-icon sidebar-close" aria-label="關閉選單" @click="closeNav">

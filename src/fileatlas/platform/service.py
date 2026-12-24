@@ -63,6 +63,16 @@ def serve_command(config: Path, serve_args: Sequence[str] = ()) -> Command:
     return Command(str(exe), ("-m", "fileatlas", *args))
 
 
+def mcp_command() -> Command:
+    """agent 啟動 stdio MCP 用的指令。要用有主控台的執行檔：無視窗版的 stdin／stdout 不能通訊。"""
+    exe = Path(sys.executable)
+    frozen = getattr(sys, "frozen", False)
+    if sys.platform == "win32":
+        console = exe.with_name("fileatlas.exe" if frozen else "python.exe")
+        exe = console if console.is_file() else exe
+    return Command(str(exe), ("mcp",) if frozen else ("-m", "fileatlas", "mcp"))
+
+
 # ---- Windows：工作排程器 --------------------------------------------------------
 
 
