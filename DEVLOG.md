@@ -1394,3 +1394,7 @@
 - `fastmcp-slim`、`proxy_tools` 沒有附授權原文 → 列出授權名稱與作者
 - 原生程式庫只列名稱、授權與連結，沒有逐一附原文；這份文件沒有經過法律審查
 - 驗證：Windows、Linux 試打包與冒煙測試通過；Windows 測試 674 項通過、0 失敗
+
+### 修改內容（Changes）— 以 08d9f3c 產出 0.1.0 正式檔案
+- 沒有改程式碼；以 `release.py` 產出「下載」的 `fileatlas-0.1.0-release`（Windows 安裝程式與 zip、Linux tar.gz、`SHA256SUMS.txt`），冒煙測試通過，沒有上傳
+- 修正 ↑ 2026-12-24「安裝程式驗收步驟單」：驗收與發行用 `b807a42` → 改用 `08d9f3c`（加入第三方授權文件）；`C:/Users/Public/FileAtlas-test` 的安裝程式已換成同一份
