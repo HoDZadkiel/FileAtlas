@@ -1360,3 +1360,14 @@
 
 ### 待辦事項（TODO）— Linux x64 免安裝版列入 0.1.0
 - `release.yml` 補上 Linux 建置（只有恢復 GitHub Actions 時需要）→ TODO.md
+
+### 修改內容（Changes）— 安裝程式驗收步驟單
+- 新增 `docs/installer-acceptance.md`（project-plan 格式，6 階段 22 步：Claude Desktop 連線、臨時帳號、自動測試、手動安裝、升級與移除、收尾）
+- 沒有改程式碼；以 `b807a42` 重新打包，「下載」新增 `fileatlas-0.1.0-windows-x64-20261224-b807a42.zip`（74.7 MB）與 `…-b807a42-setup.exe`（66.3 MB），驗收與發行都用這一份
+- 建立 `C:/Users/Public/FileAtlas-test`：同一份安裝程式、`smoke_installer.py`、執行它用的 Python、可勾選的步驟單網頁
+- Claude Desktop 測試資料夾改用 `b807a42`，換成白名單只含「報表」「會議」的 key，舊 key 已撤銷
+
+### 問題與解法（Problems & Solutions）— 安裝程式驗收步驟單
+- 這台電腦沒有可用的第二個帳號（只有 Codex 沙箱用的）→ 步驟單改為建立臨時本機帳號 `fatest`
+- 舊的測試 key 沒有設白名單，測不出「看不到白名單外的內容」→ 換新 key；用 MCP 直接查詢確認看不到照片與 `.env`
+- 驗證：免安裝版 `smoke_exe.py` 通過；步驟單的設定檔與下載標記指令已在暫存資料夾試過；安裝、升級、移除的步驟依 `fileatlas.iss` 與設定 App 的程式撰寫，還沒有實際走過
