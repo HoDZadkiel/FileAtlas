@@ -84,7 +84,14 @@ def test_disclaimer_must_be_accepted_before_installing():
 
 
 def test_install_location_is_checked_on_every_path():
-    """升級與 /DIR 不經過選擇位置的頁面；只在頁面上檢查的話，程式可能裝進資料庫的資料夾，移除時一起刪掉。"""
+    """安靜安裝與 /DIR 不會停在選擇位置的頁面；只在頁面上檢查的話，程式可能裝進資料庫的資料夾，移除時一起刪掉。"""
     prepare = ISS[ISS.index("function PrepareToInstall"):ISS.index("function RunCli")]
     page = ISS[ISS.index("function NextButtonClick"):ISS.index("function UpdateReadyMemo")]
     assert "DirProblem" in prepare and "DirProblem" in page
+
+
+def test_upgrade_shows_the_location_but_keeps_it():
+    """整頁略過會讓人以為不能選位置；能改的話，升級後會留下兩份程式。"""
+    assert re.search(r"^DisableDirPage=no$", ISS, re.MULTILINE)
+    lock = ISS[ISS.index("procedure InitializeWizard"):ISS.index("function NextButtonClick")]
+    assert "PrevAppDir" in lock and "DirEdit.ReadOnly := True" in lock and "DirBrowseButton.Enabled := False" in lock

@@ -1530,3 +1530,13 @@
 
 ### 待辦事項（TODO）
 - 以新的 `setup.exe` 升級後驗收 → TODO.md
+
+### 修改內容（Changes）— 升級時顯示安裝位置
+- `deploy/inno/fileatlas.iss`：`DisableDirPage=no`，升級時顯示原位置、不能修改並說明換位置的方法；`test_installer.py` 新增檢查；`docs/architecture.md`、`docs/usage.md`、`docs/installer-acceptance.md` 同步
+
+### 問題與解法（Problems & Solutions）
+- 使用者升級時沒看到免責說明與安裝位置：位置頁是 `DisableDirPage=auto` 在升級時略過；免責說明在隔離測試的升級流程中是第一頁，無法重現沒有出現的情況
+- 驗證：以不同 AppId 與路徑的測試版走過第一次安裝、升級（各 5 頁）與安靜升級，結束後已清除；正式安裝程式沒有在這台電腦執行
+
+### 待辦事項（TODO）
+- 使用者確認升級時的免責說明與安裝位置頁 → TODO.md

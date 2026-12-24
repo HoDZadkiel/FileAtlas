@@ -206,7 +206,7 @@ fileatlas service uninstall          # 停止並移除
 | 系統匣圖示的顯示設定（Windows 自己記的） | `HKCU\Control Panel\NotifyIconSettings` | 刪除 |
 | 設定檔、索引資料庫、`mask_secret`、日誌 | `%LOCALAPPDATA%\fileatlas` | **詢問，預設保留** |
 
-- **安裝位置**：不能選設定與資料庫的資料夾、免安裝版的資料夾、已有其他檔案的資料夾、沒有寫入權限的位置（例如 `C:\Program Files`）或網路磁碟。升級會沿用原位置；要換位置，先移除（選擇保留資料）再重新安裝
+- **安裝位置**：不能選設定與資料庫的資料夾、免安裝版的資料夾、已有其他檔案的資料夾、沒有寫入權限的位置（例如 `C:\Program Files`）或網路磁碟。升級時會顯示原位置但不能修改；要換位置，先移除（選擇保留資料）再重新安裝
 - **第一次設定**：開啟「FileAtlas 設定」，在「資料夾」加入要掃描的位置並按「立即掃描」，在「服務」啟動服務，再到「API key」建立 key。進階設定在 `%LOCALAPPDATA%\fileatlas\fileatlas.yaml`（完整範例是安裝資料夾的 `fileatlas.example.yaml`），也可以從「資料夾」頁開啟
 - **命令列**：從開始功能表開啟「FileAtlas 命令列」，執行 `fileatlas scan <target>`；安裝程式不會改 PATH，其他終端機要寫完整路徑，例如 `& "$env:LOCALAPPDATA\Programs\FileAtlas\fileatlas.exe" scan <target>`。Claude Desktop 的 MCP 設定與下面免安裝版相同，`command` 換成這個路徑
 - **升級**：直接執行新版的安裝程式。會先結束執行中的 FileAtlas（包含 MCP 連線），中途取消或失敗時還原舊版，設定與資料保留，資料庫自動升級，服務原本在執行就會再啟動

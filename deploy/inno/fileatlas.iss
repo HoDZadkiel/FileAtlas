@@ -22,8 +22,8 @@ ArchitecturesInstallIn64BitMode=x64compatible
 DefaultDirName={localappdata}\Programs\FileAtlas
 ; 使用前須知與免責說明：要選「我同意」才能繼續（安靜安裝不顯示）
 LicenseFile=disclaimer.txt
-; 第一次安裝可以選位置；升級沿用原本的位置，不再詢問（換位置會留下兩份程式，要先移除再安裝）
-DisableDirPage=auto
+; 第一次安裝可以選位置；升級也顯示這一頁，但不能改（見 [Code] 的 InitializeWizard）
+DisableDirPage=no
 ; 已存在的資料夾由 [Code] 的 DirProblem 檢查：不是空的、也不是 FileAtlas 就不能用
 DirExistsWarning=no
 ; 常駐在登入時啟動，網路磁碟可能還沒連上
@@ -368,6 +368,19 @@ begin
     Result := '沒有權限寫入 ' + Dir + '。安裝程式不使用系統管理員權限，請改用自己可以寫入的位置。';
 end;
 
+// 升級裝回原本的位置：換位置會留下兩份程式。仍然顯示這一頁並說明原因，不要讓人以為沒有這個選項
+procedure InitializeWizard;
+begin
+  if (WizardForm.PrevAppDir = '') or not IsFileAtlasDir(WizardForm.PrevAppDir)
+    or (CompareText(WizardForm.PrevAppDir, WizardDirValue) <> 0) then
+    Exit;
+  WizardForm.SelectDirLabel.Caption := '這台電腦已經安裝 FileAtlas，會在原本的位置升級：';
+  WizardForm.SelectDirBrowseLabel.Caption := '升級時不能更改位置。要換位置，請先移除 FileAtlas（選擇保留資料），再重新安裝。';
+  WizardForm.DirEdit.ReadOnly := True;
+  WizardForm.DirEdit.Color := clBtnFace;
+  WizardForm.DirBrowseButton.Enabled := False;
+end;
+
 // ---- 安裝 ----
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -404,7 +417,7 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  Result := DirProblem;  // 升級或以 /DIR 指定時不會經過選擇位置的頁面，這裡再檢查一次
+  Result := DirProblem;  // 不論有沒有經過選擇位置的頁面，安裝前都再檢查一次
   if Result <> '' then
     Exit;
   FirstInstall := not FileExists(ExpandConstant('{#DataDir}\fileatlas.yaml'));
