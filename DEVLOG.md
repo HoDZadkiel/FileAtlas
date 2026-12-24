@@ -1424,3 +1424,8 @@
 - 起始設定檔的範例路徑由 `D:/Photos` 改為小的試用資料夾；`test_installer.py` 新增 1 項測試；驗收步驟加上檢查完成畫面
 - 使用者已確認發行說明，`todo.md` 打勾
 - 驗證：Windows 測試 677 項通過、0 失敗；安裝程式可以編譯，完成畫面的實際顯示要在驗收時看
+
+### 修改內容（Changes）— 以 0c15143 產出正式檔案並補跑 PostgreSQL 測試
+- 沒有改程式碼；以 `release.py` 重新產出「下載」的 `fileatlas-0.1.0-release`，冒煙測試通過，沒有上傳
+- 修正 ↑ 2026-12-24「以 58c61cf 重新產出 0.1.0 正式檔案」：驗收與發行用 `58c61cf` → 改用 `0c15143`（試用版警告）；`C:/Users/Public/FileAtlas-test` 的安裝程式與步驟單已更新
+- 修正 ↑ 2026-12-24「核准確認與原生程式庫授權原文」：沒有跑 PostgreSQL 測試 → 已在 WSL 以臨時的 PostgreSQL 16 容器跑 `0c15143` 的 unit＋integration（SQLite 與 PostgreSQL），1087 項通過、27 項略過、0 失敗；略過的是其他平台、SQLite 專屬或需要 CIFS／服務環境的測試
