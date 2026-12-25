@@ -82,9 +82,17 @@ def test_builtin_excludes_nas_and_os_artifacts(rel):
     assert rules().evaluate(rel, "file").excluded
 
 
+@pytest.mark.parametrize("rel", ["node_modules", "web/node_modules", ".git", "app/.venv", "app/venv", "a/__pycache__"])
+def test_builtin_excludes_generated_development_folders(rel):
+    # 一個專案就可能有上萬個，會淹沒使用者自己的檔案，也拖慢每次掃描
+    assert rules().evaluate(rel, "dir").excluded
+    assert not rules(builtin_exclude=False).evaluate(rel, "dir").excluded
+
+
 def test_builtin_excludes_keep_ordinary_names():
     r = rules()
-    for rel in ("recycle/a.txt", "snapshots/2024.png", "docs/report.docx", "thumbs/a.jpg"):
+    for rel in ("recycle/a.txt", "snapshots/2024.png", "docs/report.docx", "thumbs/a.jpg",
+                "build/plan.pdf", "dist/a.zip", ".gitignore", "venv-notes.txt", "git/readme.md"):
         assert not r.evaluate(rel, "file").excluded
 
 

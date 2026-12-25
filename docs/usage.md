@@ -455,7 +455,7 @@ uv run fileatlas user passwd alice                # 重設密碼（會登出所�
 
 ## 部署 profile 與讀寫分離
 
-設定檔頂層的 `profile`（`nas`／`linux-docker`／`macos`／`windows-portable`）提供預設值；target 的 `exec_root` 讓 Executor 走另一個可寫掛載；回收桶、快照、`@eaDir`、`._*`、`Thumbs.db`、`~$*` 等預設排除（`builtin_exclude: false` 可關閉）；大小寫未設定時於掃描時實測。`fileatlas targets list` 會列出生效值與來源。SQLite 資料庫不能放在網路磁碟上（會拒絕啟動）。
+設定檔頂層的 `profile`（`nas`／`linux-docker`／`macos`／`windows-portable`）提供預設值；target 的 `exec_root` 讓 Executor 走另一個可寫掛載；回收桶、快照、`@eaDir`、`._*`、`Thumbs.db`、`~$*`，以及開發工具產生的 `.git`、`node_modules`、`.venv`、`__pycache__` 等預設排除（`builtin_exclude: false` 可關閉；升級後第一次掃描會從索引移除它們，數量超過刪除比例時用 `runs approve` 放行，磁碟上的檔案不受影響）；大小寫未設定時於掃描時實測。`fileatlas targets list` 會列出生效值與來源。SQLite 資料庫不能放在網路磁碟上（會拒絕啟動）。
 
 管理 NAS 共享時的掛載方式（唯讀／可寫兩個帳號、`soft` 等掛載參數、隔離區可見性、`min_idle_minutes`）與實機驗收清單，見 [nas-mount.md](nas-mount.md)。
 

@@ -59,6 +59,9 @@ BUILTIN_EXCLUDE = [
     "Thumbs.db", "desktop.ini", "System Volume Information",
     # Office 開檔時的鎖定檔
     "~$*",
+    # 開發工具自動產生、可重建的資料夾：檔案極多又不是使用者的內容。build、dist 這類也可能是一般資料夾，不列入
+    ".git", ".hg", ".svn", "node_modules", ".venv", "venv", "__pycache__",
+    ".tox", ".nox", ".mypy_cache", ".pytest_cache", ".ruff_cache",
 ]
 
 OpMode = Literal["observe", "organize", "full"]
@@ -166,7 +169,7 @@ class TargetConfig(BaseModel):
     full_policy: FullScanPolicy = Field(default_factory=FullScanPolicy)
     include: list[str] = Field(default_factory=lambda: ["**"])
     exclude: list[str] = Field(default_factory=list)
-    builtin_exclude: bool = True  # 套用 BUILTIN_EXCLUDE（回收桶、快照、縮圖、暫存檔），再加上 exclude
+    builtin_exclude: bool = True  # 套用 BUILTIN_EXCLUDE（回收桶、快照、縮圖、暫存檔、開發工具產生的資料夾），再加上 exclude
     # 給定時取代預設清單；要沿用預設再加項目，請把預設值一併列出
     sensitive: list[str] = Field(default_factory=lambda: list(DEFAULT_SENSITIVE))
     max_depth: int | None = Field(default=None, ge=0)

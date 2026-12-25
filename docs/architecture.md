@@ -594,7 +594,7 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 
 - `exec_root`（D33）：Executor（執行、undo、中斷復原、隔離區還原與 purge）只用 `exec_root`；有設定且與 `root` 不同時，動檔案前先比對兩個根目錄的子項（名稱、類型，檔案再比對大小與修改時間），不一致就拒絕。Plan 涉及項目的逐項比對留到 M12。
 - 部署 profile（D34）：頂層 `profile`；`fileatlas targets list` 顯示生效的 profile，以及各 target 的大小寫（含來源：設定／profile／實測／平台推定）、`exec_root`、內建排除是否開啟。
-- 內建排除（`builtin_exclude`）：回收桶（`#recycle`、`@Recycle`、`.recycle`、`$RECYCLE.BIN`、`.Trashes`）、快照（`#snapshot`、`@Recently-Snapshot`、`.snapshot`、`.zfs`）、NAS 縮圖與中繼資料（`@eaDir`、`.@__thumb`、`@SynoResource`、`@SynoEAStream`）、macOS（`._*`、`.AppleDouble`、`.DS_Store`、`.Spotlight-V100`、`.fseventsd`、`.TemporaryItems`）、Windows（`Thumbs.db`、`desktop.ini`、`System Volume Information`）、Office 鎖定檔（`~$*`）。**升級後第一次掃描**，已在索引中的這些項目會被記為刪除（數量通常很少；超過刪除比例時照 D6 需要人工放行）。
+- 內建排除（`builtin_exclude`）：回收桶（`#recycle`、`@Recycle`、`.recycle`、`$RECYCLE.BIN`、`.Trashes`）、快照（`#snapshot`、`@Recently-Snapshot`、`.snapshot`、`.zfs`）、NAS 縮圖與中繼資料（`@eaDir`、`.@__thumb`、`@SynoResource`、`@SynoEAStream`）、macOS（`._*`、`.AppleDouble`、`.DS_Store`、`.Spotlight-V100`、`.fseventsd`、`.TemporaryItems`）、Windows（`Thumbs.db`、`desktop.ini`、`System Volume Information`）、Office 鎖定檔（`~$*`）、開發工具產生的資料夾（`.git`、`.hg`、`.svn`、`node_modules`、`.venv`、`venv`、`__pycache__`、`.tox`、`.nox`、`.mypy_cache`、`.pytest_cache`、`.ruff_cache`；`build`、`dist` 可能是一般資料夾，不列入）。**升級後第一次掃描**，已在索引中的這些項目會被記為刪除（磁碟上的檔案不受影響；超過刪除比例時照 D6 需要人工放行，含開發專案的資料夾很可能超過）。
 - 大小寫實測：每次掃描開始時，對根目錄（無法判斷時再試前 20 個子資料夾）的子項做唯讀實測；結果記入 `scan_targets`，下一次同步 YAML 時保留。
 - DB 位置檢查（D35）：SQLite 檔在網路檔案系統上就拒絕啟動（`UnsafeDatabaseLocation`）。判斷方式：Linux 讀 `/proc/self/mountinfo`（cifs、smb3、nfs、nfs4、sshfs 等）、macOS 用 `statfs` 的 `MNT_LOCAL`、Windows 用 UNC 路徑或 `GetDriveTypeW` = 網路磁碟；無法判斷時不阻擋。
 - 攜帶模式（D34）：`portable` 標記檔，供 M13 的免安裝版使用。

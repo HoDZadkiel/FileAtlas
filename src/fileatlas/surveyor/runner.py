@@ -629,8 +629,14 @@ class _Scan:
                 lambda j: run_job(j, self.extractors, self.opts, self.throttle), jobs[i : i + size])))
 
     def _save_results(self, results: list[JobResult]) -> None:
+        """寫入一批擷取結果。整批讀取 entries、整批刪除舊的與新增新的 features／內文，不逐檔往返。"""
+        entries = {e.id: e for e in self.s.scalars(select(Entry).where(Entry.id.in_([r.entry_id for r in results])))}
+        stale: list[int] = []  # 擷取過才可能有舊 features / 內文；全新檔案省掉 DELETE
+        features: list[dict] = []
+        texts: list[dict] = []
+        now = utcnow()
         for res in results:  # 執行緒只做檔案 I/O；DB 寫入一律在主執行緒
-            e = self.s.get(Entry, res.entry_id)
+            e = entries.get(res.entry_id)
             if e is None:
                 continue
             if e.id in self.unread:
@@ -643,7 +649,7 @@ class _Scan:
                     self._error(e.rel_path, error_type, f"無法開檔擷取特徵：{msg}")
                 # 不變式：extract_sig 為 None 時沒有 features（舊特徵已不對應目前內容）
                 if e.extract_sig is not None:
-                    self._drop_content(e.id)
+                    stale.append(e.id)
                 e.hash_xx, e.hash_sha256, e.hash_partial, e.extract_sig = None, None, False, None
                 continue
             self.net_streak = 0
@@ -654,16 +660,14 @@ class _Scan:
                 setattr(e, k, v)
             if comparable and e.hash_xx is not None and e.hash_xx != old_hash:
                 self._silent_change(e, old_hash)
-            if e.extract_sig is not None:  # 擷取過才可能有舊 features / 內文；全新檔案省掉這次 DELETE
-                self._drop_content(e.id)
+            if e.extract_sig is not None:
+                stale.append(e.id)
             if res.text is not None:
-                self.s.execute(insert(EntryText).values(entry_id=e.id, text=res.text, chars=len(res.text),
-                                                        truncated=bool(_feature(res, "content", "truncated")),
-                                                        extracted_at=utcnow()))
+                texts.append(dict(entry_id=e.id, text=res.text, chars=len(res.text),
+                                  truncated=bool(_feature(res, "content", "truncated")), extracted_at=now))
             for f in res.features:
-                self.s.add(Feature(
-                    entry_id=e.id, extractor=f.extractor, extractor_version=f.version, data=f.data, error=f.error,
-                ))
+                features.append(dict(entry_id=e.id, extractor=f.extractor, extractor_version=f.version,
+                                     data=f.data, error=f.error, extracted_at=now))
                 if f.error:
                     self._error(e.rel_path, "extractor", f"{f.extractor}: {f.error}")
             e.extract_sig = self.sig
@@ -673,11 +677,19 @@ class _Scan:
             if h is not None:
                 h.new_hash = e.hash_xx
         self.s.flush()
+        self._drop_content(*stale)
+        conn = self.s.connection()
+        if features:
+            conn.execute(insert(Feature.__table__), features)
+        if texts:
+            conn.execute(insert(EntryText.__table__), texts)
 
-    def _drop_content(self, entry_id: int) -> None:
+    def _drop_content(self, *entry_ids: int) -> None:
         """移除擷取結果（features 與內文）；內文刪除會透過觸發器同步清掉全文索引。"""
-        self.s.execute(delete(Feature).where(Feature.entry_id == entry_id))
-        self.s.execute(delete(EntryText).where(EntryText.entry_id == entry_id))
+        for i in range(0, len(entry_ids), DELETE_CHUNK):
+            ids = entry_ids[i : i + DELETE_CHUNK]
+            for t in (Feature.__table__, EntryText.__table__):
+                self.s.connection().execute(delete(t).where(t.c.entry_id.in_(ids)))
 
     def _silent_change(self, e: Entry, old_hash: str) -> None:
         e.last_changed_run_id = self.run.id

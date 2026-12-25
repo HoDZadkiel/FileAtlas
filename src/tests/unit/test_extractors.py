@@ -11,12 +11,13 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
+from puremagic import main as pm
 from pypdf import PdfWriter
 
 from fileatlas.extractors.base import ExtractOptions, ExtractResult, FileMeta
 from fileatlas.extractors.pipeline import Job, run_job
 from fileatlas.extractors.plugins.hashing import HashExtractor
-from fileatlas.extractors.plugins.mime import guess_by_extension
+from fileatlas.extractors.plugins.mime import guess_by_extension, identify
 from fileatlas.extractors.plugins.text import TextExtractor
 from fileatlas.extractors.reader import BoundedReader, ReadLimitExceeded
 from fileatlas.extractors.registry import builtin_extractors, signature
@@ -415,3 +416,26 @@ def test_content_extractor_runs_only_when_enabled():
         return {e.name for e in active_extractors(builtin_extractors(), opts)}
 
     assert "content" not in names(OPTS) and "content" in names(CONTENT)
+
+
+def test_indexed_signature_lookup_gives_the_same_answer_as_puremagic(monkeypatch):
+    """類型辨識自己建索引查特徵以加快掃描；升級 puremagic 後規則若改變，這裡要先失敗，不能悄悄認錯類型。"""
+    monkeypatch.setenv("PUREMAGIC_DEEPSCAN", "0")
+    samples = []
+    for row in pm.magic_header_array:
+        head = bytes(row.offset) + row.byte_match
+        samples.append(head)
+        for part in pm.multi_part_dict.get(row.byte_match, ()):
+            if part.offset < 0:
+                samples.append(head + b"x" * 99 + part.byte_match + bytes(-part.offset - len(part.byte_match)))
+            else:
+                data = bytearray(max(len(head), part.offset + len(part.byte_match)))
+                data[part.offset : part.offset + len(part.byte_match)] = part.byte_match
+                data[row.offset : len(head)] = row.byte_match
+                samples.append(bytes(data))
+    samples += [b"x" * 99 + r.byte_match + bytes(-r.offset - len(r.byte_match)) for r in pm.magic_footer_array]
+    for data in samples:
+        for name in ("noext", "a.docx", "a.tar.gz"):
+            want, got = pm.magic_string(data, name), identify(data, name)
+            assert sorted(map(repr, got)) == sorted(map(repr, want)), (name, data[:40])
+            assert [h.confidence for h in got] == [h.confidence for h in want]

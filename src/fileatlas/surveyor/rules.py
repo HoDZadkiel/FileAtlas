@@ -11,10 +11,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 
 from wcmatch import glob
 
 from fileatlas.config import BUILTIN_EXCLUDE, LEGACY_QUARANTINE_DIRS, QUARANTINE_DIR, TargetConfig
+
+
+@lru_cache(maxsize=256)
+def _compile(patterns: tuple[str, ...], flags: int):  # noqa: ANN202
+    """globmatch 每次呼叫都會重新解析所有樣式；掃描時每個項目要比對兩三次，所以先編譯好重複使用。"""
+    return glob.compile(patterns, flags=flags)
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,7 +45,7 @@ class Rules:
 
     def matches(self, rel_path: str, patterns: list[str]) -> bool:
         """rel_path 是否符合任一樣式（語法與大小寫規則同 include / exclude）。"""
-        return bool(patterns) and glob.globmatch(rel_path, patterns, flags=self._flags)
+        return bool(patterns) and _compile(tuple(patterns), self._flags).match(rel_path)
 
     def evaluate(self, rel_path: str, kind: str) -> Verdict:
         rel = rel_path.casefold() if self._fold else rel_path

@@ -50,7 +50,7 @@ targets:
       min_interval_hours: 24       # 距上次全量未滿：改做增量；0 = 不限制
       window: "01:00-06:00"        # 只在這段時間（worker 當地時間）執行，時段外延後；省略 = 不限時段
     # exec_root: "/mnt/nas-rw/photos"  # 選用（D33）：Executor 只用這個可寫掛載，掃描只用 root（唯讀）
-    builtin_exclude: true          # 預設：排除回收桶、快照、@eaDir、._*、.DS_Store、Thumbs.db、~$* 等
+    builtin_exclude: true          # 預設：排除回收桶、快照、@eaDir、._*、.DS_Store、Thumbs.db、~$*、.git、node_modules、.venv 等
     exclude: []                    # 額外排除的樣式
     max_depth: null                # null = 不限深度
     follow_symlinks: false
