@@ -61,8 +61,26 @@ def serve_command(config: Path, serve_args: Sequence[str] = ()) -> Command:
         return Command(str(w if sys.platform == "win32" and w.is_file() else exe), args)
     if sys.platform == "win32":
         w = exe.with_name("pythonw.exe")
+        base = Path(sys.base_prefix) / "pythonw.exe"
+        if _is_console_exe(w) and base.is_file() and not _is_console_exe(base):
+            # uv 建立的虛擬環境，pythonw.exe 其實是有主控台的程式：改用原本的 pythonw.exe，再載入虛擬環境的套件
+            packages = str(Path(sys.prefix) / "Lib" / "site-packages")
+            code = (f"import runpy, site; site.addsitedir({packages!r}); "
+                    "runpy.run_module('fileatlas', run_name='__main__', alter_sys=True)")
+            return Command(str(base), ("-c", code, *args))
         exe = w if w.is_file() else exe
     return Command(str(exe), ("-m", "fileatlas", *args))
+
+
+def _is_console_exe(path: Path) -> bool:
+    """Windows 執行檔是不是主控台程式（執行時會開啟黑色視窗）；讀不出來時當成不是。"""
+    try:
+        with path.open("rb") as f:
+            head = f.read(4096)
+        pe = int.from_bytes(head[60:64], "little")
+        return head[pe:pe + 4] == b"PE\0\0" and int.from_bytes(head[pe + 92:pe + 94], "little") == 3
+    except OSError:
+        return False
 
 
 def mcp_command() -> Command:

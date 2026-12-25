@@ -3,6 +3,7 @@ src/tests/integration/test_service_register.py（marker service，只在 CI 執�
 
 from __future__ import annotations
 
+import os
 import plistlib
 import subprocess
 import sys
@@ -61,6 +62,19 @@ def test_installed_package_runs_through_pythonw_on_windows(tmp_path, monkeypatch
     cmd = service.serve_command(tmp_path / "c.yaml")
     assert cmd.program == str(tmp_path / "pythonw.exe")
     assert cmd.args[:2] == ("-m", "fileatlas")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows 的執行檔格式")
+def test_the_service_never_starts_through_a_console_program(tmp_path):
+    """uv 虛擬環境的 pythonw.exe 有主控台：只看檔名會在登入時跳出黑色視窗，關掉視窗服務就停了。"""
+    system = Path(os.environ["SystemRoot"]) / "System32"
+    assert service._is_console_exe(system / "cmd.exe") and not service._is_console_exe(system / "notepad.exe")
+    cmd = service.serve_command(tmp_path / "c.yaml")
+    assert not service._is_console_exe(Path(cmd.program))
+    # 換了直譯器仍要載入得到同一份 FileAtlas
+    r = subprocess.run([*cmd.argv()[:-3], "--help"], capture_output=True, text=True, encoding="utf-8", timeout=60,
+                       env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    assert r.returncode == 0 and "serve" in r.stdout
 
 
 def test_linux_uses_the_current_interpreter(tmp_path, monkeypatch):

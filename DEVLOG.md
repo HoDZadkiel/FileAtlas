@@ -1675,3 +1675,10 @@
 
 ### 待辦事項（TODO）
 - 從另一台實體電腦驗收，包含 Windows 防火牆 → TODO.md
+
+### 修改內容（Changes）
+- `platform/service.py`：從原始碼執行的常駐服務不再跳出黑色視窗；測試在 `test_service_install.py`
+
+### 問題與解法（Problems & Solutions）
+- uv 虛擬環境的 `pythonw.exe` 和 `python.exe` 相同、有主控台：改用原本 Python 的 `pythonw.exe` 並載入虛擬環境的套件。安裝版與免安裝版用 `fileatlasw.exe`，不受影響
+- 截圖腳本使用真正的服務控制，13:13 把使用者的常駐排程「FileAtlas」換成測試服務，使用者的服務因此停止；測試排程與行程已移除。之後的截圖腳本一律用假的服務控制
