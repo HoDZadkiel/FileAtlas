@@ -1710,3 +1710,45 @@
 ### 待辦事項（TODO）
 - README 與 CLI 是否翻譯、安裝程式四種語言的實際驗收、譯文校對 → TODO.md
 - vite 8.3.5 有嚴重公告（GHSA-p4f5-76q4-ffq7，只影響對外開放的 `npm run dev`）：升級到 8.4.6 以上
+
+### 修改內容（Changes）
+- `src/web/package.json`、`package-lock.json`：vite 8.3.5 → 8.4.6，重新建置 `/ui` 與設定 App 的產物；前端檢查、單元與瀏覽器測試通過
+
+### 問題與解法（Problems & Solutions）
+- 修正 ↑ 2026-12-25 的 vite 公告（GHSA-p4f5-76q4-ffq7）待辦：已升級。其餘 `npm audit` 項目都是開發工具的間接相依，不進安裝包，這次沒有處理
+
+### 修改內容（Changes）
+- 換成使用者提供的第二版圖示（資料夾＋放大鏡）：`src/web/src/assets/icon.svg`、簡化版 `icon-small.svg`，重新產生 `fileatlas.ico`、`wizard*.bmp`、`tray.png` 與網頁產物；標誌收錄為 `docs/images/logo.svg`
+
+### 問題與解法（Problems & Solutions）
+- 檢視掃描機制（只分析、沒改程式）。假資料 12,000 檔、600 資料夾、本機 SQLite：首次 56.9 秒、無變動 2.7 秒、全量 29.7 秒
+  - 無變動時約 1.5 秒花在排除與敏感檔規則：每次比對都重新解析樣式；改用 `wcmatch.glob.compile` 後 1.52 → 0.76 秒，判斷結果相同
+  - 全量時約一半在寫資料庫，主要是逐檔讀取與刪除舊特徵
+  - 擷取特徵時辨識檔案類型最花時間；1 與 4 個執行緒幾乎一樣快
+  - 預設沒有排除 `node_modules`、`.git`、`.venv` 等開發資料夾
+
+### 修改內容（Changes）
+- 掃描優化：
+  - `config.py`：`BUILTIN_EXCLUDE` 加入 `.git`、`node_modules`、`.venv` 等開發工具產生的資料夾；`build`、`dist` 不列入
+  - `surveyor/rules.py`：規則先編譯再重複使用
+  - `surveyor/runner.py`：擷取結果整批讀寫，不逐檔往返
+  - `extractors/plugins/mime.py`：以索引查檔案特徵，結果與 puremagic 相同；`pyproject.toml` 改為 `puremagic>=2.2,<3`、`wcmatch>=11.0`
+  - 測試與文件：test_extractors、test_deploy_config、test_review_fixes、architecture（md／html）、usage、設定範例
+
+### 問題與解法（Problems & Solutions）
+- 同一份 6,000 檔假資料、檔案已在快取：首次 16.5 → 8.6 秒，全量 16.4 → 6.8 秒，無變動 1.2 → 1.0 秒；新舊版的索引、特徵、內文、歷史逐筆比對相同（只有錯誤訊息中的記憶體位址不同）
+- 類型辨識以 15,008 組資料與 puremagic 比對，全部相同
+- `test_reading_files_does_not_hold_the_sqlite_write_lock` 偶爾失敗：掃描變快後兩次計時相同，測試把提交間隔設為 0 就不會提交；測試改成 -1，程式不變
+- 升級後第一次掃描會從索引移除這些開發資料夾，數量超過刪除比例時需要人工放行
+
+### 修改內容（Changes）
+- 新增 `docs/two-stage-scan-design.md`：兩階段掃描的設計草案（未實作）；`todo.md` 加入 M18，重建計畫 HTML
+- 合併遠端的品牌資產 `docs/assets/branding/`（快轉，沒有衝突），圖示換成第三版：`icon.svg`、簡化版 `icon-small.svg`、`fileatlas.ico`、安裝精靈圖片、`tray.png`、前端產物、`docs/ui-guidelines.md`
+
+### 問題與解法（Problems & Solutions）
+- 修正 ↑ 2026-12-25：第二版圖示（資料夾加放大鏡）→ 改用第三版（文件、路線、定位點），由使用者提供；沒有用到的 `docs/images/logo.svg` 已移除
+- 品牌資產的 PNG 與 ICO 轉檔時掉了漸層（文件變成黑色、沒有路線），SVG 正常；程式的圖示改由 SVG 以 Chromium 產生，不使用附的 ICO
+- 設計時發現：資料夾搬移的比例不計入沒有雜湊的檔案，延後讀檔會高估比例而誤判，草案改為計入
+
+### 待辦事項（TODO）
+- 使用者決定兩階段掃描草案 §9 的項目 → TODO.md
