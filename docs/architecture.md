@@ -771,6 +771,7 @@ FileAtlas 本身不寫登錄檔；設定 App 的 WebView2 用私密模式，資�
 - `deploy/inno/fileatlas.iss`（Inno Setup 6.4 以上）與自備的繁體中文文字 `ChineseTraditional.isl`（Inno 沒有內建，未翻譯的沿用英文）；`src/scripts/build_exe.py --installer` 在 onedir 建好後呼叫 `ISCC`，產出 `fileatlas-<版本>-windows-x64-setup.exe`；`--installer-only` 沿用既有的 onedir。找不到 Inno Setup 時在開始建置前就失敗
 - `PrivilegesRequired=lowest`，預設安裝到 `{localappdata}\Programs\FileAtlas`，第一次安裝可以選其他位置（使用者 2026-12-24 決定）；`AppId` 固定，升級沿用原位置：同樣顯示位置頁，但不能修改，並說明換位置要先移除。不接受：設定與資料庫的資料夾及其上下層（移除時可能一起刪掉）、免安裝版的資料夾、已有其他檔案的資料夾、沒有寫入權限的位置、網路磁碟。頁面與 `PrepareToInstall` 都檢查，`/DIR` 也繞不過
 - 第一頁是使用前須知與免責說明（`deploy/inno/disclaimer.txt`），要選同意才能繼續；安靜安裝不顯示
+- 每一頁的左下角有「GitHub 專案頁面」按鈕，以瀏覽器開啟專案首頁（網址是 `fileatlas.iss` 的 `ProjectUrl`）
 - 安裝內容：onedir 全部檔案（**不含** `portable` 標記，也排除在 onedir 試跑留下的 `fileatlas.yaml` 與 `data\`）；開始功能表「FileAtlas 設定」→ `fileatlasw.exe app`、「FileAtlas 命令列」→ 在安裝資料夾開啟 `cmd`（不改 PATH）；勾選時建立桌面捷徑；第一次安裝時建立 `%LOCALAPPDATA%\fileatlas\fileatlas.yaml`（已存在就不動，移除時也不當成程式檔刪除），完成頁可直接用記事本開啟
   - 起始設定是 `deploy/inno/fileatlas.yaml`（`targets: []`），不是設定範例：範例帶有示範用的 target 與 cron，常駐時會一直掃不存在的路徑。完整範例留在安裝資料夾
 - 安裝後：`fileatlas.exe db migrate`（升級時同樣會跑）；勾選「登入時自動啟動服務」時執行 `fileatlas.exe service install`（預設不勾；之後也能在設定 App 切換）。失敗時顯示錯誤與可手動執行的指令，安裝照常完成

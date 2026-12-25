@@ -103,11 +103,15 @@ def other_pids() -> list[str]:
     return res.stdout.split()
 
 
-def install(setup: Path, *extra: str, expect: int = 0, env: dict[str, str] | None = None) -> None:
+def install(setup: Path, *extra: str, expect: int = 0, env: dict[str, str] | None = None,
+            cli_fails: bool = False) -> None:
     log = setup.with_name("smoke-install.log")
     res = subprocess.run([str(setup), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LANG=zh_tw", f"/LOG={log}", *extra],
                          check=False, timeout=600, env={**os.environ, **(env or {})})
     check(res.returncode == expect, f"安裝程式結束代碼 {res.returncode}（日誌 {log}）")
+    # 安靜安裝會略過訊息方塊，只在日誌留下內容：不檢查的話，誤報「失敗」也測不出來
+    shown = "排除問題後可在命令列執行" in log.read_text(encoding="utf-8-sig")
+    check(shown == cli_fails, "只在命令失敗時顯示錯誤")
 
 
 def uninstall(*extra: str, app: Path = APP) -> None:
@@ -215,7 +219,8 @@ def main() -> None:
         subprocess.run(["schtasks", "/Run", "/TN", TASK], check=True, capture_output=True)
         wait_for(task_running, "別份的服務執行中", 30)
         before = other_pids()
-        install(setup, "/TASKS=resident", env={"FILEATLAS_CONFIG": str(LOCAL / "fileatlas-smoke-missing.yaml")})
+        install(setup, "/TASKS=resident", env={"FILEATLAS_CONFIG": str(LOCAL / "fileatlas-smoke-missing.yaml")},
+                cli_fails=True)
         check((task_target() or "").endswith("ping.exe"), "排程工作沒有被改掉")
         wait_for(task_running, "別份的服務又在執行", 30)
         check(before and not set(before) & set(other_pids()), "確實停止過再啟動")

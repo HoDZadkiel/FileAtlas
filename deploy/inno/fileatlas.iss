@@ -8,6 +8,7 @@
 #endif
 ; 與 fileatlas.config 的 config_dir()、data_dir() 相同：platformdirs 在 Windows 上兩者都是 LOCALAPPDATA 底下這個資料夾
 #define DataDir "{localappdata}\fileatlas"
+#define ProjectUrl "https://github.com/HoDZadkiel/FileAtlas"
 
 [Setup]
 ; AppId 不能改：升級與移除都靠它找到既有安裝
@@ -378,9 +379,36 @@ begin
     Result := FmtMessage(CustomMessage('DirNoPermission'), [Dir]);
 end;
 
+// ---- 精靈畫面 ----
+
+procedure OpenProjectPage(Sender: TObject);
+var
+  Code: Integer;
+begin
+  if not ShellExec('open', '{#ProjectUrl}', '', '', SW_SHOWNORMAL, ewNoWait, Code) then
+    SuppressibleMsgBox(FmtMessage(CustomMessage('OpenPageFailed'), ['{#ProjectUrl}']), mbError, MB_OK, IDOK);
+end;
+
+// 每一頁的左下角都有：安裝前想先看說明、安裝後要找下一步都用得到
+procedure AddProjectButton;
+var
+  Button: TNewButton;
+begin
+  Button := TNewButton.Create(WizardForm);
+  Button.Parent := WizardForm;
+  Button.Caption := CustomMessage('ProjectPage');
+  Button.Left := WizardForm.ClientWidth - WizardForm.CancelButton.Left - WizardForm.CancelButton.Width;
+  Button.Top := WizardForm.CancelButton.Top;
+  Button.Height := WizardForm.CancelButton.Height;
+  Button.Width := WizardForm.CalculateButtonWidth([Button.Caption]);
+  Button.Anchors := [akLeft, akBottom];
+  Button.OnClick := @OpenProjectPage;
+end;
+
 // 升級裝回原本的位置：換位置會留下兩份程式。仍然顯示這一頁並說明原因，不要讓人以為沒有這個選項
 procedure InitializeWizard;
 begin
+  AddProjectButton;
   if (WizardForm.PrevAppDir = '') or not IsFileAtlasDir(WizardForm.PrevAppDir)
     or (CompareText(WizardForm.PrevAppDir, WizardDirValue) <> 0) then
     Exit;
@@ -462,8 +490,10 @@ begin
     Detail := GetExceptionMessage;
   end;
   if not Result then
+  begin
     Command := '"' + ExpandConstant('{app}\fileatlas.exe') + '" ' + Params;
     SuppressibleMsgBox(FmtMessage(CustomMessage(FailMessage), [Detail, Command]), mbError, MB_OK, IDOK);
+  end;
 end;
 
 // 設定 App 的介面語言跟安裝時選的一樣；使用者之後改過的不覆蓋

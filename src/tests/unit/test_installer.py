@@ -60,6 +60,18 @@ def test_prerelease_version_builds():
     assert "VersionInfoVersion={#NumericVersion}" in ISS
 
 
+def test_cli_error_is_shown_only_when_the_command_fails():
+    """少了 begin…end 的話，資料庫升級成功也會跳出「失敗」，而且原因與指令都是空白。"""
+    body = ISS[ISS.index("function RunCli"):ISS.index("procedure SaveLanguage")]
+    failed = re.search(r"if not Result then\n  begin\n(.+?)\n  end;\nend;", body, re.DOTALL)
+    assert failed and "SuppressibleMsgBox" in failed[1] and body.count("MsgBox(") == 1
+
+
+def test_project_page_is_reachable_from_the_wizard():
+    assert '#define ProjectUrl "https://github.com/HoDZadkiel/FileAtlas"' in ISS
+    assert "AddProjectButton;" in ISS[ISS.index("procedure InitializeWizard"):ISS.index("function NextButtonClick")]
+
+
 def _languages() -> dict[str, dict[str, str]]:
     """[Languages] 的每一行：名稱 → MessagesFile、LicenseFile。"""
     return {name: {"messages": messages, "license": license_}

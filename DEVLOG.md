@@ -1759,3 +1759,15 @@
 ### 問題與解法（Problems & Solutions）
 - 修正 ↑ 2026-12-25：第三版圖示 → 第四版（使用者重新設計；品牌資產的 PNG 與 ICO 也已正常）
 - 在 Nextcloud 資料夾 rebase 途中停住，沒有內容衝突，推測是同步時鎖住檔案；取消後改用 merge，commit 都保留
+
+### 修改內容（Changes）
+- `deploy/inno/fileatlas.iss`：修正資料庫升級成功也顯示「失敗」；每一頁左下角加入「GitHub 專案頁面」按鈕（四種語言）
+- `src/scripts/smoke_installer.py`、`test_installer.py`：檢查只有命令失敗時才顯示錯誤；`docs/architecture.md`、`docs/installer-acceptance.md` 同步
+
+### 問題與解法（Problems & Solutions）
+- 使用者升級時看到「建立或升級資料庫失敗」，原因與指令空白：`RunCli` 在四種語言那次修改（404d11a）漏了 `begin…end`，不論成敗都會跳出。資料庫實際已是最新（0019）且完整，服務正常
+- 先前沒測出來：安靜安裝會略過訊息方塊，冒煙測試又沒檢查日誌；且改完後只確認建置成功，沒有實際執行安裝
+- 以隔離的安裝程式（不同 AppId、資料夾在暫存區、主程式用替身）執行同一段程式碼：成功時沒有視窗，失敗時顯示原因與指令，按鈕點擊有效
+
+### 待辦事項（TODO）
+- 重新打包並由使用者再升級一次確認
