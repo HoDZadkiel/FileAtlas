@@ -1644,3 +1644,19 @@
 ### 待辦事項（TODO）
 - `audit list` 與 CSV 多一欄，自行解析輸出的腳本要跟著調整
 - 補跑：`75b81e6` 在 PostgreSQL 16（WSL）1228 項通過、0 失敗，含 migration 0019；安裝程式與免安裝版已由同一個 commit 重新打包
+
+### 修改內容（Changes）
+- agent 使用體驗（todo 第 2 批）：
+  - `mcp/server.py`：12 個工具收成 `fileatlas_query`、`fileatlas_request`，用法由 `help` 列出（D47）；使用說明改成只寫何時使用
+  - `src/web/src/settings/connect.ts`、`ConnectGuide.vue`：連線設定預設用網址，可切換 stdio；Claude Desktop 固定 stdio
+  - `src/web/src/settings/fileatlas-skill.md`：Claude Code、Codex 選用的 skill，從使用教學複製
+  - 測試與文件：test_interfaces、connect.test、architecture（md／html）、usage、ui-guidelines、installer-acceptance、todo
+
+### 問題與解法（Problems & Solutions）
+- 使用者決定：不精簡回傳內容，只減少工具數量，避免沒用到 FileAtlas 也消耗上下文
+- 工具清單加使用說明：約 4,560 → 520 估計 token
+- 實測（假資料、HTTP 連線）：Claude Code 10 題第一步選用 FileAtlas，修改前 9、修改後 10、加 skill 10；Codex 5 題都能查詢。Codex 的唯讀沙箱能讀整個磁碟，測試時關閉命令列，所以沒有比較選用比例
+- agent 有時不帶參數呼叫：`action` 預設為 `help`
+
+### 待辦事項（TODO）
+- 既有的工具允許清單（例如 `mcp__fileatlas__search_files`）要改成 `mcp__fileatlas__fileatlas_query`

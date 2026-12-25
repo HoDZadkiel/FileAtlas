@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+from types import SimpleNamespace
+from typing import get_args
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,7 +13,8 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
 from fileatlas.api.app import create_app
-from fileatlas.mcp.server import create_mcp
+from fileatlas.mcp.server import Query, Request, create_mcp
+from fileatlas.services.shaping import estimate_tokens
 from tests.integration.test_service import SECRETS, audits, env  # noqa: F401 — env 是 fixture
 
 
@@ -55,22 +58,52 @@ def test_rest_search_and_pagination(env):
 def _mcp_call(svc, tool, args=None):
     async def go():
         async with Client(create_mcp(svc)) as c:
-            return await c.call_tool(tool, args or {})
+            entry = "fileatlas_request" if tool in ("propose_plan", "trigger_scan") else "fileatlas_query"
+            res = await c.call_tool(entry, {"action": tool, "params": args or {}})
+            return SimpleNamespace(data=res.structured_content, text=res.content[0].text)
 
     return asyncio.run(go())
 
 
-def test_mcp_lists_all_tools_with_descriptions(env):
+def test_mcp_costs_little_context_until_it_is_used(env):
+    """工具清單與使用說明在每個對話都會載入，沒用到 FileAtlas 也一樣；詳細用法只在 agent 查 help 時才給。"""
     atlas, svc, key = env
 
     async def go():
         async with Client(create_mcp(svc)) as c:
-            return await c.list_tools()
+            return await c.list_tools(), c.initialize_result.instructions
 
-    tools = {t.name: t for t in asyncio.run(go())}
-    assert set(tools) == set(svc.tool_names)
-    assert all(len(t.description) > 40 for t in tools.values())  # 描述要足以讓 agent 判斷何時使用
-    assert tools["get_tree"].annotations.readOnlyHint is True
+    tools, instructions = asyncio.run(go())
+    assert {t.name: t.annotations.readOnlyHint for t in tools} == {"fileatlas_query": True, "fileatlas_request": False}
+    listed = [t.model_dump(exclude_none=True) for t in tools]
+    assert estimate_tokens(listed) + estimate_tokens(instructions) < 1000  # 收成兩個工具前約 4,500
+
+
+def test_mcp_help_covers_every_action(env):
+    """新增服務動作時，入口與 help 都要跟著有，否則 agent 用不到。"""
+    atlas, svc, key = env
+    actions = {*get_args(Query), *get_args(Request)} - {"help"}
+    assert actions == set(svc.tool_names)
+    overview = _mcp_call(svc, "help").text
+    assert all(f"- {a}(" in overview for a in actions)
+    detail = _mcp_call(svc, "help", {"action": "propose_plan"}).text
+    assert "exif_date" in detail and "dest_dir" in detail  # 樣板與操作格式都查得到
+    with pytest.raises(ToolError, match="可用的動作"):
+        _mcp_call(svc, "help", {"action": "nope"})
+
+
+def test_mcp_query_tool_cannot_reach_requests(env, monkeypatch):
+    """使用者可能只允許查詢工具自動執行；它不能用來提出計畫或觸發掃描。"""
+    atlas, svc, key = env
+    monkeypatch.setenv("FILEATLAS_API_KEY", key("k", scan=True))
+
+    async def go():
+        async with Client(create_mcp(svc)) as c:
+            await c.call_tool("fileatlas_query", {"action": "trigger_scan", "params": {"target": "t"}})
+
+    with pytest.raises(ToolError):
+        asyncio.run(go())
+    assert "trigger_scan" not in [a.tool for a in audits(atlas)]
 
 
 def test_mcp_stdio_reads_key_from_environment(env, monkeypatch):
@@ -135,5 +168,5 @@ def test_rest_propose_plan(env):
 def test_mcp_invalid_argument_is_rejected_before_reaching_service(env, monkeypatch):
     atlas, svc, key = env
     monkeypatch.setenv("FILEATLAS_API_KEY", key("k"))
-    with pytest.raises(ToolError):
+    with pytest.raises(ToolError, match="展開幾層"):  # 錯誤附上用法，agent 可以直接改正
         _mcp_call(svc, "get_tree", {"target": "t", "depth": 99})  # schema 限制 0~6

@@ -42,7 +42,7 @@ const ISOLATE = [
   { text: '在 Windows「設定」→「帳戶」→「其他使用者」新增一個標準帳號給 agent 用，例如 agent。不要設成系統管理員。' },
   { text: '不讓這個帳號存取資料夾。開啟 PowerShell，每個資料夾執行一次：', code: `icacls "${FOLDER}" /deny "agent:(OI)(CI)F"` },
   { text: '以這個帳號開啟另一個 PowerShell 視窗，在裡面安裝並執行 agent：', code: 'runas /user:agent powershell' },
-  { text: 'FileAtlas 服務設為「常駐」，agent 改用網址連線：在上方「連接 agent」選「其他」，使用網址與 HTTP 標頭。' },
+  { text: 'FileAtlas 服務設為「常駐」，agent 改用網址連線：在上方「連接 agent」選「網址」的連線方式。' },
   { text: '在 agent 的 PowerShell 視窗確認擋住了，應該顯示拒絕存取：', code: `Get-ChildItem "${FOLDER}"` },
 ]
 
@@ -81,7 +81,7 @@ const PROMPTS = [
   <section class="card">
     <div class="card-head"><h2>連接 agent</h2></div>
     <div class="card-body stack">
-      <p class="small muted">程式位置已經填好。把 <code>&lt;你的 API key&gt;</code> 換成建立 key 時顯示的內容；在建立完成的畫面上，下面的設定會直接帶入 key。key 等同密碼，不要傳給別人。</p>
+      <p class="small muted">網址與程式位置已經填好。把 <code>&lt;你的 API key&gt;</code> 換成建立 key 時顯示的內容；在建立完成的畫面上，下面的設定會直接帶入 key。key 等同密碼，不要傳給別人。</p>
       <ConnectGuide />
     </div>
   </section>

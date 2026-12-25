@@ -62,7 +62,21 @@ uv run fileatlas api                          # REST，預設 http://127.0.0.1:8
 uv run fileatlas mcp --transport http         # MCP over HTTP，預設 http://127.0.0.1:8766/mcp
 ```
 
-**MCP 接入（Claude Desktop / Claude Code，stdio）**：以 `uv tool install` 安裝後，`fileatlas` 會在 PATH 上：
+**MCP 接入（網址，建議）**：連到執行中的 `fileatlas serve`（建議設為常駐；臨時模式閒置後會結束，結束後就連不上）。設定 App 的「使用教學」會產生各 agent 的設定，以 Claude Code 為例：
+
+```powershell
+claude mcp add --transport http fileatlas http://127.0.0.1:8765/mcp -s user --header "Authorization: Bearer <key>"
+```
+
+Codex 在 `~/.codex/config.toml` 加上：
+
+```toml
+[mcp_servers.fileatlas]
+url = "http://127.0.0.1:8765/mcp"
+http_headers = { Authorization = "Bearer <key>" }
+```
+
+**MCP 接入（stdio）**：Claude Desktop 不能連到本機網址，要用這個方式；其他 agent 也可以用，服務沒有執行時一樣能查詢。以 `uv tool install` 安裝後，`fileatlas` 會在 PATH 上：
 
 ```json
 {
@@ -118,7 +132,12 @@ uv run fileatlas audit list --key sorter --since 2026-12-01            # 新的�
 uv run fileatlas audit list --interface executor --status error        # Executor 失敗的步驟
 ```
 
-MCP tools：`list_targets`、`get_tree`、`search_files`、`get_file_info`、`find_duplicates`、`get_changes`、`get_stats`、`get_scan_status`、`trigger_scan`、`propose_plan`、`get_plan`、`list_plans`。所有呼叫都會寫入 `audit_log`。
+MCP 只提供兩個工具，避免沒用到時佔用 agent 的上下文：
+
+- `fileatlas_query`：查詢。`action` 為 `list_targets`、`get_tree`、`search_files`、`get_file_info`、`find_duplicates`、`get_changes`、`get_stats`、`get_scan_status`、`get_plan`、`list_plans`
+- `fileatlas_request`：提出變更計畫（`propose_plan`）或要求掃描（`trigger_scan`）
+
+參數放在 `params`；不帶參數呼叫 `fileatlas_query`（`action="help"`）會列出所有動作與用法。所有查詢與請求都以動作名稱寫入 `audit_log`。
 
 ## 標籤與全文搜尋
 
@@ -282,7 +301,7 @@ copy fileatlas.example.yaml fileatlas.yaml     # 編輯 targets
 claude mcp add fileatlas -e "FILEATLAS_API_KEY=<key>" -s user -- C:/Apps/fileatlas/fileatlas.exe mcp
 ```
 
-重新開啟 Claude Code，輸入 `/mcp` 確認 `fileatlas` 已連線。以 `claude -p` 非互動執行時，要用的工具得先允許，例如 `--allowedTools "mcp__fileatlas__list_targets,mcp__fileatlas__search_files"`。不再使用時執行 `claude mcp remove fileatlas -s user`。
+重新開啟 Claude Code，輸入 `/mcp` 確認 `fileatlas` 已連線。以 `claude -p` 非互動執行時，要用的工具得先允許，例如 `--allowedTools "mcp__fileatlas__fileatlas_query"`（只允許查詢）。不再使用時執行 `claude mcp remove fileatlas -s user`。
 
 以上路徑是免安裝版的例子；用安裝程式安裝時，從設定 App 的「使用教學」複製已填好實際路徑的設定。
 
@@ -306,7 +325,7 @@ env_vars = ["FILEATLAS_API_KEY"]
 agy mcp add --env "FILEATLAS_API_KEY=<key>" fileatlas C:/Apps/fileatlas/fileatlas.exe mcp
 ```
 
-agy 以 `-p` 非互動執行時會自動拒絕 MCP 工具；要用的工具得先允許，例如在 `--settings` 的 JSON 檔寫 `{"permissions":{"allow":["mcp(fileatlas/search_files)"]}}`。
+agy 以 `-p` 非互動執行時會自動拒絕 MCP 工具；要用的工具得先允許，例如在 `--settings` 的 JSON 檔寫 `{"permissions":{"allow":["mcp(fileatlas/fileatlas_query)"]}}`。
 
 攜帶模式下不需要 `FILEATLAS_CONFIG`：設定檔就在 exe 旁邊。
 
@@ -403,7 +422,7 @@ uv run fileatlas app --browser        # 改用預設瀏覽器開啟（Linux 一�
 - **永久移除的確認**：把 key 設成永久移除時會再問一次，按「確定允許永久刪除」才會儲存，避免誤選；CLI 的 `--remove permanent` 是明確輸入的，不另外詢問
 - **agent 紀錄**：預設只列出 agent 的呼叫（REST 與 MCP），來源改成「全部」可看到網頁、CLI 等；依時間、key、動作、結果、來源篩選，匯出 CSV（視窗會先問存檔位置；UTF-8 含 BOM，Excel 可直接開；以 `=`、`+`、`-`、`@` 開頭的內容前面會加 `'`，避免被 Excel 當成公式）
 - **設定**：修改服務使用的埠（設定檔的 `port`，預設 8765）。新的埠被其他程式使用時不會儲存；儲存後常駐或臨時服務會自動重新啟動。以網址連線的 agent 要改用新的網址，stdio（`fileatlas mcp`）不受影響。指令的 `--port` 優先於設定檔
-- **使用教學**：第一次設定的五個步驟與目前進度，以及 Claude Desktop、Claude Code、Codex、agy、opencode 的連線設定；程式位置會自動填好，可直接複製。也說明如何用另一個 Windows 帳號擋住 agent 直接存取資料夾。剛建立 key 的畫面也有同一份設定，並已帶入 key
+- **使用教學**：第一次設定的五個步驟與目前進度，以及 Claude Desktop、Claude Code、Codex、agy、opencode 的連線設定；程式位置會自動填好，可直接複製。也說明如何用另一個 Windows 帳號擋住 agent 直接存取資料夾。剛建立 key 的畫面也有同一份設定，並已帶入 key。連線方式預設用網址，也可以改成由 agent 啟動（stdio）；Claude Desktop 只能用後者。Claude Code 與 Codex 另有一份選用的 skill，加入後 agent 遇到檔案問題時會先想到 FileAtlas
 - **不能在 App 做的事**：核准 Plan、purge、全量掃描、看檔案內容；永久移除（`max_remove: permanent`、`allow_permanent_remove`）與其他進階設定只能改設定檔
 - **改設定檔後不用重新啟動服務**：執行中的 worker 在下一次檢查（預設 10 秒）與每次執行 Plan 前套用新的 `targets`，在 App 改或自己編輯都一樣；檔案有錯誤時沿用先前的設定並記在日誌。資料庫、網頁登入、日誌等其他設定仍要重新啟動
 - 安全：App 自己的管理頁只聽 `127.0.0.1` 的隨機埠，網址帶一次性 token，第一次開啟後就失效；agent 的 REST／MCP 與網頁 `/ui` 都不能呼叫它。在 App 做的每個變更都記在 agent 紀錄（來源「設定 App」）

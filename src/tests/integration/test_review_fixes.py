@@ -122,9 +122,9 @@ def test_mcp_can_filter_changes_by_quarantined():
     """紀錄裡有 quarantined，工具的參數定義也要讓 agent 選得到。"""
     import asyncio
 
-    from fileatlas.mcp.server import create_mcp
+    from fileatlas.mcp.server import create_actions
 
-    tools = {t.name: t for t in asyncio.run(create_mcp(None).list_tools())}
+    tools = {t.name: t for t in asyncio.run(create_actions(None).list_tools())}
     assert "quarantined" in str(tools["get_changes"].parameters)
 
 

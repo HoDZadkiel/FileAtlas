@@ -66,6 +66,7 @@
 | D44 | Windows 安裝與移除（M16 已實作） | 使用者 2026-12-16 決定：**Inno Setup 安裝程式，免安裝 zip 保留**（攜帶模式照舊）。單一使用者安裝、不需要系統管理員，程式預設放 `%LOCALAPPDATA%\Programs\FileAtlas`（第一次安裝可選其他位置），不放 `portable` 標記：設定、DB、`mask_secret`、日誌都在 `%LOCALAPPDATA%\fileatlas`，升級不會動到。**安裝時建立**：程式檔、開始功能表「FileAtlas 設定」捷徑（`fileatlasw.exe app`）、「應用程式與功能」的移除項目（Inno 寫入 `HKCU\…\Uninstall`）、第一次安裝時的起始設定（沒有 target）；勾選「登入時自動啟動服務」時執行 `service install`（D36 的排程工作）。FileAtlas 本身不寫其他登錄檔。**移除時清除**：排程工作（只限指向安裝資料夾的）、安裝資料夾裡執行中的行程、程式檔、捷徑、移除項目、Windows 為系統匣圖示記下的設定（`HKCU\Control Panel\NotifyIconSettings` 中指向安裝資料夾的項目）；**資料詢問後才刪、預設保留**（只刪預設位置；`database_url` 指向別處或 PG 時不動）。不處理：被管理目錄裡的 `.fileatlasdelete`（使用者的資料）、Claude Desktop 的 MCP 設定（使用者的檔案，結束頁提醒）、防火牆規則（需要系統管理員，文件說明手動指令）。不簽章（D36） |
 | D45 | 在設定 App 管理掃描設定（M17 已實作；放寬 D43「不修改 target 設定、不觸發掃描」） | 使用者 2026-12-24 決定：App 可以新增、修改、停用要掃描的資料夾，並設定排程、顯示模式、權限上限（observe／organize／full、改名、安全移除）與搬移改名的自動核准（開啟時警告並再次確認）。同日同意加入「立即掃描」（增量，只排進佇列；全量仍只在 CLI）。**永久移除只能改設定檔，Plan 核准與 purge 仍只在 CLI**。YAML 仍是唯一來源（D4）：App 用 PyYAML 的節點位置 直接修改同一份檔案並保留註解，不另存一份設定。REST、MCP、`/ui` 都不能修改。2026-12-24 另加入服務使用的埠（設定檔 `port`，預設 8765；`--port` 可覆寫）。細節見 §15 |
 | D46 | 不告訴 agent 實際位置（已實作） | 使用者 2026-12-25 決定：能執行指令的 agent 拿到實際路徑，就可能不經過 Plan 直接改檔案。REST 與 MCP 一律不回傳 target 的實際位置，clear 也一樣：`list_targets` 沒有 `root`，掃描備註、掃描錯誤與 Plan 操作的錯誤訊息把 `root`／`exec_root` 換成 `<資料夾>`（`TargetAccess.public_text`），MCP 未預期的例外不回傳細節。網頁帳號與設定 App 是使用者本人，照常顯示；`audit_log` 保留原文。**這只減少線索，不是存取控制**：agent 仍可能讀設定檔、索引資料庫或搜尋磁碟；要擋住直接存取，須讓 agent 以沒有權限的另一個作業系統帳號執行（`docs/usage.md`「避免 agent 繞過 FileAtlas」） |
+| D47 | MCP 只提供兩個工具（已實作） | 使用者 2026-12-25 決定：agent 連上後，工具清單每個對話都會載入，沒用到也佔用上下文；回傳內容則維持不變。12 個工具收成 `fileatlas_query`（查詢，readOnly）與 `fileatlas_request`（提出 Plan、觸發掃描），以 `action` 選擇動作、`params` 帶參數；詳細用法由 `action="help"` 列出，參數錯誤時的訊息也附上用法。工具清單加使用說明約 4,560 → 520 估計 token。查詢與提出變更分開，使用者才能只允許查詢自動執行。REST 不變，`audit_log` 照舊記錄實際的動作名稱。`help` 只回傳固定說明、不碰資料，因此不需要 key、不寫 audit（與 MCP 的 `tools/list` 相同） |
 
 ## 3. 分層與部件職責
 
@@ -173,7 +174,9 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 
 ## 5. MCP tools
 
-| tool | 需要的模式 | 說明 |
+agent 看到的是 `fileatlas_query(action, params)` 與 `fileatlas_request(action, params)` 兩個工具（D47）；下表是 `action` 可用的動作，`propose_plan`、`trigger_scan` 用 `fileatlas_request`，其餘用 `fileatlas_query`。動作的參數定義在 `mcp/server.py` 的 `create_actions`。
+
+| 動作 | 需要的模式 | 說明 |
 |------|-----------|------|
 | `list_targets` | 任何 | 列出這把 key 可存取的 target，以及生效的操作模式與顯示模式 |
 | `get_tree` / `search_files` / `get_file_info` / `find_duplicates` / `get_changes` / `get_stats` / `get_scan_status` | 任何 | 查詢；masked 時回傳假名，並且不能依檔名字串搜尋 |

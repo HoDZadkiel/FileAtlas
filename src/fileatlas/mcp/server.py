@@ -6,38 +6,49 @@
 
 from __future__ import annotations
 
+import json
 import os
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal, get_args
 
 import anyio
 from fastmcp import FastMCP
-from fastmcp.exceptions import ToolError
+from fastmcp.exceptions import ToolError, ValidationError
 from fastmcp.server.dependencies import get_http_request
+from fastmcp.tools import ToolResult
 from pydantic import Field
 
 from fileatlas.services.atlas import AtlasService
 from fileatlas.services.errors import ServiceError
 from fileatlas.services.plans import PlanOpIn
 
+# 每個連線的 agent 都會先載入這段與工具清單，沒用到 FileAtlas 也一樣佔用上下文：只寫何時該用，用法放在 help
 INSTRUCTIONS = """\
-FileAtlas 提供已掃描資料夾的「索引」查詢。你看不到也讀不到檔案內容，只能看到結構與特徵
-（名稱、大小、時間、類型、hash、頁數、解析度等）。
+FileAtlas：使用者已加入的資料夾的檔案索引。使用者要列出、尋找、統計、找重複、看最近變更或整理這些資料夾的檔案時，
+先用 FileAtlas，不要用 dir、find 等命令列走訪。先查 list_targets 看有哪些資料夾；沒有加入的檔案（例如目前專案的程式碼）
+照常用你自己的工具。不清楚使用者說的是哪個資料夾時，問使用者。
+"""
 
-建議流程：
-1. list_targets：先看有哪些資料夾可查，以及你在每個資料夾的權限（op_mode）與顯示模式（display）。
-2. get_tree / get_stats：掌握整體結構與容量分布。
-3. search_files / find_duplicates / get_changes：找出具體檔案。
-4. get_file_info：查看單一檔案的完整資訊。
-5. 需要整理檔案時，用 propose_plan 提出計畫；用 get_plan 追蹤結果。你不能直接改動檔案，但任何權限都能提出計畫
-   （op_mode 為 observe 時是建議，由使用者自行執行），所以不要因為 observe 就回答「唯讀、無法整理」。
+HELP = """\
+只能查到結構與特徵（名稱、大小、時間、類型、hash、頁數、解析度等），讀不到檔案內容。
+
+建議流程：list_targets 看資料夾與權限 → get_tree／get_stats 看整體 → search_files／find_duplicates／get_changes 找檔案 →
+get_file_info 看單一檔案 → 需要整理時用 propose_plan 提出計畫，再用 get_plan 追蹤。
 
 注意：
-- 結果都有分頁；回傳中的 next_cursor 不為 null 時，帶入 cursor 參數取下一頁。
-- 每個回傳都附 estimated_tokens，可用來控制查詢範圍。
-- display 為 masked 時，名稱與路徑都是假名（例如 d_7Q2KM4XA/f_9XA3B2CD.pdf）。請原樣使用假名查詢，
-  不要猜測真實名稱；masked 模式無法依檔名搜尋。
-- path 參數一律是相對於該資料夾根目錄、以 / 分隔的路徑；根目錄為空字串。
+- 你不能直接改動檔案，但任何權限都能提出計畫（op_mode 為 observe 時是建議，由使用者自行執行），不要因為 observe 就回答無法整理。
+- 索引會定時更新。使用者說「掃描資料夾」多半是想知道裡面有什麼，直接查詢即可；要求更新索引時才用 trigger_scan。
+- 結果有分頁：next_cursor 不為 null 時，帶入 cursor 取下一頁。estimated_tokens 是這次回傳的大小，可用來控制範圍。
+- path 一律是相對於資料夾根目錄、以 / 分隔的路徑；根目錄為空字串。
+- display 為 masked 時，名稱與路徑都是假名（例如 d_7Q2KM4XA/f_9XA3B2CD.pdf）：原樣使用，不要猜測真實名稱；不能依檔名搜尋。
+
+動作（有「=」的參數可省略）；要看某個動作的完整說明：action="help"、params={"action": "<名稱>"}
 """
+
+Query = Literal["help", "list_targets", "get_tree", "search_files", "get_file_info", "find_duplicates", "get_changes",
+                "get_stats", "get_scan_status", "get_plan", "list_plans"]
+Request = Literal["propose_plan", "trigger_scan"]
+REQUESTS = get_args(Request)
+Params = Annotated[dict[str, Any] | None, Field(description="該動作的參數")]
 
 Target = Annotated[str, Field(description="資料夾名稱（來自 list_targets 的 name）")]
 Path = Annotated[str, Field(description="相對路徑，以 / 分隔；根目錄為空字串。masked 模式請使用假名路徑")]
@@ -53,8 +64,55 @@ def _credentials() -> tuple[str | None, str]:
     return (auth[7:].strip() if auth.lower().startswith("bearer ") else None), "mcp-http"
 
 
+def _signature(name: str, schema: dict) -> str:
+    required = schema.get("required", [])
+    args = [k if k in required else f"{k}={json.dumps(p.get('default'), ensure_ascii=False)}"
+            for k, p in schema.get("properties", {}).items()]
+    return f"{name}({', '.join(args)})"
+
+
 def create_mcp(svc: AtlasService) -> FastMCP:
+    """agent 只看到兩個工具（查詢、提出變更），所有動作由 action 選擇；參數檢查與說明沿用 create_actions。"""
     mcp = FastMCP("FileAtlas", instructions=INSTRUCTIONS, mask_error_details=True)  # 未預期的錯誤可能含實際路徑（D46）
+    actions = create_actions(svc)
+
+    async def usage(name: str | None) -> str:
+        tools = {t.name: t for t in await actions.list_tools()}
+        if name is None:
+            lines = [f"- {_signature(t.name, t.parameters)}：{(t.description or '').split('。')[0].replace(chr(10), '')}"
+                     f"{'（用 fileatlas_request）' if t.name in REQUESTS else ''}" for t in tools.values()]
+            return HELP + "\n".join(lines)
+        if name not in tools:
+            raise ToolError(f"沒有這個動作：{name}。可用的動作：{', '.join(tools)}")
+        t = tools[name]
+        return f"{t.name}：{t.description}\n\n參數（JSON Schema）：{json.dumps(t.parameters, ensure_ascii=False)}"
+
+    async def dispatch(action: str, params: dict[str, Any] | None) -> ToolResult:
+        try:
+            return await actions.call_tool(action, params or {})
+        except ValidationError as exc:  # 附上用法，讓 agent 直接改正，不用再查一次
+            raise ToolError(f"[bad_request] 參數錯誤：{exc}\n\n{await usage(action)}") from exc
+
+    @mcp.tool(annotations={"readOnlyHint": True, "openWorldHint": False})
+    async def fileatlas_query(action: Query = "help", params: Params = None) -> ToolResult:
+        """查詢使用者資料夾的檔案索引：列出資料夾、目錄樹、搜尋檔案、重複檔案、最近變更、容量統計。
+        不帶參數呼叫（action="help"）會列出所有動作與參數。"""
+        if action == "help":
+            return ToolResult(content=await usage((params or {}).get("action")))
+        return await dispatch(action, params)
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False})
+    async def fileatlas_request(action: Request, params: Params = None) -> ToolResult:
+        """提出檔案整理計畫（改名、搬移、移除，由使用者決定是否執行）或要求重新掃描。
+        先用 fileatlas_query 的 action="help"、params={"action": "propose_plan"} 查格式。"""
+        return await dispatch(action, params)
+
+    return mcp
+
+
+def create_actions(svc: AtlasService) -> FastMCP:
+    """所有動作的參數定義與說明；不直接提供給 agent。"""
+    mcp = FastMCP("FileAtlas actions", mask_error_details=True)
 
     async def run(tool: str, **params) -> dict:
         key, interface = _credentials()  # 必須在 async context 取得 HTTP request
@@ -71,7 +129,7 @@ def create_mcp(svc: AtlasService) -> FastMCP:
         """列出你可以查詢的資料夾（target），以及每個資料夾的檔案數、總大小、最近一次掃描狀態，
         和你在該資料夾的權限（rename：可否 mkdir／move／rename；remove：none／safe／permanent；op_mode 是這兩項的
         預設組合名稱 observe / organize / full，或 custom）與顯示模式（display：clear / masked）。
-        任何查詢前請先呼叫這個 tool。"""
+        任何查詢前請先呼叫。"""
         return await run("list_targets")
 
     @mcp.tool(annotations=read_only)
@@ -121,7 +179,7 @@ def create_mcp(svc: AtlasService) -> FastMCP:
     async def get_file_info(
         target: Target,
         path: Annotated[str | None, Field(description="檔案或資料夾路徑；與 id 擇一")] = None,
-        id: Annotated[int | None, Field(description="entry id（其他 tool 回傳的 id）；與 path 擇一")] = None,  # noqa: A002
+        id: Annotated[int | None, Field(description="entry id（其他動作回傳的 id）；與 path 擇一")] = None,  # noqa: A002
     ) -> dict:
         """取得單一檔案或資料夾的完整資訊：大小、時間、MIME、hash、特徵（文字編碼與行數、圖片解析度與
         拍攝時間、PDF / Office 頁數等）、是否為敏感檔或雲端佔位檔，以及最近的變更紀錄。不包含檔案內容。"""
@@ -212,7 +270,7 @@ def create_mcp(svc: AtlasService) -> FastMCP:
         - {"op":"move","source":"來源路徑","dest_dir":"目的資料夾"}（dest_dir 可指向本計畫前面 mkdir 的資料夾）
         - {"op":"rename","source":"來源路徑","name":"新名稱"} 或 {"op":"rename","source":"...","template":"{exif_date:%Y-%m-%d}_{seq:03d}{ext}"}
         - {"op":"remove","source":"來源路徑"}
-        也可以用 source_id（其他 tool 回傳的 id）取代 source。
+        也可以用 source_id（其他動作回傳的 id）取代 source。
 
         規則：同一個項目只能出現一次；不能同時操作某資料夾與它底下的項目；目的地已存在就整份拒絕（不覆寫）；
         敏感檔與含有敏感檔的資料夾不能操作。masked 模式下請使用假名路徑，rename 只能用 template
