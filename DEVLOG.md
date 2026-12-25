@@ -1643,3 +1643,4 @@
 
 ### 待辦事項（TODO）
 - `audit list` 與 CSV 多一欄，自行解析輸出的腳本要跟著調整
+- 補跑：`75b81e6` 在 PostgreSQL 16（WSL）1228 項通過、0 失敗，含 migration 0019；安裝程式與免安裝版已由同一個 commit 重新打包
