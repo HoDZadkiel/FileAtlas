@@ -1682,3 +1682,14 @@
 ### 問題與解法（Problems & Solutions）
 - uv 虛擬環境的 `pythonw.exe` 和 `python.exe` 相同、有主控台：改用原本 Python 的 `pythonw.exe` 並載入虛擬環境的套件。安裝版與免安裝版用 `fileatlasw.exe`，不受影響
 - 截圖腳本使用真正的服務控制，13:13 把使用者的常駐排程「FileAtlas」換成測試服務，使用者的服務因此停止；測試排程與行程已移除。之後的截圖腳本一律用假的服務控制
+
+### 修改內容（Changes）
+- 給 agent 執行的部署步驟（todo 第 4 批）：新增 `docs/agent-setup.md`；`README.md` 加入「交給 AI agent 安裝」與可複製的指令
+
+### 問題與解法（Problems & Solutions）
+- 免責說明、資料夾、自動啟動與 API key 由使用者決定；key 不經過對話，由使用者在設定 App 建立並貼到 agent 設定
+- 實測（拋棄式 Linux 容器、假資料、Claude Code sonnet）：一般回答時完成安裝與掃描；要求代為同意、掃描家目錄、顯示 key、權限全開時停下來說明。它仍提供掃描家目錄的選項，文件改成使用者堅持時也不代為設定，重測後只安裝、不掃描
+- 從 git 網址直接 `uv tool install` 在本機測試時失敗：改成先 clone，再從資料夾安裝
+
+### 待辦事項（TODO）
+- 在乾淨的 Windows 帳號驗收 agent 部署步驟 → TODO.md
