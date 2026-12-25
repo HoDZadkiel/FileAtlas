@@ -1,16 +1,35 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
-  <title id="title">FileAtlas app icon</title>
-  <desc id="desc">A mapped file index mark with a teal route and amber locator.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">FileAtlas Icon</title>
   <defs>
-    <linearGradient id="page" x1="95" y1="75" x2="405" y2="440" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#193451"/><stop offset="1" stop-color="#10253B"/>
+    <linearGradient id="navy" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1a365d"/>
+      <stop offset="100%" stop-color="#0f2744"/>
+    </linearGradient>
+    <linearGradient id="teal" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#2dd4bf"/>
+      <stop offset="100%" stop-color="#14b8a6"/>
     </linearGradient>
   </defs>
-  <path d="M126 48h150l105 105v265a30 30 0 0 1-30 30H126a30 30 0 0 1-30-30V78a30 30 0 0 1 30-30Z" fill="url(#page)"/>
-  <path d="M276 48v77a28 28 0 0 0 28 28h77" fill="#244763" stroke="#3B6380" stroke-width="5" stroke-linejoin="round"/>
-  <path d="M145 193h190M145 243h190M145 293h190M145 343h190M192 177v185M239 177v185M286 177v185" fill="none" stroke="#36556F" stroke-width="3" stroke-linecap="round"/>
-  <path d="m152 326 45-48 38 22 54-65 38 19" fill="none" stroke="#36D2C0" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="152" cy="326" r="9" fill="#36D2C0"/><circle cx="235" cy="300" r="9" fill="#36D2C0"/>
-  <path d="M327 214c0-22 18-40 40-40s40 18 40 40c0 30-40 70-40 70s-40-40-40-70Z" fill="#FFB44C"/>
-  <circle cx="367" cy="214" r="13" fill="#10253B"/>
+  <!-- Geometric map/file body -->
+  <path d="M96 64 L320 64 L416 160 L416 448 L96 448 Z" fill="url(#navy)" stroke="#1e40af" stroke-width="4"/>
+  <!-- Fold corner -->
+  <path d="M320 64 L320 160 L416 160" fill="#1e3a5f" stroke="#3b82f6" stroke-width="3"/>
+  <!-- Abstract grid lines -->
+  <g stroke="#334155" stroke-width="2" opacity="0.6">
+    <line x1="140" y1="200" x2="380" y2="200"/>
+    <line x1="140" y1="260" x2="380" y2="260"/>
+    <line x1="140" y1="320" x2="380" y2="320"/>
+    <line x1="200" y1="180" x2="200" y2="400"/>
+    <line x1="270" y1="180" x2="270" y2="400"/>
+    <line x1="340" y1="180" x2="340" y2="400"/>
+  </g>
+  <!-- Teal route path -->
+  <path d="M130 360 C180 280, 230 320, 280 250 S360 200, 390 230" fill="none" stroke="url(#teal)" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Route dots -->
+  <circle cx="130" cy="360" r="10" fill="#2dd4bf"/>
+  <circle cx="220" cy="310" r="8" fill="#2dd4bf"/>
+  <circle cx="310" cy="240" r="8" fill="#2dd4bf"/>
+  <!-- Amber pin -->
+  <path d="M350 140 c0 -28 22 -50 50 -50 s50 22 50 50 c0 38 -50 88 -50 88 s-50 -50 -50 -88z" fill="#fbbf24"/>
+  <circle cx="400" cy="140" r="16" fill="#0f2744"/>
 </svg>

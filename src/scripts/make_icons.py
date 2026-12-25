@@ -2,7 +2,7 @@
 
     python src/scripts/make_icons.py
 
-來源：src/web/src/assets/icon.svg（128px 以上）與 icon-small.svg（64px 以下：沒有格線、線條較粗、有淺色外框，
+來源：src/web/src/assets/icon.svg（128px 以上）與 icon-small.svg（64px 以下：沒有格線、路線與定位點較大、有淺色外框，
 在深色工作列上也看得清楚）。用 Playwright 的 Chromium 轉成點陣圖（dev 相依）。
 """
 
