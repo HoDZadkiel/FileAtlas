@@ -67,6 +67,13 @@ def test_cli_error_is_shown_only_when_the_command_fails():
     assert failed and "SuppressibleMsgBox" in failed[1] and body.count("MsgBox(") == 1
 
 
+def test_autostart_is_a_choice_that_defaults_to_off():
+    """預設不自動啟動；升級時也不能把使用者停用的常駐開回來。"""
+    tasks = dict(re.findall(r'^Name: "(noautostart|resident)";.*Flags: ([\w ]+);', ISS, re.MULTILINE))
+    assert tasks == {"noautostart": "exclusive", "resident": "exclusive unchecked"}
+    assert "UsePreviousTasks=no" in ISS
+
+
 def test_project_page_is_reachable_from_the_wizard():
     assert '#define ProjectUrl "https://github.com/HoDZadkiel/FileAtlas"' in ISS
     assert "AddProjectButton;" in ISS[ISS.index("procedure InitializeWizard"):ISS.index("function NextButtonClick")]

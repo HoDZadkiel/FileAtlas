@@ -1771,3 +1771,28 @@
 
 ### 待辦事項（TODO）
 - 重新打包並由使用者再升級一次確認
+
+### 修改內容（Changes）
+- 常駐可選「登入時」或「開機時」啟動（D51，只有 Windows 有開機時）：`platform/service.py`（開機工作、提升權限註冊）、`cli.py`（`service install --at boot`）、`app/control.py`、`app/server.py`、設定 App「服務」頁、安裝程式三選一；四種語言一起改
+- 開機工作不寫入埠，換埠只要重新啟動；有網路磁碟的資料夾時，啟用前與新增資料夾時都要求確認
+- 文件同步：`architecture.md`、`architecture.html`、`usage.md`、`ui-guidelines.md`、`installer-acceptance.md`；`architecture.drawio` 沒有畫啟動方式，不需要改
+
+### 問題與解法（Problems & Solutions）
+- 使用者原本想做 Windows 服務：說明帳號與權限的代價後，決定用工作排程器的開機觸發（S4U，不儲存密碼）
+- 提升權限時只提升 Windows 內建的 PowerShell，並比對 XML 雜湊；工作權限加上使用者本人，停止、升級、移除不必再同意（已用一般權限的測試工作確認權限設定有效，測試工作已移除）
+- 啟用常駐的等待期間，「臨時」卡片也顯示「啟動中」：改為只有啟動臨時服務時才顯示
+
+### 待辦事項（TODO）
+- 實機驗證開機啟動：系統管理員同意、重新開機後未登入時可連線、升級與移除不必再同意 → TODO.md
+
+### 問題與解法（Problems & Solutions）
+- 修正 ↑ 2026-12-25：開機工作「以一般權限執行」→ 不成立。使用者同意後以暫時工作 `FileAtlas-test` 實測：註冊、執行、停止、再啟動、移除都成功，且後四項不必再同意；但行程的 `IsUserAnAdmin` 為 1（一般的命令列為 0），也就是 `S4U`＋`LeastPrivilege` 沒有過濾系統管理員群組
+- 影響：程式放在使用者可寫的資料夾，任何以使用者身分執行的程式換掉它，就能不經同意取得系統管理員權限。解決前不 commit、不打包
+- 實測先經 `runas /trustlevel:0x20000` 降權（暫時工作，已移除）：系統管理員群組已停用、不能建立服務，但完整性層級仍是 High（登入時啟動為 Medium）；工作立刻結束、停不掉 FileAtlas，一般權限也無法結束該行程，停用、升級、移除都會失敗。此做法不採用
+
+### 待辦事項（TODO）
+- （已決定，見下）移除開機啟動選項，或改用低權限帳號的 Windows 服務
+
+### 修改內容（Changes）
+- 修正 ↑ 2026-12-25：常駐可選開機時啟動 → 移除（使用者決定，原因見上），`service.py`、`cli.py`、`control.py`、`server.py`、語言檔都還原，程式只保留登入時啟動；實測結果記在 `architecture.md` D51
+- 保留：安裝程式的自動啟動改成二選一（不自動啟動／登入 Windows 時啟動，四種語言）；啟用常駐時「臨時」卡片不再顯示「啟動中」；`usage.md` 說明常駐不是 Windows 服務

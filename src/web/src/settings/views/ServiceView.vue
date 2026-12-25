@@ -14,7 +14,7 @@ import { api, type ServiceStatus } from '../api'
 const tick = ref(0)
 const { data, error, loading, reload } = useLoader(tick, () => api.get<ServiceStatus>('/status'))
 const busy = ref(false)
-const starting = ref(false)
+const starting = ref<'resident' | 'ephemeral' | null>(null)
 const actionError = ref<string | null>(null)
 
 const portText = computed(() => {
@@ -60,10 +60,10 @@ onBeforeUnmount(() => {
 })
 
 /** 啟動期間每秒更新狀態：服務一有回應畫面就變，不必等啟動要求結束。單次失敗不打斷，下一秒再試。 */
-async function watchStart(request: Promise<void>): Promise<void> {
+async function watchStart(mode: 'resident' | 'ephemeral', request: Promise<void>): Promise<void> {
   let done = false
   request.finally(() => (done = true))
-  starting.value = true
+  starting.value = mode
   for (let after = 0; after < POLL_LIMIT && !left; after += done ? 1 : 0) {
     await new Promise((r) => setTimeout(r, POLL_MS))
     try {
@@ -73,7 +73,7 @@ async function watchStart(request: Promise<void>): Promise<void> {
     }
     if (data.value.responding || (done && !data.value.ephemeral_running && !data.value.resident_installed)) break
   }
-  starting.value = false
+  starting.value = null
 }
 
 async function run(path: string, params: Record<string, boolean>): Promise<void> {
@@ -90,12 +90,12 @@ async function run(path: string, params: Record<string, boolean>): Promise<void>
 }
 
 function startEphemeral(): void {
-  void watchStart(run('/service/ephemeral', { start: true }))
+  void watchStart('ephemeral', run('/service/ephemeral', { start: true }))
 }
 
 /** 註冊完成時服務還在啟動，要過幾秒才有回應。 */
 function enableResident(): void {
-  void watchStart(run('/service/resident', { enable: true }))
+  void watchStart('resident', run('/service/resident', { enable: true }))
 }
 </script>
 
@@ -132,7 +132,7 @@ function enableResident(): void {
           <p class="small">{{ t('app.service.residentText') }}</p>
           <p class="small muted">{{ data.resident === null ? t('app.service.statusNotInstalled') : t('app.service.status', { state: data.resident }) }}</p>
           <div class="form-actions">
-            <button v-if="!data.resident_installed" type="button" class="btn" :disabled="busy || starting || !data.platform || data.ephemeral_running || data.responding" @click="enableResident">{{ t('app.service.enableResident') }}</button>
+            <button v-if="!data.resident_installed" type="button" class="btn" :disabled="busy || starting !== null || !data.platform || data.ephemeral_running || data.responding" @click="enableResident">{{ t('app.service.enableResident') }}</button>
             <button v-else type="button" class="btn btn-secondary" :disabled="busy" @click="run('/service/resident', { enable: false })">{{ t('app.service.disableResident') }}</button>
           </div>
           <p v-if="data.ephemeral_running" class="small muted">{{ t('app.service.stopEphemeralFirst') }}</p>
@@ -145,9 +145,9 @@ function enableResident(): void {
         <div class="card-head"><h2>{{ t('app.service.ephemeral') }}</h2><span class="meta">{{ t('app.service.idleMeta', { count: data.idle_minutes }) }}</span></div>
         <div class="card-body stack-sm">
           <p class="small">{{ t('app.service.ephemeralText', { count: data.idle_minutes }) }}</p>
-          <p class="small muted">{{ data.ephemeral_running ? t(data.responding ? 'app.service.statusRunning' : 'app.service.statusBooting', { pid: data.ephemeral_pid }) : t(starting && !data.resident_installed ? 'app.service.statusStarting' : 'app.service.statusStopped') }}</p>
+          <p class="small muted">{{ data.ephemeral_running ? t(data.responding ? 'app.service.statusRunning' : 'app.service.statusBooting', { pid: data.ephemeral_pid }) : t(starting === 'ephemeral' ? 'app.service.statusStarting' : 'app.service.statusStopped') }}</p>
           <div class="form-actions">
-            <button v-if="!data.ephemeral_running" type="button" class="btn" :disabled="busy || starting || data.resident_installed || data.responding" @click="startEphemeral">{{ t(starting && !data.resident_installed ? 'app.service.startingButton' : 'app.service.startEphemeral') }}</button>
+            <button v-if="!data.ephemeral_running" type="button" class="btn" :disabled="busy || starting !== null || data.resident_installed || data.responding" @click="startEphemeral">{{ t(starting === 'ephemeral' ? 'app.service.startingButton' : 'app.service.startEphemeral') }}</button>
             <button v-else type="button" class="btn btn-secondary" :disabled="busy" @click="run('/service/ephemeral', { start: false })">{{ t('app.service.stop') }}</button>
           </div>
           <p v-if="data.resident_installed" class="small muted">{{ t('app.service.disableResidentFirst') }}</p>

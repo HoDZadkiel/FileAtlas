@@ -51,8 +51,8 @@
   完成條件：出現「Windows 已保護您的電腦」，選「其他資訊 → 仍要執行」後可以開始安裝，沒有要求系統管理員密碼
   雙擊之前先在 PowerShell 執行：
   Set-Content C:\Users\Public\FileAtlas-test\setup.exe -Stream Zone.Identifier -Value '[ZoneTransfer]','ZoneId=3'
-- [ ] 走完安裝精靈，勾選「登入時自動啟動 FileAtlas 服務」
-  完成條件：文字都是繁體中文、沒有亂碼；自動啟動預設沒有勾選；完成頁說明下一步要開啟「FileAtlas 設定」，並完整顯示【試用版】警告、沒有被截斷
+- [ ] 走完安裝精靈，自動啟動選「登入 Windows 時啟動」
+  完成條件：文字都是繁體中文、沒有亂碼；自動啟動預設是「不自動啟動」；完成頁說明下一步要開啟「FileAtlas 設定」，並完整顯示【試用版】警告、沒有被截斷
   第一頁要選「我已閱讀並同意」才能按下一步；安裝位置用預設值，並試著改成 %LOCALAPPDATA%\fileatlas，應該被擋下
 - [ ] 在完成頁勾選「開啟『FileAtlas 設定』，加入要掃描的資料夾」
   完成條件：視窗正常開啟，先看到「資料夾」頁
@@ -102,7 +102,7 @@
   在 PowerShell 檢查，結果應依序為 False、True：
   Test-Path "$env:LOCALAPPDATA\Programs\FileAtlas"
   Test-Path "$env:LOCALAPPDATA\fileatlas\fileatlas.db"
-- [ ] 重新安裝，不勾自動啟動
+- [ ] 重新安裝，選「不自動啟動」
   完成條件：開啟「FileAtlas 設定」，之前建立的 key 還在；「服務」頁顯示常駐沒有安裝
 - [ ] 再移除一次，這次選「是」
   完成條件：下面兩行依序為 False、True，也就是資料已刪除，被掃描的檔案沒有受影響

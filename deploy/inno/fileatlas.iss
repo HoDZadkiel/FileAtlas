@@ -57,7 +57,9 @@ Name: "ja"; MessagesFile: "compiler:Languages\Japanese.isl,lang\ja.isl"; License
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopIcon}"; Flags: unchecked
-Name: "resident"; Description: "{cm:ResidentTask}"; Flags: unchecked; Check: ResidentNotInstalledHere
+; 二選一（exclusive），預設不自動啟動
+Name: "noautostart"; Description: "{cm:StartupNone}"; GroupDescription: "{cm:StartupGroup}"; Flags: exclusive; Check: ResidentNotInstalledHere
+Name: "resident"; Description: "{cm:ResidentTask}"; GroupDescription: "{cm:StartupGroup}"; Flags: exclusive unchecked; Check: ResidentNotInstalledHere
 
 [Files]
 ; portable 標記、以及在 onedir 裡試跑留下的設定與資料都不能帶進安裝版

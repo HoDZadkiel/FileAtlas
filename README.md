@@ -141,7 +141,7 @@ FileAtlas/
 | [docs/agent-setup.md](docs/agent-setup.md) | 給 AI agent 執行的部署步驟 |
 | [docs/nas-mount.md](docs/nas-mount.md) | NAS 共享掛載指南與實機驗收清單 |
 | [docs/architecture.html](docs/architecture.html) | 架構與工作流程（含圖，給人看） |
-| [docs/architecture.md](docs/architecture.md) | 架構、設計決策 D1~D49（正式依據） |
+| [docs/architecture.md](docs/architecture.md) | 架構、設計決策 D1~D51（正式依據） |
 | [docs/ui-guidelines.md](docs/ui-guidelines.md) | 網頁介面設計規範 |
 | [docs/package-research.html](docs/package-research.html) | 套件調研與跨平台選型 |
 | [CLAUDE.md](CLAUDE.md) | 給 AI agent 的專案級指示 |

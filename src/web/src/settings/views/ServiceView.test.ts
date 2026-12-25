@@ -67,3 +67,11 @@ it('離開頁面後不再查詢', async () => {
   expect(get.mock.calls.length).toBe(calls)
   mount()
 })
+
+it('等待常駐啟用時，臨時服務不顯示啟動中', async () => {
+  post.mockReturnValueOnce(new Promise(() => {}))
+  ;[...el.querySelectorAll('button')].find((b) => b.textContent === '啟用常駐')!.click()
+  await wait(1000)
+  expect(modeText()).toContain('啟動中')
+  expect(el.textContent).toContain('啟動臨時服務')
+})
