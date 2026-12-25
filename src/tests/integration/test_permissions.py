@@ -7,7 +7,7 @@ from sqlalchemy import create_engine, text
 from typer.testing import CliRunner
 
 from fileatlas.cli import app
-from fileatlas.services.errors import Forbidden
+from fileatlas.services.errors import Forbidden, Unauthorized
 from fileatlas.store.db import upgrade
 from tests.integration.test_service import env  # noqa: F401 — env 是 fixture
 
@@ -74,3 +74,44 @@ def test_cli_edit_changes_permissions_without_a_new_key(env, tmp_path, monkeypat
     assert out.exit_code == 0, out.output
     assert "rename=yes remove=safe" in out.output
     assert propose(svc, k, [{"op": "remove", "source": "public/readme.txt"}])["status"] == "pending_approval"
+
+
+def test_agent_is_told_the_folder_limits_the_key(env):
+    """key 是 full、資料夾上限是 observe：只回 observe 的話，agent 會斷定唯讀，使用者也不知道要改哪裡。"""
+    atlas, svc, key = env
+    k = key("all", mode="full")
+    info = svc.invoke("list_targets", k, "test")["items"][0]
+    assert info["op_mode"] == "observe" and "full" in info["limited_by"] and "資料夾" in info["limited_by"]
+    assert propose(svc, k, [{"op": "remove", "source": "public/readme.txt"}])["status"] == "suggested"  # 仍可提出建議
+    atlas.reconfigure(max_mode="full")
+    assert "limited_by" not in svc.invoke("list_targets", k, "test")["items"][0]
+
+
+def test_cli_regenerates_disables_and_enables_a_key(env, tmp_path, monkeypatch):
+    atlas, svc, key = env
+    cfg = tmp_path / "fa.yaml"
+    cfg.write_text(f"database_url: {atlas.db_url}\ntargets: []\n", encoding="utf-8")
+    monkeypatch.delenv("FILEATLAS_DATABASE_URL", raising=False)
+
+    def cli(*args, **kw):
+        return CliRunner().invoke(app, ["-c", str(cfg), *args], **kw)
+
+    old = key("agent")
+    assert cli("apikey", "rotate", "agent", input="n\n").exit_code == 1  # 沒有確認就不換
+    assert svc.invoke("list_targets", old, "test")["count"] == 1
+    out = cli("apikey", "rotate", "agent", "--yes")
+    new = out.stdout.strip().splitlines()[-1]
+    with pytest.raises(Unauthorized):
+        svc.invoke("list_targets", old, "test")
+    assert svc.invoke("list_targets", new, "test")["count"] == 1
+
+    assert cli("apikey", "disable", "agent").exit_code == 0
+    assert "已停用" in cli("apikey", "list").output
+    with pytest.raises(Unauthorized, match="已停用"):
+        svc.invoke("list_targets", new, "mcp-stdio")
+    assert cli("apikey", "enable", "agent").exit_code == 0
+    assert svc.invoke("list_targets", new, "test")["count"] == 1
+    # 欄位：時間、來源、API key、操作者、動作
+    log = [line.split("\t")[1:5] for line in cli("audit", "list").stdout.splitlines()]
+    assert ["mcp-stdio", "agent", "-", "list_targets"] in log
+    assert next(r for r in log if r[3] == "apikey.disable")[1] == "-"

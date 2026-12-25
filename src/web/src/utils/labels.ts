@@ -123,7 +123,7 @@ export const DISPLAY_MODE = table({ clear: ['真實檔名', 'neutral'], masked: 
 // 使用教學的步驟（settings/views/GuideView.vue）
 export const SETUP_STEP = table({ done: ['已完成', 'success'], todo: ['尚未完成', 'muted'] })
 
-export const KEY_STATE = table({ active: ['有效', 'success'], revoked: ['已撤銷', 'muted'] })
+export const KEY_STATE = table({ active: ['有效', 'success'], disabled: ['已停用', 'warning'], revoked: ['已撤銷', 'muted'] })
 
 // audit_log 的結果（services/atlas.py、cli.py、app/server.py）
 export const AUDIT_STATUS = table({
@@ -178,6 +178,9 @@ const AUDIT_TOOL: Record<string, string> = {
   'apikey.create': '建立 API key',
   'apikey.edit': '修改 API key',
   'apikey.revoke': '撤銷 API key',
+  'apikey.rotate': '重新產生 API key',
+  'apikey.disable': '停用 API key',
+  'apikey.enable': '啟用 API key',
   'user.add': '新增網頁帳號',
   'user.passwd': '變更網頁帳號密碼',
   'user.disable': '停用網頁帳號',
@@ -187,6 +190,9 @@ const AUDIT_TOOL: Record<string, string> = {
   'app.apikey.create': '建立 API key',
   'app.apikey.edit': '修改 API key',
   'app.apikey.revoke': '撤銷 API key',
+  'app.apikey.rotate': '重新產生 API key',
+  'app.apikey.disable': '停用 API key',
+  'app.apikey.enable': '啟用 API key',
   'app.target.create': '加入掃描資料夾',
   'app.target.edit': '修改掃描資料夾',
   'app.scan': '立即掃描',

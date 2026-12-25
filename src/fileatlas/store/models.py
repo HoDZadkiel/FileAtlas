@@ -231,6 +231,7 @@ class ApiKey(Base):
     display_mode: Mapped[str] = mapped_column(String(10))
     can_trigger_scan: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    disabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 暫時停用，可重新啟用；撤銷則不可逆
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 

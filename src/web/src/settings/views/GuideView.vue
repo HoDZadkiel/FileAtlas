@@ -23,7 +23,7 @@ const { data, error, loading, reload } = useLoader(tick, async () => {
     folder: active.length > 0,
     service: service.responding,
     scan: active.some((f) => (f.files ?? 0) > 0),
-    key: keys.items.some((k) => !k.revoked),
+    key: keys.items.some((k) => !k.revoked && !k.disabled),
     connect: calls.items.length > 0,
   }
 })

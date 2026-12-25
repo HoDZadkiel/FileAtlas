@@ -12,7 +12,7 @@ from fileatlas.executor import quarantine
 from fileatlas.executor.runner import Executor, ExecutorError, OpFailed
 from fileatlas.services import plan_admin, webauth
 from fileatlas.services.atlas import AtlasService
-from fileatlas.services.auth import create_key
+from fileatlas.services.auth import create_key, set_key_disabled
 from fileatlas.services.masking import Masker
 from fileatlas.store.models import Entry, EntryHistory, PlanOp, QuarantineItem, ScanRun
 from tests.conftest import OLD_NS, write_file
@@ -302,3 +302,13 @@ def test_purge_refuses_paths_outside_quarantine(tmp_path):
     with pytest.raises(FsOpError):
         purge_path(str(q), str(q))  # 也不能整個隔離區一起刪
     assert victim.exists()
+
+
+def test_a_plan_approved_before_the_key_was_disabled_still_runs(ws):
+    """核准的是使用者，不是 key：停用 key 只擋新的連線（使用者 2026-12-25 同意）。"""
+    atlas, root, plan, ex = ws
+    pid = plan([{"op": "rename", "source": "keep.txt", "name": "kept.txt"}])
+    with atlas.sf() as s:
+        set_key_disabled(s, "agent", True)
+    ex.execute(pid)
+    assert (root / "kept.txt").exists()

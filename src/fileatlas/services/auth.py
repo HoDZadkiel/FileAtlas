@@ -125,6 +125,23 @@ def resolve_perms(op_mode: str, rename: bool | None = None, remove: str | None =
     return Perms(base.rename if rename is None else rename, base.remove if remove is None else remove)
 
 
+def _new_plaintext() -> str:
+    return KEY_PREFIX + secrets.token_urlsafe(32)
+
+
+def capped_targets(s: Session, row: ApiKey) -> list[tuple[ScanTarget, Perms, str]]:
+    """target 上限比 key 嚴格的地方：(target, 實際權限, 實際顯示模式)。"""
+    perms, out = key_perms(row), []
+    for t in s.scalars(select(ScanTarget).where(ScanTarget.enabled.is_(True)).order_by(ScanTarget.name)):
+        if row.allowed_targets and t.name not in row.allowed_targets:
+            continue
+        actual = perms.cap(target_config(t).max_perms)
+        display = max(row.display_mode, t.min_display, key=DISPLAY_ORDER.__getitem__)
+        if (actual, display) != (perms, row.display_mode):
+            out.append((t, actual, display))
+    return out
+
+
 def create_key(
     s: Session, name: str, targets: list[str] | None, op_mode: str, display_mode: str, can_trigger_scan: bool,
     rename: bool | None = None, remove: str | None = None, scope: dict[str, list[str]] | None = None,
@@ -135,7 +152,7 @@ def create_key(
         raise BadRequest(f"顯示模式不正確：{display_mode}")
     if s.scalar(select(ApiKey.id).where(ApiKey.name == name)) is not None:
         raise BadRequest(f"key 名稱已存在：{name}")
-    plaintext = KEY_PREFIX + secrets.token_urlsafe(32)
+    plaintext = _new_plaintext()
     row = ApiKey(
         name=name, key_prefix=plaintext[:PREFIX_LEN], key_hash=_hash(plaintext),
         allowed_targets=sorted(targets) if targets else None, scope=scope,
@@ -147,14 +164,37 @@ def create_key(
     return row, plaintext
 
 
+def _usable_key(s: Session, name: str) -> ApiKey:
+    """還沒撤銷的 key（停用中的也算：停用期間仍可修改設定）。"""
+    row = s.scalar(select(ApiKey).where(ApiKey.name == name))
+    if row is None or row.revoked_at is not None:
+        raise BadRequest(f"找不到有效的 key：{name}")
+    return row
+
+
+def rotate_key(s: Session, name: str) -> tuple[ApiKey, str]:
+    """重新產生明文，舊的立即失效；名稱、權限、白名單、停用狀態與提出過的 Plan 都不變。"""
+    row = _usable_key(s, name)
+    plaintext = _new_plaintext()
+    row.key_prefix, row.key_hash = plaintext[:PREFIX_LEN], _hash(plaintext)
+    s.commit()
+    return row, plaintext
+
+
+def set_key_disabled(s: Session, name: str, disabled: bool) -> ApiKey:
+    """暫時停用或重新啟用。已核准的 Plan 照常執行（與撤銷相同）：核准的是使用者，不是 key。"""
+    row = _usable_key(s, name)
+    row.disabled_at = (row.disabled_at or utcnow()) if disabled else None
+    s.commit()
+    return row
+
+
 def edit_key(s: Session, name: str, op_mode: str | None = None, rename: bool | None = None,
              remove: str | None = None, display_mode: str | None = None,
              scope: dict[str, list[str]] | None = None, clear_scope: bool = False) -> ApiKey:
     """修改 key 的權限（明文不變）。op_mode 先套用預設組合，再以 rename／remove 覆寫；
     scope 取代整份白名單，clear_scope 取消白名單。"""
-    row = s.scalar(select(ApiKey).where(ApiKey.name == name))
-    if row is None or row.revoked_at is not None:
-        raise BadRequest(f"找不到有效的 key：{name}")
+    row = _usable_key(s, name)
     perms = resolve_perms(op_mode, rename, remove) if op_mode else Perms(
         row.can_rename if rename is None else rename, row.remove_level if remove is None else remove)
     if perms.remove not in REMOVE_ORDER:
@@ -187,8 +227,8 @@ def authenticate(s: Session, plaintext: str | None, interface: str) -> AuthConte
     digest = _hash(plaintext)
     for row in s.scalars(select(ApiKey).where(ApiKey.key_prefix == plaintext[:PREFIX_LEN])):
         if hmac.compare_digest(row.key_hash, digest):
-            if row.revoked_at is not None:
-                exc = Unauthorized("API key 已撤銷")
+            if row.revoked_at is not None or row.disabled_at is not None:
+                exc = Unauthorized("API key 已撤銷" if row.revoked_at is not None else "API key 已停用，請使用者在 FileAtlas 重新啟用")
                 exc.key_id, exc.caller = row.id, row.name
                 raise exc
             return AuthContext(

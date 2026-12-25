@@ -355,6 +355,9 @@ class AtlasService:
                 "size": size,
                 "last_scan": {"status": last.status, "finished": dt_to_iso(last.finished_at)} if last else None,
             }
+            if acc.perms != c.ctx.perms:  # 只看到 observe，agent 會以為 key 是唯讀的，使用者也不知道要改哪裡
+                item["limited_by"] = (f"這把 key 的權限是 {c.ctx.perms.label}，但這個資料夾的權限上限較低，實際為 {acc.op_mode}。"
+                                      "要放寬，請使用者在 FileAtlas 設定修改這個資料夾的權限")
             if not acc.masked and acc.location is None:  # 實際位置只給網頁帳號，不給 agent（D46）
                 item["root"] = t.root_path
             items.append(item)

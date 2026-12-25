@@ -36,10 +36,19 @@ from fileatlas.app.control import ControlError, Controller
 from fileatlas.app.targets import NeedsConfirm, TargetsFile, check_overlap, check_root, permission_changes
 from fileatlas.config import Settings, TargetConfig, default_config_path
 from fileatlas.platform.service import mcp_command
-from fileatlas.services.auth import create_key, edit_key, key_perms, parse_scope, revoke_key
+from fileatlas.services.auth import (
+    capped_targets,
+    create_key,
+    edit_key,
+    key_perms,
+    parse_scope,
+    revoke_key,
+    rotate_key,
+    set_key_disabled,
+)
 from fileatlas.services.errors import BadRequest, ServiceError
 from fileatlas.services.shaping import dt_to_iso, parse_iso
-from fileatlas.store.audit import list_audit
+from fileatlas.store.audit import key_name, list_audit
 from fileatlas.store.models import ApiKey, AuditLog, Entry, ScanRun, ScanTarget
 from fileatlas.store.targets import sync_targets, target_config
 from fileatlas.surveyor.queue import enqueue
@@ -165,18 +174,21 @@ def _cell(v: object) -> object:
     return v
 
 
-def _key_view(k: ApiKey) -> dict:
+def _key_view(s: Session, k: ApiKey) -> dict:
     p = key_perms(k)
     return {
         "name": k.name, "prefix": k.key_prefix, "revoked": k.revoked_at is not None,
+        "disabled": k.disabled_at is not None,
         "targets": k.allowed_targets, "preset": p.label, "rename": p.rename, "remove": p.remove,
         "display": k.display_mode, "can_trigger_scan": k.can_trigger_scan, "scope": k.scope,
         "created": dt_to_iso(k.created_at),
+        "limited": [{"target": t.name, "preset": actual.label, "rename": actual.rename, "remove": actual.remove,
+                     "display": display} for t, actual, display in capped_targets(s, k)],
     }
 
 
 def _audit_view(r: AuditLog) -> dict:
-    return {"id": r.id, "ts": dt_to_iso(r.ts), "interface": r.interface, "caller": r.caller,
+    return {"id": r.id, "ts": dt_to_iso(r.ts), "interface": r.interface, "api_key": key_name(r), "caller": r.caller,
             "tool": r.tool, "status": r.status, "result_count": r.result_count, "duration_ms": r.duration_ms,
             "error": r.error, "params": r.params}
 
@@ -455,7 +467,7 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
     def keys(fa_app: Sess = None) -> dict:
         require(fa_app)
         with sf() as s:
-            return {"items": [_key_view(k) for k in s.scalars(select(ApiKey).order_by(ApiKey.name))]}
+            return {"items": [_key_view(s, k) for k in s.scalars(select(ApiKey).order_by(ApiKey.name))]}
 
     @app.post("/api/keys")
     def key_create(body: KeyIn, fa_app: Sess = None) -> dict:
@@ -467,7 +479,7 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
                 scope = _scope_map(body.scope, body.targets)
                 row, plaintext = create_key(s, body.name, body.targets, body.preset, body.display,
                                             body.can_trigger_scan, body.rename, body.remove, scope)
-                return {"key": _key_view(row), "plaintext": plaintext}  # 明文只在這裡出現一次
+                return {"key": _key_view(s, row), "plaintext": plaintext}  # 明文只在這裡出現一次
 
         params = body.model_dump()
         return act("app.apikey.create", params, run)
@@ -483,7 +495,7 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
                 scope = _scope_map(body.scope, row.allowed_targets if row else None)
                 clear = body.clear_scope or (body.scope is not None and scope is None)
                 row = edit_key(s, name, None, body.rename, body.remove, body.display, scope, clear)
-                return {"key": _key_view(row)}
+                return {"key": _key_view(s, row)}
 
         return act("app.apikey.edit", {"name": name, **body.model_dump()}, run)
 
@@ -498,6 +510,34 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
             return {"ok": True}
 
         return act("app.apikey.revoke", {"name": name}, run)
+
+    @app.post("/api/keys/{name}/rotate")
+    def key_rotate(name: str, fa_app: Sess = None) -> dict:
+        require(fa_app)
+
+        def run() -> dict:
+            with sf() as s:
+                row, plaintext = rotate_key(s, name)
+                return {"key": _key_view(s, row), "plaintext": plaintext}  # 新明文只在這裡出現一次
+
+        return act("app.apikey.rotate", {"name": name}, run)
+
+    def switch_key(name: str, disabled: bool) -> dict:
+        def run() -> dict:
+            with sf() as s:
+                return {"key": _key_view(s, set_key_disabled(s, name, disabled))}
+
+        return act(f"app.apikey.{'disable' if disabled else 'enable'}", {"name": name}, run)
+
+    @app.post("/api/keys/{name}/disable")
+    def key_disable(name: str, fa_app: Sess = None) -> dict:
+        require(fa_app)
+        return switch_key(name, True)
+
+    @app.post("/api/keys/{name}/enable")
+    def key_enable(name: str, fa_app: Sess = None) -> dict:
+        require(fa_app)
+        return switch_key(name, False)
 
     # ---- agent 紀錄 ---------------------------------------------------------
 
@@ -530,11 +570,11 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
         rows = query_audit(since, until, key, tool, status, interface, limit)
         buf = io.StringIO()
         w = csv.writer(buf)
-        w.writerow(["ts", "interface", "caller", "tool", "status", "result_count", "duration_ms", "error", "params"])
+        w.writerow(["ts", "interface", "api_key", "caller", "tool", "status", "result_count", "duration_ms", "error", "params"])
         for r in rows:
             v = _audit_view(r)
             w.writerow([_cell(x) for x in (
-                v["ts"], v["interface"], v["caller"], v["tool"], v["status"], v["result_count"], v["duration_ms"],
+                v["ts"], v["interface"], v["api_key"], v["caller"], v["tool"], v["status"], v["result_count"], v["duration_ms"],
                 v["error"] or "", "" if v["params"] is None else json.dumps(v["params"], ensure_ascii=False))])
         # BOM：Excel 以 UTF-8 開啟中文
         return Response("﻿" + buf.getvalue(), media_type="text/csv; charset=utf-8",

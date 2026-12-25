@@ -16,9 +16,11 @@ from sqlalchemy import select
 
 from fileatlas.app.control import ControlError, Controller
 from fileatlas.app.server import create_admin_app
+from fileatlas.services.atlas import AtlasService
 from fileatlas.services.auth import authenticate
-from fileatlas.services.errors import ServiceError
+from fileatlas.services.errors import ServiceError, Unauthorized
 from fileatlas.services.factory import build_service
+from fileatlas.services.masking import Masker
 from fileatlas.store.models import ApiKey, AuditLog
 from tests.conftest import write_file
 
@@ -108,9 +110,10 @@ def test_keys_created_and_edited_in_the_app_work_like_cli_keys_and_are_audited(a
     assert r.status_code == 200
     plaintext = r.json()["plaintext"]
     assert r.json()["key"] | {"created": None} == {
-        "name": "agent", "prefix": plaintext[:11], "revoked": False, "targets": ["t"], "preset": "full",
+        "name": "agent", "prefix": plaintext[:11], "revoked": False, "disabled": False, "targets": ["t"], "preset": "full",
         "rename": True, "remove": "safe", "display": "masked", "can_trigger_scan": False,
-        "scope": {"t": ["public"]}, "created": None}
+        "scope": {"t": ["public"]}, "created": None,
+        "limited": [{"target": "t", "preset": "observe", "rename": False, "remove": "none", "display": "masked"}]}
     assert "plaintext" not in str(client.get("/api/keys").json()) and plaintext not in str(client.get("/api/keys").json())
 
     with atlas.sf() as s:  # 真的可以用來驗證，權限與白名單照設定
@@ -127,6 +130,43 @@ def test_keys_created_and_edited_in_the_app_work_like_cli_keys_and_are_audited(a
     assert [r.tool for r in rows] == ["app.apikey.create", "app.apikey.edit", "app.apikey.revoke"]
     assert {r.interface for r in rows} == {"app"} and all(r.status == "ok" for r in rows)
     assert plaintext not in str([r.params for r in rows])  # 明文不進紀錄
+
+
+def test_regenerating_a_key_replaces_only_the_secret(app_env):
+    """忘記 key 時不必重建設定；舊的必須立即失效，否則外流的 key 換了也沒用。"""
+    atlas, client, _ = app_env
+    login(client)
+    r = client.post("/api/keys", headers=POST, json={"name": "k", "targets": ["t"], "preset": "organize",
+                                                     "scope": {"t": ["public"]}, "can_trigger_scan": True}).json()
+    n = client.post("/api/keys/k/rotate", headers=POST).json()
+    assert n["key"] | {"prefix": ""} == r["key"] | {"prefix": ""} and n["plaintext"] != r["plaintext"]
+    with atlas.sf() as s:
+        with pytest.raises(Unauthorized):
+            authenticate(s, r["plaintext"], "test")
+        assert authenticate(s, n["plaintext"], "test").caller == "k"
+    client.post("/api/keys/k/revoke", headers=POST)
+    assert client.post("/api/keys/k/rotate", headers=POST).status_code == 400  # 撤銷是不可逆的
+    assert client.post("/api/keys/k/enable", headers=POST).status_code == 400
+    rows = audits(atlas, "app.apikey.rotate")
+    assert [x.status for x in rows] == ["ok", "error"] and n["plaintext"] not in str([(x.params, x.error) for x in rows])
+
+
+def test_a_disabled_key_is_refused_until_enabled_again(app_env):
+    atlas, client, _ = app_env
+    login(client)
+    k = client.post("/api/keys", headers=POST, json={"name": "k", "targets": ["t"]}).json()["plaintext"]
+    svc = AtlasService(atlas.sf, Masker(b"k" * 32))
+    assert client.post("/api/keys/k/disable", headers=POST).json()["key"]["disabled"] is True
+    with pytest.raises(Unauthorized, match="已停用"):
+        svc.invoke("list_targets", k, "mcp-http")
+    assert client.post("/api/keys/k/enable", headers=POST).json()["key"]["disabled"] is False
+    assert svc.invoke("list_targets", k, "mcp-http")["count"] == 1
+    # 被拒的那次也看得出是哪一把 key；App 操作者不能被當成 key
+    items = client.get("/api/audit", params={"interface": "agent"}).json()["items"]
+    assert [(i["api_key"], i["status"]) for i in items] == [("k", "ok"), ("k", "unauthorized")]
+    app_rows = client.get("/api/audit", params={"interface": "app"}).json()["items"]
+    assert {i["api_key"] for i in app_rows} == {None} and all(i["caller"] for i in app_rows)
+    assert [x.tool for x in audits(atlas, "app.apikey.")] == ["app.apikey.create", "app.apikey.disable", "app.apikey.enable"]
 
 
 def test_invalid_input_is_rejected_and_the_failure_is_audited(app_env):
@@ -174,7 +214,7 @@ def test_audit_list_and_csv_export(app_env):
     r = client.get("/api/audit.csv", params={"interface": "app"})
     assert r.headers["content-type"].startswith("text/csv")
     rows = list(csv.reader(io.StringIO(r.text.lstrip("﻿"))))
-    assert rows[0][:4] == ["ts", "interface", "caller", "tool"] and rows[1][3] == "app.apikey.create"
+    assert rows[0][:5] == ["ts", "interface", "api_key", "caller", "tool"] and rows[1][4] == "app.apikey.create"
     assert client.get("/api/audit", params={"since": "not a date"}).status_code == 400
 
 
@@ -232,7 +272,7 @@ def test_csv_export_neutralizes_formulas_from_untrusted_text(app_env):
     with pytest.raises(ServiceError):
         svc.web_login('=HYPERLINK("http://evil.example","x")', "wrong")
     rows = list(csv.reader(io.StringIO(client.get("/api/audit.csv", params={"tool": "web.login"}).text.lstrip("\ufeff"))))
-    assert rows[1][2] == '\'=HYPERLINK("http://evil.example","x")'
+    assert rows[1][3] == '\'=HYPERLINK("http://evil.example","x")'
 
 
 def test_an_empty_target_list_is_not_treated_as_all_targets(app_env):

@@ -51,7 +51,7 @@ function limited(t: TargetInfo): string[] {
   const out: string[] = []
   if (form.rename && !t.max_rename) out.push('不能改名搬移')
   const order = ['none', 'safe', 'permanent']
-  if (order.indexOf(form.remove) > order.indexOf(t.max_remove)) out.push(`移除最多到「${REMOVE_LEVEL[t.max_remove]?.text ?? t.max_remove}」`)
+  if (order.indexOf(form.remove) > order.indexOf(t.max_remove)) out.push(t.max_remove === 'none' ? '不能移除' : `移除最多到「${REMOVE_LEVEL[t.max_remove]?.text ?? t.max_remove}」`)
   if (form.display === 'clear' && t.min_display === 'masked') out.push('只能看到假名')
   return out
 }
@@ -150,6 +150,10 @@ async function save(): Promise<void> {
           </select>
         </div>
         <label v-if="!e" class="check"><input v-model="form.canScan" type="checkbox" />可以觸發掃描</label>
+        <div v-for="t in visibleTargets.filter((x) => limited(x).length)" :key="t.name" class="alert alert-warning">
+          <Icon name="alert" :size="16" />
+          <span><strong>{{ t.name }}</strong> 的資料夾上限較低，這把 key 在這裡：{{ limited(t).join('、') }}。要放寬，請到「資料夾」修改 {{ t.name }} 的權限；不用重建 key。</span>
+        </div>
         <p v-if="!form.rename && form.remove === 'none'" class="small muted">兩者都關閉時，agent 只能提出建議，由你匯出腳本自行執行。</p>
         <div v-if="form.remove === 'permanent'" class="alert alert-danger">
           <Icon name="alert" :size="16" />
@@ -164,7 +168,6 @@ async function save(): Promise<void> {
           <div class="row">
             <strong>{{ t.name }}</strong>
             <span class="xs muted">{{ (form.scope[t.name]?.length ?? 0) ? `${form.scope[t.name]?.length} 個資料夾` : '整個 target' }}</span>
-            <span v-for="w in limited(t)" :key="w" class="xs muted">· target 上限：{{ w }}</span>
           </div>
           <div class="scope-box">
             <ScopeNode :target="t.name" path="" :selected="form.scope[t.name] ?? []" :covered="false" @toggle="(p: string) => toggle(t.name, p)" />

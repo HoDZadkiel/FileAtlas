@@ -1608,3 +1608,38 @@
 
 ### 待辦事項（TODO）
 - 以另一個 Windows 帳號實際走一次「避免 agent 繞過 FileAtlas」 → TODO.md
+
+### 修改內容（Changes）
+- `todo.md` 新增五項使用者提出的待研究項目，附現況與量測；沒有改程式
+
+### 問題與解法（Problems & Solutions）
+- MCP 上下文用量以 `estimate_tokens` 粗估；主要來自回傳內容，不是工具說明
+- D46 的副作用：agent 不知道實際位置，使用者以磁碟路徑稱呼資料夾時對不到 target，可能改用命令列
+
+### 待辦事項（TODO）
+- 減少 MCP 佔用的上下文 → TODO.md
+- 讓 agent 優先使用 FileAtlas，而不是命令列 → TODO.md
+- 重新產生 API key，沿用原本的設定 → TODO.md
+- 支援四種語言 → TODO.md
+- 在 README 加入給 agent 執行的部署步驟 → TODO.md
+- agent 連線改以 HTTP MCP 為主，並支援從其他電腦連線 → TODO.md
+- agent 紀錄清楚顯示使用哪一把 API key → TODO.md
+- 暫時停用與重新啟用 API key → TODO.md
+- 清楚顯示 API key 實際生效的權限（key 為 full、資料夾上限為 observe 時，agent 回報唯讀但畫面沒有提示） → TODO.md
+
+### 修改內容（Changes）
+- API key 管理（todo「重新產生」「停用」「紀錄欄位」「實際權限」四項）：
+  - `migrations/versions/0019_key_disabled.py`、`store/models.py`：`api_keys.disabled_at`
+  - `services/auth.py`：`rotate_key`、`set_key_disabled`、`capped_targets`；停用的 key 驗證時拒絕並記下是哪一把
+  - `cli.py`：`apikey rotate`（要確認，`--yes` 略過）、`disable`、`enable`；`apikey list` 顯示停用與實際權限；`audit list` 的 API key 與操作者分成兩欄
+  - `app/server.py`：`/api/keys/{name}/rotate`、`disable`、`enable`；key 清單回傳 `limited`；紀錄與 CSV 加 `api_key` 欄（在 `interface` 之後）
+  - `services/atlas.py`、`mcp/server.py`：資料夾上限壓低 key 權限時，`list_targets` 回傳 `limited_by`；使用說明寫明 observe 也能提出計畫
+  - `src/web/src/settings/`：KeysView 重新產生／停用／撤銷、實際權限說明；KeyForm 的上限提醒移到權限區；AuditView 的 API key 欄
+  - 文件：architecture（md／html／drawio／svg）、usage、ui-guidelines、installer-acceptance、todo
+
+### 問題與解法（Problems & Solutions）
+- key 設成 full 但 agent 說唯讀：資料夾上限預設 observe，實際權限取較嚴的一方；畫面與 `list_targets` 原本都沒說明原因
+- 決定（使用者 2026-12-25 同意）：停用 key 時，已核准的 Plan 照常執行
+
+### 待辦事項（TODO）
+- `audit list` 與 CSV 多一欄，自行解析輸出的腳本要跟著調整

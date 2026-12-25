@@ -55,7 +55,9 @@ PostgreSQL：設定 `FILEATLAS_DATABASE_URL=postgresql+psycopg://user:pass@host/
 ```powershell
 uv run fileatlas apikey create --name claude-desktop --targets projects --display masked   # 明文只顯示一次
 uv run fileatlas apikey list
-uv run fileatlas apikey revoke claude-desktop
+uv run fileatlas apikey rotate claude-desktop    # 忘記或外洩時重新產生：設定不變，舊的 key 立即失效
+uv run fileatlas apikey disable claude-desktop   # 暫時停用；enable 恢復，原本的 key 可繼續使用
+uv run fileatlas apikey revoke claude-desktop    # 撤銷：無法恢復，名稱也不能再用
 uv run fileatlas api                          # REST，預設 http://127.0.0.1:8765（Authorization: Bearer <key>）
 uv run fileatlas mcp --transport http         # MCP over HTTP，預設 http://127.0.0.1:8766/mcp
 ```
@@ -89,7 +91,7 @@ stdio MCP 隨 agent 啟動與結束；agent 忘了關時，閒置 `ephemeral_idl
 | `--remove safe` | remove 移入安全移除目錄（`.fileatlasdelete`，可還原） |
 | `--remove permanent` | 另外可提出永久移除（見[永久移除](#永久移除)） |
 
-`observe` = 全關（只能提建議，由你匯出腳本自行執行）、`organize` = `--rename`、`full` = `--rename --remove safe`。每項權限都不能超過 target 的上限（`max_mode`，或分別設定 `max_rename`、`max_remove`），以較嚴的一方為準。
+`observe` = 全關（只能提建議，由你匯出腳本自行執行）、`organize` = `--rename`、`full` = `--rename --remove safe`。每項權限都不能超過 target 的上限（`max_mode`，或分別設定 `max_rename`、`max_remove`），以較嚴的一方為準。資料夾上限預設是 observe：key 設成 full 但 agent 說只能查詢時，要放寬的是資料夾的權限，不用重建 key。
 
 **目錄白名單（D39）**：`--scope` 限定 key 只能看到 target 內的某些目錄（含其底下全部）。白名單外的項目對這把 key 完全不存在：樹狀結構、搜尋、重複檔、變更歷史與統計都只算白名單內，查詢白名單外的 id 或路徑一律回 not_found；Plan 的來源或目的地在白名單外整份拒絕。
 
@@ -109,7 +111,7 @@ uv run fileatlas apikey edit sorter --scope "projects:inbox"   # 以新的白名
 
 安裝版的設定檔與索引在你的 `%LOCALAPPDATA%\fileatlas`，其他標準帳號預設讀不到；免安裝版或把資料庫放在別處時，那個資料夾也要做第 2 步。有些 agent 的沙箱會自行加上讀取權限（例如 Codex 的 `CodexSandboxUsers`），可用 `icacls "$env:LOCALAPPDATA\fileatlas"` 查看。Linux、macOS 的做法相同：另開帳號，並以檔案權限不讓它讀寫。
 
-**agent 行為紀錄（D40）**：每次 REST／MCP 呼叫（包括驗證失敗，不記 key 明文）、CLI 的人工操作、Executor 的每一步都寫入 `audit_log`；Executor 的紀錄連到提出 Plan 的 key；在第一步之前就被擋下的 Plan 記為 `plan.blocked`。使用已撤銷的 key 時記下是哪一把；認不出來的 key 名稱顯示為 `-`。masked key 提出的 Plan，紀錄中不含真實路徑。紀錄保留 `audit_days` 天（預設 365，0 = 永久），由 worker 每天清除。
+**agent 行為紀錄（D40）**：每次 REST／MCP 呼叫（包括驗證失敗，不記 key 明文）、CLI 的人工操作、Executor 的每一步都寫入 `audit_log`；Executor 的紀錄連到提出 Plan 的 key；在第一步之前就被擋下的 Plan 記為 `plan.blocked`。「API key」欄是使用的 key 名稱，網頁帳號與本機操作另列在「操作者」欄。使用已停用或撤銷的 key 時記下是哪一把；認不出來的 key 在 CLI 顯示為 `-`，在 App 顯示為「無法辨識」。masked key 提出的 Plan，紀錄中不含真實路徑。紀錄保留 `audit_days` 天（預設 365，0 = 永久），由 worker 每天清除。
 
 ```powershell
 uv run fileatlas audit list --key sorter --since 2026-12-01            # 新的在前；--params 一併顯示參數
@@ -397,7 +399,7 @@ uv run fileatlas app --browser        # 改用預設瀏覽器開啟（Linux 一�
   - 不接受系統資料夾、FileAtlas 自己的資料夾、和其他資料夾重疊的位置；整顆磁碟、使用者資料夾、網路位置要再確認一次
   - 設定檔有錯誤、是唯讀，或 `targets` 由環境變數提供時，只能看、不能改
 - **服務**：常駐＝登入時自動啟動的系統服務（同 `fileatlas service install`，App 負責啟用、停用與看狀態）；臨時＝由 App 啟動 `serve --run-mode ephemeral`，閒置 `ephemeral_idle_minutes` 分鐘後自行結束。兩者只能擇一；埠上已有其他 FileAtlas 在執行時不能啟用常駐。按「停止」時臨時服務會正常結束（跑完目前的步驟、釋放 worker 租約），可以馬上再啟動；啟動失敗會顯示原因。結束 App 不會停止服務：常駐照常執行，臨時閒置後自己結束。啟動、結束與在 App 以外的變化會自動更新在畫面上
-- **API key**：建立（明文只顯示一次）、修改 rename／remove／顯示、撤銷；目錄白名單以樹狀勾選（讀索引，未掃描的資料夾不會出現）。key 可存取哪些 target、可否觸發掃描在建立後不能改，要改請撤銷後重建
+- **API key**：建立（明文只顯示一次）、修改 rename／remove／顯示、重新產生（設定不變，舊的立即失效）、停用與啟用、撤銷（無法恢復）；資料夾上限比 key 嚴格時，清單會列出實際權限；已核准的 Plan 不受停用或撤銷影響；目錄白名單以樹狀勾選（讀索引，未掃描的資料夾不會出現）。key 可存取哪些 target、可否觸發掃描在建立後不能改，要改請撤銷後重建
 - **永久移除的確認**：把 key 設成永久移除時會再問一次，按「確定允許永久刪除」才會儲存，避免誤選；CLI 的 `--remove permanent` 是明確輸入的，不另外詢問
 - **agent 紀錄**：預設只列出 agent 的呼叫（REST 與 MCP），來源改成「全部」可看到網頁、CLI 等；依時間、key、動作、結果、來源篩選，匯出 CSV（視窗會先問存檔位置；UTF-8 含 BOM，Excel 可直接開；以 `=`、`+`、`-`、`@` 開頭的內容前面會加 `'`，避免被 Excel 當成公式）
 - **設定**：修改服務使用的埠（設定檔的 `port`，預設 8765）。新的埠被其他程式使用時不會儲存；儲存後常駐或臨時服務會自動重新啟動。以網址連線的 agent 要改用新的網址，stdio（`fileatlas mcp`）不受影響。指令的 `--port` 優先於設定檔

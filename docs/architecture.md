@@ -93,7 +93,7 @@
 
 | 部件 | 職責 |
 |------|------|
-| Auth | 驗證 API key（比對 hash、檢查是否撤銷），建立 `AuthContext{key_id, caller, interface, allowed_targets, perms, display_mode, can_trigger_scan, web_user_id, scope}`（操作模式的名稱由 `perms` 推得）。每次請求都把 key 與 target 上限的權限**逐項取較嚴者**（`Perms.cap`，D38），並套用目錄白名單（`services/scope.py`，D39） |
+| Auth | 驗證 API key（比對 hash、檢查是否停用或撤銷），建立 `AuthContext{key_id, caller, interface, allowed_targets, perms, display_mode, can_trigger_scan, web_user_id, scope}`（操作模式的名稱由 `perms` 推得）。每次請求都把 key 與 target 上限的權限**逐項取較嚴者**（`Perms.cap`，D38），並套用目錄白名單（`services/scope.py`，D39） |
 | Masking | display=masked 時，在**出口**把真實名稱換成假名，在**入口**把假名解析回 entry id。假名 = `d_`/`f_` + base32(HMAC-SHA256(mask_secret, target_id:entry_id))[:8] + 原副檔名。同一個檔案的假名穩定，搬移後也不變。masked 模式下拒絕依檔名或路徑字串搜尋 |
 | QueryService | 8 個查詢：`list_targets`、`get_tree`、`search_files`、`get_file_info`、`find_duplicates`、`get_changes`、`get_stats`、`get_scan_status`。只做唯讀查詢 |
 | PlanService | 接收 agent 提交的 Plan：檢查格式、檢查模式是否允許該操作、檢查目標存在與衝突、把假名與樣板解析成真實路徑、記錄前置條件（預期的 size、mtime、hash）、決定狀態是 `pending_approval` 還是 `approved`。提供查詢 Plan 狀態的功能 |
@@ -160,7 +160,7 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 | `plans` | 變更計畫 | target_id, api_key_id, caller, mode_at_submit, rename_at_submit／remove_at_submit（D38）, display_at_submit, title, rationale, status(suggested/pending_approval/approved/rejected/executing/succeeded/failed/partially_done/undone), decided_at, decided_by, exported_at, executed_at, heartbeat_at, notes |
 | `plan_ops` | 計畫中的操作 | plan_id, seq, op(mkdir/move/rename/remove), entry_id, kind, src_rel_path, dst_rel_path, rename_template, expect_size, expect_mtime_ns, expect_hash（永久移除資料夾時為內容指紋，D42）, permanent（D42）, replace_entry_id, replace_size, replace_mtime_ns, replace_hash, status(pending/running/done/failed/skipped/undone), error, executed_at, undone_at |
 | `quarantine_items` | 隔離區 | target_id, plan_id, plan_op_id, entry_id, kind, original_rel_path, quarantine_rel_path, size, removed_at, expires_at（依 target 的 `quarantine_days`，預設 30 天）, restored_at, purged_at, hash, hash_partial, reason(remove/replace/delete；delete＝永久移除，D42：刪除成功時 purged_at 已填，刪不掉時留待人工處理) |
-| `api_keys` | API key | name, key_prefix, key_hash, allowed_targets(JSON；NULL 代表全部), scope(JSON 目錄白名單，D39), op_mode, can_rename, remove_level(none/safe/permanent，D38), display_mode, can_trigger_scan, revoked_at |
+| `api_keys` | API key | name, key_prefix, key_hash, allowed_targets(JSON；NULL 代表全部), scope(JSON 目錄白名單，D39), op_mode, can_rename, remove_level(none/safe/permanent，D38), display_mode, can_trigger_scan, disabled_at, revoked_at |
 | `web_users` | 網頁帳號（M8） | name, password_hash(scrypt), allowed_targets(JSON；NULL 代表全部), display_mode, failed_logins, locked_until, last_login_at, disabled_at |
 | `web_sessions` | 網頁登入 session | token_hash(SHA-256), user_id, created_at, last_seen_at, revoked_at |
 | `worker_lease` | 單一 worker 租約（只有一列） | holder（主機名:pid:行程代號.隨機碼.啟動時間:PID 命名空間）, started_at, heartbeat_at |
@@ -245,7 +245,7 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
 ### 6.2 查詢流程（REST / MCP）
 
 1. Agent 呼叫 MCP tool 或 REST endpoint。
-2. Auth 驗證 key：無效或已撤銷時回 401。
+2. Auth 驗證 key：無效、已停用或已撤銷時回 401。
 3. 建立 AuthContext。target 不在允許清單內時回 404（與不存在的 target 相同，見 §5）。以 key 和 target 上限計算生效的操作模式與顯示模式。
 4. masked 模式下，Masking 把輸入中的假名解析回 entry id；若使用檔名或路徑字串條件，回 400。
 5. Service 以 SQLAlchemy session 唯讀查詢。
@@ -306,7 +306,8 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
 2. 權限超過 target 的上限時，建立仍會成功，但要警告「實際會被降級」。生效權限一律在請求時與 target 上限逐項取較嚴者。
 3. 產生隨機 key，明文只顯示這一次；DB 只存 prefix 與 hash。
 4. `fileatlas apikey edit <name>` 修改模式、權限、顯示模式與白名單（明文不變；`--clear-scope` 取消白名單；target 清單與可否觸發掃描不能改），`fileatlas apikey list` 查看，`fileatlas apikey revoke <name>` 撤銷。
-5. 本機設定 App（D43）也可以建立、修改、撤銷 key。
+5. `fileatlas apikey rotate <name>` 重新產生明文：只換 prefix 與 hash，舊的立即失效，名稱、設定與提出過的 Plan 不變。`apikey disable`／`enable` 暫時停用與恢復（`disabled_at`）。撤銷不可逆，撤銷後不能重新產生或啟用。停用或撤銷只擋新的連線，已核准的 Plan 照常執行（使用者 2026-12-25 同意）。
+6. 本機設定 App（D43）也可以建立、修改、重新產生、停用、撤銷 key，並標示哪些資料夾的上限讓 key 的實際權限變低。agent 在 `list_targets` 也會看到 `limited_by` 說明。
 
 ### 6.7.1 網頁帳號（M8）
 
@@ -729,7 +730,7 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 - 實作紀錄（2026-12-15）：
   - `fileatlas app`（`--browser` 強制用瀏覽器、`--port` 為服務的埠）；程式在 `src/fileatlas/app/`：`server.py`（管理端點）、`control.py`（系統服務與臨時子行程）、`launcher.py`（uvicorn＋視窗）、`tray.py`（系統匣行程）
   - 管理端點：FastAPI 綁 `127.0.0.1` 隨機埠；Host 標頭必須是 `127.0.0.1:<埠>`（擋 DNS rebinding）；視窗開 `/auth?t=<token>` 換成 HttpOnly、SameSite=Strict cookie 後 token 立即失效；POST 必須帶 `X-FileAtlas-App: 1`，有 Origin 時必須同源；CSP 與 `/ui` 相同
-  - 端點：`/api/status`、`/api/service/resident`、`/api/service/ephemeral`、`/api/targets`、`/api/targets/{t}/dirs`（只讀索引）、`/api/keys`（建立／修改／撤銷，沿用 `services/auth.py`）、`/api/audit`、`/api/audit.csv`。每個寫入寫 `audit_log`（`interface=app`，caller＝作業系統使用者）；key 明文只在建立的回應出現一次，不進紀錄
+  - 端點：`/api/status`、`/api/service/resident`、`/api/service/ephemeral`、`/api/targets`、`/api/targets/{t}/dirs`（只讀索引）、`/api/keys`（建立／修改／重新產生／停用／啟用／撤銷，沿用 `services/auth.py`）、`/api/audit`、`/api/audit.csv`。每個寫入寫 `audit_log`（`interface=app`，caller＝作業系統使用者）；key 明文只在建立與重新產生的回應出現一次，不進紀錄
   - 不提供：Plan 核准、purge、觸發掃描、檔案內容、修改 target 設定（`max_remove`、`allow_permanent_remove` 等仍只能改 YAML）；建立後 key 的 target 與可否觸發掃描不能改（同 CLI `apikey edit`）
   - 前端：`src/web` 第二個 Vite 入口（`app.html`、`src/settings/`，`vite.app.config.ts`），與 `/ui` 共用 token 與元件，產物在 `src/fileatlas/app/static`，不經 `/ui` 提供；`npm run build` 一次建置兩份
   - 停止臨時服務：App 經 stdin 寫 `stop`（`serve --stop-on-stdin`，隱藏選項）讓它正常結束；Windows 的 terminate() 是強制終止，worker 來不及釋放租約（2 分鐘內無法再啟動）、執行中的 Plan 步驟也會中斷。30 秒內沒有結束才強制終止。stdin 關閉（App 結束）時服務照常執行。啟動失敗時回報子行程 stderr 的最後一行；埠上已有其他 FileAtlas 時拒絕啟用常駐

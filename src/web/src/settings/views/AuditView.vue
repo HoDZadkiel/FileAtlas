@@ -26,14 +26,17 @@ const { data, error, loading, reload } = useLoader(applied, async () => {
 })
 const csvHref = computed(() => buildUrl('/audit.csv', applied.value))
 
-const columns: Column[] = [
+// 網頁帳號與本機操作沒有 API key，才需要「操作者」欄；預設只看 agent 的呼叫，不顯示
+const columns = computed<Column[]>(() => [
   { key: 'ts', label: '時間', class: 'nowrap' },
   { key: 'interface', label: '來源' },
-  { key: 'caller', label: '呼叫者', primary: true, class: 'nowrap' },
+  { key: 'api_key', label: 'API key', primary: true, class: 'nowrap' },
+  ...(applied.value.interface === 'agent' ? [] : [{ key: 'caller', label: '操作者', class: 'nowrap' }]),
   { key: 'tool', label: '動作' },
   { key: 'status', label: '結果' },
   { key: 'detail', label: '說明', hideMobile: true },
-]
+])
+const AGENT = ['rest', 'mcp-stdio', 'mcp-http']
 
 function detail(r: AuditItem): string {
   const parts: string[] = []
@@ -100,7 +103,8 @@ function clear(): void {
     <DataTable v-else :columns="columns" :rows="list.items.value" :row-key="(r) => r.id" caption="agent 紀錄">
       <template #cell-ts="{ row }"><span class="path">{{ formatTime(row.ts) }}</span></template>
       <template #cell-interface="{ row }"><StatusChip :label="label(AUDIT_INTERFACE, row.interface)" /></template>
-      <template #cell-caller="{ row }"><span class="nowrap">{{ row.caller ?? '—' }}</span></template>
+      <template #cell-api_key="{ row }"><span class="nowrap">{{ row.api_key ?? (AGENT.includes(row.interface) ? '無法辨識' : '—') }}</span></template>
+      <template #cell-caller="{ row }"><span class="nowrap">{{ row.api_key ? '—' : (row.caller ?? '—') }}</span></template>
       <template #cell-tool="{ row }">{{ auditTool(row.tool) }}<div v-if="auditTool(row.tool) !== row.tool" class="mono xs muted">{{ row.tool }}</div></template>
       <template #cell-status="{ row }"><StatusChip :label="label(AUDIT_STATUS, row.status)" /></template>
       <template #cell-detail="{ row }"><span class="small prewrap">{{ detail(row) }}</span></template>

@@ -28,7 +28,8 @@ FileAtlas 提供已掃描資料夾的「索引」查詢。你看不到也讀不�
 2. get_tree / get_stats：掌握整體結構與容量分布。
 3. search_files / find_duplicates / get_changes：找出具體檔案。
 4. get_file_info：查看單一檔案的完整資訊。
-5. 需要整理檔案時，用 propose_plan 提出計畫；用 get_plan 追蹤結果。你無法直接改動任何檔案。
+5. 需要整理檔案時，用 propose_plan 提出計畫；用 get_plan 追蹤結果。你不能直接改動檔案，但任何權限都能提出計畫
+   （op_mode 為 observe 時是建議，由使用者自行執行），所以不要因為 observe 就回答「唯讀、無法整理」。
 
 注意：
 - 結果都有分頁；回傳中的 next_cursor 不為 null 時，帶入 cursor 參數取下一頁。

@@ -37,6 +37,11 @@ def record_blocked(s: Session, plan: Plan, error: str) -> None:
     ))
 
 
+def key_name(r: AuditLog) -> str | None:
+    """這筆紀錄使用的 API key；網頁帳號、本機操作與認不出來的 key 為 None（caller 是共用欄位）。"""
+    return r.caller if r.api_key_id is not None else None
+
+
 def list_audit(s: Session, since: datetime | None = None, until: datetime | None = None, key: str | None = None,
                tool: str | None = None, status: str | None = None, interface: str | None = None,
                limit: int = 100, before: int | None = None) -> list[AuditLog]:

@@ -21,7 +21,16 @@ from fileatlas.config import Settings, config_error, load_settings
 from fileatlas.store.db import create_db_engine, migration_status, session_factory, upgrade
 from fileatlas.executor.export import export_script
 from fileatlas.services import plan_admin, webauth
-from fileatlas.services.auth import DISPLAY_ORDER, create_key, edit_key, key_perms, parse_scope, revoke_key
+from fileatlas.services.auth import (
+    capped_targets,
+    create_key,
+    edit_key,
+    key_perms,
+    parse_scope,
+    revoke_key,
+    rotate_key,
+    set_key_disabled,
+)
 from fileatlas.services.errors import ServiceError
 from fileatlas.services.factory import DatabaseNotReady, build_service
 from fileatlas.store.history import count_prunable, prune_history
@@ -205,12 +214,12 @@ def audit_list(
     limit: Annotated[int, typer.Option(min=1, max=10000)] = 100,
     params: Annotated[bool, typer.Option("--params", help="也顯示呼叫參數")] = False,
 ) -> None:
-    """列出 audit_log（新的在前）。"""
+    """列出 audit_log（新的在前）。欄位：時間、來源、API key、操作者（網頁帳號或作業系統使用者）、動作、結果。"""
     import json
 
     from fileatlas.services.errors import BadRequest
     from fileatlas.services.shaping import parse_iso
-    from fileatlas.store.audit import list_audit
+    from fileatlas.store.audit import key_name, list_audit
 
     try:
         since_dt, until_dt = parse_iso(since, "since"), parse_iso(until, "until")
@@ -222,7 +231,9 @@ def audit_list(
         for r in rows:
             count = "" if r.result_count is None else f"\t{r.result_count} 筆"
             err = f"\t{_clean(r.error[:200])}" if r.error else ""
-            typer.echo(f"{r.ts:%Y-%m-%d %H:%M:%S}\t{r.interface}\t{_clean(r.caller or '-')}\t{_clean(r.tool)}\t{r.status}{count}{err}")
+            key_text = key_name(r)
+            who = f"{_clean(key_text or '-')}\t{_clean('-' if key_text else r.caller or '-')}"
+            typer.echo(f"{r.ts:%Y-%m-%d %H:%M:%S}\t{r.interface}\t{who}\t{_clean(r.tool)}\t{r.status}{count}{err}")
             if params and r.params:
                 typer.echo("    " + _clean(json.dumps(r.params, ensure_ascii=False)))
     if not rows:
@@ -414,14 +425,9 @@ def _scope_text(row: ApiKey) -> str:
 
 def _warn_downgrade(s, row: ApiKey) -> None:  # noqa: ANN001
     """target 上限較嚴格時，key 在該處的權限或顯示會被降級：提醒使用者。"""
-    perms = key_perms(row)
-    for t in s.scalars(select(ScanTarget).where(ScanTarget.enabled.is_(True))).all():
-        if row.allowed_targets and t.name not in row.allowed_targets:
-            continue
-        limit = target_config(t).max_perms
-        if perms.cap(limit) != perms or DISPLAY_ORDER[row.display_mode] < DISPLAY_ORDER[t.min_display]:
-            typer.echo(f"注意：target {t.name} 的上限為 {limit.describe()} / display≥{t.min_display}，"
-                       "這把 key 在該處會被降級", err=True)
+    for t, actual, display in capped_targets(s, row):
+        typer.echo(f"注意：target {t.name} 的上限為 {target_config(t).max_perms.describe()} / display≥{t.min_display}，"
+                   f"這把 key 在該處會被降級，實際為 {actual.describe()} display={display}", err=True)
 
 
 @apikey_app.command("edit")
@@ -454,10 +460,12 @@ def apikey_list(ctx: typer.Context) -> None:
     """列出 API key（不含明文）。"""
     with _sessions(ctx.obj)() as s:
         for k in s.scalars(select(ApiKey).order_by(ApiKey.name)):
-            state = "已撤銷" if k.revoked_at else "有效"
+            state = "已撤銷" if k.revoked_at else "已停用" if k.disabled_at else "有效"
             targets = ",".join(k.allowed_targets) if k.allowed_targets else "全部"
             scan = "｜可觸發掃描" if k.can_trigger_scan else ""
             typer.echo(f"{k.name}\t{k.key_prefix}…\t{state}\ttargets={targets}\t{key_perms(k).describe()}/{k.display_mode}{scan}{_scope_text(k)}")
+            if not k.revoked_at:
+                _warn_downgrade(s, k)
 
 
 @apikey_app.command("revoke")
@@ -469,6 +477,49 @@ def apikey_revoke(ctx: typer.Context, name: str) -> None:
             typer.echo(f"找不到有效的 key：{name}", err=True)
             raise typer.Exit(1)
     typer.echo(f"已撤銷 {name}")
+
+
+@apikey_app.command("rotate")
+@_audit("apikey.rotate")
+def apikey_rotate(
+    ctx: typer.Context,
+    name: Annotated[str, typer.Argument(help="key 名稱")],
+    yes: Annotated[bool, typer.Option("--yes", help="不詢問，直接執行")] = False,
+) -> None:
+    """重新產生 API key：設定不變，舊的明文立即失效。新的明文只顯示這一次。"""
+    if not yes:
+        typer.confirm(f"重新產生 {name}？舊的 key 會立即失效，要更新 agent 的設定", abort=True, err=True)
+    with _sessions(ctx.obj)() as s:
+        try:
+            _, plaintext = rotate_key(s, name)
+        except ServiceError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from exc
+    typer.echo(plaintext)
+
+
+def _switch_key(ctx: typer.Context, name: str, disabled: bool) -> None:
+    with _sessions(ctx.obj)() as s:
+        try:
+            set_key_disabled(s, name, disabled)
+        except ServiceError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from exc
+    typer.echo(f"已{'停用' if disabled else '啟用'} {name}")
+
+
+@apikey_app.command("disable")
+@_audit("apikey.disable")
+def apikey_disable(ctx: typer.Context, name: str) -> None:
+    """暫時停用 API key（立即生效，可用 enable 恢復）。已核准的 Plan 照常執行。"""
+    _switch_key(ctx, name, True)
+
+
+@apikey_app.command("enable")
+@_audit("apikey.enable")
+def apikey_enable(ctx: typer.Context, name: str) -> None:
+    """重新啟用停用中的 API key；原本的明文與設定可繼續使用。"""
+    _switch_key(ctx, name, False)
 
 
 # ---- user（網頁帳號，D30）------------------------------------------------

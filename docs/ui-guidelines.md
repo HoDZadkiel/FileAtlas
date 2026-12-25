@@ -177,7 +177,7 @@
 - **掃描狀態**：queued 排隊中、deferred 延後、running 執行中、succeeded 成功、failed 失敗、suspicious 可疑（待確認）、skipped 略過
 - **掃描模式**：incremental 增量、full 全量；**觸發**：cron 排程、manual 手動、executor Plan 執行後
 - **檔案標記**：敏感檔（danger＋鎖頭）、雲端佔位檔（info＋雲）、待重新檢查（warning＋重新整理）、hash 部分（warning）
-- **設定 App（M15b）**：移除權限 none 不可移除（muted）、safe 安全移除（warning）、permanent 永久移除（danger）；權限組合 observe（muted）、organize（info）、full（warning）、custom 自訂（accent）；顯示 clear 真實檔名（neutral）、masked（warning）；key 有效（success）／已撤銷（muted）；audit 結果 ok 成功（success）、unauthorized 驗證失敗（danger）、forbidden 權限不足（warning）、bad_request 參數錯誤（warning）、not_found 找不到（muted）、error 錯誤（danger）、cancelled 已取消（muted）；audit 來源 REST／MCP／網頁（neutral）、CLI／設定 App（accent）、Executor（info）
+- **設定 App（M15b）**：移除權限 none 不可移除（muted）、safe 安全移除（warning）、permanent 永久移除（danger）；權限組合 observe（muted）、organize（info）、full（warning）、custom 自訂（accent）；顯示 clear 真實檔名（neutral）、masked（warning）；key 有效（success）／已停用（warning）／已撤銷（muted）；audit 結果 ok 成功（success）、unauthorized 驗證失敗（danger）、forbidden 權限不足（warning）、bad_request 參數錯誤（warning）、not_found 找不到（muted）、error 錯誤（danger）、cancelled 已取消（muted）；audit 來源 REST／MCP／網頁（neutral）、CLI／設定 App（accent）、Executor（info）
 
 未知的值以原文＋muted 顯示（`label()` 的預設），不要讓畫面壞掉。
 
@@ -239,11 +239,13 @@
 
 `fileatlas app` 的設定視窗（`src/web/app.html`、`src/web/src/settings/`，產物在 `src/fileatlas/app/static`）。它**不是** `/ui`：只在本機、由管理端點 `src/fileatlas/app/server.py` 提供，所以 §2 的「全站唯讀」不適用；其餘規則（CSP、不載入外部資源、禁止 `v-html`、token、元件、文案、無障礙、三態）全部照舊。
 
-- **功能範圍固定**：資料夾（新增、修改、停用、立即掃描；D45）、服務（常駐／臨時切換）、API key（建立、修改 rename／remove／顯示與白名單、撤銷）、agent 紀錄（每頁 50 筆，預設只看 REST 與 MCP；篩選、匯出 CSV）、使用教學（設定步驟與進度、各 agent 的連線設定、計畫的核准指令；只有說明，不能在這裡核准）、設定（服務使用的埠）。不得加入核准／拒絕／執行／還原 Plan、purge、全量掃描、檔案內容、開啟永久移除；新增頁面或功能要先和專案擁有者確認（`CLAUDE.md` 禁止事項）
+- **功能範圍固定**：資料夾（新增、修改、停用、立即掃描；D45）、服務（常駐／臨時切換）、API key（建立、修改 rename／remove／顯示與白名單、重新產生、停用／啟用、撤銷）、agent 紀錄（每頁 50 筆，預設只看 REST 與 MCP；篩選、匯出 CSV）、使用教學（設定步驟與進度、各 agent 的連線設定、計畫的核准指令；只有說明，不能在這裡核准）、設定（服務使用的埠）。不得加入核准／拒絕／執行／還原 Plan、purge、全量掃描、檔案內容、開啟永久移除；新增頁面或功能要先和專案擁有者確認（`CLAUDE.md` 禁止事項）
 - **版型**：與 `AppShell` 相同的側邊欄＋頂列，但用自己的 `SettingsApp.vue`（6 個選單項目、頂列顯示「本機設定」），不共用 `/ui` 的 session、`TargetPicker` 或登入頁；頂列與側邊欄底部要說明核准仍只在 CLI
 - **API**：只用 `src/settings/api.ts`（同源、POST 帶 `X-FileAtlas-App: 1`）；錯誤沿用 `HttpError`，直接顯示後端的 `detail`
-- **寫入按鈕**：主要動作用 `btn`（啟用常駐、啟動臨時服務、建立 key、儲存）；破壞性或可逆的動作用 `btn-secondary`／`btn-ghost`（停用常駐、停止、修改、撤銷）。撤銷要兩步：先「撤銷」，再出現「確定撤銷」與「取消」；不用瀏覽器的 `confirm()`
-- **key 明文**：只在建立後以 `.secret` 區塊顯示一次，搭配 `alert-warning` 說明關掉後無法再看，並提供複製；不寫進網址、紀錄或 localStorage
+- **寫入按鈕**：主要動作用 `btn`（啟用常駐、啟動臨時服務、建立 key、儲存）；破壞性或可逆的動作用 `btn-secondary`／`btn-ghost`（停用常駐、停止、修改、重新產生、停用、撤銷）。撤銷與重新產生要兩步：先按一次顯示後果，再出現「確定…」與「取消」；停用可以恢復，不用再問；不用瀏覽器的 `confirm()`
+- **key 明文**：只在建立與重新產生後以 `.secret` 區塊顯示一次，搭配 `alert-warning` 說明關掉後無法再看，並提供複製；不寫進網址、紀錄或 localStorage
+- **實際權限**：資料夾上限比 key 嚴格時，key 清單與表單都要指出是哪個資料夾、實際權限是什麼、到哪裡修改
+- **agent 紀錄**：「API key」與「操作者」分開；只看 agent 的呼叫時不顯示「操作者」
 - **服務狀態**：啟動臨時服務後每秒更新一次，不等啟動要求結束；按鈕停用時，原因寫在同一張卡片
 - **永久移除要多確認一次**：key 變成永久移除時，第一次送出只顯示確認區塊（主要按鈕是「改用安全移除」），按「確定允許永久刪除」才儲存；後端以 `confirm_permanent` 檢查，不能只靠畫面。原本就是永久移除的 key 改其他設定時不再問
 - **服務頁**：啟動期間每秒查一次、平時每 10 秒更新；埠的文字要說明是「服務正在使用」，不要寫成像被別的程式占用

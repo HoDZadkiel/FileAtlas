@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// API key 清單：建立、修改權限與白名單、撤銷。明文只在建立後顯示一次。
+// API key 清單：建立、修改權限與白名單、重新產生、停用／啟用、撤銷。明文只在建立與重新產生後顯示一次。
 import { computed, ref } from 'vue'
 import DataTable, { type Column } from '@/components/DataTable.vue'
 import EmptyState from '@/components/EmptyState.vue'
@@ -9,7 +9,7 @@ import LoadingBlock from '@/components/LoadingBlock.vue'
 import StatusChip from '@/components/StatusChip.vue'
 import { useLoader } from '@/composables/useLoader'
 import { DISPLAY_MODE, KEY_PRESET, KEY_STATE, REMOVE_LEVEL, label } from '@/utils/labels'
-import { api, type ApiKeyInfo, type TargetInfo } from '../api'
+import { api, type ApiKeyInfo, type KeyLimit, type TargetInfo } from '../api'
 import ConnectGuide from '../components/ConnectGuide.vue'
 import KeyForm from '../components/KeyForm.vue'
 
@@ -25,9 +25,10 @@ const { data, error, loading, reload } = useLoader(tick, async () => {
 const showRevoked = ref(false)
 const mode = ref<'list' | 'create' | 'edit'>('list')
 const editing = ref<ApiKeyInfo | null>(null)
-const created = ref<{ name: string; plaintext: string } | null>(null)
+const created = ref<{ name: string; plaintext: string; renewed: boolean } | null>(null)
 const copied = ref(false)
-const confirmRevoke = ref<string | null>(null)
+const confirming = ref<{ name: string; what: 'rotate' | 'revoke' } | null>(null)
+const busy = ref(false)
 const actionError = ref<string | null>(null)
 
 const rows = computed(() => (data.value?.keys ?? []).filter((k) => showRevoked.value || !k.revoked))
@@ -49,8 +50,13 @@ function scopeText(k: ApiKeyInfo): string {
 function saved(key: ApiKeyInfo, plaintext: string | null): void {
   mode.value = 'list'
   editing.value = null
-  if (plaintext) created.value = { name: key.name, plaintext }
+  if (plaintext) show(key.name, plaintext, false)
   tick.value += 1
+}
+
+function show(name: string, plaintext: string, renewed: boolean): void {
+  created.value = { name, plaintext, renewed }
+  copied.value = false
 }
 
 async function copy(text: string): Promise<void> {
@@ -62,15 +68,25 @@ async function copy(text: string): Promise<void> {
   }
 }
 
-async function revoke(name: string): Promise<void> {
+async function act(name: string, what: 'rotate' | 'revoke' | 'disable' | 'enable'): Promise<void> {
   actionError.value = null
+  busy.value = true
   try {
-    await api.post(`/keys/${encodeURIComponent(name)}/revoke`)
+    const r = await api.post<{ plaintext?: string }>(`/keys/${encodeURIComponent(name)}/${what}`)
+    if (r.plaintext) show(name, r.plaintext, true)
+    else if (created.value?.name === name) created.value = null
   } catch (err) {
     actionError.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    busy.value = false
   }
-  confirmRevoke.value = null
+  confirming.value = null
   tick.value += 1
+}
+
+function limitText(l: KeyLimit): string {
+  const parts = [`改名搬移${l.rename ? '可以' : '不可'}`, label(REMOVE_LEVEL, l.remove).text, label(DISPLAY_MODE, l.display).text]
+  return l.preset === 'custom' ? parts.join('、') : `${label(KEY_PRESET, l.preset).text}、${label(DISPLAY_MODE, l.display).text}`
 }
 </script>
 
@@ -87,9 +103,9 @@ async function revoke(name: string): Promise<void> {
   </div>
 
   <section v-if="created" class="card">
-    <div class="card-head"><h2>已建立 {{ created.name }}</h2></div>
+    <div class="card-head"><h2>{{ created.renewed ? '已重新產生' : '已建立' }} {{ created.name }}</h2></div>
     <div class="card-body stack-sm">
-      <div class="alert alert-warning"><Icon name="alert" :size="16" /><span>key 只顯示這一次，關掉後無法再查看；請現在複製到 agent 的設定。</span></div>
+      <div class="alert alert-warning"><Icon name="alert" :size="16" /><span>key 只顯示這一次，關掉後無法再查看；請現在複製到 agent 的設定。<template v-if="created.renewed">舊的 key 已失效。</template></span></div>
       <div class="secret">
         <code>{{ created.plaintext }}</code>
         <button type="button" class="btn btn-sm" @click="copy(created.plaintext)"><Icon :name="copied ? 'check' : 'copy'" :size="14" />{{ copied ? '已複製' : '複製' }}</button>
@@ -112,7 +128,7 @@ async function revoke(name: string): Promise<void> {
         <EmptyState v-if="!rows.length" icon="lock" title="還沒有 API key" text="建立一把 key，貼到 agent 的 MCP 設定即可開始使用。" />
         <DataTable v-else :columns="columns" :rows="rows" :row-key="(k) => k.name" caption="API key 清單">
           <template #cell-name="{ row }"><span class="path">{{ row.name }}</span><div class="xs muted">{{ row.prefix }}…</div></template>
-          <template #cell-state="{ row }"><StatusChip :label="label(KEY_STATE, row.revoked ? 'revoked' : 'active')" /></template>
+          <template #cell-state="{ row }"><StatusChip :label="label(KEY_STATE, row.revoked ? 'revoked' : row.disabled ? 'disabled' : 'active')" /></template>
           <template #cell-perms="{ row }">
             <div class="row">
               <StatusChip :label="label(KEY_PRESET, row.preset)" />
@@ -121,16 +137,26 @@ async function revoke(name: string): Promise<void> {
               <StatusChip :label="label(DISPLAY_MODE, row.display)" />
               <span v-if="row.can_trigger_scan" class="xs muted">可觸發掃描</span>
             </div>
+            <template v-if="!row.revoked">
+              <div v-for="l in row.limited" :key="l.target" class="xs limit">
+                {{ l.target }} 的資料夾上限較低，實際是：{{ limitText(l) }}。<RouterLink :to="{ name: 'folders' }">修改資料夾權限</RouterLink>
+              </div>
+            </template>
           </template>
           <template #cell-scope="{ row }"><span class="small">{{ scopeText(row) }}</span></template>
           <template #cell-actions="{ row }">
-            <div v-if="!row.revoked" class="row">
+            <div v-if="confirming?.name === row.name" class="stack-sm">
+              <span class="small prewrap">{{ confirming?.what === 'rotate' ? '舊的 key 會立即失效，要更新 agent 的設定。權限與範圍不變。' : '撤銷後無法恢復，名稱也不能再用。只想暫停時請改用停用。' }}</span>
+              <div class="row">
+                <button type="button" class="btn btn-sm" :disabled="busy" @click="act(row.name, confirming!.what)">{{ confirming?.what === 'rotate' ? '確定重新產生' : '確定撤銷' }}</button>
+                <button type="button" class="btn btn-ghost btn-sm" :disabled="busy" @click="confirming = null">取消</button>
+              </div>
+            </div>
+            <div v-else-if="!row.revoked" class="row">
               <button type="button" class="btn btn-ghost btn-sm" @click="editing = row; mode = 'edit'; created = null">修改</button>
-              <button v-if="confirmRevoke !== row.name" type="button" class="btn btn-ghost btn-sm" @click="confirmRevoke = row.name">撤銷</button>
-              <template v-else>
-                <button type="button" class="btn btn-sm" @click="revoke(row.name)">確定撤銷</button>
-                <button type="button" class="btn btn-ghost btn-sm" @click="confirmRevoke = null">取消</button>
-              </template>
+              <button type="button" class="btn btn-ghost btn-sm" @click="confirming = { name: row.name, what: 'rotate' }">重新產生</button>
+              <button type="button" class="btn btn-ghost btn-sm" :disabled="busy" @click="act(row.name, row.disabled ? 'enable' : 'disable')">{{ row.disabled ? '啟用' : '停用' }}</button>
+              <button type="button" class="btn btn-ghost btn-sm" @click="confirming = { name: row.name, what: 'revoke' }">撤銷</button>
             </div>
           </template>
         </DataTable>
@@ -138,3 +164,7 @@ async function revoke(name: string): Promise<void> {
     </template>
   </template>
 </template>
+
+<style scoped>
+.limit { max-width: 44ch; margin-top: 6px; white-space: normal; color: var(--tone-warning-fg); }
+</style>

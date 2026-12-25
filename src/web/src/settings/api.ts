@@ -117,10 +117,15 @@ export interface DirItem {
 
 export type Scope = Record<string, string[]>
 
+/** 資料夾上限比 key 嚴格時，這把 key 在該資料夾的實際權限 */
+export interface KeyLimit { target: string; preset: string; rename: boolean; remove: string; display: string }
+
 export interface ApiKeyInfo {
   name: string
   prefix: string
   revoked: boolean
+  disabled: boolean
+  limited: KeyLimit[]
   targets: string[] | null
   preset: string
   rename: boolean
@@ -135,6 +140,7 @@ export interface AuditItem {
   id: number
   ts: string | null
   interface: string
+  api_key: string | null
   caller: string | null
   tool: string
   status: string

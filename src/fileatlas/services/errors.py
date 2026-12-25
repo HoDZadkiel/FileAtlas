@@ -11,7 +11,7 @@ class ServiceError(Exception):
 class Unauthorized(ServiceError):
     status = "unauthorized"
     http_status = 401
-    key_id: int | None = None  # 已撤銷的 key：明文比對相符，認得出是哪一把，記入 audit_log 供追查
+    key_id: int | None = None  # 已撤銷或停用的 key：明文比對相符，認得出是哪一把，記入 audit_log 供追查
     caller: str | None = None
 
 
