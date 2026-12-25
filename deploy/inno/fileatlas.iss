@@ -85,7 +85,7 @@ Name: "{userprograms}\{cm:CommandShortcut}"; Filename: "{cmd}"; Parameters: "/k 
 
 [Run]
 Filename: "{app}\fileatlasw.exe"; Parameters: "app"; Description: "{cm:OpenSettingsFirst}"; Flags: nowait postinstall skipifsilent; Check: IsFirstInstall
-Filename: "{app}\fileatlasw.exe"; Parameters: "app"; Description: "{cm:LaunchSettings}"; Flags: nowait postinstall skipifsilent unchecked; Check: not IsFirstInstall
+Filename: "{app}\fileatlasw.exe"; Parameters: "app"; Description: "{cm:LaunchSettings}"; Flags: nowait postinstall skipifsilent; Check: not IsFirstInstall
 
 #include "lang\shortcuts.iss"
 

@@ -74,6 +74,12 @@ def test_autostart_is_a_choice_that_defaults_to_off():
     assert "UsePreviousTasks=no" in ISS
 
 
+def test_settings_open_after_setup_unless_unticked():
+    """全新安裝與升級的完成頁都預設勾選開啟設定；安靜安裝不開視窗。"""
+    flags = re.findall(r'^Filename: "\{app\}\\fileatlasw\.exe"; Parameters: "app".*Flags: ([\w ]+);', ISS, re.MULTILINE)
+    assert flags == ["nowait postinstall skipifsilent"] * 2
+
+
 def test_project_page_is_reachable_from_the_wizard():
     assert '#define ProjectUrl "https://github.com/HoDZadkiel/FileAtlas"' in ISS
     assert "AddProjectButton;" in ISS[ISS.index("procedure InitializeWizard"):ISS.index("function NextButtonClick")]

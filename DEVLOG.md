@@ -1796,3 +1796,11 @@
 ### 修改內容（Changes）
 - 修正 ↑ 2026-12-25：常駐可選開機時啟動 → 移除（使用者決定，原因見上），`service.py`、`cli.py`、`control.py`、`server.py`、語言檔都還原，程式只保留登入時啟動；實測結果記在 `architecture.md` D51
 - 保留：安裝程式的自動啟動改成二選一（不自動啟動／登入 Windows 時啟動，四種語言）；啟用常駐時「臨時」卡片不再顯示「啟動中」；`usage.md` 說明常駐不是 Windows 服務
+
+## 2026-12-26
+
+### 修改內容（Changes）
+- `deploy/inno/fileatlas.iss`：升級的完成頁也預設勾選「開啟 FileAtlas 設定」（全新安裝原本就有勾選）；`test_installer.py` 補測試，`docs/installer-acceptance.md` 同步
+
+### 問題與解法（Problems & Solutions）
+- 隔離測試以 `SendMessage` 自動點擊時，安裝程式回報「無法結束執行中的 FileAtlas」：Windows 不允許在同步輸入中呼叫 COM，是測試方式造成的；改用 `PostMessage` 後四種語言都正常走到完成頁
