@@ -1,6 +1,8 @@
 // /ui/api 的 fetch 包裝：same-origin cookie；POST 帶 X-FileAtlas: 1；401 → 通知回登入頁。
 // 只提供 GET 與 login / logout 兩個 POST；寫入限制仍由後端（WEB_TOOLS）保證。
 
+import { currentLanguage, t } from '@/i18n'
+
 export class HttpError extends Error {
   readonly status: number
   constructor(status: number, message: string) {
@@ -10,14 +12,13 @@ export class HttpError extends Error {
   }
 }
 
-export const SESSION_EXPIRED = '登入已逾時，請重新登入'
-
 /** fetch 本身失敗（斷網、服務沒有執行）：瀏覽器只給英文的 Failed to fetch，換成看得懂的說明。status 為 0。 */
 export async function send(url: string, init: RequestInit): Promise<Response> {
   try {
-    return await fetch(url, init)
+    // 後端依這個標頭決定錯誤訊息的語言
+    return await fetch(url, { ...init, headers: { ...init.headers, 'Accept-Language': currentLanguage() } })
   } catch {
-    throw new HttpError(0, '連不上 FileAtlas：請確認網路正常、服務正在執行，再重試。')
+    throw new HttpError(0, t('common.offline'))
   }
 }
 
@@ -59,7 +60,7 @@ async function request<T>(method: 'GET' | 'POST', path: string, params?: Params,
   if (!res.ok) {
     const detail = (data as { detail?: unknown } | null)?.detail
     const msg = typeof detail === 'string' ? detail : `HTTP ${res.status}`
-    if (res.status === 401 && path !== '/login') unauthorizedHandler?.(path === '/me' ? null : SESSION_EXPIRED)
+    if (res.status === 401 && path !== '/login') unauthorizedHandler?.(path === '/me' ? null : t('ui.sessionExpired'))
     throw new HttpError(res.status, msg)
   }
   return data as T

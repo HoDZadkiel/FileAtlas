@@ -22,6 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from fileatlas.i18n import Message
 from fileatlas.platform import service
 from fileatlas.web import is_lan
 
@@ -143,24 +144,25 @@ class Controller:
     def open_config(self) -> None:
         """用文字編輯器開啟設定檔（進階設定只能在那裡改）。"""
         if not self.config.is_file():
-            raise ControlError(f"找不到設定檔：{self.config}")
+            raise ControlError(Message("server.config_not_found", path=self.config))
         cmd = {"win32": ["notepad.exe"], "darwin": ["open", "-t"]}.get(sys.platform, ["xdg-open"])
         try:
             self._popen([*cmd, str(self.config)])
         except OSError as exc:
-            raise ControlError(f"無法開啟編輯器，請自行開啟：{self.config}") from exc
+            raise ControlError(Message("server.editor_failed", path=self.config)) from exc
 
     def enable_resident(self) -> None:
         """註冊成登入時自動啟動的系統服務並立即啟動（以目前使用者身分）。"""
         plat = service_platform()
         if plat is None:
-            raise ControlError(f"這個平台不支援背景常駐：{sys.platform}")
+            raise ControlError(Message("server.resident_unsupported", platform=sys.platform))
         if self.child_pid() is not None:
-            raise ControlError("臨時服務正在執行；請先停止它，再改為常駐")
+            raise ControlError(Message("server.stop_ephemeral_first"))
         if self._probe(self.port) is not None:
-            raise ControlError(f"埠 {self.port} 上已經有 FileAtlas 在執行（不是這個 App 啟動的）；請先停止它，再啟用常駐")
+            raise ControlError(
+                Message("server.foreign_running", port=self.port))
         if not self.config.is_file():
-            raise ControlError(f"找不到設定檔：{self.config}")
+            raise ControlError(Message("server.config_not_found", path=self.config))
         cmd = self._command("resident")
         try:
             if plat == "windows":
@@ -173,7 +175,7 @@ class Controller:
             else:
                 service.systemd_install(cmd, True, **self._kw())
         except service.ServiceError as exc:
-            raise ControlError(str(exc)) from exc
+            raise ControlError(*exc.args) from exc
 
     def disable_resident(self) -> bool:
         """停止並移除系統服務；回傳原本是否有安裝。"""
@@ -185,18 +187,18 @@ class Controller:
         try:
             return uninstall(**self._kw())
         except service.ServiceError as exc:
-            raise ControlError(str(exc)) from exc
+            raise ControlError(*exc.args) from exc
 
     def start_ephemeral(self) -> int:
         """啟動臨時服務（閒置 ephemeral_idle_minutes 後自行結束），等到它回應或失敗；回傳 pid。"""
         if self.child_pid() is not None:
             return self._child.pid  # type: ignore[union-attr]
         if self.resident_state() is not None:
-            raise ControlError("已安裝背景常駐；臨時模式與常駐不能同時使用，請先停用常駐")
+            raise ControlError(Message("server.resident_installed"))
         if self._probe(self.port) is not None:
-            raise ControlError(f"埠 {self.port} 上已經有 FileAtlas 在執行")
+            raise ControlError(Message("server.already_running", port=self.port))
         if not self.config.is_file():
-            raise ControlError(f"找不到設定檔：{self.config}")
+            raise ControlError(Message("server.config_not_found", path=self.config))
         flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
         self._close_log()
         self._log = tempfile.TemporaryFile()
@@ -206,7 +208,7 @@ class Controller:
         deadline = time.monotonic() + self._start_timeout
         while True:
             if self._child.poll() is not None:
-                raise ControlError(f"臨時服務沒有啟動：{self._last_error()}")
+                raise ControlError(Message("server.ephemeral_failed", error=self._last_error()))
             if self._probe(self.port) is not None or time.monotonic() >= deadline:
                 return self._child.pid  # 逾時仍在執行：可能還在啟動，狀態頁會再確認
             self._sleep(0.5)
@@ -218,21 +220,21 @@ class Controller:
             return False
         self._check_managed()
         if not port_free(port):
-            raise ControlError(f"埠 {port} 已被其他程式使用，或被系統保留，請換一個")
+            raise ControlError(Message("server.port_in_use", port=port))
         save()
-        return self._restart(port, f"埠已改成 {port} 並儲存")
+        return self._restart(port, Message("server.port_saved", port=port))
 
     def change_lan(self, save: Callable[[], object]) -> bool:
         """開啟或關閉區域網路連線（D48）；服務啟動時才決定監聽位址，所以要重新啟動。"""
         self._check_managed()
         save()
-        return self._restart(self.port, "設定已儲存")
+        return self._restart(self.port, Message("server.settings_saved"))
 
     def _check_managed(self) -> None:
         if self.resident_state() is None and self.child_pid() is None and self._probe(self.port) is not None:
             raise ControlError("執行中的 FileAtlas 不是從這個 App 啟動的，無法替它重新啟動；請先停止它，再修改")
 
-    def _restart(self, port: int, saved: str) -> bool:
+    def _restart(self, port: int, saved: Message) -> bool:
         """讓由這個 App 管理的服務以新的設定重新啟動；沒有在執行就不啟動，回傳 False。"""
         resident, ephemeral = self.resident_state() is not None, self.child_pid() is not None
         old = self.port
@@ -250,7 +252,8 @@ class Controller:
             elif ephemeral:
                 self.start_ephemeral()
         except ControlError as exc:
-            raise ControlError(f"{saved}，但服務沒有重新啟動，請到「服務」頁處理：{exc}") from exc
+            raise ControlError(
+                Message("server.restart_failed", saved=saved, error=exc)) from exc
         return resident or ephemeral
 
     def _last_error(self) -> str:
@@ -259,7 +262,9 @@ class Controller:
             self._log.seek(0)
             lines = [ln for ln in self._log.read().decode("utf-8", "replace").splitlines() if ln.strip()]
         lines = [ln for ln in lines if "ERROR" in ln] or lines  # uvicorn 記下原因後還會再印幾行正常結束的訊息
-        return LOG_PREFIX.sub("", lines[-1]) if lines else f"結束代碼 {self._child.poll()}"  # type: ignore[union-attr]
+        if lines:
+            return LOG_PREFIX.sub("", lines[-1])
+        return Message("server.exit_code", code=self._child.poll())  # type: ignore[union-attr]
 
     def _close_log(self) -> None:
         if self._log is not None:

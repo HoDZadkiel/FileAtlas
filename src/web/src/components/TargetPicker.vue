@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { t } from '@/i18n'
 import { useSession } from '@/composables/useSession'
-import { formatBytes, formatNumber, formatRelative } from '@/utils/format'
+import { formatBytes, formatRelative } from '@/utils/format'
 import { label, SCAN_STATUS } from '@/utils/labels'
 import StatusChip from './StatusChip.vue'
 
@@ -18,12 +19,12 @@ const value = computed({
   <div class="target-picker">
     <label class="label" for="target-select">TARGET</label>
     <select id="target-select" v-model="value" class="select select-sm" :disabled="state.targets.length < 2">
-      <option v-for="t in state.targets" :key="t.name" :value="t.name">{{ t.name }}</option>
+      <option v-for="x in state.targets" :key="x.name" :value="x.name">{{ x.name }}</option>
     </select>
     <template v-if="current">
       <div class="stats">
-        <span>{{ formatNumber(current.files) }} 檔</span>
-        <span>{{ formatNumber(current.dirs) }} 夾</span>
+        <span>{{ t('common.files', { count: current.files ?? 0 }) }}</span>
+        <span>{{ t('common.dirs', { count: current.dirs ?? 0 }) }}</span>
         <span>{{ formatBytes(current.size) }}</span>
       </div>
       <div v-if="current.last_scan" class="row">

@@ -18,6 +18,7 @@ from pathlib import Path, PureWindowsPath
 from xml.sax.saxutils import escape
 
 from fileatlas.config import data_dir
+from fileatlas.i18n import Message
 
 TASK_NAME = "FileAtlas"
 UNIT_NAME = "fileatlas.service"
@@ -142,25 +143,25 @@ def windows_task_xml(cmd: Command, user: str) -> str:
 def _windows_user() -> str:
     domain, user = os.environ.get("USERDOMAIN"), os.environ.get("USERNAME")
     if not user:
-        raise ServiceError("取不到目前的使用者名稱（USERNAME）")
+        raise ServiceError(Message("server.no_username"))
     return f"{domain}\\{user}" if domain else user
 
 
-def _check(res: subprocess.CompletedProcess, what: str) -> None:
+def _check(res: subprocess.CompletedProcess, what: Message) -> None:
     if res.returncode != 0:
         detail = (res.stderr or res.stdout or "").strip()
-        raise ServiceError(f"{what}失敗（exit {res.returncode}）：{detail}")
+        raise ServiceError(Message("server.service_step_failed", step=what, code=res.returncode, detail=detail))
 
 
 def windows_install(cmd: Command, workdir: Path, start: bool, run: Runner = _run) -> None:
     xml = workdir / "fileatlas-task.xml"
     xml.write_text(windows_task_xml(cmd, _windows_user()), encoding="utf-16")
     try:
-        _check(run(["schtasks", "/Create", "/TN", TASK_NAME, "/XML", str(xml), "/F"]), "建立排程工作")
+        _check(run(["schtasks", "/Create", "/TN", TASK_NAME, "/XML", str(xml), "/F"]), Message("server.service_step.task_create"))
     finally:
         xml.unlink(missing_ok=True)
     if start:
-        _check(run(["schtasks", "/Run", "/TN", TASK_NAME]), "啟動排程工作")
+        _check(run(["schtasks", "/Run", "/TN", TASK_NAME]), Message("server.service_step.task_start"))
 
 
 def windows_uninstall(run: Runner = _run) -> bool:
@@ -168,7 +169,7 @@ def windows_uninstall(run: Runner = _run) -> bool:
     if not windows_state(run):
         return False
     run(["schtasks", "/End", "/TN", TASK_NAME])  # 沒在執行時會失敗，不影響移除
-    _check(run(["schtasks", "/Delete", "/TN", TASK_NAME, "/F"]), "刪除排程工作")
+    _check(run(["schtasks", "/Delete", "/TN", TASK_NAME, "/F"]), Message("server.service_step.task_delete"))
     return True
 
 
@@ -209,8 +210,8 @@ def systemd_install(cmd: Command, start: bool, run: Runner = _run) -> Path:
     path = systemd_unit_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(systemd_unit(cmd), encoding="utf-8")
-    _check(run(["systemctl", "--user", "daemon-reload"]), "重新載入 systemd")
-    _check(run(["systemctl", "--user", "enable", *(["--now"] if start else []), UNIT_NAME]), "啟用服務")
+    _check(run(["systemctl", "--user", "daemon-reload"]), Message("server.service_step.systemd_reload"))
+    _check(run(["systemctl", "--user", "enable", *(["--now"] if start else []), UNIT_NAME]), Message("server.service_step.unit_enable"))
     return path
 
 
@@ -220,7 +221,7 @@ def systemd_uninstall(run: Runner = _run) -> bool:
         return False
     run(["systemctl", "--user", "disable", "--now", UNIT_NAME])  # 已停用時會失敗，不影響移除
     path.unlink()
-    _check(run(["systemctl", "--user", "daemon-reload"]), "重新載入 systemd")
+    _check(run(["systemctl", "--user", "daemon-reload"]), Message("server.service_step.systemd_reload"))
     return True
 
 
@@ -272,10 +273,10 @@ def launchd_install(cmd: Command, start: bool, run: Runner = _run) -> Path:
     log.parent.mkdir(parents=True, exist_ok=True)  # launchd 不會建立日誌的上層資料夾
     path.parent.mkdir(parents=True, exist_ok=True)
     if _launchd_loaded(run):
-        _check(run(["launchctl", "bootout", f"{_gui_domain()}/{AGENT_LABEL}"]), "卸載舊的 LaunchAgent")
+        _check(run(["launchctl", "bootout", f"{_gui_domain()}/{AGENT_LABEL}"]), Message("server.service_step.agent_unload_old"))
     path.write_bytes(launchd_plist(cmd, log))
     if start:
-        _check(run(["launchctl", "bootstrap", _gui_domain(), str(path)]), "載入 LaunchAgent")
+        _check(run(["launchctl", "bootstrap", _gui_domain(), str(path)]), Message("server.service_step.agent_load"))
     return path
 
 
@@ -285,7 +286,7 @@ def launchd_uninstall(run: Runner = _run) -> bool:
     if not path.exists() and not loaded:
         return False
     if loaded:
-        _check(run(["launchctl", "bootout", f"{_gui_domain()}/{AGENT_LABEL}"]), "卸載 LaunchAgent")
+        _check(run(["launchctl", "bootout", f"{_gui_domain()}/{AGENT_LABEL}"]), Message("server.service_step.agent_unload"))
     path.unlink(missing_ok=True)
     return True
 

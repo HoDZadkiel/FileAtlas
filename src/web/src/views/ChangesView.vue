@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import Msg from '@/components/Msg.vue'
+import { t } from '@/i18n'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, targetPath } from '@/api/client'
@@ -78,27 +80,27 @@ const groups = computed(() => {
   return out
 })
 
-const columns: Column[] = [
-  { key: 'at', label: '時間', class: 'nowrap' },
-  { key: 'change', label: '類型' },
-  { key: 'path', label: '路徑', primary: true },
-  { key: 'size', label: '大小', num: true },
-]
+const columns = computed<Column[]>(() => [
+  { key: 'at', label: t('ui.col.time'), class: 'nowrap' },
+  { key: 'change', label: t('ui.col.type') },
+  { key: 'path', label: t('ui.col.path'), primary: true },
+  { key: 'size', label: t('ui.col.size'), num: true },
+])
 </script>
 
 <template>
   <div class="page-head">
     <div>
-      <h1>變更歷史</h1>
-      <p class="sub">掃描比對出的新增、修改、搬移與刪除。</p>
+      <h1>{{ t('ui.nav.changes') }}</h1>
+      <p class="sub">{{ t('ui.changes.sub') }}</p>
     </div>
     <div class="page-head-actions">
       <label class="inline-field">
         <Icon name="calendar" :size="15" class="faint" />
-        <span class="sr-only">期間</span>
+        <span class="sr-only">{{ t('ui.changes.period') }}</span>
         <select id="days" class="select select-sm" :value="String(days)" @change="setDays">
-          <option v-for="d in DAYS" :key="d" :value="String(d)">最近 {{ d }} 天</option>
-          <option v-if="!DAYS.includes(days)" :value="String(days)">最近 {{ days }} 天</option>
+          <option v-for="d in DAYS" :key="d" :value="String(d)">{{ t('ui.changes.lastDays', { count: d }) }}</option>
+          <option v-if="!DAYS.includes(days)" :value="String(days)">{{ t('ui.changes.lastDays', { count: days }) }}</option>
         </select>
       </label>
     </div>
@@ -107,31 +109,39 @@ const columns: Column[] = [
   <LoadingBlock v-if="loading" />
   <ErrorState v-else-if="error" :message="error" @retry="reload" />
   <template v-else>
-    <nav v-if="summaryItems.length" class="row" aria-label="依類型篩選">
-      <RouterLink id="type-all" :to="link({ type: '' })" class="chip chip-lg chip-link tone-neutral" :aria-current="type ? undefined : 'true'">全部 {{ formatNumber(total) }}</RouterLink>
+    <nav v-if="summaryItems.length" class="row" :aria-label="t('ui.changes.filter')">
+      <RouterLink id="type-all" :to="link({ type: '' })" class="chip chip-lg chip-link tone-neutral" :aria-current="type ? undefined : 'true'">{{ t('ui.changes.all', { count: total }) }}</RouterLink>
       <RouterLink v-for="[k, n] in summaryItems" :id="`type-${k}`" :key="k" :to="link({ type: k })" class="chip chip-lg chip-link" :class="`tone-${label(CHANGE, k).tone}`" :aria-current="type === k ? 'true' : undefined">
-        <span class="dot" aria-hidden="true"></span>{{ k === 'moved' ? '搬移／改名' : label(CHANGE, k).text }} {{ formatNumber(n) }}
+        <span class="dot" aria-hidden="true"></span>{{ k === 'moved' ? t('ui.changes.movedRenamed') : label(CHANGE, k).text }} {{ formatNumber(n) }}
       </RouterLink>
     </nav>
     <p v-if="hiddenFirst" class="small muted">
-      已隱藏首次掃描建立的 {{ formatNumber(hiddenFirst) }} 筆基準紀錄。<RouterLink id="first-scan" :to="link({ first: true })">顯示</RouterLink>
+      <Msg k="ui.changes.hiddenFirst" :params="{ count: hiddenFirst }">
+        <template #show="{ text }"><RouterLink id="first-scan" :to="link({ first: true })">{{ text }}</RouterLink></template>
+      </Msg>
     </p>
-    <p v-else-if="firstScan" class="small muted">包含首次掃描建立的基準紀錄。<RouterLink id="first-scan" :to="link({ first: false })">隱藏</RouterLink></p>
-    <div v-if="masked" class="alert alert-warning"><Icon name="eyeOff" :size="16" /><span>masked：搬移只顯示目前的假名路徑，不顯示原路徑。</span></div>
+    <p v-else-if="firstScan" class="small muted">
+      <Msg k="ui.changes.includesFirst">
+        <template #hide="{ text }"><RouterLink id="first-scan" :to="link({ first: false })">{{ text }}</RouterLink></template>
+      </Msg>
+    </p>
+    <div v-if="masked" class="alert alert-warning"><Icon name="eyeOff" :size="16" /><span>{{ t('ui.changes.masked') }}</span></div>
 
     <div v-if="!list.items.value.length" class="card">
-      <EmptyState icon="history" :title="type ? '這段期間沒有這個類型的變更' : '這段期間沒有變更'" text="試著選擇更長的期間。" />
+      <EmptyState icon="history" :title="type ? t('ui.changes.emptyType') : t('ui.changes.empty')" :text="t('ui.changes.emptyHint')" />
     </div>
     <section v-for="g in groups" :key="g.key" class="card" :aria-labelledby="`h-group-${g.key}`">
       <div class="card-head">
         <Icon :name="g.plan ? 'plan' : 'refresh'" :size="16" class="faint" />
         <h2 :id="`h-group-${g.key}`">
-          <template v-if="g.plan">由 <RouterLink :to="{ name: 'plan', query: { id: String(g.plan) } }">Plan #{{ g.plan }}</RouterLink> 執行</template>
-          <template v-else>掃描 #{{ g.run }}</template>
+          <Msg v-if="g.plan" k="ui.changes.byPlan" :params="{ plan: g.plan }">
+            <template #link="{ text }"><RouterLink :to="{ name: 'plan', query: { id: String(g.plan) } }">{{ text }}</RouterLink></template>
+          </Msg>
+          <template v-else>{{ t('ui.scanRun', { run: g.run }) }}</template>
         </h2>
         <span class="meta">{{ formatTime(g.at) }}</span>
       </div>
-      <DataTable :columns="columns" :rows="g.items" :row-key="(_, i) => i" :caption="g.plan ? `Plan #${g.plan} 的變更` : `掃描 #${g.run} 的變更`">
+      <DataTable :columns="columns" :rows="g.items" :row-key="(_, i) => i" :caption="g.plan ? t('ui.changes.planCaption', { plan: g.plan }) : t('ui.changes.runCaption', { run: g.run })">
         <template #cell-at="{ row }"><span class="mono small">{{ formatTime(row.at) }}</span></template>
         <template #cell-change="{ row }"><StatusChip :label="changeLabel(row)" /></template>
         <template #cell-path="{ row }">
@@ -139,12 +149,12 @@ const columns: Column[] = [
             <Icon :name="row.kind === 'dir' ? 'folder' : 'file'" :class="row.kind === 'dir' ? 'icon-dir' : 'icon-file'" />
             <span class="path">
               <template v-if="row.change === 'moved' && row.old_path"><span class="muted">{{ row.old_path }}</span><span class="arrow">→</span></template>{{ row.path }}
-              <span v-if="row.children_moved" class="xs muted">（含 {{ formatNumber(row.children_moved) }} 個子項）</span>
-              <span v-if="row.method && row.method !== 'executor'" class="xs muted">（{{ label(MOVE_METHOD, row.method).text }}）</span>
+              <span v-if="row.children_moved" class="xs muted">{{ t('ui.changes.children', { count: row.children_moved }) }}</span>
+              <span v-if="row.method && row.method !== 'executor'" class="xs muted">{{ t('ui.changes.method', { method: label(MOVE_METHOD, row.method).text }) }}</span>
             </span>
           </span>
         </template>
-        <template #cell-size="{ row }">{{ row.kind === 'dir' ? '資料夾' : formatBytes(row.size) }}</template>
+        <template #cell-size="{ row }">{{ row.kind === 'dir' ? t('ui.changes.folder') : formatBytes(row.size) }}</template>
       </DataTable>
     </section>
     <p v-if="list.moreError.value" class="alert alert-danger" role="alert">{{ list.moreError.value }}</p>

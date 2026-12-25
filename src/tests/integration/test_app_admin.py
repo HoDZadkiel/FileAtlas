@@ -616,7 +616,7 @@ def test_native_window_allows_the_csv_download(monkeypatch):
     monkeypatch.setattr(launcher.subprocess, "Popen",
                         lambda *_a, **_k: SimpleNamespace(stdout=io.StringIO(""), poll=lambda: 0))
     app = SimpleNamespace(state=SimpleNamespace(pick_folder=None))
-    launcher.run_window(SimpleNamespace(launch_url="http://127.0.0.1:1/auth?t=x", app=app))
+    launcher.run_window(SimpleNamespace(launch_url="http://127.0.0.1:1/auth?t=x", app=app), "zh-Hant")
     assert app.state.pick_folder is not None  # 視窗模式才有資料夾對話框
     assert at_start["ALLOW_DOWNLOADS"] is True
 
@@ -786,3 +786,54 @@ def test_lan_is_not_changed_under_a_service_the_app_does_not_manage(app_env):
     before = ctl.config.read_bytes()
     r = set_lan(client, True, confirm=True)
     assert r.status_code == 400 and "不是從這個 App 啟動" in r.json()["detail"] and ctl.config.read_bytes() == before
+
+
+def test_errors_are_chinese_without_a_language_header_and_with_zh_hant(app_env):
+    """CLI 與舊的呼叫端不送 Accept-Language：文字必須和多語言化之前一字不差。"""
+    _, client, _ = app_env
+    for headers in ({}, {"Accept-Language": "zh-Hant"}):
+        r = client.get("/api/keys", headers=headers)
+        assert (r.status_code, r.json()["detail"]) == (401, "請從 FileAtlas App 重新開啟設定視窗")
+    login(client)
+    for headers in ({}, {"Accept-Language": "zh-Hant"}):
+        r = client.post("/api/keys/ghost/rotate", headers={**POST, **headers})
+        assert (r.status_code, r.json()["detail"]) == (400, "找不到有效的 key：ghost")
+
+
+def test_app_errors_follow_the_requested_language(app_env):
+    """需要 en 語言檔。audit 不跟著畫面語言變，事後追查才看得懂。"""
+    atlas, client, _ = app_env
+    login(client)
+    r = client.post("/api/keys/ghost/rotate", headers={**POST, "Accept-Language": "en"})
+    assert r.status_code == 400 and "ghost" in r.json()["detail"]
+    assert r.json()["detail"] != "找不到有效的 key：ghost"
+    assert audits(atlas, "app.apikey.rotate")[0].error == "找不到有效的 key：ghost"
+
+
+def test_the_chosen_language_is_remembered_and_only_for_the_logged_in_window(app_env):
+    """管理端點的埠每次不同，記在瀏覽器裡下次就讀不到，所以存在設定檔旁邊。"""
+    atlas, client, ctl = app_env
+    saved = ctl.config.with_name("language")
+    assert client.get("/api/language").status_code == 401
+    assert client.post("/api/language", headers=POST, json={"language": "ja"}).status_code == 401
+    assert not saved.exists()
+    login(client)
+    r = client.post("/api/language", headers=POST, json={"language": "ja"})
+    assert (r.status_code, r.json()) == (200, {"language": "ja"})
+    assert saved.read_text(encoding="utf-8").strip() == "ja"
+    assert client.get("/api/language").json() == {"language": "ja"}
+
+    r = client.post("/api/language", headers=POST, json={"language": "../x"})
+    assert (r.status_code, r.json()["detail"]) == (400, "不支援這個語言：../x")
+    assert saved.read_text(encoding="utf-8").strip() == "ja"
+    assert [(a.status, a.params) for a in audits(atlas, "app.language")] == [
+        ("ok", {"language": "ja"}), ("error", {"language": "../x"})]
+
+
+def test_the_app_serves_only_language_files_without_login(app_env):
+    _, client, _ = app_env
+    assert "zh-Hant" in client.get("/locales/languages.json").json()
+    for path in ("/locales/%2e%2e/i18n.py", "/locales/..%2fi18n.py", "/locales/..%5ci18n.py",
+                 "/locales/zh-Hant/%2e%2e/%2e%2e/i18n.py"):
+        r = client.get(path)
+        assert r.status_code == 404 and "def localize" not in r.text, path

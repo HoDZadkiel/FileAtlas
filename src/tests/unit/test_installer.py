@@ -60,27 +60,126 @@ def test_prerelease_version_builds():
     assert "VersionInfoVersion={#NumericVersion}" in ISS
 
 
+def _languages() -> dict[str, dict[str, str]]:
+    """[Languages] 的每一行：名稱 → MessagesFile、LicenseFile。"""
+    return {name: {"messages": messages, "license": license_}
+            for name, messages, license_ in re.findall(
+                r'^Name: "(\w+)"; MessagesFile: "(.+?)"; LicenseFile: "(.+?)"$', ISS, re.MULTILINE)}
+
+
+def _path(name: str) -> Path:
+    return INNO.joinpath(*name.split("\\"))
+
+
+def _section(isl: Path, section: str) -> dict[str, str]:
+    raw = isl.read_bytes()
+    assert raw.startswith(b"\xef\xbb\xbf")  # 沒有 BOM 的話 Inno 用 ANSI 讀，非英文會變亂碼
+    body = re.search(rf"^\[{section}\]$(.*?)(?=^\[|\Z)", raw.decode("utf-8-sig").replace("\r\n", "\n"),
+                     re.MULTILINE | re.DOTALL)
+    return dict(line.split("=", 1) for line in body[1].splitlines() if "=" in line and not line.startswith(";"))
+
+
+def _product_isl(language: str) -> Path:
+    """這個產品自己的文字：MessagesFile 的最後一個檔。"""
+    return _path(_languages()[language]["messages"].split(",")[-1])
+
+
+def _starter_configs() -> dict[str, Path]:
+    return {lang: _path(source) for source, lang in re.findall(
+        r'^Source: "([^"]+)"; DestDir: "\{#DataDir\}"; DestName: "fileatlas\.yaml"; Languages: (\w+); '
+        r'Flags: onlyifdoesntexist uninsneveruninstall$', ISS, re.MULTILINE)}
+
+
+def test_every_language_has_the_same_messages():
+    """少一個 key 編譯不會失敗得很明顯，參數不一致則是執行到那一步才出錯。"""
+    assert set(_languages()) == {"en", "zh_tw", "zh_cn", "ja"}
+    reference = _section(_product_isl("zh_tw"), "CustomMessages")
+    for language in _languages():
+        for section in ("CustomMessages", "Messages"):
+            expected = _section(_product_isl("zh_tw"), section)
+            actual = _section(_product_isl(language), section)
+            assert set(expected) <= set(actual)
+            for key, text in expected.items():
+                assert sorted(re.findall(r"%\d", text)) == sorted(re.findall(r"%\d", actual[key])), (language, key)
+        assert set(_section(_product_isl(language), "CustomMessages")) == set(reference)
+    # Inno 沒附簡體中文：自己寫的那份要和繁體中文涵蓋一樣多
+    for section in ("Messages", "CustomMessages"):
+        assert set(_section(INNO / "ChineseSimplified.isl", section)) == \
+            set(_section(INNO / "ChineseTraditional.isl", section))
+
+
+def test_every_referenced_message_exists():
+    used = set(re.findall(r"\{cm:(\w+)", ISS)) | set(re.findall(r"CustomMessage\('(\w+)'\)", ISS))
+    used |= set(re.findall(r"RunCli\('[^']+', '(\w+)'\)", ISS))
+    assert used == set(_section(_product_isl("zh_tw"), "CustomMessages"))
+
+
+def test_script_has_no_user_visible_chinese():
+    """文字寫在 .iss 裡的話，其他語言的使用者會看到中文。註解與日誌不用翻。"""
+    for line in ISS.splitlines():
+        code = "" if line.lstrip().startswith(";") else line.split("//")[0]
+        if "Log(" not in code and not code.lstrip().startswith("#error"):
+            assert not re.search("[\u3000-\u9fff\uff00-\uffef]", code), line
+
+
+def test_language_file_matches_what_the_app_reads():
+    codes = [_section(_product_isl(n), "CustomMessages")["LanguageCode"] for n in ("zh_tw", "zh_cn", "en", "ja")]
+    assert codes == ["zh-Hant", "zh-Hans", "en", "ja"]
+    assert r"{#DataDir}\language" in ISS
+
+
+def test_shortcuts_of_other_languages_are_removed_on_upgrade():
+    """換語言升級不能留下兩個捷徑；刪到目前語言自己的名稱，沒勾桌面捷徑的升級就會弄丟它。"""
+    script = (INNO / "lang" / "shortcuts.iss").read_text(encoding="utf-8-sig")
+    deleted = re.findall(r'^Type: files; Name: "\{(\w+)\}\\(.+?)\.lnk"; Languages: (.+)$', script, re.MULTILINE)
+    for key, places in (("SettingsShortcut", ("userprograms", "userdesktop")), ("CommandShortcut", ("userprograms",))):
+        names = {n: _section(_product_isl(n), "CustomMessages")[key] for n in _languages()}
+        for place in places:
+            for name in names.values():
+                others = {n for n, own in names.items() if own != name}
+                assert any(p == place and f == name and set(langs.split()) == others for p, f, langs in deleted), name
+
+
 def test_starter_config_is_valid_and_scans_nothing():
     """第一次安裝就可能勾選常駐：起始設定不能帶範例 target，否則會一直掃不存在的路徑。"""
-    raw = yaml.safe_load((INNO / "fileatlas.yaml").read_text(encoding="utf-8"))
-    assert Settings(**raw).targets == []
+    configs = _starter_configs()
+    assert set(configs) == set(_languages())
+    parsed = [yaml.safe_load(p.read_text(encoding="utf-8")) for p in configs.values()]
+    assert all(raw == parsed[0] for raw in parsed)  # 只有註解不同
+    assert Settings(**parsed[0]).targets == []
+
+
+TRIAL_WARNING = {"zh_tw": ("【試用版】", "不要指定整顆磁碟"), "zh_cn": ("【试用版】", "不要指定整个磁盘"),
+                 "en": ("[Trial version]", "Do not select an entire drive"),
+                 "ja": ("【試用版】", "ドライブ全体")}
 
 
 def test_trial_warning_is_shown_where_users_pick_the_folder():
     """不看文件的人也會經過安裝完成畫面與設定檔；少了警告就可能直接填整顆磁碟。"""
-    labels = re.findall(r"^FinishedLabel(?:NoIcons)?=(.+)$", ISS, re.MULTILINE)
-    texts = [*labels, (INNO / "fileatlas.yaml").read_text(encoding="utf-8"),
-             (INNO.parents[1] / "config" / "fileatlas.example.yaml").read_text(encoding="utf-8")]
-    assert len(labels) == 2 and all("【試用版】" in t and "不要指定整顆磁碟" in t for t in texts)
+    example = (INNO.parents[1] / "config" / "fileatlas.example.yaml").read_text(encoding="utf-8")
+    assert all(part in example for part in TRIAL_WARNING["zh_tw"])
+    for language, warning in TRIAL_WARNING.items():
+        messages = _section(_product_isl(language), "Messages")
+        for text in (messages["FinishedLabel"], messages["FinishedLabelNoIcons"],
+                     _starter_configs()[language].read_text(encoding="utf-8")):
+            assert all(part in text for part in warning), language
 
 
 def test_disclaimer_must_be_accepted_before_installing():
     """完成頁的警告在檔案裝好之後才出現；風險要在安裝前就看到並同意。"""
-    name = re.search(r"^LicenseFile=(.+)$", ISS, re.MULTILINE)[1].strip()
-    raw = (INNO / name).read_bytes()
-    assert raw.startswith(b"\xef\xbb\xbf")  # 沒有 BOM 的話 Inno 用 ANSI 讀，中文會變亂碼
-    text = raw.decode("utf-8-sig")
-    assert all(t in text for t in ("試用版", "不要指定整顆磁碟", "備份", "Apache License 2.0", "不附任何明示或默示的保證"))
+    texts = {}
+    for language, files in _languages().items():
+        raw = _path(files["license"]).read_bytes()
+        assert raw.startswith(b"\xef\xbb\xbf")  # 沒有 BOM 的話 Inno 用 ANSI 讀，中文會變亂碼
+        texts[language] = raw.decode("utf-8-sig").replace("\r\n", "\n").strip()
+        assert "Apache License 2.0" in texts[language]
+    assert all(t in texts["zh_tw"] for t in ("試用版", "不要指定整顆磁碟", "備份", "不附任何明示或默示的保證"))
+    assert len({len(t.split("\n\n")) for t in texts.values()}) == 1
+    # 譯文逐行對應繁體中文版，只多一行「以繁體中文版為準」
+    for language, prevails in (("zh_cn", "繁体中文版为准"), ("en", "Traditional Chinese version prevails"),
+                               ("ja", "繁体字中国語版が優先")):
+        lines = texts[language].split("\n")
+        assert len(lines) == len(texts["zh_tw"].split("\n")) + 1 and prevails in lines[-1]
 
 
 def test_install_location_is_checked_on_every_path():

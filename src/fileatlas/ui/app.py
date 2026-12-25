@@ -12,13 +12,14 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import Cookie, FastAPI, Header, HTTPException, Request, Response
-from fastapi.responses import FileResponse
+from fastapi import Cookie, FastAPI, Header, Request, Response
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from fileatlas.i18n import LOCALES, Message, localize, request_language
 from fileatlas.services.atlas import AtlasService
-from fileatlas.services.errors import ServiceError
+from fileatlas.services.errors import Forbidden, ServiceError
 
 COOKIE = "fa_session"
 CSRF_HEADER = "x-fileatlas"  # POST 必須帶這個標頭：跨站表單送不出自訂標頭，跨站 fetch 會被 CORS 預檢擋下
@@ -64,15 +65,17 @@ def create_ui(svc: AtlasService) -> FastAPI:
             response.headers.setdefault(k, v)
         return response
 
+    @app.exception_handler(ServiceError)
+    async def _service_error(request: Request, exc: ServiceError) -> JSONResponse:
+        lang = request_language(request.headers.get("accept-language"))
+        return JSONResponse({"detail": localize(exc, lang)}, status_code=exc.http_status)
+
     def run(tool: str, token: str | None, **params) -> dict:
-        try:
-            return svc.invoke(tool, token, "web", **{k: v for k, v in params.items() if v is not None})
-        except ServiceError as exc:
-            raise HTTPException(exc.http_status, detail=str(exc)) from exc
+        return svc.invoke(tool, token, "web", **{k: v for k, v in params.items() if v is not None})
 
     def check_csrf(value: str | None) -> None:
         if value != "1":
-            raise HTTPException(403, detail="缺少 X-FileAtlas 標頭")
+            raise Forbidden(Message("server.missing_header", header="X-FileAtlas"))
 
     def secure(request: Request) -> bool:
         mode = svc.web.secure_cookie
@@ -86,10 +89,7 @@ def create_ui(svc: AtlasService) -> FastAPI:
     def login(body: LoginIn, request: Request, response: Response,
               x_fileatlas: Annotated[str | None, Header()] = None) -> dict:
         check_csrf(x_fileatlas)
-        try:
-            token, info = svc.web_login(body.username, body.password)
-        except ServiceError as exc:
-            raise HTTPException(exc.http_status, detail=str(exc)) from exc
+        token, info = svc.web_login(body.username, body.password)
         response.set_cookie(COOKIE, token, max_age=svc.web.max_session_hours * 3600, path="/ui",
                             httponly=True, samesite="strict", secure=secure(request))
         return info
@@ -139,8 +139,12 @@ def create_ui(svc: AtlasService) -> FastAPI:
                    change_types=[change] if change else None, include_first_scan=first_scan)
 
     @app.get("/api/targets/{target}/stats")
-    def stats(target: str, fa_session: Session = None) -> dict:
-        return run("get_stats", fa_session, target=target, top=10)
+    def stats(request: Request, target: str, fa_session: Session = None) -> dict:
+        res = run("get_stats", fa_session, target=target, top=10)
+        lang = request_language(request.headers.get("accept-language"))
+        for row in res["by_type"]:  # 沒有副檔名的那一列是文字，不是資料
+            row["ext"] = localize(row["ext"], lang)
+        return res
 
     @app.get("/api/targets/{target}/scan-status")
     def scan_status(target: str, fa_session: Session = None) -> dict:
@@ -154,6 +158,8 @@ def create_ui(svc: AtlasService) -> FastAPI:
     def plan(target: str, plan_id: int, fa_session: Session = None) -> dict:
         return run("get_plan", fa_session, target=target, plan_id=plan_id)
 
+    # 介面文字（D49）：前端開啟時載入，與內容無關，不需要登入
+    app.mount("/locales", StaticFiles(directory=LOCALES), name="locales")
     # check_dir=False：沒建置過前端（例如只裝 wheel 卻缺產物）時仍能啟動，/ui/assets 回 404
     app.mount("/assets", _HashedAssets(directory=ASSETS, check_dir=False), name="assets")
     return app

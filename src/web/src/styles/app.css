@@ -184,6 +184,8 @@ button, input, select { font: inherit; color: inherit; }
 }
 .topbar-title { font-size: var(--fs-md); font-weight: 600; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.topbar-actions > * { flex-shrink: 0; white-space: nowrap; } /* 其他語言的標籤比中文長，不折行，寬度不夠時縮短標題 */
+.topbar .language-select { width: auto; }
 .btn.menu-btn { display: none; }
 
 .page { width: 100%; max-width: 1320px; margin: 0 auto; padding: 24px 28px 48px; display: flex; flex-direction: column; gap: 20px; }
@@ -213,6 +215,7 @@ button, input, select { font: inherit; color: inherit; }
   .sidebar.open { transform: translateX(0); visibility: visible; transition: transform 0.2s ease; }
   .btn.menu-btn { display: inline-flex; }
   .topbar { padding: 0 12px; gap: 8px; }
+  .topbar .avatar { display: none; }
   .page { padding: 16px 16px 40px; gap: 16px; }
   .hide-mobile { display: none !important; }
 }

@@ -1,0 +1,277 @@
+{
+  "language": "語言",
+  "yes": "是",
+  "no": "否",
+  "loading": "載入中…",
+  "loadMore": "載入更多",
+  "retry": "重試",
+  "copy": "複製",
+  "copied": "已複製",
+  "copyText": "複製這段內容",
+  "copyCommand": "複製指令：{command}",
+  "notFound": "找不到",
+  "loadFailed": "無法載入",
+  "badId": "網址中的編號不正確",
+  "allShown": "已顯示全部 {n} 筆",
+  "offline": "連不上 FileAtlas：請確認網路正常、服務正在執行，再重試。",
+  "files": "{n} 檔",
+  "dirs": "{n} 夾",
+  "shell": {
+    "skip": "跳到主要內容",
+    "sidebar": "側邊欄",
+    "openMenu": "開啟選單",
+    "closeMenu": "關閉選單",
+    "mainMenu": "主選單"
+  },
+  "time": {
+    "now": "剛剛",
+    "minutes": "{n} 分鐘前",
+    "hours": "{n} 小時前",
+    "days": "{n} 天前"
+  },
+  "labels": {
+    "change": {
+      "added": "新增",
+      "modified": "修改",
+      "moved": "搬移",
+      "deleted": "刪除",
+      "meta_changed": "屬性",
+      "quarantined": "移入隔離區",
+      "renamed": "改名"
+    },
+    "moveMethod": {
+      "inode": "依 inode 判定",
+      "hash": "依 hash 判定",
+      "parent": "隨上層資料夾搬移"
+    },
+    "planStatus": {
+      "suggested": "建議（僅匯出）",
+      "pending_approval": "待核准",
+      "approved": "已核准",
+      "rejected": "已拒絕",
+      "executing": "執行中",
+      "succeeded": "已執行",
+      "failed": "失敗",
+      "partially_done": "部分完成",
+      "undone": "已還原"
+    },
+    "opStatus": {
+      "pending": "待執行",
+      "running": "執行中",
+      "done": "完成",
+      "succeeded": "完成",
+      "failed": "失敗",
+      "skipped": "略過",
+      "undone": "已還原"
+    },
+    "ops": {
+      "mkdir": "建立資料夾",
+      "move": "搬移",
+      "rename": "改名",
+      "remove": "移除（入隔離區）",
+      "remove_permanent": "永久刪除（無法復原）",
+      "replace": "取代既有檔案"
+    },
+    "planMode": {
+      "observe": "observe（僅匯出腳本）",
+      "organize": "organize（mkdir／move／rename）",
+      "full": "full（含 remove）",
+      "custom": "自訂權限"
+    },
+    "scanStatus": {
+      "queued": "排隊中",
+      "deferred": "延後",
+      "running": "執行中",
+      "succeeded": "成功",
+      "failed": "失敗",
+      "suspicious": "可疑（待確認）",
+      "skipped": "略過"
+    },
+    "scanMode": {
+      "incremental": "增量",
+      "full": "全量"
+    },
+    "scanTrigger": {
+      "cron": "排程",
+      "manual": "手動",
+      "executor": "Plan 執行後"
+    },
+    "removeLevel": {
+      "none": "不可移除",
+      "safe": "安全移除（入 .fileatlasdelete）",
+      "permanent": "永久移除（無法復原）"
+    },
+    "keyPreset": {
+      "observe": "observe（只能提建議）",
+      "organize": "organize（可改名搬移）",
+      "full": "full（含安全移除）",
+      "custom": "自訂"
+    },
+    "folderLevel": {
+      "observe": "查詢與建議（observe）",
+      "organize": "可以整理（organize）",
+      "full": "可以整理與移除（full）",
+      "custom": "自訂"
+    },
+    "folderState": {
+      "disabled": "已停用",
+      "never": "尚未掃描",
+      "auto": "搬移改名自動核准"
+    },
+    "displayMode": {
+      "clear": "真實檔名",
+      "masked": "masked（假名）"
+    },
+    "setupStep": {
+      "done": "已完成",
+      "todo": "尚未完成"
+    },
+    "keyState": {
+      "active": "有效",
+      "disabled": "已停用",
+      "revoked": "已撤銷"
+    },
+    "auditStatus": {
+      "ok": "成功",
+      "unauthorized": "驗證失敗",
+      "forbidden": "權限不足",
+      "bad_request": "參數錯誤",
+      "not_found": "找不到",
+      "error": "錯誤",
+      "cancelled": "已取消"
+    },
+    "auditInterface": {
+      "rest": "REST",
+      "mcp-stdio": "MCP（stdio）",
+      "mcp-http": "MCP（HTTP）",
+      "web": "網頁",
+      "cli": "CLI",
+      "app": "設定 App",
+      "executor": "Executor"
+    },
+    "auditTool": {
+      "list_targets": "列出 target",
+      "get_tree": "瀏覽目錄",
+      "search_files": "搜尋檔案",
+      "get_file_info": "查看檔案資訊",
+      "find_duplicates": "尋找重複檔",
+      "get_changes": "查詢變更歷史",
+      "get_stats": "查詢統計",
+      "get_scan_status": "查詢掃描狀態",
+      "trigger_scan": "觸發掃描",
+      "propose_plan": "提出 Plan",
+      "get_plan": "查看 Plan",
+      "list_plans": "列出 Plan",
+      "whoami": "確認登入身分",
+      "web": {
+        "login": "網頁登入",
+        "logout": "網頁登出"
+      },
+      "plan": {
+        "approve": "核准 Plan",
+        "reject": "拒絕 Plan",
+        "export": "匯出 Plan 腳本",
+        "execute": "執行 Plan",
+        "undo": "還原 Plan",
+        "blocked": "擋下 Plan（未執行）",
+        "recover": "修復中斷的 Plan"
+      },
+      "quarantine": {
+        "restore": "從隔離區還原",
+        "purge": "清除隔離區"
+      },
+      "runs": {
+        "approve": "核准掃描的刪除",
+        "reject": "丟棄掃描的刪除"
+      },
+      "history": {
+        "prune": "清除過期的變更歷史"
+      },
+      "apikey": {
+        "create": "建立 API key",
+        "edit": "修改 API key",
+        "revoke": "撤銷 API key",
+        "rotate": "重新產生 API key",
+        "disable": "停用 API key",
+        "enable": "啟用 API key"
+      },
+      "user": {
+        "add": "新增網頁帳號",
+        "passwd": "變更網頁帳號密碼",
+        "disable": "停用網頁帳號",
+        "enable": "啟用網頁帳號",
+        "unlock": "解除網頁帳號暫停"
+      },
+      "app": {
+        "start": "開啟設定 App",
+        "apikey": {
+          "create": "建立 API key",
+          "edit": "修改 API key",
+          "revoke": "撤銷 API key",
+          "rotate": "重新產生 API key",
+          "disable": "停用 API key",
+          "enable": "啟用 API key"
+        },
+        "target": {
+          "create": "加入掃描資料夾",
+          "edit": "修改掃描資料夾"
+        },
+        "scan": "立即掃描",
+        "config": {
+          "open": "開啟設定檔",
+          "port": "修改服務的埠",
+          "lan": "開放或關閉區域網路連線"
+        },
+        "service": {
+          "resident_on": "啟用常駐服務",
+          "resident_off": "停用常駐服務",
+          "ephemeral_start": "啟動臨時服務",
+          "ephemeral_stop": "停止臨時服務"
+        },
+        "language": "變更介面語言"
+      },
+      "serve": {
+        "ephemeral_start": "臨時服務開始執行",
+        "idle_exit": "臨時服務閒置結束"
+      },
+      "mcp": {
+        "idle_exit": "MCP 閒置結束"
+      }
+    },
+    "opName": {
+      "mkdir": "建立資料夾",
+      "move": "搬移",
+      "rename": "改名",
+      "remove": "移除"
+    },
+    "featureGroup": {
+      "content": "內文",
+      "pdf": "PDF",
+      "office": "Office 文件",
+      "image": "圖片",
+      "text": "文字檔"
+    },
+    "featureField": {
+      "format": "格式",
+      "chars": "字數",
+      "truncated": "只擷取前段",
+      "unreadable": "無法讀取內文",
+      "encrypted": "已加密",
+      "pages": "頁數",
+      "slides": "投影片數",
+      "title": "標題",
+      "author": "作者",
+      "width": "寬（像素）",
+      "height": "高（像素）",
+      "exif_datetime": "拍攝時間",
+      "encoding": "編碼",
+      "line_count": "行數",
+      "binary": "二進位檔",
+      "snippet": "開頭內容"
+    },
+    "auditStep": {
+      "execute": "執行：{op}",
+      "undo": "還原：{op}"
+    }
+  }
+}

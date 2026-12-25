@@ -23,6 +23,7 @@ from yaml import YAMLError
 
 from fileatlas.app.control import ControlError
 from fileatlas.config import Settings, TargetConfig, config_dir, config_digest, data_dir, load_checked
+from fileatlas.i18n import Message
 from fileatlas.perms import PRESETS
 from fileatlas.platform.fs import is_network_path
 
@@ -87,7 +88,7 @@ def _insert_line(text: str, after: int, lines: str) -> str:
 def _targets(text: str) -> yaml.Node | None:
     root = yaml.compose(text, yaml.SafeLoader)
     if root is not None and not isinstance(root, yaml.MappingNode):
-        raise ControlError("設定檔的最外層不是「名稱: 值」的格式")
+        raise ControlError(Message("server.config_not_mapping"))
     return None if root is None else _get(root, "targets")
 
 
@@ -105,7 +106,7 @@ def add_target(text: str, cfg: dict[str, object]) -> str:
         start, end = node.start_mark.index, node.end_mark.index
         return _insert_line(text[:start].rstrip(" ") + text[end:], len(text[:start].rstrip(" ")), block(2))
     if not isinstance(node, yaml.SequenceNode) or node.flow_style:
-        raise ControlError("設定檔的 targets 寫成一整行，App 無法加入；請直接編輯設定檔")
+        raise ControlError(Message("server.targets_one_line"))
     return _insert_line(text, _end(node), block(node.start_mark.column))
 
 
@@ -115,7 +116,7 @@ def edit_target(text: str, name: str, changes: dict[str, object]) -> str:
         item = next((t for t in (node.value if node is not None else [])
                      if isinstance(t, yaml.MappingNode) and getattr(_get(t, "name"), "value", None) == name), None)
         if item is None:
-            raise ControlError(f"設定檔裡沒有「{name}」")
+            raise ControlError(Message("server.target_not_in_config", name=name))
         old = _get(item, key)
         if old is not None:
             start, end = old.start_mark.index, old.end_mark.index
@@ -134,7 +135,7 @@ def set_value(text: str, key: str, value: object) -> str:
     """改最外層的一個設定；沒有這一項時加在檔尾。"""
     root = yaml.compose(text, yaml.SafeLoader)
     if root is not None and (not isinstance(root, yaml.MappingNode) or root.flow_style):
-        raise ControlError("設定檔的最外層不是逐行的「名稱: 值」格式，請直接編輯設定檔")
+        raise ControlError(Message("server.config_not_block_mapping"))
     old = None if root is None else _get(root, key)
     if old is None:
         return (text.rstrip("\n") + "\n\n" if text.strip() else "") + f"{key}: {_scalar(value)}\n"
@@ -170,7 +171,8 @@ def check_overlap(root: str | Path, others: list[TargetConfig]) -> None:
     for t in others:
         there = _key(t.root)
         if t.enabled and (_inside(here, there) or _inside(there, here)):
-            raise ControlError(f"這個位置和「{t.name}」（{t.root}）重疊，同一批檔案會被索引兩次")
+            raise ControlError(
+                Message("server.location_overlap", name=t.name, root=t.root))
 
 
 def check_root(text: str, others: list[TargetConfig], own_files: list[Path]) -> tuple[Path, list[str]]:
@@ -178,25 +180,26 @@ def check_root(text: str, others: list[TargetConfig], own_files: list[Path]) -> 
     text = text.strip().strip('"')
     path = Path(text)
     if not text or not path.is_absolute():
-        raise ControlError("請輸入完整路徑，例如 D:\\資料夾" if sys.platform == "win32" else "請輸入完整路徑")
+        raise ControlError(Message("server.need_full_path_windows") if sys.platform == "win32"
+                           else Message("server.need_full_path"))
     if not path.is_dir():
-        raise ControlError("找不到這個資料夾，或沒有權限開啟")
+        raise ControlError(Message("server.folder_not_found"))
     here = _key(path)
     own = [data_dir(), config_dir()] + ([Path(sys.executable).parent] if getattr(sys, "frozen", False) else [])
     if any(_inside(here, _key(d)) for d in own):
-        raise ControlError("這是 FileAtlas 自己的資料夾，不能掃描")
+        raise ControlError(Message("server.own_folder"))
     if any(_inside(here, _key(d)) for d in _system_dirs()):
-        raise ControlError("這是系統資料夾，不能掃描")
+        raise ControlError(Message("server.system_folder"))
     check_overlap(path, others)
     warnings = []
     if os.path.ismount(here) or os.path.dirname(here) == here:
-        warnings.append("這是整顆磁碟或整個共享")
+        warnings.append(Message("server.warn_whole_drive"))
     elif _inside(_key(Path.home()), here):
-        warnings.append("這是使用者資料夾，裡面有應用程式的設定與個人資料")
+        warnings.append(Message("server.warn_home_folder"))
     elif any(_inside(_key(d), here) for d in [*own, *own_files]):
-        warnings.append("裡面有 FileAtlas 自己的檔案")
+        warnings.append(Message("server.warn_own_files"))
     if is_network_path(str(path)):
-        warnings.append("這是網路位置，掃描會比較久，斷線時會中止")
+        warnings.append(Message("server.warn_network"))
     return path, warnings
 
 
@@ -233,28 +236,30 @@ class TargetsFile:
         except FileNotFoundError:  # 例如免安裝版第一次使用：儲存時才建立
             return b""
         except OSError as exc:
-            raise ControlError(f"讀不到設定檔：{exc.strerror or exc}") from exc
+            raise ControlError(Message("server.config_read_failed", error=exc.strerror or str(exc))) from exc
 
     def snapshot(self) -> Snapshot:
         try:
             raw, digest = self._raw(), config_digest(self.path) or ""
             settings = load_checked(self.path)
-        except (ControlError, OSError) as exc:
+        except ControlError as exc:
+            return Snapshot("", None, exc.args[0], {})  # 保留 Message，網頁端點才能換語言
+        except OSError as exc:
             return Snapshot("", None, str(exc), {})
         except ValueError as exc:
-            return Snapshot(digest, None, f"設定檔有錯誤：{exc}", {})
+            return Snapshot(digest, None, Message("server.config_invalid", error=str(exc)), {})
         advanced: dict[str, list[str]] = {}
         reason = None
         if any(k.upper().startswith("FILEATLAS_TARGETS") for k in os.environ):
-            reason = "掃描資料夾由環境變數 FILEATLAS_TARGETS 設定，不能在這裡修改"
+            reason = Message("server.targets_from_env")
         elif self.path.exists() and not os.access(self.path, os.W_OK):
-            reason = "設定檔是唯讀的，不能在這裡修改"
+            reason = Message("server.config_read_only")
         try:
             node = _targets(_text(raw))
             for item in node.value if node is not None else []:
                 advanced[_get(item, "name").value] = sorted({k.value for k, _ in item.value} - SHOWN)
         except (YAMLError, ControlError, AttributeError, TypeError):
-            reason = reason or "設定檔的寫法無法由 App 修改，請直接編輯設定檔"
+            reason = reason or Message("server.config_unsupported")
         return Snapshot(digest, settings, reason, advanced)
 
     def add(self, digest: str, cfg: dict[str, object]) -> Settings:
@@ -274,7 +279,8 @@ class TargetsFile:
     def _set(self, digest: str, key: str, value: object) -> Settings:
         def verify(before: Settings, after: Settings) -> None:
             if getattr(after, key) != value or before.model_dump(exclude={key}) != after.model_dump(exclude={key}):
-                raise ControlError(f"沒有儲存：環境變數 FILEATLAS_{key.upper()} 蓋過設定檔，或這份設定檔的寫法會連帶改到其他設定")
+                raise ControlError(
+                    Message("server.not_saved_env_override", variable=f"FILEATLAS_{key.upper()}"))
 
         return self._write(digest, lambda t: set_value(t, key, value), verify)
 
@@ -283,9 +289,9 @@ class TargetsFile:
         with self._lock:
             snap = self.snapshot()
             if digest != snap.digest:
-                raise ConfigChanged("設定檔在這段期間被改過，請重新整理後再修改")
+                raise ConfigChanged(Message("server.config_changed_meanwhile"))
             if snap.reason is not None or snap.settings is None:
-                raise ControlError(snap.reason or "設定檔無法修改")
+                raise ControlError(snap.reason or Message("server.config_uneditable"))
             raw = self._raw()
             text = change(_text(raw))
             if b"\r\n" in raw:
@@ -299,7 +305,7 @@ class TargetsFile:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             fd, tmp = tempfile.mkstemp(prefix=".fileatlas-", suffix=".tmp", dir=self.path.parent)
         except OSError as exc:
-            raise ControlError(f"無法寫入設定檔所在的資料夾：{exc.strerror or exc}") from exc
+            raise ControlError(Message("server.config_dir_write_failed", error=exc.strerror or str(exc))) from exc
         try:
             with os.fdopen(fd, "wb") as f:
                 f.write(new)
@@ -308,16 +314,16 @@ class TargetsFile:
             try:
                 after = load_checked(Path(tmp))
             except ValueError as exc:
-                raise ControlError(f"設定不正確，沒有儲存：{exc}") from exc
+                raise ControlError(Message("server.invalid_not_saved", error=str(exc))) from exc
             verify(after)
             if self.path.exists():
                 shutil.copymode(self.path, tmp)
                 shutil.copy2(self.path, f"{self.path}.bak")
             if self._raw() != old:
-                raise ConfigChanged("設定檔在這段期間被改過，請重新整理後再修改")
+                raise ConfigChanged(Message("server.config_changed_meanwhile"))
             os.replace(tmp, self.path)
         except OSError as exc:
-            raise ControlError(f"無法寫入設定檔：{exc.strerror or exc}") from exc
+            raise ControlError(Message("server.config_write_failed", error=exc.strerror or str(exc))) from exc
         finally:
             Path(tmp).unlink(missing_ok=True)
         return after
@@ -335,4 +341,4 @@ class TargetsFile:
         wrong = [k for k, v in expect.items() if k != "root" and mine[k] != v]
         existed = any(t.name == name for t in before.targets)
         if wrong or others(before) != others(after) or (existed and untouched(before) != untouched(after)):
-            raise ControlError("這份設定檔的寫法會連帶改到其他設定，沒有儲存；請直接編輯設定檔")
+            raise ControlError(Message("server.would_change_others"))

@@ -335,3 +335,37 @@ def test_secure_cookie_can_be_forced(env):  # noqa: F811
     c = TestClient(build_web_app(svc, rest=True, mcp=False))
     r = c.post("/ui/api/login", json={"username": "alice", "password": PW}, headers=H)
     assert r.status_code == 200 and "secure" in r.headers["set-cookie"].lower()
+
+
+# ---- 多語言（D49）------------------------------------------------------------
+
+
+def _failed_login(c: TestClient, **headers: str) -> str:
+    r = c.post("/ui/api/login", json={"username": "ghost", "password": PW}, headers={**H, **headers})
+    assert r.status_code == 401
+    return r.json()["detail"]
+
+
+def test_errors_are_chinese_without_a_language_header_and_with_zh_hant(web):
+    *_, client = web
+    c = client()
+    assert _failed_login(c) == _failed_login(c, **{"Accept-Language": "zh-Hant"}) == webauth.LOGIN_FAILED
+    assert webauth.LOGIN_FAILED == "帳號或密碼錯誤（連續失敗過多次會暫停登入一段時間）"
+
+
+def test_web_errors_follow_the_requested_language(web):
+    """需要 en 語言檔。audit 不跟著畫面語言變。"""
+    atlas, *_, client = web
+    c = client()
+    assert _failed_login(c, **{"Accept-Language": "en"}) != webauth.LOGIN_FAILED
+    assert [a.error for a in audits(atlas) if a.tool == "web.login"] == [webauth.LOGIN_FAILED]
+
+
+def test_only_language_files_are_served_without_login(web):
+    *_, client = web
+    c = client()
+    assert "zh-Hant" in c.get("/ui/locales/languages.json").json()
+    for path in ("/ui/locales/%2e%2e/i18n.py", "/ui/locales/..%2fi18n.py", "/ui/locales/..%5ci18n.py",
+                 "/ui/locales/zh-Hant/%2e%2e/%2e%2e/i18n.py"):
+        r = c.get(path)
+        assert r.status_code == 404 and "def localize" not in r.text, path

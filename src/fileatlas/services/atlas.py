@@ -19,6 +19,7 @@ from sqlalchemy import BigInteger, Integer, and_, cast, desc, func, not_, or_, s
 from sqlalchemy.orm import Session, sessionmaker
 
 from fileatlas.config import FullScanPolicy, WebConfig
+from fileatlas.i18n import Message
 from fileatlas.metrics import TOOL_CALLS
 from fileatlas.services import plans
 from fileatlas.services.auth import AuthContext, TargetAccess, authenticate, effective_access
@@ -121,7 +122,7 @@ class AtlasService:
                 if interface == "web":
                     ctx = webauth.authenticate_session(s, self.web, api_key)
                     if tool not in WEB_TOOLS:
-                        raise Forbidden("網頁介面是唯讀的，不能執行這個操作")
+                        raise Forbidden(Message("server.web_read_only"))
                 else:
                     ctx = authenticate(s, api_key, interface)
                     if self.on_activity is not None:
@@ -130,7 +131,7 @@ class AtlasService:
                 try:
                     inspect.signature(fn).bind(call, **params)
                 except TypeError as exc:
-                    raise BadRequest(f"參數錯誤：{exc}") from exc
+                    raise BadRequest(Message("server.bad_params", error=exc)) from exc
                 result = fn(call, **params)
             result["estimated_tokens"] = estimate_tokens(result)
             return result
@@ -197,33 +198,34 @@ class AtlasService:
         t = c.s.scalar(select(ScanTarget).where(ScanTarget.name == name, ScanTarget.enabled.is_(True)))
         # 不存在與無權限回同樣的錯誤，避免以此探測有哪些 target
         if t is None or not c.ctx.can_access(name):
-            raise NotFound(f"找不到 target：{name}")
+            raise NotFound(Message("server.target_not_found", name=name))
         return effective_access(c.ctx, t)
 
     def _resolve(self, c: _Call, acc: TargetAccess, path: str | None = None, entry_id: int | None = None) -> Entry:
         e = self._resolve_any(c, acc, path, entry_id)
         if acc.scope is not None and not acc.scope.visible(e.rel_path):
             # 白名單外的項目對這把 key 不存在（D39）：與真的不存在回同樣的錯誤
-            raise NotFound(f"找不到 entry {entry_id}" if entry_id is not None else f"找不到路徑：{path}")
+            raise NotFound(Message("server.entry_not_found", id=entry_id) if entry_id is not None
+                           else Message("server.path_not_found", path=path))
         return e
 
     def _resolve_any(self, c: _Call, acc: TargetAccess, path: str | None, entry_id: int | None) -> Entry:
         if entry_id is not None:
             e = c.s.scalar(select(Entry).where(Entry.target_id == acc.target_id, Entry.id == entry_id))
             if e is None:
-                raise NotFound(f"找不到 entry {entry_id}")
+                raise NotFound(Message("server.entry_not_found", id=entry_id))
             return e
         segments = [p for p in (path or "").replace("\\", "/").split("/") if p]
         if not acc.masked:
             rel = unicodedata.normalize("NFC", "/".join(segments))
             e = c.s.scalar(select(Entry).where(Entry.target_id == acc.target_id, Entry.rel_path == rel))
             if e is None:  # 照原樣帶回輸入，與白名單外的錯誤完全相同（見 _resolve）
-                raise NotFound(f"找不到路徑：{path or '/'}")
+                raise NotFound(Message("server.path_not_found", path=path or '/'))
             return e
         # masked：逐層以假名比對子項
         e = c.s.scalar(select(Entry).where(Entry.target_id == acc.target_id, Entry.rel_path == ""))
         if e is None:  # 還沒掃描過
-            raise NotFound(f"找不到路徑：{path or '/'}")
+            raise NotFound(Message("server.path_not_found", path=path or '/'))
         for seg in segments:
             match = None
             for child in c.s.scalars(select(Entry).where(Entry.parent_id == e.id)):
@@ -231,7 +233,7 @@ class AtlasService:
                     match = child
                     break
             if match is None:
-                raise NotFound(f"找不到路徑：{path}")
+                raise NotFound(Message("server.path_not_found", path=path))
             e = match
         return e
 
@@ -367,11 +369,11 @@ class AtlasService:
                   max_children: int = 30) -> dict:
         acc = self._target(c, target)
         if not 0 <= depth <= 6:
-            raise BadRequest("depth 需介於 0 ~ 6")
+            raise BadRequest(Message("server.depth_range"))
         max_children = max(1, min(max_children, 200))
         base = self._resolve(c, acc, path)
         if base.kind != "dir":
-            raise BadRequest("get_tree 只能用在資料夾；檔案請用 get_file_info")
+            raise BadRequest(Message("server.tree_needs_dir"))
         base_path = self._display_paths(c, acc, [base])[base.id]
         count = 0
 
@@ -413,18 +415,18 @@ class AtlasService:
                       text: str | None = None) -> dict:
         acc = self._target(c, target)
         if acc.masked and name_contains:
-            raise BadRequest("masked 模式不支援依檔名搜尋")
+            raise BadRequest(Message("server.masked_no_name_search"))
         if acc.masked and text:
-            raise BadRequest("masked 模式不支援依內文搜尋")
+            raise BadRequest(Message("server.masked_no_text_search"))
         if acc.masked and sort in ("name", "path"):
             sort = "id"  # 依真實名稱排序會洩漏名稱的相對順序
         if kind not in ("file", "dir", "any"):
-            raise BadRequest("kind 需為 file / dir / any")
+            raise BadRequest(Message("server.kind_invalid"))
         if order not in ("asc", "desc"):
-            raise BadRequest("order 需為 asc / desc")
+            raise BadRequest(Message("server.order_invalid"))
         col = Entry.id if sort == "id" else self._SORTS.get(sort)
         if col is None:
-            raise BadRequest(f"sort 需為 {', '.join(self._SORTS)}")
+            raise BadRequest(Message("server.sort_invalid", values=', '.join(self._SORTS)))
         limit = clamp_limit(limit)
         base = self._resolve(c, acc, path) if path else None
 
@@ -459,7 +461,7 @@ class AtlasService:
         if cursor:
             cur = decode_cursor(cursor)
             if cur.get("s") != sort or cur.get("o") != order:
-                raise BadRequest("cursor 與目前的排序條件不符")
+                raise BadRequest(Message("server.cursor_sort_mismatch"))
             k = cursor_text(cur, "k") if sort in ("name", "path") else cursor_int(cur, "k", minimum=-2**63)
             last_id = cursor_int(cur, "id")
             if order == "asc":
@@ -488,7 +490,7 @@ class AtlasService:
     def _get_file_info(self, c: _Call, target: str, path: str | None = None, id: int | None = None) -> dict:  # noqa: A002
         acc = self._target(c, target)
         if path is None and id is None:
-            raise BadRequest("需要 path 或 id")
+            raise BadRequest(Message("server.need_path_or_id"))
         e = self._resolve(c, acc, path, id)
         info = self._view(c, acc, e, self._display_paths(c, acc, [e])[e.id])
         info.update(
@@ -627,10 +629,10 @@ class AtlasService:
         top = max(1, min(top, 50))
         base = self._resolve(c, acc, path)
         if base.kind != "dir":
-            raise BadRequest("get_stats 只能用在資料夾")
+            raise BadRequest(Message("server.stats_needs_dir"))
         files = and_(self._under(acc, base), Entry.kind == "file")
         by_type = [
-            {"ext": ext or "(無)", "files": n, "size": size or 0}
+            {"ext": ext or Message("server.no_extension"), "files": n, "size": size or 0}
             for ext, n, size in c.s.execute(
                 select(Entry.ext, func.count(), _sum(Entry.size)).where(files)
                 .group_by(Entry.ext).order_by(desc(func.sum(Entry.size))).limit(15)

@@ -20,8 +20,6 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 DefaultDirName={localappdata}\Programs\FileAtlas
-; 使用前須知與免責說明：要選「我同意」才能繼續（安靜安裝不顯示）
-LicenseFile=disclaimer.txt
 ; 第一次安裝可以選位置；升級也顯示這一頁，但不能改（見 [Code] 的 InitializeWizard）
 DisableDirPage=no
 ; 已存在的資料夾由 [Code] 的 DirProblem 檢查：不是空的、也不是 FileAtlas 就不能用
@@ -47,22 +45,27 @@ SolidCompression=yes
 OutputDir={#OutputDir}
 OutputBaseFilename={#OutputName}
 
+; 文字依語言分檔（D49）：一般訊息在 *.isl，這個產品自己的文字在 lang\，程式只用 CustomMessage 的 key。
+; 第一個是沒有符合 Windows 語言時的預設；zh_tw 不能改名，升級時靠它沿用上次的選擇。
+; LicenseFile 是使用前須知與免責說明：要選「我同意」才能繼續（安靜安裝不顯示）
 [Languages]
-Name: "zh_tw"; MessagesFile: "compiler:Default.isl,ChineseTraditional.isl"
-
-[Messages]
-FinishedLabel=FileAtlas 已安裝完成。%n%n下一步：從開始功能表開啟「FileAtlas 設定」，加入要掃描的資料夾、啟動服務、建立 API key%n進階設定：%LOCALAPPDATA%\fileatlas\fileatlas.yaml%n%n【試用版】請先用不重要的小資料夾試用，不要指定整顆磁碟（例如 D:\）或整個使用者資料夾；重要檔案請先備份。
-FinishedLabelNoIcons=FileAtlas 已安裝完成。%n%n【試用版】請先用不重要的小資料夾試用，不要指定整顆磁碟（例如 D:\）或整個使用者資料夾；重要檔案請先備份。
-UninstalledAll=%1 已移除。%n%n以下項目不會自動處理：%n・Claude Desktop 等程式的 MCP 設定中指向 fileatlas.exe 的項目%n・曾經允許的防火牆規則（刪除需要系統管理員）%n・被掃描資料夾裡的 .fileatlasdelete
+Name: "en"; MessagesFile: "compiler:Default.isl,lang\en.isl"; LicenseFile: "lang\disclaimer.en.txt"
+Name: "zh_tw"; MessagesFile: "compiler:Default.isl,ChineseTraditional.isl,lang\zh-Hant.isl"; LicenseFile: "disclaimer.txt"
+Name: "zh_cn"; MessagesFile: "compiler:Default.isl,ChineseSimplified.isl,lang\zh-Hans.isl"; LicenseFile: "lang\disclaimer.zh-Hans.txt"
+Name: "ja"; MessagesFile: "compiler:Languages\Japanese.isl,lang\ja.isl"; LicenseFile: "lang\disclaimer.ja.txt"
 
 [Tasks]
-Name: "desktopicon"; Description: "在桌面建立「FileAtlas 設定」捷徑"; Flags: unchecked
-Name: "resident"; Description: "登入時自動啟動 FileAtlas 服務（之後可在「FileAtlas 設定」切換）"; Flags: unchecked; Check: ResidentNotInstalledHere
+Name: "desktopicon"; Description: "{cm:DesktopIcon}"; Flags: unchecked
+Name: "resident"; Description: "{cm:ResidentTask}"; Flags: unchecked; Check: ResidentNotInstalledHere
 
 [Files]
 ; portable 標記、以及在 onedir 裡試跑留下的設定與資料都不能帶進安裝版
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "\portable,\fileatlas.yaml,\data"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "fileatlas.yaml"; DestDir: "{#DataDir}"; Flags: onlyifdoesntexist uninsneveruninstall
+; 起始設定只有註解依語言不同
+Source: "lang\fileatlas.en.yaml"; DestDir: "{#DataDir}"; DestName: "fileatlas.yaml"; Languages: en; Flags: onlyifdoesntexist uninsneveruninstall
+Source: "fileatlas.yaml"; DestDir: "{#DataDir}"; DestName: "fileatlas.yaml"; Languages: zh_tw; Flags: onlyifdoesntexist uninsneveruninstall
+Source: "lang\fileatlas.zh-Hans.yaml"; DestDir: "{#DataDir}"; DestName: "fileatlas.yaml"; Languages: zh_cn; Flags: onlyifdoesntexist uninsneveruninstall
+Source: "lang\fileatlas.ja.yaml"; DestDir: "{#DataDir}"; DestName: "fileatlas.yaml"; Languages: ja; Flags: onlyifdoesntexist uninsneveruninstall
 
 [UninstallDelete]
 ; 升級完成後刪不掉的舊版備份（見 [Code] 的 BackUpOldVersion）
@@ -71,14 +74,17 @@ Type: files; Name: "{app}\fileatlas.exe.old"
 Type: files; Name: "{app}\fileatlasw.exe.old"
 
 [Icons]
-Name: "{userprograms}\FileAtlas 設定"; Filename: "{app}\fileatlasw.exe"; Parameters: "app"; WorkingDir: "{app}"
-Name: "{userdesktop}\FileAtlas 設定"; Filename: "{app}\fileatlasw.exe"; Parameters: "app"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{userprograms}\{cm:SettingsShortcut}"; Filename: "{app}\fileatlasw.exe"; Parameters: "app"; WorkingDir: "{app}"
+Name: "{userdesktop}\{cm:SettingsShortcut}"; Filename: "{app}\fileatlasw.exe"; Parameters: "app"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{userdesktop}\{cm:SettingsShortcut}"; Filename: "{app}\fileatlasw.exe"; Parameters: "app"; WorkingDir: "{app}"; Check: KeepDesktopShortcut
 ; 安裝程式不改 PATH：從這裡開啟的命令列可以直接執行 fileatlas，不必記安裝位置
-Name: "{userprograms}\FileAtlas 命令列"; Filename: "{cmd}"; Parameters: "/k title FileAtlas"; WorkingDir: "{app}"; IconFilename: "{app}\fileatlasw.exe"
+Name: "{userprograms}\{cm:CommandShortcut}"; Filename: "{cmd}"; Parameters: "/k title FileAtlas"; WorkingDir: "{app}"; IconFilename: "{app}\fileatlasw.exe"
 
 [Run]
-Filename: "{app}\fileatlasw.exe"; Parameters: "app"; Description: "開啟「FileAtlas 設定」，加入要掃描的資料夾"; Flags: nowait postinstall skipifsilent; Check: IsFirstInstall
-Filename: "{app}\fileatlasw.exe"; Parameters: "app"; Description: "{cm:LaunchProgram,FileAtlas 設定}"; Flags: nowait postinstall skipifsilent unchecked; Check: not IsFirstInstall
+Filename: "{app}\fileatlasw.exe"; Parameters: "app"; Description: "{cm:OpenSettingsFirst}"; Flags: nowait postinstall skipifsilent; Check: IsFirstInstall
+Filename: "{app}\fileatlasw.exe"; Parameters: "app"; Description: "{cm:LaunchSettings}"; Flags: nowait postinstall skipifsilent unchecked; Check: not IsFirstInstall
+
+#include "lang\shortcuts.iss"
 
 [Code]
 const
@@ -90,6 +96,7 @@ var
   BackedUp: Boolean;
   BackupDir: String;
   FirstInstall: Boolean;
+  HadDesktopShortcut: Boolean;
 
 function InstallDir: String;
 begin
@@ -177,8 +184,7 @@ begin
     Task := GetTask;
     Task.Run('');
   except
-    SuppressibleMsgBox('無法重新啟動背景服務：' + GetExceptionMessage + #13#10 +
-      '下次登入時會自動啟動，也可以在「FileAtlas 設定」查看。', mbError, MB_OK, IDOK);
+    SuppressibleMsgBox(FmtMessage(CustomMessage('StartTaskFailed'), [GetExceptionMessage]), mbError, MB_OK, IDOK);
   end;
 end;
 
@@ -269,7 +275,7 @@ begin
     begin
       Remove(BackupItem(I));
       if not RenameFile(BackupItem(I) + '.old', BackupItem(I)) then
-        SuppressibleMsgBox('無法還原舊版的 ' + BackupItem(I) + '，請重新執行安裝程式。', mbError, MB_OK, IDOK);
+        SuppressibleMsgBox(FmtMessage(CustomMessage('RestoreFailed'), [BackupItem(I)]), mbError, MB_OK, IDOK);
     end;
 end;
 
@@ -363,13 +369,13 @@ begin
   Dir := RemoveBackslashUnlessRoot(ExpandFileName(InstallDir));
   Data := ExpandConstant('{#DataDir}');
   if SameOrInside(Dir, Data) or SameOrInside(Data, Dir) then
-    Result := Dir + ' 和設定、索引資料庫的資料夾（' + Data + '）重疊，移除程式時可能刪到資料。請改用其他位置。'
+    Result := FmtMessage(CustomMessage('DirOverlap'), [Dir, Data])
   else if FileExists(AddBackslash(Dir) + 'portable') then
-    Result := Dir + ' 是免安裝版（攜帶模式）的資料夾，請改用其他位置。'
+    Result := FmtMessage(CustomMessage('DirPortable'), [Dir])
   else if not IsEmptyOrMissing(Dir) and not IsFileAtlasDir(Dir) then
-    Result := Dir + ' 裡已經有其他檔案，請改用空的或新的資料夾。'
+    Result := FmtMessage(CustomMessage('DirNotEmpty'), [Dir])
   else if not CanCreateIn(Dir) then
-    Result := '沒有權限寫入 ' + Dir + '。安裝程式不使用系統管理員權限，請改用自己可以寫入的位置。';
+    Result := FmtMessage(CustomMessage('DirNoPermission'), [Dir]);
 end;
 
 // 升級裝回原本的位置：換位置會留下兩份程式。仍然顯示這一頁並說明原因，不要讓人以為沒有這個選項
@@ -378,8 +384,8 @@ begin
   if (WizardForm.PrevAppDir = '') or not IsFileAtlasDir(WizardForm.PrevAppDir)
     or (CompareText(WizardForm.PrevAppDir, WizardDirValue) <> 0) then
     Exit;
-  WizardForm.SelectDirLabel.Caption := '這台電腦已經安裝 FileAtlas，會在原本的位置升級：';
-  WizardForm.SelectDirBrowseLabel.Caption := '升級時不能更改位置。要換位置，請先移除 FileAtlas（選擇保留資料），再重新安裝。';
+  WizardForm.SelectDirLabel.Caption := CustomMessage('UpgradeInPlace');
+  WizardForm.SelectDirBrowseLabel.Caption := CustomMessage('UpgradeCannotMove');
   WizardForm.DirEdit.ReadOnly := True;
   WizardForm.DirEdit.Color := clBtnFace;
   WizardForm.DirBrowseButton.Enabled := False;
@@ -403,20 +409,20 @@ begin
   begin
     Other := TaskTarget;
     if Other <> '' then
-      Result := SuppressibleMsgBox('已經有另一份 FileAtlas 設成登入時自動啟動：' + #13#10#13#10 + Other + #13#10#13#10 +
-        '繼續的話會停止它，改成啟動這次安裝的版本。要繼續嗎？', mbConfirmation, MB_YESNO, IDYES) = IDYES;
+      Result := SuppressibleMsgBox(FmtMessage(CustomMessage('OtherResident'), [Other]),
+        mbConfirmation, MB_YESNO, IDYES) = IDYES;
   end;
 end;
 
 function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo,
   MemoGroupInfo, MemoTasksInfo: String): String;
 begin
-  Result := MemoDirInfo + NewLine + NewLine + '設定與索引資料庫：' + NewLine + Space + ExpandConstant('{#DataDir}');
+  Result := MemoDirInfo + NewLine + NewLine + CustomMessage('MemoData') + NewLine + Space + ExpandConstant('{#DataDir}');
   if MemoTasksInfo <> '' then
     Result := Result + NewLine + NewLine + MemoTasksInfo;
   if FileExists(AddBackslash(InstallDir) + 'fileatlas.exe') then
-    Result := Result + NewLine + NewLine + '升級：' + NewLine + Space +
-      '會先結束執行中的 FileAtlas（設定視窗、服務、MCP 連線）。' + NewLine + Space + '設定與索引資料庫會保留。';
+    Result := Result + NewLine + NewLine + CustomMessage('MemoUpgrade') + NewLine + Space +
+      CustomMessage('MemoUpgradeStop') + NewLine + Space + CustomMessage('MemoUpgradeKeep');
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -425,23 +431,25 @@ begin
   if Result <> '' then
     Exit;
   FirstInstall := not FileExists(ExpandConstant('{#DataDir}\fileatlas.yaml'));
+  HadDesktopShortcut := AnyDesktopShortcut;  // 要在 [InstallDelete] 之前記下
   if InInstallDir(TaskTarget) and TaskRunning then
   begin
     RestartTask := True;
     StopTask;
   end;
   if not StopProcesses then
-    Result := '無法結束執行中的 FileAtlas，請手動結束後再試一次。'
+    Result := CustomMessage('StopFailed')
   else if not BackUpOldVersion then
-    Result := '無法更換 ' + InstallDir + ' 裡的檔案，請關閉正在使用這個資料夾的程式後再試一次。';
+    Result := FmtMessage(CustomMessage('ReplaceFailed'), [InstallDir]);
 end;
 
 // 執行安裝好的 fileatlas.exe；失敗時顯示它輸出的最後一行，安裝照常完成
-function RunCli(const Params, What: String): Boolean;
+function RunCli(const Params, FailMessage: String): Boolean;
 var
   Code: Integer;
   Output: TExecOutput;
   Detail: String;
+  Command: String;
 begin
   Detail := '';
   try
@@ -454,8 +462,24 @@ begin
     Detail := GetExceptionMessage;
   end;
   if not Result then
-    SuppressibleMsgBox(What + '失敗：' + Detail + #13#10#13#10 + '排除問題後可在命令列執行：' + #13#10 +
-      '"' + ExpandConstant('{app}\fileatlas.exe') + '" ' + Params, mbError, MB_OK, IDOK);
+    Command := '"' + ExpandConstant('{app}\fileatlas.exe') + '" ' + Params;
+    SuppressibleMsgBox(FmtMessage(CustomMessage(FailMessage), [Detail, Command]), mbError, MB_OK, IDOK);
+end;
+
+// 設定 App 的介面語言跟安裝時選的一樣；使用者之後改過的不覆蓋
+procedure SaveLanguage;
+var
+  Path: String;
+begin
+  Path := ExpandConstant('{#DataDir}\language');
+  if FirstInstall and not FileExists(Path) then
+    if not SaveStringToFile(Path, CustomMessage('LanguageCode') + #10, False) then
+      Log('寫入介面語言失敗：' + Path);
+end;
+
+function KeepDesktopShortcut: Boolean;
+begin
+  Result := HadDesktopShortcut and not WizardIsTaskSelected('desktopicon');
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -465,13 +489,14 @@ begin
   if CurStep <> ssPostInstall then
     Exit;
   DeleteBackup;  // 檔案都換好了，之後不會再取消
-  WizardForm.StatusLabel.Caption := '正在準備資料庫…';
-  if RunCli('db migrate', '建立或升級資料庫') and WizardIsTaskSelected('resident') then
+  SaveLanguage;
+  WizardForm.StatusLabel.Caption := CustomMessage('StatusMigrate');
+  if RunCli('db migrate', 'MigrateFailed') and WizardIsTaskSelected('resident') then
   begin
     OtherWasRunning := TaskRunning;
     StopTask;  // 可能是另一份 FileAtlas 的：先停止才會放開埠與 worker 租約
-    WizardForm.StatusLabel.Caption := '正在設定自動啟動…';
-    if not RunCli('service install', '設定登入時自動啟動') and OtherWasRunning and not InInstallDir(TaskTarget) then
+    WizardForm.StatusLabel.Caption := CustomMessage('StatusAutostart');
+    if not RunCli('service install', 'ServiceFailed') and OtherWasRunning and not InInstallDir(TaskTarget) then
       StartTask;  // 沒有換成這一份：把原本的服務啟動回來
   end;
   if RestartTask then
@@ -511,8 +536,8 @@ begin
     Folder := TaskFolder;
     Folder.DeleteTask(TaskName, 0);
   except
-    SuppressibleMsgBox('無法刪除排程工作「' + TaskName + '」，請在「工作排程器」手動刪除。' + #13#10 +
-      GetExceptionMessage, mbError, MB_OK, IDOK);
+    SuppressibleMsgBox(FmtMessage(CustomMessage('RemoveTaskFailed'), [TaskName, GetExceptionMessage]),
+      mbError, MB_OK, IDOK);
   end;
 end;
 
@@ -540,12 +565,9 @@ begin
   if UninstallSilent then
     Ok := HasParam('/DELETEDATA')
   else
-    Ok := MsgBox('要一併刪除索引資料庫、設定與日誌嗎？' + #13#10#13#10 + Dir + #13#10#13#10 +
-      '刪除後無法復原：變更歷史、agent 紀錄、API key 與遮蔽用的金鑰都會消失。' + #13#10 +
-      '用其他方式安裝的 FileAtlas 也使用這個資料夾。被掃描的檔案不受影響。' + #13#10#13#10 +
-      '選「否」會保留，重新安裝後可以接續使用。', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+    Ok := MsgBox(FmtMessage(CustomMessage('AskDeleteData'), [Dir]), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
   if Ok and DirExists(Dir) and not DelTree(Dir, True, True, True) then
-    SuppressibleMsgBox('無法完全刪除 ' + Dir + '，請手動刪除。', mbError, MB_OK, IDOK);
+    SuppressibleMsgBox(FmtMessage(CustomMessage('DeleteDataFailed'), [Dir]), mbError, MB_OK, IDOK);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -554,7 +576,7 @@ begin
   begin
     RemoveTask;
     if not StopProcesses then
-      SuppressibleMsgBox('無法結束執行中的 FileAtlas，部分檔案可能刪不掉。', mbError, MB_OK, IDOK);
+      SuppressibleMsgBox(CustomMessage('UninstallStopFailed'), mbError, MB_OK, IDOK);
   end
   else if CurUninstallStep = usPostUninstall then
   begin

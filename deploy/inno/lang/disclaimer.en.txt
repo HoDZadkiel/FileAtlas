@@ -1,0 +1,24 @@
+﻿FileAtlas: Notice and Disclaimer Before Use
+
+1. This is a trial version
+FileAtlas is still in a trial stage and may have problems that have not been found yet.
+・Try it first with a small folder that has few files and nothing important in it.
+・Do not select an entire drive or a broad folder, such as all of C:\ or D:\, your user folder, system folders or an entire NAS share.
+・Keep separate backups of important files. Do not rely only on the restore feature of FileAtlas.
+・Keep the default permissions. Do not turn on permanent removal during the trial; permanently removed files cannot be recovered.
+
+2. What FileAtlas does
+・It reads the folders you specify on a schedule and stores file names, directory structure and file characteristics in an index database on this computer. No folders are scanned by default after installation; you add them yourself.
+・AI agents query the index with API keys that you create, and may see information such as file names, paths, titles and authors; if you turn on text summaries, this also includes part of the content at the beginning of files. This information is processed by the AI service you use under its terms. Do not add folders you do not want to share, or limit the scope in the API key or use masked display.
+・AI agents can only propose change plans. Moving, renaming and removal all have to be run or approved by you; only moving and renaming can be set by you to be approved automatically, removal cannot. A plan proposed by AI may be wrong, so check it yourself before running it.
+
+3. License and disclaimer
+・This software is licensed under the Apache License 2.0. The full text is in LICENSE in the installation folder; the licenses of third-party software are in THIRD-PARTY-LICENSES.txt.
+・This software is provided "as is", without warranty of any kind, express or implied.
+・To the extent permitted by law, the author is not liable for lost or damaged files, data leaks or other losses caused by the use of, or inability to use, this software.
+・If the above conflicts with the Apache License 2.0, the Apache License 2.0 prevails.
+
+4. Installation and uninstallation
+・It is installed only for the current Windows user and does not require administrator rights. The installer is not code signed.
+・When uninstalling, you are asked whether to delete the settings and index database; they are kept by default. Scanned files are not affected by installation or uninstallation.
+・If this English version differs from the Traditional Chinese version of this notice, the Traditional Chinese version prevails.

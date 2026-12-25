@@ -1,0 +1,19 @@
+---
+name: fileatlas
+description: Query the file index of the user's folders. Use when the user wants to list, scan, search, deduplicate or organize files in their folders, find large files, or see what was recently added or modified. Use instead of walking folders with command-line tools such as dir, ls or find.
+---
+
+# FileAtlas
+
+Query with FileAtlas's MCP tools. Don't walk the user's folders with the command line.
+
+1. `fileatlas_query`, `action="list_targets"`: see which folders you can query.
+2. Query according to the user's question, putting arguments in `params`, for example `action="search_files"`, `params={"target": "name", "name_contains": "keyword"}`.
+   Common actions: `get_tree`, `search_files`, `find_duplicates`, `get_changes`, `get_stats`.
+3. Use `action="help"` only when unsure about parameters; for a single action, use `params={"action": "action name"}`.
+4. To rename, move or remove files, propose a plan with `propose_plan` of `fileatlas_request` and let the user decide whether to run it. Don't change files yourself.
+
+- When the user says "scan", they usually want to know what is in a folder, so query the index directly without rescanning.
+- If the folder the user mentions doesn't match any name from `list_targets`, list the existing names and ask which one. Don't search the computer yourself.
+- Handle the current project's code and files the user pastes to you with your usual tools.
+- If you don't see the FileAtlas tools or the connection fails, tell the user to check in FileAtlas Settings that the service is running. Don't fall back to the command line.

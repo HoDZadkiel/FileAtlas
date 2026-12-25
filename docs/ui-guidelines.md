@@ -30,7 +30,7 @@
 | 不載入外部資源 | CSP 只允許同源：不能用 Google Fonts、圖示 CDN、外部圖片、`data:` 內嵌字型或腳本；圖示寫在 `Icon.vue`，字型用系統字型 |
 | CSP 不放寬 | 不加 `unsafe-inline`／`unsafe-eval`；不寫 inline `<script>`、HTML 的 `style="…"` 屬性 |
 | 不得用 HTML 字串插入資料 | 禁止 `v-html`、`innerHTML`、`outerHTML`、`insertAdjacentHTML`、`eval`、`new Function`（ESLint 會擋）；伺服器資料一律以文字插值顯示。需要部分格式（例如反引號包住的指令）用 `RichText.vue` 這類「切字串再分段輸出」的方式 |
-| 只有繁體中文 | 不做多語系切換；但檔名、路徑可能是任何語言，版面要容納很長的英日文路徑與 emoji |
+| 文字不寫在程式裡（D49） | 介面文字放在 `src/fileatlas/locales/<語言>/`，程式只寫 key；四種語言要一起補齊，缺少時測試會失敗。英文通常比中文長很多，按鈕、標籤與表頭要能換行；檔名、路徑可能是任何語言，版面要容納很長的路徑與 emoji |
 | 網址不變 | 沿用 hash 路由（`#/browse?path=`、`#/file?id=`、`#/search?...`、`#/dups`、`#/changes?days=&type=&first=`、`#/stats`、`#/plans?status=`、`#/plan?id=`）；新增或合併頁面等於改變功能範圍，要先和專案擁有者確認 |
 | 資料來源固定 | 只用 `/ui/api/*` 的 GET 端點；畫面需要的欄位不在回傳裡時，先提出來討論後端，不要在前端拼湊或猜 |
 
@@ -182,6 +182,16 @@
 未知的值以原文＋muted 顯示（`label()` 的預設），不要讓畫面壞掉。
 
 ## 8. 文案
+
+多語言（D49，寫法見 `docs/architecture.md` §15.9）：
+
+- 用 `t('ui.browse.title')`；句子裡有程式碼、粗體或連結時用 `<Msg k="…">`。一句話一個 key，不要拼接片段：各語言的語序不同。
+- 數量用 `t(key, { count })`，文字寫 `{n}`；英文寫成「單數 | 複數」。
+- 模組層級的常數只存 key，顯示時才呼叫 `t()`，否則切換語言時不會更新。
+- 狀態詞彙的文字在 `common.labels.*`，色調在 `labels.ts`。
+- 語言選單用 `LanguageSelect.vue`，語言名稱用該語言自己的寫法。
+
+以下是原文（繁體中文）的規則，其他語言的語氣與術語比照：
 
 - 繁體中文、台灣用語；全形標點（，。：；（）「」），中英文之間不強制加空格，但英文術語前後保留原本的空格（例：`masked 模式`）。
 - 產品術語保留英文：target、Plan、masked、clear、hash、MIME、observe／organize／full；指令與參數用 `code`。

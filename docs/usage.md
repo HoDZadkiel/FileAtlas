@@ -240,6 +240,7 @@ fileatlas service uninstall          # 停止並移除
 - **安裝位置**：不能選設定與資料庫的資料夾、免安裝版的資料夾、已有其他檔案的資料夾、沒有寫入權限的位置（例如 `C:\Program Files`）或網路磁碟。升級時會顯示原位置但不能修改；要換位置，先移除（選擇保留資料）再重新安裝
 - **第一次設定**：開啟「FileAtlas 設定」，在「資料夾」加入要掃描的位置並按「立即掃描」，在「服務」啟動服務，再到「API key」建立 key。進階設定在 `%LOCALAPPDATA%\fileatlas\fileatlas.yaml`（完整範例是安裝資料夾的 `fileatlas.example.yaml`），也可以從「資料夾」頁開啟
 - **命令列**：從開始功能表開啟「FileAtlas 命令列」，執行 `fileatlas scan <target>`；安裝程式不會改 PATH，其他終端機要寫完整路徑，例如 `& "$env:LOCALAPPDATA\Programs\FileAtlas\fileatlas.exe" scan <target>`。Claude Desktop 的 MCP 設定與下面免安裝版相同，`command` 換成這個路徑
+- **語言**：安裝時可選繁體中文、簡體中文、英文或日文。第一次安裝時，設定 App 使用同一種語言，之後可在「設定」頁更改
 - **升級**：直接執行新版的安裝程式。會先結束執行中的 FileAtlas（包含 MCP 連線），中途取消或失敗時還原舊版，設定與資料保留，資料庫自動升級，服務原本在執行就會再啟動
 - **移除**：「設定 → 應用程式 → 已安裝的應用程式 → FileAtlas」。安靜移除 `unins000.exe /VERYSILENT` 會保留資料，加上 `/DELETEDATA` 才刪除
 - **移除時不處理**：Claude Desktop 等程式的 MCP 設定、放在其他位置的資料庫（`database_url`）、被掃描資料夾裡的 `.fileatlasdelete`。曾把服務開放給其他電腦並允許防火牆時，以系統管理員執行 `netsh advfirewall firewall delete rule name=all program="%LOCALAPPDATA%\Programs\FileAtlas\fileatlasw.exe"`（命令提示字元；`fileatlas.exe` 也允許過的話再執行一次）
@@ -421,7 +422,7 @@ uv run fileatlas app --browser        # 改用預設瀏覽器開啟（Linux 一�
 - **API key**：建立（明文只顯示一次）、修改 rename／remove／顯示、重新產生（設定不變，舊的立即失效）、停用與啟用、撤銷（無法恢復）；資料夾上限比 key 嚴格時，清單會列出實際權限；已核准的 Plan 不受停用或撤銷影響；目錄白名單以樹狀勾選（讀索引，未掃描的資料夾不會出現）。key 可存取哪些 target、可否觸發掃描在建立後不能改，要改請撤銷後重建
 - **永久移除的確認**：把 key 設成永久移除時會再問一次，按「確定允許永久刪除」才會儲存，避免誤選；CLI 的 `--remove permanent` 是明確輸入的，不另外詢問
 - **agent 紀錄**：預設只列出 agent 的呼叫（REST 與 MCP），來源改成「全部」可看到網頁、CLI 等；依時間、key、動作、結果、來源篩選，匯出 CSV（視窗會先問存檔位置；UTF-8 含 BOM，Excel 可直接開；以 `=`、`+`、`-`、`@` 開頭的內容前面會加 `'`，避免被 Excel 當成公式）
-- **設定**：修改服務使用的埠（設定檔的 `port`，預設 8765）。新的埠被其他程式使用時不會儲存；儲存後常駐或臨時服務會自動重新啟動。以網址連線的 agent 要改用新的網址，stdio（`fileatlas mcp`）不受影響。指令的 `--port` 優先於設定檔
+- **設定**：切換介面語言（繁體中文、簡體中文、英文、日文；沒選過時依作業系統），修改服務使用的埠（設定檔的 `port`，預設 8765）。新的埠被其他程式使用時不會儲存；儲存後常駐或臨時服務會自動重新啟動。以網址連線的 agent 要改用新的網址，stdio（`fileatlas mcp`）不受影響。指令的 `--port` 優先於設定檔
   - **從其他電腦連線**（D48）：預設只有這台電腦能連線。按「開放區域網路」並確認後，同一個區域網路的電腦可以用 MCP 網址與 API key 連線，其他功能（REST、網頁、`/metrics`）仍只限這台電腦；步驟見下面「從區域網路的其他電腦連線」
 - **使用教學**：第一次設定的五個步驟與目前進度，以及 Claude Desktop、Claude Code、Codex、agy、opencode 的連線設定；程式位置會自動填好，可直接複製。也說明如何用另一個 Windows 帳號擋住 agent 直接存取資料夾。剛建立 key 的畫面也有同一份設定，並已帶入 key。連線方式預設用網址，也可以改成由 agent 啟動（stdio）；Claude Desktop 只能用後者。Claude Code 與 Codex 另有一份選用的 skill，加入後 agent 遇到檔案問題時會先想到 FileAtlas
 - **不能在 App 做的事**：核准 Plan、purge、全量掃描、看檔案內容；永久移除（`max_remove: permanent`、`allow_permanent_remove`）與其他進階設定只能改設定檔

@@ -4,8 +4,10 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import Icon from '@/components/Icon.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import LoadingBlock from '@/components/LoadingBlock.vue'
+import Msg from '@/components/Msg.vue'
 import StatusChip from '@/components/StatusChip.vue'
 import { useLoader } from '@/composables/useLoader'
+import { t } from '@/i18n'
 import type { Label } from '@/utils/labels'
 import { api, type ServiceStatus } from '../api'
 
@@ -15,25 +17,23 @@ const busy = ref(false)
 const starting = ref(false)
 const actionError = ref<string | null>(null)
 
-const PLATFORM: Record<string, string> = { windows: 'Windows 工作排程器', macos: 'macOS LaunchAgent', linux: 'systemd 使用者服務' }
-
 const portText = computed(() => {
   const s = data.value
   if (!s) return ''
-  if (s.responding) return `服務正在使用埠 ${s.port}（版本 ${s.version}）`
-  if (starting.value || s.ephemeral_running) return '啟動中，還沒有回應'
-  return s.resident_installed ? '服務沒有回應' : `啟動後會使用埠 ${s.port}`
+  if (s.responding) return t('app.service.using', { port: s.port, version: s.version })
+  if (starting.value || s.ephemeral_running) return t('app.service.starting')
+  return s.resident_installed ? t('app.service.noResponse') : t('app.service.willUse', { port: s.port })
 })
 
 const mode = computed<Label>(() => {
   const s = data.value
   if (!s) return { text: '—', tone: 'muted' }
-  if (starting.value && !s.responding) return { text: '啟動中', tone: 'info' }
-  if (s.resident_installed) return { text: '常駐', tone: 'success' }
-  if (s.ephemeral_running && !s.responding) return { text: '臨時（啟動中）', tone: 'info' }
-  if (s.ephemeral_running) return { text: '臨時（閒置後結束）', tone: 'info' }
-  if (s.responding) return { text: '執行中（不是這個 App 啟動的）', tone: 'neutral' }
-  return { text: '未執行', tone: 'muted' }
+  if (starting.value && !s.responding) return { text: t('app.service.mode.starting'), tone: 'info' }
+  if (s.resident_installed) return { text: t('app.service.mode.resident'), tone: 'success' }
+  if (s.ephemeral_running && !s.responding) return { text: t('app.service.mode.ephemeralStarting'), tone: 'info' }
+  if (s.ephemeral_running) return { text: t('app.service.mode.ephemeral'), tone: 'info' }
+  if (s.responding) return { text: t('app.service.mode.external'), tone: 'neutral' }
+  return { text: t('app.service.mode.stopped'), tone: 'muted' }
 })
 
 const endpoint = computed(() => (data.value ? `http://127.0.0.1:${data.value.port}/mcp` : ''))
@@ -102,11 +102,11 @@ function enableResident(): void {
 <template>
   <div class="page-head">
     <div>
-      <h1>服務</h1>
-      <p class="sub">agent 透過這個服務查詢索引、提出 Plan。常駐與臨時只能擇一。</p>
+      <h1>{{ t('app.nav.service') }}</h1>
+      <p class="sub">{{ t('app.service.intro') }}</p>
     </div>
     <div class="page-head-actions">
-      <button type="button" class="btn btn-ghost btn-sm" :disabled="loading" @click="reload"><Icon name="refresh" :size="14" />重新整理</button>
+      <button type="button" class="btn btn-ghost btn-sm" :disabled="loading" @click="reload"><Icon name="refresh" :size="14" />{{ t('app.action.refresh') }}</button>
     </div>
   </div>
 
@@ -115,11 +115,11 @@ function enableResident(): void {
   <template v-else-if="data">
     <div v-if="actionError" class="alert alert-danger" role="alert"><Icon name="alert" :size="16" /><span>{{ actionError }}</span></div>
 
-    <div v-if="data.config_error" class="alert alert-warning" role="alert"><Icon name="alert" :size="16" /><span>{{ data.config_error }}。執行中的服務仍使用先前的設定；重新啟動前請先修正設定檔。</span></div>
+    <div v-if="data.config_error" class="alert alert-warning" role="alert"><Icon name="alert" :size="16" /><span>{{ t('app.service.configError', { error: data.config_error }) }}</span></div>
 
     <div class="kpis">
       <div class="card kpi">
-        <div class="kpi-top"><span class="kpi-icon"><Icon name="database" :size="16" /></span>目前模式</div>
+        <div class="kpi-top"><span class="kpi-icon"><Icon name="database" :size="16" /></span>{{ t('app.service.current') }}</div>
         <div class="kpi-value"><StatusChip :label="mode" size="lg" /></div>
         <div class="kpi-sub">{{ portText }}</div>
       </div>
@@ -127,42 +127,42 @@ function enableResident(): void {
 
     <div class="grid-2">
       <section class="card">
-        <div class="card-head"><h2>常駐</h2><span class="meta">{{ data.platform ? PLATFORM[data.platform] : '此平台不支援' }}</span></div>
+        <div class="card-head"><h2>{{ t('app.service.resident') }}</h2><span class="meta">{{ data.platform ? t(`app.service.platform.${data.platform}`) : t('app.service.unsupported') }}</span></div>
         <div class="card-body stack-sm">
-          <p class="small">登入後自動啟動並一直執行：排程掃描照常進行，agent 隨時可以連線。</p>
-          <p class="small muted">狀態：{{ data.resident ?? '沒有安裝' }}</p>
+          <p class="small">{{ t('app.service.residentText') }}</p>
+          <p class="small muted">{{ data.resident === null ? t('app.service.statusNotInstalled') : t('app.service.status', { state: data.resident }) }}</p>
           <div class="form-actions">
-            <button v-if="!data.resident_installed" type="button" class="btn" :disabled="busy || starting || !data.platform || data.ephemeral_running || data.responding" @click="enableResident">啟用常駐</button>
-            <button v-else type="button" class="btn btn-secondary" :disabled="busy" @click="run('/service/resident', { enable: false })">停用常駐</button>
+            <button v-if="!data.resident_installed" type="button" class="btn" :disabled="busy || starting || !data.platform || data.ephemeral_running || data.responding" @click="enableResident">{{ t('app.service.enableResident') }}</button>
+            <button v-else type="button" class="btn btn-secondary" :disabled="busy" @click="run('/service/resident', { enable: false })">{{ t('app.service.disableResident') }}</button>
           </div>
-          <p v-if="data.ephemeral_running" class="small muted">臨時服務正在執行；要改用常駐，請先停止它。</p>
-          <p v-else-if="!data.resident_installed && data.responding" class="small muted">另一個 FileAtlas 服務正在執行，不是從這個 App 啟動的；請先停止它，再啟用常駐。</p>
-          <p v-else-if="data.resident_installed && !data.responding && !starting" class="small muted">已啟用常駐，但服務沒有回應。請停用後再啟用一次；仍然不行時，到<RouterLink :to="{ name: 'settings' }">設定</RouterLink>換一個埠。</p>
+          <p v-if="data.ephemeral_running" class="small muted">{{ t('app.service.stopEphemeralFirst') }}</p>
+          <p v-else-if="!data.resident_installed && data.responding" class="small muted">{{ t('app.service.externalResident') }}</p>
+          <p v-else-if="data.resident_installed && !data.responding && !starting" class="small muted"><Msg k="app.service.residentSilent"><template #settings="{ text }"><RouterLink :to="{ name: 'settings' }">{{ text }}</RouterLink></template></Msg></p>
         </div>
       </section>
 
       <section class="card">
-        <div class="card-head"><h2>臨時</h2><span class="meta">閒置 {{ data.idle_minutes }} 分鐘後結束</span></div>
+        <div class="card-head"><h2>{{ t('app.service.ephemeral') }}</h2><span class="meta">{{ t('app.service.idleMeta', { count: data.idle_minutes }) }}</span></div>
         <div class="card-body stack-sm">
-          <p class="small">需要時才啟動：{{ data.idle_minutes }} 分鐘沒有 agent 呼叫、也沒有待處理的掃描或 Plan 就自行結束；不跑排程掃描。</p>
-          <p class="small muted">狀態：{{ data.ephemeral_running ? `${data.responding ? '執行中' : '啟動中，還沒有回應'}（pid ${data.ephemeral_pid}）` : starting && !data.resident_installed ? '啟動中' : '未執行' }}</p>
+          <p class="small">{{ t('app.service.ephemeralText', { count: data.idle_minutes }) }}</p>
+          <p class="small muted">{{ data.ephemeral_running ? t(data.responding ? 'app.service.statusRunning' : 'app.service.statusBooting', { pid: data.ephemeral_pid }) : t(starting && !data.resident_installed ? 'app.service.statusStarting' : 'app.service.statusStopped') }}</p>
           <div class="form-actions">
-            <button v-if="!data.ephemeral_running" type="button" class="btn" :disabled="busy || starting || data.resident_installed || data.responding" @click="startEphemeral">{{ starting && !data.resident_installed ? '啟動中…' : '啟動臨時服務' }}</button>
-            <button v-else type="button" class="btn btn-secondary" :disabled="busy" @click="run('/service/ephemeral', { start: false })">停止</button>
+            <button v-if="!data.ephemeral_running" type="button" class="btn" :disabled="busy || starting || data.resident_installed || data.responding" @click="startEphemeral">{{ t(starting && !data.resident_installed ? 'app.service.startingButton' : 'app.service.startEphemeral') }}</button>
+            <button v-else type="button" class="btn btn-secondary" :disabled="busy" @click="run('/service/ephemeral', { start: false })">{{ t('app.service.stop') }}</button>
           </div>
-          <p v-if="data.resident_installed" class="small muted">已啟用常駐；要改用臨時，請先停用常駐。</p>
-          <p v-else-if="data.responding && !data.ephemeral_running" class="small muted">另一個 FileAtlas 服務正在執行，不是從這個 App 啟動的；請先停止它，再啟動臨時服務。</p>
+          <p v-if="data.resident_installed" class="small muted">{{ t('app.service.disableResidentFirst') }}</p>
+          <p v-else-if="data.responding && !data.ephemeral_running" class="small muted">{{ t('app.service.externalEphemeral') }}</p>
         </div>
       </section>
     </div>
 
     <section class="card">
-      <div class="card-head"><h2>連線資訊</h2></div>
+      <div class="card-head"><h2>{{ t('app.service.connection') }}</h2></div>
       <div class="card-body">
         <dl class="dl">
-          <dt>MCP 端點</dt><dd><code class="path">{{ endpoint }}</code>（<RouterLink :to="{ name: 'settings' }">修改埠</RouterLink>）</dd>
-          <dt>設定檔</dt><dd><code class="path">{{ data.config }}</code></dd>
-          <dt>使用者</dt><dd>{{ data.user }}</dd>
+          <dt>{{ t('app.service.endpoint') }}</dt><dd><code class="path">{{ endpoint }}</code><Msg k="app.service.changePort"><template #port="{ text }"><RouterLink :to="{ name: 'settings' }">{{ text }}</RouterLink></template></Msg></dd>
+          <dt>{{ t('app.service.configFile') }}</dt><dd><code class="path">{{ data.config }}</code></dd>
+          <dt>{{ t('app.service.user') }}</dt><dd>{{ data.user }}</dd>
         </dl>
       </div>
     </section>

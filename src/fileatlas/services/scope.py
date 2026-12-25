@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from sqlalchemy import false, func, or_
 
+from fileatlas.i18n import Message
 from fileatlas.services.errors import BadRequest
 from fileatlas.store.paths import under
 
@@ -19,7 +20,7 @@ def normalize_scope_path(raw: str) -> str:
     """相對於 target 根目錄的路徑：統一斜線、去掉頭尾斜線、NFC；不能含 . 或 ..；空字串＝整個 target。"""
     parts = [p for p in raw.replace("\\", "/").split("/") if p]
     if any(p in (".", "..") for p in parts) or ":" in raw:
-        raise BadRequest(f"白名單路徑必須是 target 底下的相對路徑：{raw}")
+        raise BadRequest(Message("server.scope_path_not_relative", path=raw))
     return unicodedata.normalize("NFC", "/".join(parts))
 
 

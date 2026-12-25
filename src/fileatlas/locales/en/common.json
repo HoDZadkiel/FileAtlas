@@ -1,0 +1,277 @@
+{
+  "language": "Language",
+  "yes": "Yes",
+  "no": "No",
+  "loading": "Loading…",
+  "loadMore": "Load more",
+  "retry": "Retry",
+  "copy": "Copy",
+  "copied": "Copied",
+  "copyText": "Copy this text",
+  "copyCommand": "Copy command: {command}",
+  "notFound": "Not found",
+  "loadFailed": "Couldn't load",
+  "badId": "The ID in the URL is not valid",
+  "allShown": "All {n} item shown | All {n} items shown",
+  "offline": "Can't reach FileAtlas. Check that your network is working and the service is running, then retry.",
+  "files": "{n} file | {n} files",
+  "dirs": "{n} folder | {n} folders",
+  "shell": {
+    "skip": "Skip to main content",
+    "sidebar": "Sidebar",
+    "openMenu": "Open menu",
+    "closeMenu": "Close menu",
+    "mainMenu": "Main menu"
+  },
+  "time": {
+    "now": "Just now",
+    "minutes": "{n} minute ago | {n} minutes ago",
+    "hours": "{n} hour ago | {n} hours ago",
+    "days": "{n} day ago | {n} days ago"
+  },
+  "labels": {
+    "change": {
+      "added": "Added",
+      "modified": "Modified",
+      "moved": "Moved",
+      "deleted": "Deleted",
+      "meta_changed": "Attributes",
+      "quarantined": "Quarantined",
+      "renamed": "Renamed"
+    },
+    "moveMethod": {
+      "inode": "Matched by inode",
+      "hash": "Matched by hash",
+      "parent": "Moved with parent folder"
+    },
+    "planStatus": {
+      "suggested": "Suggestion (export only)",
+      "pending_approval": "Pending approval",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "executing": "Running",
+      "succeeded": "Executed",
+      "failed": "Failed",
+      "partially_done": "Partially done",
+      "undone": "Undone"
+    },
+    "opStatus": {
+      "pending": "Pending",
+      "running": "Running",
+      "done": "Done",
+      "succeeded": "Done",
+      "failed": "Failed",
+      "skipped": "Skipped",
+      "undone": "Undone"
+    },
+    "ops": {
+      "mkdir": "Create folder",
+      "move": "Move",
+      "rename": "Rename",
+      "remove": "Remove (to quarantine)",
+      "remove_permanent": "Permanently delete (cannot be undone)",
+      "replace": "Replace existing file"
+    },
+    "planMode": {
+      "observe": "observe (export script only)",
+      "organize": "organize (mkdir, move, rename)",
+      "full": "full (includes remove)",
+      "custom": "Custom permissions"
+    },
+    "scanStatus": {
+      "queued": "Queued",
+      "deferred": "Deferred",
+      "running": "Running",
+      "succeeded": "Succeeded",
+      "failed": "Failed",
+      "suspicious": "Suspicious (needs review)",
+      "skipped": "Skipped"
+    },
+    "scanMode": {
+      "incremental": "Incremental",
+      "full": "Full"
+    },
+    "scanTrigger": {
+      "cron": "Scheduled",
+      "manual": "Manual",
+      "executor": "After Plan run"
+    },
+    "removeLevel": {
+      "none": "No removal",
+      "safe": "Safe removal (to .fileatlasdelete)",
+      "permanent": "Permanent deletion (cannot be undone)"
+    },
+    "keyPreset": {
+      "observe": "observe (suggestions only)",
+      "organize": "organize (rename and move)",
+      "full": "full (includes safe removal)",
+      "custom": "Custom"
+    },
+    "folderLevel": {
+      "observe": "Search and suggest (observe)",
+      "organize": "Can organize (organize)",
+      "full": "Can organize and remove (full)",
+      "custom": "Custom"
+    },
+    "folderState": {
+      "disabled": "Disabled",
+      "never": "Not scanned yet",
+      "auto": "Auto-approves moves and renames"
+    },
+    "displayMode": {
+      "clear": "Real file names",
+      "masked": "masked (pseudonyms)"
+    },
+    "setupStep": {
+      "done": "Done",
+      "todo": "Not done"
+    },
+    "keyState": {
+      "active": "Active",
+      "disabled": "Disabled",
+      "revoked": "Revoked"
+    },
+    "auditStatus": {
+      "ok": "Success",
+      "unauthorized": "Authentication failed",
+      "forbidden": "Permission denied",
+      "bad_request": "Invalid request",
+      "not_found": "Not found",
+      "error": "Error",
+      "cancelled": "Canceled"
+    },
+    "auditInterface": {
+      "rest": "REST",
+      "mcp-stdio": "MCP (stdio)",
+      "mcp-http": "MCP (HTTP)",
+      "web": "Web",
+      "cli": "CLI",
+      "app": "Settings app",
+      "executor": "Executor"
+    },
+    "auditTool": {
+      "list_targets": "List targets",
+      "get_tree": "Browse folders",
+      "search_files": "Search files",
+      "get_file_info": "View file info",
+      "find_duplicates": "Find duplicates",
+      "get_changes": "Query change history",
+      "get_stats": "Query statistics",
+      "get_scan_status": "Query scan status",
+      "trigger_scan": "Trigger scan",
+      "propose_plan": "Propose Plan",
+      "get_plan": "View Plan",
+      "list_plans": "List Plans",
+      "whoami": "Check identity",
+      "web": {
+        "login": "Web sign-in",
+        "logout": "Web sign-out"
+      },
+      "plan": {
+        "approve": "Approve Plan",
+        "reject": "Reject Plan",
+        "export": "Export Plan script",
+        "execute": "Run Plan",
+        "undo": "Undo Plan",
+        "blocked": "Block Plan (not run)",
+        "recover": "Recover interrupted Plan"
+      },
+      "quarantine": {
+        "restore": "Restore from quarantine",
+        "purge": "Purge quarantine"
+      },
+      "runs": {
+        "approve": "Approve scan deletions",
+        "reject": "Discard scan deletions"
+      },
+      "history": {
+        "prune": "Prune expired change history"
+      },
+      "apikey": {
+        "create": "Create API key",
+        "edit": "Edit API key",
+        "revoke": "Revoke API key",
+        "rotate": "Regenerate API key",
+        "disable": "Disable API key",
+        "enable": "Enable API key"
+      },
+      "user": {
+        "add": "Add web account",
+        "passwd": "Change web account password",
+        "disable": "Disable web account",
+        "enable": "Enable web account",
+        "unlock": "Unlock web account"
+      },
+      "app": {
+        "start": "Open Settings app",
+        "apikey": {
+          "create": "Create API key",
+          "edit": "Edit API key",
+          "revoke": "Revoke API key",
+          "rotate": "Regenerate API key",
+          "disable": "Disable API key",
+          "enable": "Enable API key"
+        },
+        "target": {
+          "create": "Add scan folder",
+          "edit": "Edit scan folder"
+        },
+        "scan": "Scan now",
+        "config": {
+          "open": "Open config file",
+          "port": "Change service port",
+          "lan": "Open or close local network access"
+        },
+        "service": {
+          "resident_on": "Enable always-on service",
+          "resident_off": "Disable always-on service",
+          "ephemeral_start": "Start temporary service",
+          "ephemeral_stop": "Stop temporary service"
+        },
+        "language": "Change interface language"
+      },
+      "serve": {
+        "ephemeral_start": "Temporary service started",
+        "idle_exit": "Temporary service exited (idle)"
+      },
+      "mcp": {
+        "idle_exit": "MCP exited (idle)"
+      }
+    },
+    "opName": {
+      "mkdir": "Create folder",
+      "move": "Move",
+      "rename": "Rename",
+      "remove": "Remove"
+    },
+    "featureGroup": {
+      "content": "Text content",
+      "pdf": "PDF",
+      "office": "Office document",
+      "image": "Image",
+      "text": "Text file"
+    },
+    "featureField": {
+      "format": "Format",
+      "chars": "Characters",
+      "truncated": "Only the beginning extracted",
+      "unreadable": "Content unreadable",
+      "encrypted": "Encrypted",
+      "pages": "Pages",
+      "slides": "Slides",
+      "title": "Title",
+      "author": "Author",
+      "width": "Width (px)",
+      "height": "Height (px)",
+      "exif_datetime": "Date taken",
+      "encoding": "Encoding",
+      "line_count": "Lines",
+      "binary": "Binary file",
+      "snippet": "Opening text"
+    },
+    "auditStep": {
+      "execute": "Run: {op}",
+      "undo": "Undo: {op}"
+    }
+  }
+}

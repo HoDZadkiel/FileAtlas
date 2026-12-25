@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { ref } from 'vue'
 import { api, targetPath } from '@/api/client'
 import type { DupGroup, DupsResponse } from '@/api/types'
@@ -31,8 +32,8 @@ const { error, loading, reload } = useLoader(
 <template>
   <div class="page-head">
     <div>
-      <h1>重複檔</h1>
-      <p class="sub">依內容 hash 分組，最浪費空間的群組在前。</p>
+      <h1>{{ t('ui.nav.dups') }}</h1>
+      <p class="sub">{{ t('ui.dups.sub') }}</p>
     </div>
   </div>
 
@@ -41,34 +42,34 @@ const { error, loading, reload } = useLoader(
   <template v-else>
     <div v-if="summary && summary.groups" class="kpis">
       <div class="card kpi">
-        <div class="kpi-top"><span class="kpi-icon"><Icon name="layers" :size="16" /></span>重複群組</div>
+        <div class="kpi-top"><span class="kpi-icon"><Icon name="layers" :size="16" /></span>{{ t('ui.dups.groups') }}</div>
         <div class="kpi-value">{{ formatNumber(summary.groups) }}</div>
       </div>
       <div class="card kpi">
-        <div class="kpi-top"><span class="kpi-icon"><Icon name="hardDrive" :size="16" /></span>可省下的空間</div>
+        <div class="kpi-top"><span class="kpi-icon"><Icon name="hardDrive" :size="16" /></span>{{ t('ui.dups.savable') }}</div>
         <div class="kpi-value">{{ formatBytes(summary.wasted) }}</div>
-        <div class="kpi-sub">每組保留一份時</div>
+        <div class="kpi-sub">{{ t('ui.dups.keepOne') }}</div>
       </div>
     </div>
 
     <div v-if="!list.items.value.length" class="card">
-      <EmptyState icon="layers" title="沒有重複檔" text="目前沒有內容 hash 相同的檔案。" />
+      <EmptyState icon="layers" :title="t('ui.dups.emptyTitle')" :text="t('ui.dups.emptyText')" />
     </div>
 
-    <section v-for="(g, i) in list.items.value" :key="i" class="card" :aria-label="`重複群組 ${i + 1}`">
+    <section v-for="(g, i) in list.items.value" :key="i" class="card" :aria-label="t('ui.dups.group', { index: i + 1 })">
       <div class="dup-head">
-        <div class="dup-stat"><span class="k">浪費</span><span class="v">{{ formatBytes(g.wasted) }}</span></div>
-        <div class="dup-stat"><span class="k">單檔大小</span><span class="v">{{ formatBytes(g.size) }}</span></div>
-        <div class="dup-stat"><span class="k">份數</span><span class="v">{{ formatNumber(g.copies) }}</span></div>
-        <span v-if="g.confidence !== 'exact'" class="chip tone-warning" title="大檔只比對頭、中、尾，不能當成確定重複"><Icon name="alert" :size="13" />hash 為部分比對</span>
-        <span v-else class="chip tone-success"><Icon name="check" :size="13" />完整比對</span>
+        <div class="dup-stat"><span class="k">{{ t('ui.dups.wasted') }}</span><span class="v">{{ formatBytes(g.wasted) }}</span></div>
+        <div class="dup-stat"><span class="k">{{ t('ui.dups.fileSize') }}</span><span class="v">{{ formatBytes(g.size) }}</span></div>
+        <div class="dup-stat"><span class="k">{{ t('ui.dups.copies') }}</span><span class="v">{{ formatNumber(g.copies) }}</span></div>
+        <span v-if="g.confidence !== 'exact'" class="chip tone-warning" :title="t('ui.dups.partialHint')"><Icon name="alert" :size="13" />{{ t('ui.dups.partial') }}</span>
+        <span v-else class="chip tone-success"><Icon name="check" :size="13" />{{ t('ui.dups.exact') }}</span>
       </div>
       <ul class="file-list">
         <li v-for="f in g.files" :key="f.id">
           <span class="grow"><EntryLink :entry="f" /></span>
           <span class="mono xs muted nowrap hide-mobile">{{ formatTime(f.modified) }}</span>
         </li>
-        <li v-if="g.copies > g.files.length" class="xs muted">另有 {{ formatNumber(g.copies - g.files.length) }} 份未列出</li>
+        <li v-if="g.copies > g.files.length" class="xs muted">{{ t('ui.dups.moreCopies', { count: g.copies - g.files.length }) }}</li>
       </ul>
     </section>
 

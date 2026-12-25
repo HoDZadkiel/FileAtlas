@@ -3,7 +3,8 @@
 // 所以上層已勾選時子資料夾顯示為已涵蓋、不能個別取消。
 import { ref } from 'vue'
 import Icon from '@/components/Icon.vue'
-import { formatBytes, formatNumber } from '@/utils/format'
+import { t } from '@/i18n'
+import { formatBytes } from '@/utils/format'
 import { api, type DirItem } from '../api'
 
 defineOptions({ name: 'ScopeNode' })
@@ -30,8 +31,8 @@ const isSelected = (p: string) => props.selected.includes(p)
 
 <template>
   <p v-if="error" class="small err-text" role="alert">{{ error }}</p>
-  <p v-else-if="items === null" class="small muted" role="status">載入中…</p>
-  <p v-else-if="!items.length && !path" class="small muted">索引中沒有資料夾（尚未掃描？）</p>
+  <p v-else-if="items === null" class="small muted" role="status">{{ t('common.loading') }}</p>
+  <p v-else-if="!items.length && !path" class="small muted">{{ t('app.scope.empty') }}</p>
   <ul v-else class="scope-tree">
     <li v-for="d in items" :key="d.path">
       <div class="scope-row">
@@ -39,7 +40,7 @@ const isSelected = (p: string) => props.selected.includes(p)
           v-if="d.has_dirs"
           type="button"
           class="btn btn-ghost btn-icon btn-sm"
-          :aria-label="`${open[d.path] ? '收合' : '展開'} ${d.name}`"
+          :aria-label="t(open[d.path] ? 'app.scope.collapse' : 'app.scope.expand', { name: d.name })"
           :aria-expanded="!!open[d.path]"
           @click="open[d.path] = !open[d.path]"
         >
@@ -51,7 +52,7 @@ const isSelected = (p: string) => props.selected.includes(p)
           <Icon name="folder" :size="14" />
           <span class="path">{{ d.name }}</span>
         </label>
-        <span class="xs muted nowrap">{{ formatNumber(d.files) }} 檔 · {{ formatBytes(d.size) }}</span>
+        <span class="xs muted nowrap">{{ t('common.files', { count: d.files }) }} · {{ formatBytes(d.size) }}</span>
       </div>
       <ScopeNode
         v-if="open[d.path]"

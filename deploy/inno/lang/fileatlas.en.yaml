@@ -1,0 +1,16 @@
+# FileAtlas settings (created by Setup on the first installation; upgrades and uninstalling never overwrite it)
+# All options are described in fileatlas.example.yaml in the installation folder ("FileAtlas Command Prompt" in the Start menu opens that folder).
+# Do not put secrets (such as a PostgreSQL password) here; use user-level environment variables instead.
+#
+# [Trial version] Try it first with a small folder of unimportant files. Back up important files first.
+# Do not select an entire drive or a broad folder, such as all of C:/ or D:/, your user folder, system folders or an entire NAS share.
+#
+# We recommend adding and editing scan folders in "FileAtlas Settings"; comments and other settings here are kept.
+# You can also edit this file and replace targets: [] below with, for example (a running service applies it after you save):
+#
+# targets:
+#   - name: trial
+#     root: "D:/fileatlas-trial"
+#     cron: "0 3 * * *"      # scan every day at 03:00 (only while the service is running)
+
+targets: []

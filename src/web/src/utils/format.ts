@@ -1,4 +1,7 @@
 // 顯示用格式化（大小、時間、數字）。
+import { t } from '@/i18n'
+
+export { formatNumber } from '@/i18n'
 
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
 
@@ -26,22 +29,18 @@ export function formatTime(iso: string | null | undefined): string {
 /** 相對時間（「3 分鐘前」）；超過 30 天改顯示日期。now 可注入以便測試。 */
 export function formatRelative(iso: string | null | undefined, now: number = Date.now()): string {
   if (!iso) return '—'
-  const t = new Date(iso).getTime()
-  if (Number.isNaN(t)) return iso
-  const sec = Math.round((now - t) / 1000)
+  const at = new Date(iso).getTime()
+  if (Number.isNaN(at)) return iso
+  const sec = Math.round((now - at) / 1000)
   if (sec < 0) return formatTime(iso)
-  if (sec < 60) return '剛剛'
+  if (sec < 60) return t('common.time.now')
   const min = Math.floor(sec / 60)
-  if (min < 60) return `${min} 分鐘前`
+  if (min < 60) return t('common.time.minutes', { count: min })
   const hr = Math.floor(min / 60)
-  if (hr < 24) return `${hr} 小時前`
+  if (hr < 24) return t('common.time.hours', { count: hr })
   const day = Math.floor(hr / 24)
-  if (day <= 30) return `${day} 天前`
+  if (day <= 30) return t('common.time.days', { count: day })
   return formatTime(iso).slice(0, 10)
-}
-
-export function formatNumber(n: number | null | undefined): string {
-  return (n ?? 0).toLocaleString('zh-TW')
 }
 
 /** 路徑的上一層（根目錄為 ""）。 */

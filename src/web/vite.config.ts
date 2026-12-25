@@ -30,10 +30,11 @@ export default defineConfig(({ command }) => ({
   },
   server: {
     // `npm run dev` 時開 http://localhost:5173/ui/，API 轉給本機的 `fileatlas serve`
-    proxy: { '/ui/api': { target: backend, changeOrigin: false } },
+    proxy: { '/ui/api': { target: backend, changeOrigin: false }, '/ui/locales': { target: backend, changeOrigin: false } },
   },
   test: {
     environment: 'jsdom',
+    setupFiles: ['./vitest.setup.ts'],
     include: ['src/**/*.test.ts'],
   },
 }))

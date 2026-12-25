@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from fileatlas.i18n import Message
 from fileatlas.perms import PRESETS, REMOVE_ORDER, Perms
 from fileatlas.services.errors import BadRequest, Unauthorized
 from fileatlas.services.scope import Scope, normalize_scope_path
@@ -107,10 +108,10 @@ def parse_scope(entries: list[str], targets: list[str] | None) -> dict[str, list
         name, sep, path = raw.partition(":")
         if not sep:
             if not targets or len(targets) != 1:
-                raise BadRequest(f"白名單要寫成 target:目錄（key 可存取多個 target 時不能省略）：{raw}")
+                raise BadRequest(Message("server.scope_needs_target", entry=raw))
             name, path = targets[0], raw
         if targets and name not in targets:
-            raise BadRequest(f"白名單的 target 不在這把 key 可存取的範圍：{name}")
+            raise BadRequest(Message("server.scope_target_not_allowed", name=name))
         out.setdefault(name, []).append(normalize_scope_path(path))
     return out or None
 
@@ -118,10 +119,10 @@ def parse_scope(entries: list[str], targets: list[str] | None) -> dict[str, list
 def resolve_perms(op_mode: str, rename: bool | None = None, remove: str | None = None) -> Perms:
     """預設組合，再以明確指定的項目覆寫。"""
     if op_mode not in OP_ORDER:
-        raise BadRequest(f"操作模式不正確：{op_mode}")
+        raise BadRequest(Message("server.op_mode_invalid", mode=op_mode))
     base = PRESETS[op_mode]
     if remove is not None and remove not in REMOVE_ORDER:
-        raise BadRequest(f"remove 只能是 none / safe / permanent：{remove}")
+        raise BadRequest(Message("server.remove_invalid", value=remove))
     return Perms(base.rename if rename is None else rename, base.remove if remove is None else remove)
 
 
@@ -149,9 +150,9 @@ def create_key(
     """建立 key，回傳 (紀錄, 明文)。明文只在此時出現一次。op_mode 是預設組合，rename／remove 可個別覆寫。"""
     perms = resolve_perms(op_mode, rename, remove)
     if display_mode not in DISPLAY_ORDER:
-        raise BadRequest(f"顯示模式不正確：{display_mode}")
+        raise BadRequest(Message("server.display_invalid", mode=display_mode))
     if s.scalar(select(ApiKey.id).where(ApiKey.name == name)) is not None:
-        raise BadRequest(f"key 名稱已存在：{name}")
+        raise BadRequest(Message("server.key_name_exists", name=name))
     plaintext = _new_plaintext()
     row = ApiKey(
         name=name, key_prefix=plaintext[:PREFIX_LEN], key_hash=_hash(plaintext),
@@ -168,7 +169,7 @@ def _usable_key(s: Session, name: str) -> ApiKey:
     """還沒撤銷的 key（停用中的也算：停用期間仍可修改設定）。"""
     row = s.scalar(select(ApiKey).where(ApiKey.name == name))
     if row is None or row.revoked_at is not None:
-        raise BadRequest(f"找不到有效的 key：{name}")
+        raise BadRequest(Message("server.key_not_found", name=name))
     return row
 
 
@@ -198,10 +199,10 @@ def edit_key(s: Session, name: str, op_mode: str | None = None, rename: bool | N
     perms = resolve_perms(op_mode, rename, remove) if op_mode else Perms(
         row.can_rename if rename is None else rename, row.remove_level if remove is None else remove)
     if perms.remove not in REMOVE_ORDER:
-        raise BadRequest(f"remove 只能是 none / safe / permanent：{perms.remove}")
+        raise BadRequest(Message("server.remove_invalid", value=perms.remove))
     if display_mode is not None:
         if display_mode not in DISPLAY_ORDER:
-            raise BadRequest(f"顯示模式不正確：{display_mode}")
+            raise BadRequest(Message("server.display_invalid", mode=display_mode))
         row.display_mode = display_mode
     row.op_mode, row.can_rename, row.remove_level = perms.label, perms.rename, perms.remove
     if clear_scope:

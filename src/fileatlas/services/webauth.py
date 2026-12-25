@@ -18,6 +18,7 @@ from sqlalchemy import delete, or_, select, update
 from sqlalchemy.orm import Session
 
 from fileatlas.config import WebConfig
+from fileatlas.i18n import Message
 from fileatlas.perms import PRESETS
 from fileatlas.services.auth import DISPLAY_ORDER, AuthContext
 from fileatlas.services.errors import BadRequest, Unauthorized
@@ -26,7 +27,7 @@ from fileatlas.store.models import WebSession, WebUser, utcnow
 MIN_PASSWORD_LEN = 8
 _SCRYPT = {"n": 2**14, "r": 8, "p": 1}
 TOUCH_EVERY = timedelta(seconds=60)  # last_seen_at 最多每分鐘更新一次，避免每個請求都寫資料庫
-LOGIN_FAILED = "帳號或密碼錯誤（連續失敗過多次會暫停登入一段時間）"
+LOGIN_FAILED = Message("server.login_failed")
 
 
 def _b64(b: bytes) -> str:
@@ -170,16 +171,16 @@ def logout(s: Session, token: str | None) -> bool:
 
 def authenticate_session(s: Session, cfg: WebConfig, token: str | None) -> AuthContext:
     if not token:
-        raise Unauthorized("尚未登入")
+        raise Unauthorized(Message("server.not_logged_in"))
     sess = s.scalar(select(WebSession).where(WebSession.token_hash == _token_hash(token)))
     now = utcnow()
     if (sess is None or sess.revoked_at is not None
             or _aware(sess.created_at) < now - timedelta(hours=cfg.max_session_hours)
             or _aware(sess.last_seen_at) < now - timedelta(minutes=cfg.idle_minutes)):
-        raise Unauthorized("登入已失效，請重新登入")
+        raise Unauthorized(Message("server.session_expired"))
     user = s.get(WebUser, sess.user_id)
     if user is None or user.disabled_at is not None:
-        raise Unauthorized("登入已失效，請重新登入")
+        raise Unauthorized(Message("server.session_expired"))
     if now - _aware(sess.last_seen_at) >= TOUCH_EVERY:
         sess.last_seen_at = now
         s.commit()

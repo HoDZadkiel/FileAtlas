@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { computed } from 'vue'
 import { api, targetPath } from '@/api/client'
 import type { ScanStatusResponse, StatsResponse } from '@/api/types'
@@ -31,7 +32,7 @@ const { data, error, loading, reload } = useLoader(
 
 const stats = computed(() => data.value?.stats ?? null)
 const scan = computed(() => data.value?.scan ?? null)
-const maxType = computed(() => Math.max(1, ...(stats.value?.by_type ?? []).map((t) => t.size)))
+const maxType = computed(() => Math.max(1, ...(stats.value?.by_type ?? []).map((x) => x.size)))
 const lastRun = computed(() => scan.value?.runs[0] ?? null)
 // 安全閥擋下的刪除只能由最新一筆 run 在 CLI 核准或丟棄（surveyor/runs.py）
 const suspiciousRun = computed(() => (lastRun.value?.status === 'suspicious' ? lastRun.value : null))
@@ -39,38 +40,38 @@ const runCommands = computed(() => {
   const n = suspiciousRun.value?.id
   if (n === undefined) return []
   return [
-    { text: '查看刪除候選', cmd: `fileatlas runs show ${n}` },
-    { text: '核准（從索引移除）', cmd: `fileatlas runs approve ${n}` },
-    { text: '丟棄（索引維持原狀）', cmd: `fileatlas runs reject ${n}` },
+    { text: t('ui.stats.cmdShow'), cmd: `fileatlas runs show ${n}` },
+    { text: t('ui.stats.cmdApprove'), cmd: `fileatlas runs approve ${n}` },
+    { text: t('ui.stats.cmdReject'), cmd: `fileatlas runs reject ${n}` },
   ]
 })
 
-const largestCols: Column[] = [
-  { key: 'path', label: '路徑', primary: true },
-  { key: 'size', label: '大小', num: true },
-]
-const staleCols: Column[] = [
-  { key: 'path', label: '路徑', primary: true },
-  { key: 'modified', label: '修改時間', class: 'nowrap', hideMobile: true },
-  { key: 'size', label: '大小', num: true },
-]
-const runCols: Column[] = [
+const largestCols = computed<Column[]>(() => [
+  { key: 'path', label: t('ui.col.path'), primary: true },
+  { key: 'size', label: t('ui.col.size'), num: true },
+])
+const staleCols = computed<Column[]>(() => [
+  { key: 'path', label: t('ui.col.path'), primary: true },
+  { key: 'modified', label: t('ui.col.modified'), class: 'nowrap', hideMobile: true },
+  { key: 'size', label: t('ui.col.size'), num: true },
+])
+const runCols = computed<Column[]>(() => [
   { key: 'id', label: '#' },
-  { key: 'status', label: '狀態' },
-  { key: 'mode', label: '模式' },
-  { key: 'trigger', label: '觸發' },
-  { key: 'started', label: '開始', class: 'nowrap' },
-  { key: 'scanned', label: '掃描數', num: true },
-  { key: 'delta', label: '變動', num: true },
-  { key: 'errors', label: '錯誤', num: true },
-]
+  { key: 'status', label: t('ui.col.status') },
+  { key: 'mode', label: t('ui.col.mode') },
+  { key: 'trigger', label: t('ui.col.trigger') },
+  { key: 'started', label: t('ui.col.started'), class: 'nowrap' },
+  { key: 'scanned', label: t('ui.col.scanned'), num: true },
+  { key: 'delta', label: t('ui.col.delta'), num: true },
+  { key: 'errors', label: t('ui.col.errors'), num: true },
+])
 </script>
 
 <template>
   <div class="page-head">
     <div>
-      <h1>統計與掃描</h1>
-      <p class="sub">容量分布、最大的檔案與最近的掃描狀態。</p>
+      <h1>{{ t('ui.nav.stats') }}</h1>
+      <p class="sub">{{ t('ui.stats.sub') }}</p>
     </div>
   </div>
 
@@ -79,46 +80,46 @@ const runCols: Column[] = [
   <template v-else-if="stats && scan">
     <div class="kpis">
       <div class="card kpi">
-        <div class="kpi-top"><span class="kpi-icon"><Icon name="file" :size="16" /></span>檔案數</div>
+        <div class="kpi-top"><span class="kpi-icon"><Icon name="file" :size="16" /></span>{{ t('ui.stats.fileCount') }}</div>
         <div class="kpi-value">{{ formatNumber(stats.summary.files) }}</div>
-        <div class="kpi-sub">整個 target</div>
+        <div class="kpi-sub">{{ t('ui.stats.wholeTarget') }}</div>
       </div>
       <div class="card kpi">
-        <div class="kpi-top"><span class="kpi-icon"><Icon name="folder" :size="16" /></span>資料夾數</div>
+        <div class="kpi-top"><span class="kpi-icon"><Icon name="folder" :size="16" /></span>{{ t('ui.stats.dirCount') }}</div>
         <div class="kpi-value">{{ formatNumber(stats.summary.dirs) }}</div>
-        <div class="kpi-sub">整個 target</div>
+        <div class="kpi-sub">{{ t('ui.stats.wholeTarget') }}</div>
       </div>
       <div class="card kpi">
-        <div class="kpi-top"><span class="kpi-icon"><Icon name="hardDrive" :size="16" /></span>總容量</div>
+        <div class="kpi-top"><span class="kpi-icon"><Icon name="hardDrive" :size="16" /></span>{{ t('ui.totalSize') }}</div>
         <div class="kpi-value">{{ formatBytes(stats.summary.size) }}</div>
-        <div class="kpi-sub">整個 target</div>
+        <div class="kpi-sub">{{ t('ui.stats.wholeTarget') }}</div>
       </div>
       <div class="card kpi">
-        <div class="kpi-top"><span class="kpi-icon"><Icon name="clock" :size="16" /></span>{{ stats.stale.older_than_days }} 天未修改</div>
+        <div class="kpi-top"><span class="kpi-icon"><Icon name="clock" :size="16" /></span>{{ t('ui.stats.stale', { count: stats.stale.older_than_days }) }}</div>
         <div class="kpi-value">{{ formatBytes(stats.stale.size) }}</div>
-        <div class="kpi-sub">{{ formatNumber(stats.stale.files) }} 檔</div>
+        <div class="kpi-sub">{{ t('common.files', { count: stats.stale.files }) }}</div>
       </div>
     </div>
 
     <div class="grid-2">
       <section class="card" aria-labelledby="h-type">
-        <div class="card-head"><Icon name="chart" :size="16" class="faint" /><h2 id="h-type">依副檔名（容量）</h2><span class="meta">前 {{ stats.by_type.length }} 名</span></div>
+        <div class="card-head"><Icon name="chart" :size="16" class="faint" /><h2 id="h-type">{{ t('ui.stats.byType') }}</h2><span class="meta">{{ t('ui.stats.top', { count: stats.by_type.length }) }}</span></div>
         <div class="card-body">
-          <EmptyState v-if="!stats.by_type.length" icon="chart" title="沒有檔案" />
+          <EmptyState v-if="!stats.by_type.length" icon="chart" :title="t('ui.stats.noFiles')" />
           <div v-else class="bars">
-            <div v-for="t in stats.by_type" :key="t.ext" class="bar-row">
-              <span class="bar-label" :title="t.ext">{{ t.ext }}</span>
-              <div class="bar-track" role="presentation"><div class="bar-fill" :style="{ width: `${Math.max(1, Math.round((t.size / maxType) * 100))}%` }"></div></div>
-              <span class="bar-value">{{ formatBytes(t.size) }}<small>{{ formatNumber(t.files) }} 檔</small></span>
+            <div v-for="x in stats.by_type" :key="x.ext" class="bar-row">
+              <span class="bar-label" :title="x.ext">{{ x.ext }}</span>
+              <div class="bar-track" role="presentation"><div class="bar-fill" :style="{ width: `${Math.max(1, Math.round((x.size / maxType) * 100))}%` }"></div></div>
+              <span class="bar-value">{{ formatBytes(x.size) }}<small>{{ t('common.files', { count: x.files }) }}</small></span>
             </div>
           </div>
         </div>
       </section>
 
       <section class="card" aria-labelledby="h-largest">
-        <div class="card-head"><Icon name="file" :size="16" class="faint" /><h2 id="h-largest">最大的檔案</h2></div>
-        <EmptyState v-if="!stats.largest.length" icon="file" title="沒有檔案" />
-        <DataTable v-else :columns="largestCols" :rows="stats.largest" :row-key="(f) => f.id" caption="最大的檔案">
+        <div class="card-head"><Icon name="file" :size="16" class="faint" /><h2 id="h-largest">{{ t('ui.stats.largest') }}</h2></div>
+        <EmptyState v-if="!stats.largest.length" icon="file" :title="t('ui.stats.noFiles')" />
+        <DataTable v-else :columns="largestCols" :rows="stats.largest" :row-key="(f) => f.id" :caption="t('ui.stats.largest')">
           <template #cell-path="{ row }"><EntryLink :entry="row" /></template>
           <template #cell-size="{ row }">{{ formatBytes(row.size) }}</template>
         </DataTable>
@@ -127,11 +128,11 @@ const runCols: Column[] = [
 
     <section class="card" aria-labelledby="h-stale">
       <div class="card-head">
-        <Icon name="clock" :size="16" class="faint" /><h2 id="h-stale">超過 {{ stats.stale.older_than_days }} 天未修改的最大檔案</h2>
-        <span class="meta">共 {{ formatNumber(stats.stale.files) }} 檔</span>
+        <Icon name="clock" :size="16" class="faint" /><h2 id="h-stale">{{ t('ui.stats.staleTitle', { count: stats.stale.older_than_days }) }}</h2>
+        <span class="meta">{{ t('ui.stats.totalFiles', { count: stats.stale.files }) }}</span>
       </div>
-      <EmptyState v-if="!stats.stale.largest.length" icon="clock" :title="`沒有超過 ${stats.stale.older_than_days} 天未修改的檔案`" />
-      <DataTable v-else :columns="staleCols" :rows="stats.stale.largest" :row-key="(f) => f.id" caption="久未修改的最大檔案">
+      <EmptyState v-if="!stats.stale.largest.length" icon="clock" :title="t('ui.stats.noStale', { count: stats.stale.older_than_days })" />
+      <DataTable v-else :columns="staleCols" :rows="stats.stale.largest" :row-key="(f) => f.id" :caption="t('ui.stats.staleCaption')">
         <template #cell-path="{ row }"><EntryLink :entry="row" /></template>
         <template #cell-modified="{ row }"><span class="mono small">{{ formatTime(row.modified) }}</span></template>
         <template #cell-size="{ row }">{{ formatBytes(row.size) }}</template>
@@ -139,11 +140,11 @@ const runCols: Column[] = [
     </section>
 
     <section v-if="suspiciousRun" class="card" aria-labelledby="h-suspicious">
-      <div class="card-head"><Icon name="alert" :size="16" class="faint" /><h2 id="h-suspicious">掃描 #{{ suspiciousRun.id }} 待人工確認</h2></div>
+      <div class="card-head"><Icon name="alert" :size="16" class="faint" /><h2 id="h-suspicious">{{ t('ui.stats.suspicious', { run: suspiciousRun.id }) }}</h2></div>
       <div class="card-body stack">
         <div class="alert alert-warning">
           <Icon name="alert" :size="16" />
-          <span>這次掃描發現 {{ formatNumber(suspiciousRun.pending_deletions) }} 項刪除，超過安全閥門檻，尚未套用到索引。確認檔案真的被刪除後再核准；核准只影響索引，不會動到實際檔案。</span>
+          <span>{{ t('ui.stats.suspiciousNote', { count: suspiciousRun.pending_deletions ?? 0 }) }}</span>
         </div>
         <div v-for="c in runCommands" :key="c.cmd" class="stack-sm">
           <span class="xs muted">{{ c.text }}</span>
@@ -154,11 +155,11 @@ const runCols: Column[] = [
 
     <section class="card" aria-labelledby="h-runs">
       <div class="card-head">
-        <Icon name="refresh" :size="16" class="faint" /><h2 id="h-runs">最近的掃描</h2>
-        <span v-if="lastRun" class="meta">上次開始於 {{ formatRelative(lastRun.started) }}</span>
+        <Icon name="refresh" :size="16" class="faint" /><h2 id="h-runs">{{ t('ui.stats.runs') }}</h2>
+        <span v-if="lastRun" class="meta">{{ t('ui.stats.lastStarted', { time: formatRelative(lastRun.started) }) }}</span>
       </div>
-      <EmptyState v-if="!scan.runs.length" icon="refresh" title="還沒有掃描紀錄" text="掃描由主機上的排程或 CLI 觸發，網頁無法觸發掃描。" />
-      <DataTable v-else :columns="runCols" :rows="scan.runs" :row-key="(r) => r.id" caption="最近的掃描">
+      <EmptyState v-if="!scan.runs.length" icon="refresh" :title="t('ui.stats.noRunsTitle')" :text="t('ui.stats.noRunsText')" />
+      <DataTable v-else :columns="runCols" :rows="scan.runs" :row-key="(r) => r.id" :caption="t('ui.stats.runs')">
         <template #cell-id="{ row }"><span class="mono small">#{{ row.id }}</span></template>
         <template #cell-status="{ row }">
           <StatusChip :label="label(SCAN_STATUS, row.status)" />
@@ -170,11 +171,11 @@ const runCols: Column[] = [
         <template #cell-scanned="{ row }">{{ formatNumber(row.scanned) }}</template>
         <template #cell-delta="{ row }">
           <span class="row">
-            <span class="chip tone-success" :title="`新增 ${row.added}`">+{{ formatNumber(row.added) }}</span>
-            <span class="chip tone-info" :title="`修改 ${row.modified}`">~{{ formatNumber(row.modified) }}</span>
-            <span class="chip tone-accent" :title="`搬移 ${row.moved}`">→{{ formatNumber(row.moved) }}</span>
-            <span class="chip tone-danger" :title="`刪除 ${row.deleted}`">−{{ formatNumber(row.deleted) }}</span>
-            <span v-if="row.pending_deletions" class="chip tone-warning">待確認刪除 {{ formatNumber(row.pending_deletions) }}</span>
+            <span class="chip tone-success" :title="t('ui.stats.added', { value: row.added })">+{{ formatNumber(row.added) }}</span>
+            <span class="chip tone-info" :title="t('ui.stats.modified', { value: row.modified })">~{{ formatNumber(row.modified) }}</span>
+            <span class="chip tone-accent" :title="t('ui.stats.moved', { value: row.moved })">→{{ formatNumber(row.moved) }}</span>
+            <span class="chip tone-danger" :title="t('ui.stats.deleted', { value: row.deleted })">−{{ formatNumber(row.deleted) }}</span>
+            <span v-if="row.pending_deletions" class="chip tone-warning">{{ t('ui.stats.pendingDeletions', { count: row.pending_deletions }) }}</span>
           </span>
         </template>
         <template #cell-errors="{ row }"><span :class="row.errors ? 'strong' : 'muted'">{{ formatNumber(row.errors) }}</span></template>
@@ -182,12 +183,12 @@ const runCols: Column[] = [
     </section>
 
     <section v-if="scan.latest_errors.length" class="card" aria-labelledby="h-errs">
-      <div class="card-head"><Icon name="alert" :size="16" class="faint" /><h2 id="h-errs">最近一次掃描的錯誤</h2><span class="meta">{{ scan.latest_errors.length }} 筆</span></div>
+      <div class="card-head"><Icon name="alert" :size="16" class="faint" /><h2 id="h-errs">{{ t('ui.stats.latestErrors') }}</h2><span class="meta">{{ t('ui.stats.errorCount', { count: scan.latest_errors.length }) }}</span></div>
       <ul class="file-list">
         <li v-for="(e, i) in scan.latest_errors" :key="i" class="stack-sm">
           <div class="row">
             <span class="chip tone-danger">{{ e.type }}</span>
-            <span class="path">{{ e.path || '(已不存在)' }}</span>
+            <span class="path">{{ e.path || t('ui.stats.gone') }}</span>
           </div>
           <p v-if="e.message" class="xs muted">{{ e.message }}</p>
         </li>

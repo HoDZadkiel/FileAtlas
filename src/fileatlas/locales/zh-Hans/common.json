@@ -1,0 +1,277 @@
+{
+  "language": "语言",
+  "yes": "是",
+  "no": "否",
+  "loading": "加载中…",
+  "loadMore": "加载更多",
+  "retry": "重试",
+  "copy": "复制",
+  "copied": "已复制",
+  "copyText": "复制这段内容",
+  "copyCommand": "复制命令：{command}",
+  "notFound": "找不到",
+  "loadFailed": "无法加载",
+  "badId": "网址中的编号不正确",
+  "allShown": "已显示全部 {n} 条",
+  "offline": "连不上 FileAtlas：请确认网络正常、服务正在运行，再重试。",
+  "files": "{n} 个文件",
+  "dirs": "{n} 个文件夹",
+  "shell": {
+    "skip": "跳到主要内容",
+    "sidebar": "侧边栏",
+    "openMenu": "打开菜单",
+    "closeMenu": "关闭菜单",
+    "mainMenu": "主菜单"
+  },
+  "time": {
+    "now": "刚刚",
+    "minutes": "{n} 分钟前",
+    "hours": "{n} 小时前",
+    "days": "{n} 天前"
+  },
+  "labels": {
+    "change": {
+      "added": "新增",
+      "modified": "修改",
+      "moved": "移动",
+      "deleted": "删除",
+      "meta_changed": "属性",
+      "quarantined": "移入隔离区",
+      "renamed": "重命名"
+    },
+    "moveMethod": {
+      "inode": "按 inode 判定",
+      "hash": "按 hash 判定",
+      "parent": "随上级文件夹移动"
+    },
+    "planStatus": {
+      "suggested": "建议（仅导出）",
+      "pending_approval": "待批准",
+      "approved": "已批准",
+      "rejected": "已拒绝",
+      "executing": "执行中",
+      "succeeded": "已执行",
+      "failed": "失败",
+      "partially_done": "部分完成",
+      "undone": "已还原"
+    },
+    "opStatus": {
+      "pending": "待执行",
+      "running": "执行中",
+      "done": "完成",
+      "succeeded": "完成",
+      "failed": "失败",
+      "skipped": "跳过",
+      "undone": "已还原"
+    },
+    "ops": {
+      "mkdir": "创建文件夹",
+      "move": "移动",
+      "rename": "重命名",
+      "remove": "移除（移入隔离区）",
+      "remove_permanent": "永久删除（无法恢复）",
+      "replace": "替换现有文件"
+    },
+    "planMode": {
+      "observe": "observe（仅导出脚本）",
+      "organize": "organize（mkdir／move／rename）",
+      "full": "full（含 remove）",
+      "custom": "自定义权限"
+    },
+    "scanStatus": {
+      "queued": "排队中",
+      "deferred": "延后",
+      "running": "执行中",
+      "succeeded": "成功",
+      "failed": "失败",
+      "suspicious": "可疑（待确认）",
+      "skipped": "跳过"
+    },
+    "scanMode": {
+      "incremental": "增量",
+      "full": "全量"
+    },
+    "scanTrigger": {
+      "cron": "定时",
+      "manual": "手动",
+      "executor": "Plan 执行后"
+    },
+    "removeLevel": {
+      "none": "不可移除",
+      "safe": "安全移除（移入 .fileatlasdelete）",
+      "permanent": "永久移除（无法恢复）"
+    },
+    "keyPreset": {
+      "observe": "observe（只能提建议）",
+      "organize": "organize（可重命名、移动）",
+      "full": "full（含安全移除）",
+      "custom": "自定义"
+    },
+    "folderLevel": {
+      "observe": "查询与建议（observe）",
+      "organize": "可以整理（organize）",
+      "full": "可以整理与移除（full）",
+      "custom": "自定义"
+    },
+    "folderState": {
+      "disabled": "已停用",
+      "never": "尚未扫描",
+      "auto": "移动、重命名自动批准"
+    },
+    "displayMode": {
+      "clear": "真实文件名",
+      "masked": "masked（假名）"
+    },
+    "setupStep": {
+      "done": "已完成",
+      "todo": "尚未完成"
+    },
+    "keyState": {
+      "active": "有效",
+      "disabled": "已停用",
+      "revoked": "已撤销"
+    },
+    "auditStatus": {
+      "ok": "成功",
+      "unauthorized": "验证失败",
+      "forbidden": "权限不足",
+      "bad_request": "参数错误",
+      "not_found": "找不到",
+      "error": "错误",
+      "cancelled": "已取消"
+    },
+    "auditInterface": {
+      "rest": "REST",
+      "mcp-stdio": "MCP（stdio）",
+      "mcp-http": "MCP（HTTP）",
+      "web": "网页",
+      "cli": "CLI",
+      "app": "设置 App",
+      "executor": "Executor"
+    },
+    "auditTool": {
+      "list_targets": "列出 target",
+      "get_tree": "浏览目录",
+      "search_files": "搜索文件",
+      "get_file_info": "查看文件信息",
+      "find_duplicates": "查找重复文件",
+      "get_changes": "查询变更历史",
+      "get_stats": "查询统计",
+      "get_scan_status": "查询扫描状态",
+      "trigger_scan": "触发扫描",
+      "propose_plan": "提出 Plan",
+      "get_plan": "查看 Plan",
+      "list_plans": "列出 Plan",
+      "whoami": "确认登录身份",
+      "web": {
+        "login": "网页登录",
+        "logout": "网页退出登录"
+      },
+      "plan": {
+        "approve": "批准 Plan",
+        "reject": "拒绝 Plan",
+        "export": "导出 Plan 脚本",
+        "execute": "执行 Plan",
+        "undo": "还原 Plan",
+        "blocked": "拦下 Plan（未执行）",
+        "recover": "修复中断的 Plan"
+      },
+      "quarantine": {
+        "restore": "从隔离区还原",
+        "purge": "清除隔离区"
+      },
+      "runs": {
+        "approve": "批准扫描发现的删除",
+        "reject": "丢弃扫描发现的删除"
+      },
+      "history": {
+        "prune": "清除过期的变更历史"
+      },
+      "apikey": {
+        "create": "创建 API key",
+        "edit": "修改 API key",
+        "revoke": "撤销 API key",
+        "rotate": "重新生成 API key",
+        "disable": "停用 API key",
+        "enable": "启用 API key"
+      },
+      "user": {
+        "add": "新增网页账号",
+        "passwd": "更改网页账号密码",
+        "disable": "停用网页账号",
+        "enable": "启用网页账号",
+        "unlock": "解除网页账号暂停"
+      },
+      "app": {
+        "start": "打开设置 App",
+        "apikey": {
+          "create": "创建 API key",
+          "edit": "修改 API key",
+          "revoke": "撤销 API key",
+          "rotate": "重新生成 API key",
+          "disable": "停用 API key",
+          "enable": "启用 API key"
+        },
+        "target": {
+          "create": "添加扫描文件夹",
+          "edit": "修改扫描文件夹"
+        },
+        "scan": "立即扫描",
+        "config": {
+          "open": "打开配置文件",
+          "port": "修改服务的端口",
+          "lan": "开放或关闭局域网连接"
+        },
+        "service": {
+          "resident_on": "启用常驻服务",
+          "resident_off": "停用常驻服务",
+          "ephemeral_start": "启动临时服务",
+          "ephemeral_stop": "停止临时服务"
+        },
+        "language": "更改界面语言"
+      },
+      "serve": {
+        "ephemeral_start": "临时服务开始运行",
+        "idle_exit": "临时服务闲置结束"
+      },
+      "mcp": {
+        "idle_exit": "MCP 闲置结束"
+      }
+    },
+    "opName": {
+      "mkdir": "创建文件夹",
+      "move": "移动",
+      "rename": "重命名",
+      "remove": "移除"
+    },
+    "featureGroup": {
+      "content": "正文",
+      "pdf": "PDF",
+      "office": "Office 文档",
+      "image": "图片",
+      "text": "文本文件"
+    },
+    "featureField": {
+      "format": "格式",
+      "chars": "字数",
+      "truncated": "只提取了前面部分",
+      "unreadable": "无法读取正文",
+      "encrypted": "已加密",
+      "pages": "页数",
+      "slides": "幻灯片数",
+      "title": "标题",
+      "author": "作者",
+      "width": "宽（像素）",
+      "height": "高（像素）",
+      "exif_datetime": "拍摄时间",
+      "encoding": "编码",
+      "line_count": "行数",
+      "binary": "二进制文件",
+      "snippet": "开头内容"
+    },
+    "auditStep": {
+      "execute": "执行：{op}",
+      "undo": "还原：{op}"
+    }
+  }
+}

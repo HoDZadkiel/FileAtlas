@@ -1,0 +1,277 @@
+{
+  "language": "言語",
+  "yes": "はい",
+  "no": "いいえ",
+  "loading": "読み込み中…",
+  "loadMore": "さらに読み込む",
+  "retry": "再試行",
+  "copy": "コピー",
+  "copied": "コピーしました",
+  "copyText": "この内容をコピー",
+  "copyCommand": "コマンドをコピー：{command}",
+  "notFound": "見つかりません",
+  "loadFailed": "読み込めません",
+  "badId": "URL 内の番号が正しくありません",
+  "allShown": "全 {n} 件を表示しました",
+  "offline": "FileAtlas に接続できません。ネットワークが正常で、サービスが実行中であることを確認してから、再試行してください。",
+  "files": "{n} ファイル",
+  "dirs": "{n} フォルダー",
+  "shell": {
+    "skip": "本文へスキップ",
+    "sidebar": "サイドバー",
+    "openMenu": "メニューを開く",
+    "closeMenu": "メニューを閉じる",
+    "mainMenu": "メインメニュー"
+  },
+  "time": {
+    "now": "たった今",
+    "minutes": "{n} 分前",
+    "hours": "{n} 時間前",
+    "days": "{n} 日前"
+  },
+  "labels": {
+    "change": {
+      "added": "追加",
+      "modified": "変更",
+      "moved": "移動",
+      "deleted": "削除",
+      "meta_changed": "属性",
+      "quarantined": "隔離フォルダーへ移動",
+      "renamed": "名前の変更"
+    },
+    "moveMethod": {
+      "inode": "inode で判定",
+      "hash": "hash で判定",
+      "parent": "上位フォルダーの移動に伴う移動"
+    },
+    "planStatus": {
+      "suggested": "提案（エクスポートのみ）",
+      "pending_approval": "承認待ち",
+      "approved": "承認済み",
+      "rejected": "却下済み",
+      "executing": "実行中",
+      "succeeded": "実行済み",
+      "failed": "失敗",
+      "partially_done": "一部完了",
+      "undone": "元に戻し済み"
+    },
+    "opStatus": {
+      "pending": "実行待ち",
+      "running": "実行中",
+      "done": "完了",
+      "succeeded": "完了",
+      "failed": "失敗",
+      "skipped": "スキップ",
+      "undone": "元に戻し済み"
+    },
+    "ops": {
+      "mkdir": "フォルダーの作成",
+      "move": "移動",
+      "rename": "名前の変更",
+      "remove": "削除（隔離フォルダーへ移動）",
+      "remove_permanent": "完全削除（元に戻せません）",
+      "replace": "既存ファイルを置き換え"
+    },
+    "planMode": {
+      "observe": "observe（スクリプトのエクスポートのみ）",
+      "organize": "organize（mkdir／move／rename）",
+      "full": "full（remove を含む）",
+      "custom": "カスタム権限"
+    },
+    "scanStatus": {
+      "queued": "待機中",
+      "deferred": "延期",
+      "running": "実行中",
+      "succeeded": "成功",
+      "failed": "失敗",
+      "suspicious": "要確認（不審な結果）",
+      "skipped": "スキップ"
+    },
+    "scanMode": {
+      "incremental": "増分",
+      "full": "フル"
+    },
+    "scanTrigger": {
+      "cron": "スケジュール",
+      "manual": "手動",
+      "executor": "Plan の実行後"
+    },
+    "removeLevel": {
+      "none": "削除不可",
+      "safe": "安全な削除（隔離：.fileatlasdelete へ移動）",
+      "permanent": "完全削除（元に戻せません）"
+    },
+    "keyPreset": {
+      "observe": "observe（提案のみ）",
+      "organize": "organize（名前の変更・移動が可能）",
+      "full": "full（安全な削除（隔離）を含む）",
+      "custom": "カスタム"
+    },
+    "folderLevel": {
+      "observe": "検索と提案（observe）",
+      "organize": "整理が可能（organize）",
+      "full": "整理と削除が可能（full）",
+      "custom": "カスタム"
+    },
+    "folderState": {
+      "disabled": "無効",
+      "never": "未スキャン",
+      "auto": "移動・名前の変更を自動承認"
+    },
+    "displayMode": {
+      "clear": "実際のファイル名",
+      "masked": "masked（仮名）"
+    },
+    "setupStep": {
+      "done": "完了",
+      "todo": "未完了"
+    },
+    "keyState": {
+      "active": "有効",
+      "disabled": "無効",
+      "revoked": "失効済み"
+    },
+    "auditStatus": {
+      "ok": "成功",
+      "unauthorized": "認証失敗",
+      "forbidden": "権限不足",
+      "bad_request": "パラメーターエラー",
+      "not_found": "見つかりません",
+      "error": "エラー",
+      "cancelled": "キャンセル済み"
+    },
+    "auditInterface": {
+      "rest": "REST",
+      "mcp-stdio": "MCP（stdio）",
+      "mcp-http": "MCP（HTTP）",
+      "web": "Web",
+      "cli": "CLI",
+      "app": "設定アプリ",
+      "executor": "Executor"
+    },
+    "auditTool": {
+      "list_targets": "target の一覧表示",
+      "get_tree": "フォルダーの閲覧",
+      "search_files": "ファイルの検索",
+      "get_file_info": "ファイル情報の表示",
+      "find_duplicates": "重複ファイルの検出",
+      "get_changes": "変更履歴の検索",
+      "get_stats": "統計の取得",
+      "get_scan_status": "スキャン状態の取得",
+      "trigger_scan": "スキャンの開始",
+      "propose_plan": "Plan の提案",
+      "get_plan": "Plan の表示",
+      "list_plans": "Plan の一覧表示",
+      "whoami": "ログイン中のユーザーの確認",
+      "web": {
+        "login": "Web へのログイン",
+        "logout": "Web からのログアウト"
+      },
+      "plan": {
+        "approve": "Plan の承認",
+        "reject": "Plan の却下",
+        "export": "Plan スクリプトのエクスポート",
+        "execute": "Plan の実行",
+        "undo": "Plan を元に戻す",
+        "blocked": "Plan をブロック（未実行）",
+        "recover": "中断した Plan の修復"
+      },
+      "quarantine": {
+        "restore": "隔離フォルダーから復元",
+        "purge": "隔離フォルダーの完全削除"
+      },
+      "runs": {
+        "approve": "スキャンで検出した削除の承認",
+        "reject": "スキャンで検出した削除の破棄"
+      },
+      "history": {
+        "prune": "期限切れの変更履歴の削除"
+      },
+      "apikey": {
+        "create": "API key の作成",
+        "edit": "API key の編集",
+        "revoke": "API key の失効",
+        "rotate": "API key の再生成",
+        "disable": "API key の無効化",
+        "enable": "API key の有効化"
+      },
+      "user": {
+        "add": "Web アカウントの追加",
+        "passwd": "Web アカウントのパスワード変更",
+        "disable": "Web アカウントの無効化",
+        "enable": "Web アカウントの有効化",
+        "unlock": "Web アカウントの一時停止の解除"
+      },
+      "app": {
+        "start": "設定アプリの起動",
+        "apikey": {
+          "create": "API key の作成",
+          "edit": "API key の編集",
+          "revoke": "API key の失効",
+          "rotate": "API key の再生成",
+          "disable": "API key の無効化",
+          "enable": "API key の有効化"
+        },
+        "target": {
+          "create": "スキャンするフォルダーの追加",
+          "edit": "スキャンするフォルダーの編集"
+        },
+        "scan": "今すぐスキャン",
+        "config": {
+          "open": "設定ファイルを開く",
+          "port": "サービスのポートの変更",
+          "lan": "ローカルネットワーク接続の開放・停止"
+        },
+        "service": {
+          "resident_on": "常駐サービスの有効化",
+          "resident_off": "常駐サービスの無効化",
+          "ephemeral_start": "一時サービスの起動",
+          "ephemeral_stop": "一時サービスの停止"
+        },
+        "language": "表示言語の変更"
+      },
+      "serve": {
+        "ephemeral_start": "一時サービスの実行開始",
+        "idle_exit": "一時サービスがアイドル状態のため終了"
+      },
+      "mcp": {
+        "idle_exit": "MCP がアイドル状態のため終了"
+      }
+    },
+    "opName": {
+      "mkdir": "フォルダーの作成",
+      "move": "移動",
+      "rename": "名前の変更",
+      "remove": "削除"
+    },
+    "featureGroup": {
+      "content": "本文",
+      "pdf": "PDF",
+      "office": "Office ドキュメント",
+      "image": "画像",
+      "text": "テキストファイル"
+    },
+    "featureField": {
+      "format": "形式",
+      "chars": "文字数",
+      "truncated": "先頭部分のみ抽出",
+      "unreadable": "本文を読み取れません",
+      "encrypted": "暗号化されています",
+      "pages": "ページ数",
+      "slides": "スライド数",
+      "title": "タイトル",
+      "author": "作成者",
+      "width": "幅（ピクセル）",
+      "height": "高さ（ピクセル）",
+      "exif_datetime": "撮影日時",
+      "encoding": "エンコード",
+      "line_count": "行数",
+      "binary": "バイナリファイル",
+      "snippet": "冒頭の内容"
+    },
+    "auditStep": {
+      "execute": "実行：{op}",
+      "undo": "元に戻す：{op}"
+    }
+  }
+}

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import Msg from '@/components/Msg.vue'
+import { t } from '@/i18n'
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, targetPath } from '@/api/client'
@@ -38,27 +40,27 @@ function opCounts(p: PlanSummary): [string, number][] {
   return out.filter(([, c]) => c > 0)
 }
 
-const columns: Column[] = [
+const columns = computed<Column[]>(() => [
   { key: 'id', label: '#' },
-  { key: 'title', label: '標題', primary: true },
-  { key: 'ops', label: '操作' },
-  { key: 'status', label: '狀態' },
-  { key: 'created', label: '提出時間', class: 'nowrap' },
-]
+  { key: 'title', label: t('ui.col.title'), primary: true },
+  { key: 'ops', label: t('ui.col.op') },
+  { key: 'status', label: t('ui.col.status') },
+  { key: 'created', label: t('ui.col.proposed'), class: 'nowrap' },
+])
 </script>
 
 <template>
   <div class="page-head">
     <div>
       <h1>Plan</h1>
-      <p class="sub">agent 提出的檔案變更計畫，只能查看。</p>
+      <p class="sub">{{ t('ui.plans.sub') }}</p>
     </div>
     <div class="page-head-actions">
       <label class="inline-field">
         <Icon name="filter" :size="15" class="faint" />
-        <span class="sr-only">狀態</span>
+        <span class="sr-only">{{ t('ui.col.status') }}</span>
         <select id="plan-status" class="select select-sm" :value="status" @change="setStatus">
-          <option value="">全部狀態</option>
+          <option value="">{{ t('ui.plans.allStatus') }}</option>
           <option v-for="(l, k) in PLAN_STATUS" :key="k" :value="k">{{ l.text }}</option>
         </select>
       </label>
@@ -67,14 +69,14 @@ const columns: Column[] = [
 
   <div class="alert alert-info">
     <Icon name="terminal" :size="16" />
-    <span>核准、拒絕、執行、還原都要在主機上用 CLI，例如 <code>fileatlas plan approve &lt;id&gt;</code>。網頁不提供任何寫入操作。</span>
+    <span><Msg k="ui.plans.cliOnly" :params="{ command: 'fileatlas plan approve <id>' }" /></span>
   </div>
 
   <LoadingBlock v-if="loading" />
   <ErrorState v-else-if="error" :message="error" @retry="reload" />
   <div v-else-if="data" class="card">
-    <EmptyState v-if="!data.items.length" icon="plan" :title="status ? '沒有這個狀態的 Plan' : '沒有 Plan'" text="agent 透過 MCP 或 REST 提出 Plan 後會出現在這裡。" />
-    <DataTable v-else :columns="columns" :rows="data.items" :row-key="(p) => p.plan_id" caption="Plan 列表">
+    <EmptyState v-if="!data.items.length" icon="plan" :title="status ? t('ui.plans.emptyStatus') : t('ui.plans.empty')" :text="t('ui.plans.emptyText')" />
+    <DataTable v-else :columns="columns" :rows="data.items" :row-key="(p) => p.plan_id" :caption="t('ui.plans.caption')">
       <template #cell-id="{ row }"><RouterLink :to="{ name: 'plan', query: { id: String(row.plan_id) } }" class="mono">#{{ row.plan_id }}</RouterLink></template>
       <template #cell-title="{ row }">
         <RouterLink :to="{ name: 'plan', query: { id: String(row.plan_id) } }" class="strong" :class="{ muted: masked }">{{ row.title }}</RouterLink>

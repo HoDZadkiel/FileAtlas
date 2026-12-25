@@ -68,6 +68,7 @@
 | D46 | 不告訴 agent 實際位置（已實作） | 使用者 2026-12-25 決定：能執行指令的 agent 拿到實際路徑，就可能不經過 Plan 直接改檔案。REST 與 MCP 一律不回傳 target 的實際位置，clear 也一樣：`list_targets` 沒有 `root`，掃描備註、掃描錯誤與 Plan 操作的錯誤訊息把 `root`／`exec_root` 換成 `<資料夾>`（`TargetAccess.public_text`），MCP 未預期的例外不回傳細節。網頁帳號與設定 App 是使用者本人，照常顯示；`audit_log` 保留原文。**這只減少線索，不是存取控制**：agent 仍可能讀設定檔、索引資料庫或搜尋磁碟；要擋住直接存取，須讓 agent 以沒有權限的另一個作業系統帳號執行（`docs/usage.md`「避免 agent 繞過 FileAtlas」） |
 | D47 | MCP 只提供兩個工具（已實作） | 使用者 2026-12-25 決定：agent 連上後，工具清單每個對話都會載入，沒用到也佔用上下文；回傳內容則維持不變。12 個工具收成 `fileatlas_query`（查詢，readOnly）與 `fileatlas_request`（提出 Plan、觸發掃描），以 `action` 選擇動作、`params` 帶參數；詳細用法由 `action="help"` 列出，參數錯誤時的訊息也附上用法。工具清單加使用說明約 4,560 → 520 估計 token。查詢與提出變更分開，使用者才能只允許查詢自動執行。REST 不變，`audit_log` 照舊記錄實際的動作名稱。`help` 只回傳固定說明、不碰資料，因此不需要 key、不寫 audit（與 MCP 的 `tools/list` 相同） |
 | D48 | 開放區域網路連線（已實作） | 使用者 2026-12-25 決定：只需要這台電腦與區域網路，不做 VPN 或 HTTPS。設定 `lan_access`（預設 `false`）；開啟後 `serve` 改聽 `0.0.0.0`，由 `web.LanGuard` 依連線來源限制：這台電腦照常，私有 IPv4 位址只能用 `/mcp`，其他來源與路徑（REST、`/ui`、`/metrics`、`/healthz`）一律 403。連線沒有加密，因此在設定 App 開啟時後端必須要求確認（428）。明確指定 `--host`（例如 Docker）時不套用，維持原本行為 |
+| D49 | 介面多語言，文字與網頁分開（已實作） | 使用者 2026-12-25 決定：繁體中文、簡體中文、英文、日文，並要求文字與網頁開發分離。文字放在 `src/fileatlas/locales/<語言>/*.json`，前端在開啟頁面時才載入，Python 也讀同一份；改文字或新增語言不必重新建置前端。範圍是 `/ui`、設定 App 與安裝程式；CLI、MCP、REST、日誌與 audit_log 維持繁體中文。前端用 vue-i18n（執行時編譯不使用 `eval`，CSP 不必放寬）；沒有採用 Paraglide，因為它把文字編進 JS，每次改文字都要重新建置。推翻 D31 的「不引入 i18n 套件」。見 §15.9 |
 
 ## 3. 分層與部件職責
 
@@ -525,7 +526,7 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 - 安全：ESLint 把 `vue/no-v-html` 設為 error；不用 `innerHTML`、`eval`、`new Function`；不使用 Vue 的執行期模板編譯（只用 runtime build，SFC 預先編譯），所以 CSP 不需 `unsafe-eval`。
 - API client 只提供 GET 與 login／logout 兩個 POST；寫入限制仍由後端（`WEB_TOOLS`）保證。
 - masked 帳號：前端不做任何「還原名稱」的處理，直接顯示後端給的假名；依 `me.display_mode` 隱藏不可用的搜尋與排序選項（後端仍會拒絕）。
-- 只有繁體中文介面，不引入 i18n 套件。
+- 介面文字不寫在程式裡，見 §15.9（D49）。
 
 ### 11.4 後端調整（`src/fileatlas/ui/app.py`）
 
@@ -875,3 +876,14 @@ FileAtlas 本身不寫登錄檔；設定 App 的 WebView2 用私密模式，資�
 - 設定 App「設定」頁開啟或關閉，寫入 `lan_access`，再讓常駐或臨時服務重新啟動（監聽位址在啟動時決定）；服務不是從 App 啟動時拒絕修改。寫入 audit（`app.config.lan`）。
 - `/api/connect` 的 `lan_urls` 列出這台電腦的區域網路位址，使用教學據此產生其他電腦的連線設定。
 - 限制只看連線來源的 IP，不看轉送標頭：前面有反向代理時，來源是代理的位址。只支援 IPv4。
+
+### 15.9 介面多語言（D49）
+
+- 檔案：`locales/languages.json` 列出語言、顯示名稱與對應的語言代碼；每種語言一個資料夾，`common.json`（共用元件與狀態詞彙）、`ui.json`（唯讀網頁）、`app.json`（設定 App）、`server.json`（後端給網頁的訊息）、`skill.md`（給 agent 的選用 skill）。key 的第一段就是檔名，例如 `ui.browse.title`。
+- 載入：`/ui/locales/*` 與設定 App 的 `/locales/*` 提供這些檔案，不需要登入，因為登入頁也要用；內容只有介面文字。
+- 前端：`src/web/src/i18n.ts` 的 `t()`；含程式碼、粗體或連結的句子用 `Msg.vue`，連結文字留在語言檔，語序由譯者決定。一句話是一個 key，不拼接片段。
+- 後端：`fileatlas/i18n.py` 的 `Message(key, 變數)` 是繁體中文字串，也記得自己的 key。網頁端點依 `Accept-Language`（前端送出目前選用的語言）翻譯；其他介面當一般字串使用，輸出不變。
+- 選用的語言：`/ui` 記在瀏覽器的 localStorage，沒選過時依瀏覽器語言。設定 App 的埠每次不同，所以記在設定檔旁的 `language` 檔，沒選過時依作業系統；安裝程式第一次安裝時寫入安裝時選的語言。寫入 audit（`app.language`）。
+- 安裝程式的文字在 `deploy/inno/`，因為 Inno Setup 只讀自己的格式。
+- 新增語言：在 `languages.json` 加一筆，複製一個語言資料夾並翻譯。`src/tests/unit/test_locales.py` 檢查 key 與變數一致、程式用到的 key 都存在、前端沒有寫死的中文。
+- 不翻譯：已經存進資料庫的文字（掃描備註、Plan 的標題與理由、audit_log 的錯誤）、設定檔驗證的詳細錯誤。

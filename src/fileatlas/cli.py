@@ -20,6 +20,7 @@ from yaml import YAMLError
 from fileatlas.config import Settings, config_error, load_settings
 from fileatlas.store.db import create_db_engine, migration_status, session_factory, upgrade
 from fileatlas.executor.export import export_script
+from fileatlas.i18n import SOURCE
 from fileatlas.services import plan_admin, webauth
 from fileatlas.services.auth import (
     capped_targets,
@@ -1107,12 +1108,13 @@ def app_cmd(
     port: Annotated[int | None, typer.Option(help="服務（serve）使用的埠：常駐與臨時服務都用這個埠；預設取設定檔的 port（8765）")] = None,
     browser: Annotated[bool, typer.Option("--browser", help="用預設瀏覽器開啟，不開原生視窗（Linux 一律如此）")] = False,
     tray_helper: Annotated[bool, typer.Option("--tray-helper", hidden=True)] = False,
+    lang: Annotated[str, typer.Option("--lang", hidden=True)] = SOURCE,  # 系統匣選單的語言，和 --tray-helper 一起用
 ) -> None:
     """本機設定 App（D43）：服務模式、API key 權限、目錄白名單、agent 紀錄。只在這台電腦使用；核准 Plan 仍只在 CLI。"""
     if tray_helper:  # 系統匣行程（由 App 自己啟動，見 fileatlas/app/tray.py）
         from fileatlas.app.tray import main
 
-        main()
+        main(lang)
         return
     from fileatlas.app.launcher import WindowBlocked, run_app, show_error
     from fileatlas.services.factory import DatabaseNotReady

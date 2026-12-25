@@ -15,7 +15,7 @@
 - 平台：Windows、Linux 必須支援，且**整個專案都要能不靠 Docker 原生執行**；macOS 原生執行已於 M14 實作（實機驗收未完成），寫程式時不要做出只能在 Windows/Linux 跑的假設
 - 部署矩陣（D32，最終版本）：NAS 共享由使用者自行掛載到個人電腦（權限由掛載用的 NAS 帳號決定；Docker CIFS 直連與 M11 已於 2026-12-13 取消）；Linux 本機用 Docker compose＋bind mount，或 x64 免安裝版（`src/scripts/build_linux.sh`，2026-12-24）；macOS 原生執行；Windows 安裝程式（Inno Setup，`deploy/inno/`）與免安裝 exe。不做程式碼簽章與 Apple 公證；SMB 帳密不寫進 `config/`
 - 跨平台套件選型與理由見 `docs/package-research.html`；Windows 上不擷取檔案擁有者（owner 欄位為 NULL）
-- **動手實作前必讀 `docs/architecture.md`**：它是架構、部件職責、設計決策（D1~D48；D37～D42 已於 M15a 實作，D43 已於 M15b 實作，D44 已於 M16 實作，D45 已於 M17 實作）與工作流程的正式依據。修改架構時，`architecture.md`、`architecture.html`、`architecture.drawio` 三者必須同步
+- **動手實作前必讀 `docs/architecture.md`**：它是架構、部件職責、設計決策（D1~D49；D37～D42 已於 M15a 實作，D43 已於 M15b 實作，D44 已於 M16 實作，D45 已於 M17 實作）與工作流程的正式依據。修改架構時，`architecture.md`、`architecture.html`、`architecture.drawio` 三者必須同步
 
 ## 資料夾用途
 
@@ -68,6 +68,7 @@ FileAtlas/
 - 每個 API / MCP 查詢都必須經過 API key 驗證與 audit log，不得新增繞過 service layer 的查詢路徑
 - 不要把 `.venv` 建在專案目錄內（專案位於 Nextcloud 同步目錄）；`src/web/node_modules` 同理，不要讓 Nextcloud 同步
 - 網頁前端禁止 `v-html`、`innerHTML`、`eval`、`new Function`，不得載入外部資源或放寬 CSP（ESLint 會擋）
+- 介面文字（`/ui`、設定 App）放在 `src/fileatlas/locales/<語言>/`，程式只寫 key，不得寫死文字（D49）；新增或修改文字時四種語言一起改，改文字不需要重新建置前端
 - **修改網頁介面前必讀 `docs/ui-guidelines.md`**（設計 token、元件、狀態詞彙、文案、masked、無障礙與檢查清單）；改了 token、元件或規則要在同一個 commit 更新該檔
 - 機密（DB 密碼、API key）走環境變數，不寫進 `config/` 的 YAML
 - 依里程碑推進，不要跨里程碑一次做完；每完成一個里程碑停下來讓使用者檢查

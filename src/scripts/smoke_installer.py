@@ -105,7 +105,7 @@ def other_pids() -> list[str]:
 
 def install(setup: Path, *extra: str, expect: int = 0, env: dict[str, str] | None = None) -> None:
     log = setup.with_name("smoke-install.log")
-    res = subprocess.run([str(setup), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", f"/LOG={log}", *extra],
+    res = subprocess.run([str(setup), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LANG=zh_tw", f"/LOG={log}", *extra],
                          check=False, timeout=600, env={**os.environ, **(env or {})})
     check(res.returncode == expect, f"安裝程式結束代碼 {res.returncode}（日誌 {log}）")
 

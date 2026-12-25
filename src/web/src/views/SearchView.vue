@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, targetPath } from '@/api/client'
@@ -12,7 +13,7 @@ import LoadingBlock from '@/components/LoadingBlock.vue'
 import Pager from '@/components/Pager.vue'
 import { useCursorList } from '@/composables/useLoader'
 import { useSession } from '@/composables/useSession'
-import { dateInputToIso, formatBytes, formatNumber, formatTime } from '@/utils/format'
+import { dateInputToIso, formatBytes, formatTime } from '@/utils/format'
 
 const route = useRoute()
 const router = useRouter()
@@ -41,10 +42,10 @@ const maxSize = reactive(splitBytes(q('max_size')))
 
 const sortOptions = computed(() =>
   [
-    { v: 'path', t: '路徑' },
-    { v: 'name', t: '名稱' },
-    { v: 'size', t: '大小' },
-    { v: 'modified', t: '修改時間' },
+    { v: 'path', t: t('ui.col.path') },
+    { v: 'name', t: t('ui.col.name') },
+    { v: 'size', t: t('ui.col.size') },
+    { v: 'modified', t: t('ui.col.modified') },
   ].filter((o) => !(masked.value && (o.v === 'path' || o.v === 'name'))),
 )
 const sort = ref(q('sort') || (masked.value ? 'size' : 'path'))
@@ -114,19 +115,19 @@ async function runSearch(): Promise<void> {
 }
 if (ran.value) runSearch()
 
-const columns: Column[] = [
-  { key: 'path', label: '路徑', primary: true },
-  { key: 'size', label: '大小', num: true },
-  { key: 'modified', label: '修改時間', class: 'nowrap' },
-  { key: 'type', label: '類型' },
-]
+const columns = computed<Column[]>(() => [
+  { key: 'path', label: t('ui.col.path'), primary: true },
+  { key: 'size', label: t('ui.col.size'), num: true },
+  { key: 'modified', label: t('ui.col.modified'), class: 'nowrap' },
+  { key: 'type', label: t('ui.col.type') },
+])
 </script>
 
 <template>
   <div class="page-head">
     <div>
-      <h1>搜尋</h1>
-      <p class="sub">依檔名、內文、副檔名、標籤、路徑、大小與日期搜尋目前 target 的索引。</p>
+      <h1>{{ t('ui.nav.search') }}</h1>
+      <p class="sub">{{ t('ui.search.sub') }}</p>
     </div>
   </div>
 
@@ -135,79 +136,79 @@ const columns: Column[] = [
       <div class="row nowrap-row">
         <div class="input-icon grow">
           <Icon name="search" :size="17" />
-          <label class="sr-only" for="q-name_contains">檔名包含</label>
+          <label class="sr-only" for="q-name_contains">{{ t('ui.search.name') }}</label>
           <input
             id="q-name_contains"
             v-model="form.name_contains"
             class="input"
             type="search"
             :disabled="masked"
-            :placeholder="masked ? 'masked 模式不支援依檔名搜尋' : '檔名包含…'"
+            :placeholder="masked ? t('ui.search.nameMasked') : t('ui.search.namePlaceholder')"
           />
         </div>
         <button type="button" class="btn btn-secondary" :aria-expanded="showAdvanced" aria-controls="adv" @click="showAdvanced = !showAdvanced">
-          <Icon name="filter" :size="15" />條件<span v-if="activeFilters" class="chip tone-accent">{{ activeFilters }}</span>
+          <Icon name="filter" :size="15" />{{ t('ui.search.filters') }}<span v-if="activeFilters" class="chip tone-accent">{{ activeFilters }}</span>
         </button>
-        <button class="btn" type="submit"><Icon name="search" :size="15" />搜尋</button>
+        <button class="btn" type="submit"><Icon name="search" :size="15" />{{ t('ui.nav.search') }}</button>
       </div>
 
       <div v-show="showAdvanced" id="adv" class="stack">
         <hr class="divider" />
         <div class="form-grid">
           <div class="field">
-            <label for="q-text">內文包含</label>
-            <input id="q-text" v-model="form.text" class="input" type="text" :disabled="masked" :placeholder="masked ? 'masked 不支援' : '文件內的文字'" />
+            <label for="q-text">{{ t('ui.search.text') }}</label>
+            <input id="q-text" v-model="form.text" class="input" type="text" :disabled="masked" :placeholder="masked ? t('ui.search.textMasked') : t('ui.search.textPlaceholder')" />
           </div>
           <div class="field">
-            <label for="q-ext">副檔名</label>
-            <input id="q-ext" v-model="form.ext" class="input" type="text" placeholder="例如 pdf" />
+            <label for="q-ext">{{ t('ui.search.ext') }}</label>
+            <input id="q-ext" v-model="form.ext" class="input" type="text" :placeholder="t('ui.search.extPlaceholder')" />
           </div>
           <div class="field">
-            <label for="q-tag">標籤</label>
-            <input id="q-tag" v-model="form.tag" class="input" type="text" placeholder="例如 照片、文件" />
+            <label for="q-tag">{{ t('ui.search.tag') }}</label>
+            <input id="q-tag" v-model="form.tag" class="input" type="text" :placeholder="t('ui.search.tagPlaceholder')" />
           </div>
           <div class="field">
-            <label for="q-path">限定路徑</label>
-            <input id="q-path" v-model="form.path" class="input" type="text" placeholder="資料夾路徑" />
+            <label for="q-path">{{ t('ui.search.path') }}</label>
+            <input id="q-path" v-model="form.path" class="input" type="text" :placeholder="t('ui.search.pathPlaceholder')" />
           </div>
           <div class="field">
-            <label for="q-min">最小大小</label>
+            <label for="q-min">{{ t('ui.search.minSize') }}</label>
             <div class="row nowrap-row">
               <input id="q-min" v-model="minSize.n" class="input" type="number" min="0" step="any" inputmode="decimal" />
-              <select v-model.number="minSize.unit" class="select" aria-label="最小大小單位"><option v-for="u in UNITS" :key="u.t" :value="u.v">{{ u.t }}</option></select>
+              <select v-model.number="minSize.unit" class="select" :aria-label="t('ui.search.minUnit')"><option v-for="u in UNITS" :key="u.t" :value="u.v">{{ u.t }}</option></select>
             </div>
           </div>
           <div class="field">
-            <label for="q-max">最大大小</label>
+            <label for="q-max">{{ t('ui.search.maxSize') }}</label>
             <div class="row nowrap-row">
               <input id="q-max" v-model="maxSize.n" class="input" type="number" min="0" step="any" inputmode="decimal" />
-              <select v-model.number="maxSize.unit" class="select" aria-label="最大大小單位"><option v-for="u in UNITS" :key="u.t" :value="u.v">{{ u.t }}</option></select>
+              <select v-model.number="maxSize.unit" class="select" :aria-label="t('ui.search.maxUnit')"><option v-for="u in UNITS" :key="u.t" :value="u.v">{{ u.t }}</option></select>
             </div>
           </div>
           <div class="field">
-            <label for="q-after">修改日期起</label>
+            <label for="q-after">{{ t('ui.search.after') }}</label>
             <input id="q-after" v-model="form.modified_after" class="input" type="date" />
           </div>
           <div class="field">
-            <label for="q-before">修改日期迄</label>
+            <label for="q-before">{{ t('ui.search.before') }}</label>
             <input id="q-before" v-model="form.modified_before" class="input" type="date" />
           </div>
           <div class="field">
-            <label for="q-sort">排序</label>
+            <label for="q-sort">{{ t('ui.search.sort') }}</label>
             <select id="q-sort" v-model="sort" class="select">
               <option v-for="o in sortOptions" :key="o.v" :value="o.v">{{ o.t }}</option>
             </select>
           </div>
           <div class="field">
-            <label for="q-order">方向</label>
+            <label for="q-order">{{ t('ui.search.order') }}</label>
             <select id="q-order" v-model="order" class="select">
-              <option value="asc">遞增</option>
-              <option value="desc">遞減</option>
+              <option value="asc">{{ t('ui.search.asc') }}</option>
+              <option value="desc">{{ t('ui.search.desc') }}</option>
             </select>
           </div>
         </div>
         <div class="form-actions">
-          <button type="button" class="btn btn-ghost" @click="reset">清除條件</button>
+          <button type="button" class="btn btn-ghost" @click="reset">{{ t('ui.search.reset') }}</button>
         </div>
       </div>
     </div>
@@ -215,7 +216,7 @@ const columns: Column[] = [
 
   <div v-if="masked" class="alert alert-warning">
     <Icon name="eyeOff" :size="16" />
-    <span>masked 模式不支援依檔名或內文搜尋，也不能依名稱或路徑排序；標籤只有依副檔名／類型產生的。</span>
+    <span>{{ t('ui.search.maskedNote') }}</span>
   </div>
 
   <template v-if="ran">
@@ -223,12 +224,12 @@ const columns: Column[] = [
     <ErrorState v-else-if="error" :message="error" @retry="runSearch" />
     <template v-else>
       <div class="row">
-        <span class="section-title">結果</span>
-        <span class="chip">共 {{ formatNumber(total) }} 筆</span>
+        <span class="section-title">{{ t('ui.search.results') }}</span>
+        <span class="chip">{{ t('ui.search.total', { count: total ?? 0 }) }}</span>
       </div>
       <div class="card">
-        <EmptyState v-if="!list.items.value.length" icon="search" title="沒有符合的檔案" text="試著放寬條件，或改用其他關鍵字。" />
-        <DataTable v-else :columns="columns" :rows="list.items.value" :row-key="(r) => r.id" caption="搜尋結果">
+        <EmptyState v-if="!list.items.value.length" icon="search" :title="t('ui.search.noneTitle')" :text="t('ui.search.noneText')" />
+        <DataTable v-else :columns="columns" :rows="list.items.value" :row-key="(r) => r.id" :caption="t('ui.search.caption')">
           <template #cell-path="{ row }"><EntryLink :entry="row" /></template>
           <template #cell-size="{ row }">{{ formatBytes(row.size) }}</template>
           <template #cell-modified="{ row }"><span class="mono small">{{ formatTime(row.modified) }}</span></template>
@@ -240,6 +241,6 @@ const columns: Column[] = [
     </template>
   </template>
   <div v-else class="card">
-    <EmptyState icon="search" title="輸入條件開始搜尋" text="結果依條件從索引查詢，網頁不會開啟或讀取任何檔案。" />
+    <EmptyState icon="search" :title="t('ui.search.startTitle')" :text="t('ui.search.startText')" />
   </div>
 </template>

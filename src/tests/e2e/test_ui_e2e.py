@@ -167,7 +167,7 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
 class Session:
     def __init__(self, browser: object, base: str, user: str) -> None:
         self.base = base
-        self.ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+        self.ctx = browser.new_context(viewport={"width": 1280, "height": 900}, locale="zh-TW")
         self.page = self.ctx.new_page()
         self.problems: list[str] = []
         self.page.on("console", self._console)
@@ -462,3 +462,40 @@ def test_masked_stale_and_suspicious_cards_use_pseudonyms(browser, server):
         assert s.problems == []
     finally:
         s.close()
+
+
+def test_language_can_be_switched_and_is_remembered(browser, server):
+    """文字在執行時載入（D49）：CSP 擋下編譯、漏載檔案或前後端語言不一致時，只有真的瀏覽器看得出來。"""
+    ctx = browser.new_context(locale="ja-JP")
+    page = ctx.new_page()
+    problems: list[str] = []
+    page.on("pageerror", lambda e: problems.append(str(e)))
+    page.on("console", lambda m: problems.append(m.text) if "Content Security Policy" in m.text or "intlify" in m.text else None)
+    try:
+        page.goto(f"{server}/ui/")
+        page.wait_for_selector("#username")
+        assert page.get_attribute("html", "lang") == "ja"  # 沒選過：依瀏覽器
+        page.select_option("#language", "en")
+        page.wait_for_selector("h1:has-text('Sign in')")
+        page.fill("#username", "clear")
+        page.fill("#password", "wrong-password")
+        page.click("button[type=submit]")
+        assert not re.search(r"[\u3400-\u9fff]", page.inner_text("[role=alert]"))  # 後端的訊息也換了語言
+        page.fill("#password", PW)
+        page.click("button[type=submit]")
+        page.wait_for_selector(".topbar")
+        page.reload()
+        page.wait_for_selector(".topbar")
+        assert page.get_attribute("html", "lang") == "en"
+        for route in ("browse", "search", "dups", "changes?days=0", "stats", "plans"):
+            page.goto(f"{server}/ui/#/{route}")
+            page.wait_for_selector(".page h1, .page .crumbs")
+            page.wait_for_selector(".page [aria-busy=true]", state="detached")
+            body = page.inner_text("body")
+            assert not re.search(r"\b(common|ui|app|server)\.\w+\.\w+", body), route  # 找不到文字時會顯示 key
+            page.set_viewport_size({"width": 390, "height": 844})  # 英文較長，手機寬度最容易被撐開
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), route
+            page.set_viewport_size({"width": 1280, "height": 900})
+        assert problems == []
+    finally:
+        ctx.close()

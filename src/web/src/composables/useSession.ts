@@ -1,5 +1,6 @@
 // 登入狀態、可看的 target 與目前 target（不用 Pinia，D31）。
 import { computed, reactive, readonly } from 'vue'
+import { t } from '@/i18n'
 import { api, HttpError, onUnauthorized } from '@/api/client'
 import type { Me, TargetItem } from '@/api/types'
 
@@ -66,7 +67,7 @@ async function logout(): Promise<void> {
   } catch {
     /* 已失效也沒關係 */
   }
-  toLogin('已登出')
+  toLogin(t('ui.loggedOut'))
 }
 
 function selectTarget(name: string): void {

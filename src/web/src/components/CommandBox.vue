@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 顯示可複製的 CLI 指令（核准等寫入只能在主機的 CLI 執行，網頁只引導）。複製只用剪貼簿，不送出任何請求。
 import { ref } from 'vue'
+import { t } from '@/i18n'
 import Icon from './Icon.vue'
 
 const props = defineProps<{ command: string; config?: boolean }>() // config：設定或文字，不是在終端機執行的指令
@@ -21,8 +22,8 @@ async function copy(): Promise<void> {
   <div class="cmd">
     <span v-if="!config" class="prompt" aria-hidden="true">$</span>
     <code>{{ command }}</code>
-    <button type="button" class="btn btn-sm" :aria-label="config ? '複製這段內容' : `複製指令：${command}`" @click="copy">
-      <Icon :name="copied ? 'check' : 'copy'" :size="14" />{{ copied ? '已複製' : '複製' }}
+    <button type="button" class="btn btn-sm" :aria-label="config ? t('common.copyText') : t('common.copyCommand', { command })" @click="copy">
+      <Icon :name="copied ? 'check' : 'copy'" :size="14" />{{ copied ? t('common.copied') : t('common.copy') }}
     </button>
   </div>
 </template>

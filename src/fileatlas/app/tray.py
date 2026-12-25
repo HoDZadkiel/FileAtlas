@@ -9,6 +9,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from fileatlas.i18n import text
+
 SHOW, QUIT = "show", "quit"
 
 
@@ -24,7 +26,7 @@ def _emit(word: str) -> None:
     sys.stdout.flush()
 
 
-def main() -> None:
+def main(lang: str) -> None:
     import pystray
 
     def quit_(icon, _item) -> None:  # noqa: ANN001
@@ -32,7 +34,7 @@ def main() -> None:
         icon.stop()
 
     menu = pystray.Menu(
-        pystray.MenuItem("開啟設定", lambda _i, _m: _emit(SHOW), default=True),
-        pystray.MenuItem("結束 FileAtlas 設定", quit_),
+        pystray.MenuItem(text(lang, "app.tray.open"), lambda _i, _m: _emit(SHOW), default=True),
+        pystray.MenuItem(text(lang, "app.tray.quit"), quit_),
     )
-    pystray.Icon("fileatlas", icon_image(), "FileAtlas 設定", menu).run()
+    pystray.Icon("fileatlas", icon_image(), text(lang, "app.title"), menu).run()

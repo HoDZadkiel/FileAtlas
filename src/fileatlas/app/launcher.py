@@ -20,8 +20,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 from fileatlas.app.control import Controller
-from fileatlas.app.server import create_admin_app
+from fileatlas.app.server import create_admin_app, saved_language
 from fileatlas.config import Settings
+from fileatlas.i18n import SOURCE, text
 from fileatlas.services.factory import build_sessions
 
 
@@ -46,7 +47,7 @@ class WindowBlocked(Exception):
     """免安裝版的檔案還帶著「從網際網路下載」標記，設定視窗無法開啟。"""
 
 
-def check_not_blocked() -> None:
+def check_not_blocked(config: Path | None = None) -> None:
     """.NET 拒絕載入帶下載標記的 DLL，視窗會以看不懂的錯誤結束；先檢查，並告訴使用者怎麼解除。"""
     if sys.platform != "win32" or not getattr(sys, "frozen", False):
         return
@@ -58,10 +59,9 @@ def check_not_blocked() -> None:
     if "ZoneId=3" not in mark and "ZoneId=4" not in mark:
         return
     folder = str(Path(sys.executable).parent).replace("'", "''")
-    raise WindowBlocked(
-        "Windows 把 FileAtlas 的檔案標記為「從網際網路下載」，設定視窗無法開啟。\n"
-        "請在 PowerShell 執行下面這一行解除封鎖，再重新開啟：\n\n"
-        f"Get-ChildItem -LiteralPath '{folder}' -Recurse | Unblock-File")
+    lang = saved_language(config) if config else SOURCE
+    command = f"Get-ChildItem -LiteralPath '{folder}' -Recurse | Unblock-File"
+    raise WindowBlocked(text(lang, "server.blocked_download", command=command))
 
 
 def show_error(message: str) -> None:
@@ -72,11 +72,11 @@ def show_error(message: str) -> None:
         ctypes.windll.user32.MessageBoxW(None, message, "FileAtlas", 0x10)  # MB_ICONERROR
 
 
-def tray_command() -> list[str]:
+def tray_command(lang: str) -> list[str]:
     """啟動系統匣行程的指令：打包版用同一個執行檔，原始碼用目前的 Python。"""
     if getattr(sys, "frozen", False):
-        return [sys.executable, "app", "--tray-helper"]
-    return [sys.executable, "-m", "fileatlas", "app", "--tray-helper"]
+        return [sys.executable, "app", "--tray-helper", "--lang", lang]
+    return [sys.executable, "-m", "fileatlas", "app", "--tray-helper", "--lang", lang]
 
 
 class AdminServer:
@@ -122,12 +122,12 @@ def run_browser(server: AdminServer, echo: Callable[[str], None]) -> None:
         pass
 
 
-def run_window(server: AdminServer) -> None:
+def run_window(server: AdminServer, lang: str) -> None:
     import webview
 
     webview.settings["ALLOW_DOWNLOADS"] = True  # 預設會默默取消下載，「匯出 CSV」就沒有反應
     state = {"quitting": False}
-    window = webview.create_window("FileAtlas 設定", server.launch_url, width=1180, height=820, min_size=(720, 560))
+    window = webview.create_window(text(lang, "app.title"), server.launch_url, width=1180, height=820, min_size=(720, 560))
 
     def pick_folder() -> str | None:
         kind = webview.FileDialog.FOLDER if hasattr(webview, "FileDialog") else webview.FOLDER_DIALOG
@@ -145,7 +145,7 @@ def run_window(server: AdminServer) -> None:
     window.events.closing += on_closing
 
     flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
-    tray = subprocess.Popen(tray_command(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+    tray = subprocess.Popen(tray_command(lang), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, text=True, **flags)
 
     def read_tray() -> None:
@@ -173,12 +173,12 @@ def run_app(settings: Settings, config: Path, service_port: int, force_browser: 
             echo: Callable[[str], None] = print) -> None:
     window = use_window(force_browser)
     if window:
-        check_not_blocked()
+        check_not_blocked(config)
     server = AdminServer(settings, config, service_port)
     server.start()
     try:
         if window:
-            run_window(server)
+            run_window(server, saved_language(config))
         else:
             run_browser(server, echo)
     finally:

@@ -35,6 +35,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from fileatlas.app.control import ControlError, Controller, lan_addresses
 from fileatlas.app.targets import NeedsConfirm, Snapshot, TargetsFile, check_overlap, check_root, permission_changes
 from fileatlas.config import Settings, TargetConfig, default_config_path
+from fileatlas.i18n import LOCALES, Message, languages, localize, request_language, system_language, text
 from fileatlas.platform.service import mcp_command
 from fileatlas.services.auth import (
     capped_targets,
@@ -59,16 +60,28 @@ APP_HEADER = "x-fileatlas-app"
 STATIC = Path(__file__).parent / "static"
 MAX_AUDIT = 10000
 LINK_USED = """<!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="{lang}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark"><title>連結已失效 · FileAtlas 設定</title></head>
+<meta name="color-scheme" content="light dark"><title>{title}</title></head>
 <body>
-<h1>這個連結已經失效</h1>
-<p>設定頁的連結只能使用一次。請關閉這個分頁，再從 FileAtlas App 重新開啟設定。</p>
-<p>如果是用指令開啟的，請在終端機按 Ctrl+C 結束，再執行一次 <code>fileatlas app</code>。</p>
+<h1>{heading}</h1>
+<p>{once}</p>
+<p>{command}</p>
 </body>
 </html>
 """
+
+
+
+def saved_language(config: Path) -> str:
+    """設定 App 的介面語言：選過就用選的（設定檔旁的 `language`），否則依作業系統。
+    管理端點的埠每次不同，記在瀏覽器的 localStorage 下次就讀不到。"""
+    try:
+        saved = config.with_name("language").read_text(encoding="utf-8").strip()
+    except OSError:
+        saved = ""
+    return saved if saved in languages() else system_language()
+
 
 Sess = Annotated[str | None, Cookie(alias=COOKIE)]  # 模組層級：路由的字串註解要從模組 globals 解析
 
@@ -133,6 +146,10 @@ class PortIn(BaseModel):
     port: int = Field(ge=1024, le=65535)  # 1024 以下在 Linux／macOS 需要管理者權限
 
 
+class LanguageIn(BaseModel):
+    language: str
+
+
 class LanIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -144,7 +161,7 @@ class LanIn(BaseModel):
 def _check_auto_approve(before: bool, after: bool, confirmed: bool) -> None:
     """before／after：搬移與改名會不會不經核准就執行。權限與自動核准分兩次開啟也要問。"""
     if after and not before and not confirmed:
-        raise NeedsConfirm("開啟後，AI 提出的搬移與改名會直接執行，不會先等你核准")
+        raise NeedsConfirm(Message("server.confirm_auto_approve"))
 
 
 def _target_view(t: TargetConfig, advanced: list[str], row: ScanTarget | None, run: ScanRun | None,
@@ -163,7 +180,7 @@ def _target_view(t: TargetConfig, advanced: list[str], row: ScanTarget | None, r
 def _check_permanent(remove: str | None, before: str | None, confirmed: bool) -> None:
     """把 key 改成永久移除（D42）前要再確認一次，避免在選單誤選；原本就是永久移除的不再問。"""
     if remove == "permanent" and before != "permanent" and not confirmed:
-        raise BadRequest("永久移除會真正刪除檔案、無法復原，必須再確認一次才能給這個權限")
+        raise BadRequest(Message("server.confirm_permanent"))
 
 
 def _scope_map(scope: dict[str, list[str]] | None, targets: list[str] | None) -> dict[str, list[str]] | None:
@@ -214,15 +231,25 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
     own_files = [controller.config] + ([Path(db.database)] if db.drivername.startswith("sqlite") and db.database else [])
     caller = getpass.getuser()
 
+    def lang_of(request: Request) -> str:
+        return request_language(request.headers.get("accept-language"))
+
+    def refuse(request: Request, reason: Message) -> JSONResponse:
+        return JSONResponse({"detail": localize(reason, lang_of(request))}, status_code=403)
+
+    @app.exception_handler(HTTPException)
+    async def _http_error(request: Request, exc: HTTPException) -> JSONResponse:
+        return JSONResponse({"detail": localize(exc.detail, lang_of(request))}, status_code=exc.status_code)
+
     @app.middleware("http")
     async def _guard(request: Request, call_next):  # noqa: ANN001, ANN202
         if request.headers.get("host") != allowed_host:
-            return JSONResponse({"detail": "只接受本機存取"}, status_code=403)
+            return refuse(request, Message("server.local_only"))
         if request.method != "GET":
             if request.headers.get(APP_HEADER) != "1":
-                return JSONResponse({"detail": "缺少 X-FileAtlas-App 標頭"}, status_code=403)
+                return refuse(request, Message("server.missing_header", header="X-FileAtlas-App"))
             if request.headers.get("origin") not in (None, origin):
-                return JSONResponse({"detail": "不接受其他來源的請求"}, status_code=403)
+                return refuse(request, Message("server.other_origin"))
         response = await call_next(request)
         for k, v in SECURITY_HEADERS.items():
             response.headers.setdefault(k, v)
@@ -230,7 +257,7 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
 
     def require(session: str | None) -> None:
         if state["session"] is None or session is None or not secrets.compare_digest(session, state["session"]):
-            raise HTTPException(401, detail="請從 FileAtlas App 重新開啟設定視窗")
+            raise HTTPException(401, detail=Message("server.reopen_app"))
 
     def audit(action: str, params: dict, status: str, error: str | None, t0: float) -> None:
         with sf() as s:
@@ -245,7 +272,7 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
             result = fn()
         except (ServiceError, ControlError) as exc:
             audit(action, params, "error", str(exc), t0)
-            raise HTTPException(getattr(exc, "http_status", 400), detail=str(exc)) from exc
+            raise HTTPException(getattr(exc, "http_status", 400), detail=exc.args[0] if exc.args else str(exc)) from exc
         except Exception as exc:
             audit(action, params, "error", f"{type(exc).__name__}: {exc}", t0)
             raise
@@ -255,7 +282,10 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
     @app.get("/auth", include_in_schema=False)
     def auth(t: str = "") -> Response:
         if state["token"] is None or not secrets.compare_digest(t, state["token"]):
-            return HTMLResponse(LINK_USED, status_code=401)
+            lang = saved_language(controller.config)
+            return HTMLResponse(LINK_USED.format(lang=lang, **{k: text(lang, f"server.link_used.{k}")
+                                                               for k in ("title", "heading", "once")},
+                command=text(lang, "server.link_used.command", command="<code>fileatlas app</code>")), status_code=401)
         state["token"] = None  # 一次性
         state["session"] = secrets.token_urlsafe(32)
         r = RedirectResponse("/", status_code=303)
@@ -266,14 +296,34 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
     def index() -> FileResponse:
         return FileResponse(STATIC / "app.html", media_type="text/html; charset=utf-8")
 
+    @app.get("/api/language")
+    def language(fa_app: Sess = None) -> dict:
+        require(fa_app)
+        return {"language": saved_language(controller.config)}
+
+    @app.post("/api/language")
+    def language_set(body: LanguageIn, fa_app: Sess = None) -> dict:
+        require(fa_app)
+
+        def run() -> dict:
+            if body.language not in languages():
+                raise ControlError(Message("server.unknown_language", language=body.language))
+            try:
+                controller.config.with_name("language").write_text(body.language + "\n", encoding="utf-8")
+            except OSError as exc:
+                raise ControlError(Message("server.language_not_saved", error=exc.strerror or str(exc))) from exc
+            return {"language": body.language}
+
+        return act("app.language", {"language": body.language}, run)
+
     # ---- 服務 -------------------------------------------------------------
 
     @app.get("/api/status")
-    def status(fa_app: Sess = None) -> dict:
+    def status(request: Request, fa_app: Sess = None) -> dict:
         require(fa_app)
         snap = targets_file.snapshot()
         return {**controller.status().as_dict(), "config": str(controller.config),
-                "config_error": snap.reason if snap.settings is None else None, "run_mode": settings.run_mode,
+                "config_error": localize(snap.reason, lang_of(request)) if snap.settings is None else None, "run_mode": settings.run_mode,
                 "idle_minutes": settings.ephemeral_idle_minutes, "user": caller}
 
     def lan_enabled(snap: Snapshot) -> bool:
@@ -308,7 +358,7 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
     # ---- 掃描資料夾（D45）------------------------------------------------------
 
     @app.get("/api/config/targets")
-    def config_targets(fa_app: Sess = None) -> dict:
+    def config_targets(request: Request, fa_app: Sess = None) -> dict:
         require(fa_app)
         snap = targets_file.snapshot()
         with sf() as s:
@@ -326,7 +376,7 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
                     files = s.scalar(select(Entry.subtree_files).where(Entry.target_id == row.id, Entry.rel_path == ""))
                 items.append(_target_view(cfg, snap.advanced.get(cfg.name, []), row, run, files))
         return {"digest": snap.digest, "config": str(controller.config), "editable": snap.reason is None,
-                "reason": snap.reason, "can_pick": app.state.pick_folder is not None, "items": items}
+                "reason": localize(snap.reason, lang_of(request)), "can_pick": app.state.pick_folder is not None, "items": items}
 
     def sync(new: Settings) -> None:
         for attempt in (1, 2):  # 服務可能同時在套用同一份設定而先寫入
@@ -336,13 +386,13 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
                 return
             except SQLAlchemyError as exc:
                 if attempt == 2:
-                    raise ControlError("設定已儲存，但資料庫忙碌中，還沒有套用；服務執行時會自動套用，"
-                                       "請稍後重新整理") from exc
+                    raise ControlError(
+                        Message("server.saved_not_applied")) from exc
 
     def current() -> Settings:
         snap = targets_file.snapshot()
         if snap.reason is not None or snap.settings is None:
-            raise ControlError(snap.reason or "設定檔無法修改")
+            raise ControlError(snap.reason or Message("server.config_uneditable"))
         return snap.settings
 
     @app.post("/api/config/targets")
@@ -353,15 +403,18 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
         def run() -> dict:
             now = current()
             if any(t.name == body.name for t in now.targets):
-                raise ControlError(f"已經有名稱是「{body.name}」的資料夾")
+                raise ControlError(Message("server.target_name_exists", name=body.name))
             root, warnings = check_root(body.root, now.targets, own_files)
             with sf() as s:  # 從設定檔拿掉的 target，索引仍在；換了位置會把舊檔案全部當成刪除
                 old = s.scalar(select(ScanTarget.root_path).where(ScanTarget.name == body.name))
             if old is not None and Path(old) != root:
-                raise ControlError(f"「{body.name}」這個名稱以前用在 {old}，請換一個名稱")
+                raise ControlError(Message("server.target_name_used", name=body.name, root=old))
             _check_auto_approve(False, body.auto_approve and body.rename, body.confirm_auto_approve)
             if warnings and not body.confirm_location:
-                raise NeedsConfirm("；".join(warnings) + "。建議先用檔案不多的小資料夾試用")
+                joined = warnings[0]
+                for more in warnings[1:]:  # 串接的標點也依語言而定
+                    joined = Message("server.joined_warnings", first=joined, second=more)
+                raise NeedsConfirm(Message("server.confirm_location", warnings=joined))
             values = {"name": body.name, "root": root.as_posix(), "cron": body.cron, "min_display": body.min_display,
                       **{"max_mode": "observe", **permission_changes(TargetConfig(name=body.name, root=root),
                                                                      body.rename, body.remove)},
@@ -381,7 +434,7 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
             now = current()
             cfg = next((t for t in now.targets if t.name == name), None)
             if cfg is None:
-                raise ControlError(f"設定檔裡沒有「{name}」")
+                raise ControlError(Message("server.target_not_in_config", name=name))
             changes = permission_changes(cfg, body.rename, body.remove)
             for key, value in (("cron", body.cron), ("min_display", body.min_display), ("enabled", body.enabled),
                                ("auto_approve_organize", body.auto_approve)):
@@ -410,18 +463,18 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
             with sf() as s:
                 row = s.scalar(select(ScanTarget).where(ScanTarget.name == name))
                 if row is None or not row.enabled:
-                    raise ControlError(f"「{name}」不存在或已停用，不能掃描")
+                    raise ControlError(Message("server.scan_unavailable", name=name))
                 r = enqueue(s, row.id, "manual")
                 return {"run_id": r.run.id, "already_pending": r.already_pending}
 
         return act("app.scan", {"name": name}, run)
 
     @app.get("/api/config/port")
-    def config_port(fa_app: Sess = None) -> dict:
+    def config_port(request: Request, fa_app: Sess = None) -> dict:
         require(fa_app)
         snap = targets_file.snapshot()
         return {"digest": snap.digest, "config": str(controller.config), "editable": snap.reason is None,
-                "reason": snap.reason, "port": controller.port, "lan": lan_enabled(snap),
+                "reason": localize(snap.reason, lang_of(request)), "port": controller.port, "lan": lan_enabled(snap),
                 "windows": sys.platform == "win32"}
 
     @app.post("/api/config/port")
@@ -439,7 +492,7 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
 
         def run() -> dict:
             if body.enabled and not body.confirm:
-                raise NeedsConfirm("開啟後，同一個網路的電腦都連得到這個服務，而且連線沒有加密")
+                raise NeedsConfirm(Message("server.confirm_lan"))
             return {"restarted": controller.change_lan(lambda: targets_file.set_lan(body.digest, body.enabled)),
                     "enabled": body.enabled}
 
@@ -449,7 +502,7 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
     def pick(fa_app: Sess = None) -> dict:
         require(fa_app)
         if app.state.pick_folder is None:
-            raise HTTPException(404, detail="這個模式沒有資料夾對話框，請直接輸入路徑")
+            raise HTTPException(404, detail=Message("server.no_folder_dialog"))
         return {"path": app.state.pick_folder()}
 
     @app.post("/api/open-config")
@@ -477,11 +530,11 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
         with sf() as s:
             t = s.scalar(select(ScanTarget).where(ScanTarget.name == target))
             if t is None:
-                raise HTTPException(404, detail=f"找不到 target：{target}")
+                raise HTTPException(404, detail=Message("server.target_not_found", name=target))
             parent = s.scalar(select(Entry).where(Entry.target_id == t.id, Entry.rel_path == path,
                                                   Entry.kind == "dir"))
             if parent is None:
-                raise HTTPException(404, detail=f"索引中找不到資料夾：{path or '/'}（尚未掃描？）")
+                raise HTTPException(404, detail=Message("server.folder_not_indexed", path=path or '/'))
             kids = list(s.scalars(select(Entry).where(Entry.parent_id == parent.id, Entry.kind == "dir")
                                   .order_by(func.lower(Entry.name))))
             return {"target": target, "path": path, "items": [
@@ -533,7 +586,7 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
         def run() -> dict:
             with sf() as s:
                 if not revoke_key(s, name):
-                    raise HTTPException(404, detail=f"找不到有效的 key：{name}")
+                    raise HTTPException(404, detail=Message("server.key_not_found", name=name))
             return {"ok": True}
 
         return act("app.apikey.revoke", {"name": name}, run)
@@ -574,7 +627,7 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
             since_dt: datetime | None = parse_iso(since, "since")
             until_dt: datetime | None = parse_iso(until, "until")
         except ServiceError as exc:
-            raise HTTPException(400, detail=str(exc)) from exc
+            raise HTTPException(400, detail=exc.args[0]) from exc
         with sf() as s:
             return list_audit(s, since_dt, until_dt, key or None, tool or None, status or None, interface or None,
                               max(1, min(limit, MAX_AUDIT)), before)
@@ -616,4 +669,5 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
                 return response
 
         app.mount("/assets", _Assets(directory=STATIC / "assets"), name="assets")
+    app.mount("/locales", StaticFiles(directory=LOCALES), name="locales")  # 介面文字（D49），不需要登入
     return app

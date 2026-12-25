@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref } from 'vue'
+import { t } from '@/i18n'
 import Icon from '@/components/Icon.vue'
+import LanguageSelect from '@/components/LanguageSelect.vue'
+import Msg from '@/components/Msg.vue'
 import { useSession } from '@/composables/useSession'
+import { saveLanguage } from '@/language'
 
 const { state, login } = useSession()
 const username = ref('')
@@ -35,18 +39,19 @@ async function submit(): Promise<void> {
         <div class="row">
           <img class="brand-mark" src="@/assets/icon-small.svg" alt="" />
           <span class="brand-name">FileAtlas</span>
-          <span class="badge-readonly"><Icon name="shield" :size="13" />唯讀</span>
+          <span class="badge-readonly"><Icon name="shield" :size="13" />{{ t('ui.readonly') }}</span>
+          <LanguageSelect id="language" :save="saveLanguage" />
         </div>
-        <h1>登入</h1>
-        <p class="small muted">瀏覽目錄索引、變更歷史與 agent 提出的 Plan。</p>
+        <h1>{{ t('ui.login.title') }}</h1>
+        <p class="small muted">{{ t('ui.login.intro') }}</p>
       </div>
 
       <div class="field">
-        <label for="username">帳號</label>
+        <label for="username">{{ t('ui.login.username') }}</label>
         <input id="username" ref="userInput" v-model="username" class="input" name="username" type="text" autocomplete="username" required />
       </div>
       <div class="field">
-        <label for="password">密碼</label>
+        <label for="password">{{ t('ui.login.password') }}</label>
         <input id="password" v-model="password" class="input" name="password" type="password" autocomplete="current-password" required />
       </div>
 
@@ -55,11 +60,11 @@ async function submit(): Promise<void> {
 
       <button class="btn btn-block" type="submit" :disabled="busy || !username || !password">
         <span v-if="busy" class="spinner" aria-hidden="true"></span>
-        {{ busy ? '登入中…' : '登入' }}
+        {{ busy ? t('ui.login.busy') : t('ui.login.submit') }}
       </button>
 
       <p class="login-foot">
-        帳號由管理員在主機上建立（<code>fileatlas user add</code>），網頁上沒有註冊或忘記密碼功能。閒置一段時間會自動登出；連續輸入錯誤會暫停登入一段時間。
+        <Msg k="ui.login.foot" />
       </p>
     </form>
   </main>

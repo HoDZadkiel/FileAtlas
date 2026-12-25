@@ -6,9 +6,11 @@ import EmptyState from '@/components/EmptyState.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import Icon from '@/components/Icon.vue'
 import LoadingBlock from '@/components/LoadingBlock.vue'
+import Msg from '@/components/Msg.vue'
 import StatusChip from '@/components/StatusChip.vue'
 import { useLoader } from '@/composables/useLoader'
-import { formatNumber, formatTime } from '@/utils/format'
+import { t } from '@/i18n'
+import { formatTime } from '@/utils/format'
 import { DISPLAY_MODE, FOLDER_LEVEL, FOLDER_STATE, REMOVE_LEVEL, SCAN_STATUS, label } from '@/utils/labels'
 import { api, type FolderInfo, type FolderList, type ServiceStatus } from '../api'
 import FolderForm from '../components/FolderForm.vue'
@@ -22,13 +24,13 @@ const actionError = ref<string | null>(null)
 const notice = ref<string | null>(null)
 const busy = ref(false)
 
-const columns: Column[] = [
-  { key: 'name', label: '資料夾', primary: true },
-  { key: 'scan', label: '最近掃描' },
-  { key: 'schedule', label: '自動掃描' },
-  { key: 'perms', label: 'AI 的權限上限' },
-  { key: 'actions', label: '操作', class: 'nowrap' },
-]
+const columns = computed<Column[]>(() => [
+  { key: 'name', label: t('app.folders.folder'), primary: true },
+  { key: 'scan', label: t('app.folders.lastScan') },
+  { key: 'schedule', label: t('app.folders.autoScan') },
+  { key: 'perms', label: t('app.folders.perms') },
+  { key: 'actions', label: t('app.folders.actions'), class: 'nowrap' },
+])
 const PENDING = ['queued', 'running']
 const isPending = (f: FolderInfo): boolean => !!f.scan && PENDING.includes(f.scan.status)
 const level = (f: FolderInfo): string => {
@@ -85,7 +87,7 @@ const scan = (f: FolderInfo): Promise<void> => run(async () => {
 }, null)
 const toggle = (f: FolderInfo): Promise<void> => run(
   () => api.post(`/config/targets/${encodeURIComponent(f.name)}`, undefined, { digest: data.value?.digest, enabled: !f.enabled }),
-  f.enabled ? `已停用 ${f.name}：不再掃描，AI 也查不到；索引與設定都還在，可以重新啟用。` : `已重新啟用 ${f.name}。`,
+  t(f.enabled ? 'app.folders.disabled' : 'app.folders.enabled', { name: f.name }),
 )
 const openConfig = (): Promise<void> => run(() => api.post('/open-config'), null)
 
@@ -96,7 +98,7 @@ function open(which: 'create' | 'edit', f: FolderInfo | null = null): void {
 }
 
 function saved(name: string): void {
-  notice.value = mode.value === 'create' ? `已加入 ${name}。按「立即掃描」建立索引後，AI 才查得到檔案。` : `已儲存 ${name}。`
+  notice.value = t(mode.value === 'create' ? 'app.folders.added' : 'app.folders.saved', { name })
   mode.value = 'list'
   tick.value += 1
 }
@@ -110,12 +112,12 @@ function back(): void { // 設定檔可能在填寫期間被改過，回清單�
 <template>
   <div class="page-head">
     <div>
-      <h1>資料夾</h1>
-      <p class="sub">選擇要讓 AI 查詢的資料夾。FileAtlas 掃描後建立索引，AI 只看得到索引，不會直接開啟檔案。</p>
+      <h1>{{ t('app.nav.folders') }}</h1>
+      <p class="sub">{{ t('app.folders.intro') }}</p>
     </div>
     <div v-if="mode === 'list'" class="page-head-actions">
-      <button type="button" class="btn btn-ghost btn-sm" :disabled="busy" @click="openConfig">開啟設定檔</button>
-      <button type="button" class="btn" :disabled="!data?.editable" @click="open('create')">加入資料夾</button>
+      <button type="button" class="btn btn-ghost btn-sm" :disabled="busy" @click="openConfig">{{ t('app.folders.openConfig') }}</button>
+      <button type="button" class="btn" :disabled="!data?.editable" @click="open('create')">{{ t('app.folders.add') }}</button>
     </div>
   </div>
 
@@ -124,28 +126,28 @@ function back(): void { // 設定檔可能在填寫期間被改過，回清單�
   <template v-else-if="data">
     <FolderForm v-if="mode !== 'list'" :key="editing?.name ?? ''" :digest="data.digest" :used="data.items.map((f) => f.name)" :can-pick="data.can_pick" :editing="editing" @saved="saved" @cancel="back" />
     <template v-else>
-      <div v-if="data.reason" class="alert alert-warning" role="alert"><Icon name="alert" :size="16" /><span>{{ data.reason }}<br>設定檔：<code>{{ data.config }}</code></span></div>
+      <div v-if="data.reason" class="alert alert-warning" role="alert"><Icon name="alert" :size="16" /><span>{{ data.reason }}<br>{{ t('app.settings.configFile') }}<code>{{ data.config }}</code></span></div>
       <div v-if="actionError" class="alert alert-danger" role="alert"><Icon name="alert" :size="16" /><span>{{ actionError }}</span></div>
       <div v-else-if="notice" class="alert alert-info" role="status"><Icon name="check" :size="16" /><span>{{ notice }}</span></div>
       <div v-if="serving === false && data.items.length" class="alert alert-neutral">
-        <Icon name="info" :size="16" /><span>服務沒有執行，掃描會先排隊。請到<RouterLink :to="{ name: 'service' }">服務</RouterLink>啟動，啟動後就會開始掃描。</span>
+        <Icon name="info" :size="16" /><span><Msg k="app.folders.notServing"><template #service="{ text }"><RouterLink :to="{ name: 'service' }">{{ text }}</RouterLink></template></Msg></span>
       </div>
 
       <section class="card">
-        <EmptyState v-if="!data.items.length" icon="folder" title="還沒有資料夾" text="按「加入資料夾」選擇第一個要掃描的位置；建議先用檔案不多的小資料夾試用。">
-          <RouterLink :to="{ name: 'guide' }">第一次使用？看使用教學</RouterLink>
+        <EmptyState v-if="!data.items.length" icon="folder" :title="t('app.folders.emptyTitle')" :text="t('app.folders.emptyText')">
+          <RouterLink :to="{ name: 'guide' }">{{ t('app.folders.firstTime') }}</RouterLink>
         </EmptyState>
-        <DataTable v-else :columns="columns" :rows="data.items" :row-key="(f) => f.name" caption="掃描資料夾清單">
+        <DataTable v-else :columns="columns" :rows="data.items" :row-key="(f) => f.name" :caption="t('app.folders.caption')">
           <template #cell-name="{ row }">
             <div class="row"><strong>{{ row.name }}</strong><StatusChip v-if="!row.enabled" :label="label(FOLDER_STATE, 'disabled')" /></div>
             <div class="path muted">{{ row.root }}</div>
           </template>
           <template #cell-scan="{ row }">
             <StatusChip :label="row.scan ? label(SCAN_STATUS, row.scan.status) : label(FOLDER_STATE, 'never')" />
-            <div v-if="row.scan?.finished_at" class="xs muted">{{ formatTime(row.scan.finished_at) }}<template v-if="row.files !== null">・{{ formatNumber(row.files) }} 檔</template></div>
+            <div v-if="row.scan?.finished_at" class="xs muted">{{ formatTime(row.scan.finished_at) }}<template v-if="row.files !== null">・{{ t('common.files', { count: row.files }) }}</template></div>
             <div v-if="row.scan?.notes && ['failed', 'suspicious', 'skipped'].includes(row.scan.status)" class="xs muted">{{ row.scan.notes.replace(/^\w+: /, '') }}</div>
           </template>
-          <template #cell-schedule="{ row }"><span class="small">{{ describeCron(row.cron) }}</span><div v-if="row.full_cron" class="xs muted">全量：{{ describeCron(row.full_cron) }}</div></template>
+          <template #cell-schedule="{ row }"><span class="small">{{ describeCron(row.cron) }}</span><div v-if="row.full_cron" class="xs muted">{{ t('app.folders.fullScan', { schedule: describeCron(row.full_cron) }) }}</div></template>
           <template #cell-perms="{ row }">
             <div class="row">
               <StatusChip :label="label(FOLDER_LEVEL, level(row))" />
@@ -156,9 +158,9 @@ function back(): void { // 設定檔可能在填寫期間被改過，回清單�
           </template>
           <template #cell-actions="{ row }">
             <div class="row">
-              <button v-if="row.enabled" type="button" class="btn btn-secondary btn-sm" :disabled="busy || isPending(row) || !row.synced" @click="scan(row)">立即掃描</button>
-              <button type="button" class="btn btn-ghost btn-sm" :disabled="busy || !data.editable" @click="open('edit', row)">修改</button>
-              <button type="button" class="btn btn-ghost btn-sm" :disabled="busy || !data.editable" @click="toggle(row)">{{ row.enabled ? '停用' : '啟用' }}</button>
+              <button v-if="row.enabled" type="button" class="btn btn-secondary btn-sm" :disabled="busy || isPending(row) || !row.synced" @click="scan(row)">{{ t('app.folders.scanNow') }}</button>
+              <button type="button" class="btn btn-ghost btn-sm" :disabled="busy || !data.editable" @click="open('edit', row)">{{ t('app.action.edit') }}</button>
+              <button type="button" class="btn btn-ghost btn-sm" :disabled="busy || !data.editable" @click="toggle(row)">{{ t(row.enabled ? 'app.action.disable' : 'app.action.enable') }}</button>
             </div>
           </template>
         </DataTable>

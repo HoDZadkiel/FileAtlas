@@ -1693,3 +1693,20 @@
 
 ### 待辦事項（TODO）
 - 在乾淨的 Windows 帳號驗收 agent 部署步驟 → TODO.md
+
+### 修改內容（Changes）
+- 四種語言（繁中、簡中、英文、日文，D49）：設定 App、`/ui`、安裝程式
+  - `src/fileatlas/locales/<語言>/`、`i18n.py`：介面文字與後端訊息共用；網頁執行時載入，改文字不必重新建置前端
+  - `src/web/`：vue-i18n、`i18n.ts`、`language.ts`、`Msg.vue`、`LanguageSelect.vue`；各頁文字改用 key；頂列的標籤不折行
+  - `deploy/inno/`：四種語言的安裝畫面、免責說明、起始設定與捷徑名稱
+  - 測試與文件：test_locales、test_ui_e2e（切換語言、390px 寬度）、test_installer、architecture（md／html）、ui-guidelines、usage、CLAUDE.md、README、todo
+
+### 問題與解法（Problems & Solutions）
+- 使用者要求文字與網頁開發解耦：比較後採用執行時載入的 JSON 加 vue-i18n；Paraglide 會把文字編進 JS、每次要重建，Fluent 格式特殊且用不到
+- vue-i18n 10 起不需要 `eval`，CSP 不放寬；建置產物確認沒有 `new Function`
+- CLI、MCP、REST、日誌與 audit_log 維持繁中
+- 截圖腳本誤按「開啟設定檔」，在使用者的記事本開了 4 個測試檔分頁：腳本改成擋下這個動作
+
+### 待辦事項（TODO）
+- README 與 CLI 是否翻譯、安裝程式四種語言的實際驗收、譯文校對 → TODO.md
+- vite 8.3.5 有嚴重公告（GHSA-p4f5-76q4-ffq7，只影響對外開放的 `npm run dev`）：升級到 8.4.6 以上

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/i18n'
 import { computed } from 'vue'
 import Icon from './Icon.vue'
 
@@ -11,7 +12,7 @@ const segs = computed(() => {
 </script>
 
 <template>
-  <nav class="crumbs" aria-label="路徑">
+  <nav class="crumbs" :aria-label="t('ui.col.path')">
     <RouterLink :to="{ name: 'browse' }" :aria-current="segs.length ? undefined : 'page'">
       <Icon name="hardDrive" :size="15" />{{ root }}
     </RouterLink>

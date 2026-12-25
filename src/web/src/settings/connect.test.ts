@@ -1,6 +1,10 @@
 // 使用者會原封不動貼上這些設定：路徑有空格、設定檔不在預設位置時也要能用。
-import { expect, it } from 'vitest'
-import { agentGuides, KEY_PLACEHOLDER, skillSteps, type ConnectMode } from './connect'
+import { expect, it, vi } from 'vitest'
+// @ts-expect-error 沒有安裝 Node 的型別；vitest 本身在 Node 上執行
+import { readFileSync } from 'node:fs'
+import { agentGuides, fetchSkill, keyPlaceholder, skillSteps, type ConnectMode } from './connect'
+
+const SKILL = readFileSync('../fileatlas/locales/zh-Hant/skill.md', 'utf-8') // 與 vitest.setup.ts 一樣從 src/web 起算
 
 const info = { command: 'C:\\Program Files\\FileAtlas\\fileatlas.exe', args: ['mcp'], config: null as string | null, url: 'http://127.0.0.1:8790/mcp', lan_urls: [] as string[], windows: true }
 const code = (id: string, i = info, key?: string, mode: ConnectMode = 'stdio') => agentGuides(i, key, mode).find((a) => a.id === id)!.steps.flatMap((s) => s.code ?? [])
@@ -14,7 +18,7 @@ it('有空格的路徑在指令中加引號，在 JSON 中正確跳脫', () => {
 it('每個 agent 都帶入 key；沒有 key 時用看得出來要替換的文字', () => {
   for (const mode of ['http', 'stdio'] as const) {
     for (const g of agentGuides(info, 'fa_test', mode)) expect(g.steps.map((s) => s.code).join()).toContain('fa_test')
-    for (const g of agentGuides(info, undefined, mode)) expect(g.steps.map((s) => s.code).join()).toContain(KEY_PLACEHOLDER)
+    for (const g of agentGuides(info, undefined, mode)) expect(g.steps.map((s) => s.code).join()).toContain(keyPlaceholder())
   }
 })
 
@@ -39,7 +43,16 @@ it('預設用網址連線，並使用目前設定的埠；Claude Desktop 不支�
 })
 
 it('skill 只提供給確認過存放位置的 agent', () => {
-  expect(skillSteps('claude-code', true)!.map((s) => s.code).join()).toContain('name: fileatlas')
-  expect(skillSteps('codex', true)![0]!.code).toContain('.codex/skills/fileatlas')
-  expect(skillSteps('claude-desktop', true)).toBeNull()
+  expect(skillSteps('claude-code', true, SKILL)!.map((s) => s.code).join()).toContain('name: fileatlas')
+  expect(skillSteps('codex', true, SKILL)![0]!.code).toContain('.codex/skills/fileatlas')
+  expect(skillSteps('claude-desktop', true, SKILL)).toBeNull()
+})
+
+it('讀取目前語言的 skill；讀取失敗要丟出錯誤，不能給使用者空白或錯誤頁的內容', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(new Response('內容')).mockResolvedValueOnce(new Response('nope', { status: 404 }))
+  vi.stubGlobal('fetch', fetch)
+  expect(await fetchSkill('ja')).toBe('內容')
+  expect(fetch).toHaveBeenLastCalledWith('locales/ja/skill.md')
+  await expect(fetchSkill('ja')).rejects.toThrow('HTTP 404')
+  vi.unstubAllGlobals()
 })
