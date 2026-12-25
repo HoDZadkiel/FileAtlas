@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 640" role="img">
+  <title>FileAtlas Logo Vertical</title>
+  <defs>
+    <linearGradient id="navy" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1a365d"/>
+      <stop offset="100%" stop-color="#0f2744"/>
+    </linearGradient>
+    <linearGradient id="teal" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#2dd4bf"/>
+      <stop offset="100%" stop-color="#14b8a6"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(0,0)">
+    <path d="M96 64 L320 64 L416 160 L416 448 L96 448 Z" fill="url(#navy)"/>
+    <path d="M320 64 L320 160 L416 160" fill="#1e3a5f"/>
+    <g stroke="#334155" stroke-width="2" opacity="0.5">
+      <line x1="140" y1="200" x2="380" y2="200"/>
+      <line x1="140" y1="260" x2="380" y2="260"/>
+      <line x1="140" y1="320" x2="380" y2="320"/>
+      <line x1="200" y1="180" x2="200" y2="400"/>
+      <line x1="270" y1="180" x2="270" y2="400"/>
+      <line x1="340" y1="180" x2="340" y2="400"/>
+    </g>
+    <path d="M130 360 C180 280, 230 320, 280 250 S360 200, 390 230" fill="none" stroke="url(#teal)" stroke-width="14" stroke-linecap="round"/>
+    <circle cx="130" cy="360" r="10" fill="#2dd4bf"/>
+    <path d="M350 140 c0 -28 22 -50 50 -50 s50 22 50 50 c0 38 -50 88 -50 88 s-50 -50 -50 -88z" fill="#fbbf24"/>
+    <circle cx="400" cy="140" r="16" fill="#0f2744"/>
+  </g>
+  <text x="256" y="540" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="64" font-weight="700" fill="#0f2744">FileAtlas</text>
+</svg>

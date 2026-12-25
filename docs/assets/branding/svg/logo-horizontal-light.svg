@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" role="img">
+  <title>FileAtlas Logo - Light</title>
+  <defs>
+    <linearGradient id="navy" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1a365d"/>
+      <stop offset="100%" stop-color="#0f2744"/>
+    </linearGradient>
+    <linearGradient id="teal" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#2dd4bf"/>
+      <stop offset="100%" stop-color="#14b8a6"/>
+    </linearGradient>
+  </defs>
+  <!-- Icon -->
+  <g transform="translate(20,20) scale(0.55)">
+    <path d="M96 64 L320 64 L416 160 L416 448 L96 448 Z" fill="url(#navy)"/>
+    <path d="M320 64 L320 160 L416 160" fill="#1e3a5f"/>
+    <g stroke="#334155" stroke-width="3" opacity="0.5">
+      <line x1="140" y1="200" x2="380" y2="200"/>
+      <line x1="140" y1="260" x2="380" y2="260"/>
+      <line x1="140" y1="320" x2="380" y2="320"/>
+      <line x1="200" y1="180" x2="200" y2="400"/>
+      <line x1="270" y1="180" x2="270" y2="400"/>
+      <line x1="340" y1="180" x2="340" y2="400"/>
+    </g>
+    <path d="M130 360 C180 280, 230 320, 280 250 S360 200, 390 230" fill="none" stroke="url(#teal)" stroke-width="16" stroke-linecap="round"/>
+    <circle cx="130" cy="360" r="12" fill="#2dd4bf"/>
+    <path d="M350 140 c0 -28 22 -50 50 -50 s50 22 50 50 c0 38 -50 88 -50 88 s-50 -50 -50 -88z" fill="#fbbf24"/>
+    <circle cx="400" cy="140" r="18" fill="#0f2744"/>
+  </g>
+  <!-- Text -->
+  <text x="340" y="190" font-family="Segoe UI, system-ui, -apple-system, sans-serif" font-size="120" font-weight="700" fill="#0f2744">FileAtlas</text>
+  <text x="340" y="250" font-family="Segoe UI, system-ui, -apple-system, sans-serif" font-size="32" font-weight="400" fill="#475569">Directory Index for AI Agents</text>
+</svg>
