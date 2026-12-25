@@ -18,6 +18,8 @@ extract_workers: 4        # 特徵擷取執行緒數；NAS 建議調低以免壓
 run_mode: resident
 # 服務（REST、網頁 /ui、MCP /mcp）使用的埠；也可以在設定 App 的「設定」修改
 # port: 8765
+# 讓區域網路的其他電腦用 MCP 連線（只開放 /mcp，連線沒有加密，只在信任的網路使用）；也可以在設定 App 開啟
+# lan_access: false
 ephemeral_idle_minutes: 5
 audit_days: 365           # agent 行為紀錄（audit_log）保留天數；0 = 永久保留（D40）
 

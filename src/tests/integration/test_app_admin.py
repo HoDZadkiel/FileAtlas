@@ -745,3 +745,44 @@ def test_tray_icon_file_is_part_of_the_package():
 
     img = icon_image()
     assert img.size == (64, 64) and img.convert("RGBA").getpixel((0, 0))[3] == 0  # 透明背景
+
+
+def set_lan(client: TestClient, enabled: bool, **kw):  # noqa: ANN003, ANN201
+    body = {"digest": client.get("/api/config/port").json()["digest"], "enabled": enabled, **kw}
+    return client.post("/api/config/lan", headers=POST, json=body)
+
+
+def test_opening_the_lan_needs_confirmation_and_restarts_the_service(app_env, monkeypatch):
+    """監聽位址在啟動時決定：只存設定不重新啟動，畫面說已關閉，其他電腦卻還連得到。"""
+    from fileatlas.app import server
+    from fileatlas.config import load_settings
+
+    atlas, client, ctl = app_env
+    login(client)
+    monkeypatch.setattr(server, "lan_addresses", lambda: ["192.168.1.20"])
+    ctl.resident = "Running"
+    before = ctl.config.read_bytes()
+    assert client.get("/api/connect").json()["lan_urls"] == []
+    assert set_lan(client, True).status_code == 428
+    assert ctl.config.read_bytes() == before and ctl.calls == []
+
+    assert set_lan(client, True, confirm=True).json() == {"restarted": True, "enabled": True}
+    assert load_settings(ctl.config).lan_access is True and ctl.calls == ["resident_off", "resident_on"]
+    assert client.get("/api/connect").json()["lan_urls"] == ["http://192.168.1.20:8765/mcp"]
+    assert client.get("/api/connect").json()["url"] == "http://127.0.0.1:8765/mcp"  # 本機的設定不變
+
+    ctl.calls.clear()
+    assert set_lan(client, False).json() == {"restarted": True, "enabled": False}  # 關閉不用再問
+    assert load_settings(ctl.config).lan_access is False and ctl.calls == ["resident_off", "resident_on"]
+    assert client.get("/api/connect").json()["lan_urls"] == []
+    assert [(a.status, a.params["enabled"]) for a in audits(atlas, "app.config.lan")] == [
+        ("error", True), ("ok", True), ("ok", False)]
+
+
+def test_lan_is_not_changed_under_a_service_the_app_does_not_manage(app_env):
+    _, client, ctl = app_env
+    login(client)
+    ctl._probe = lambda _p: "0.1.0"
+    before = ctl.config.read_bytes()
+    r = set_lan(client, True, confirm=True)
+    assert r.status_code == 400 and "不是從這個 App 啟動" in r.json()["detail"] and ctl.config.read_bytes() == before

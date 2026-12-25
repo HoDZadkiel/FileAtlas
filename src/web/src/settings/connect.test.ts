@@ -2,7 +2,7 @@
 import { expect, it } from 'vitest'
 import { agentGuides, KEY_PLACEHOLDER, skillSteps, type ConnectMode } from './connect'
 
-const info = { command: 'C:\\Program Files\\FileAtlas\\fileatlas.exe', args: ['mcp'], config: null as string | null, url: 'http://127.0.0.1:8790/mcp', windows: true }
+const info = { command: 'C:\\Program Files\\FileAtlas\\fileatlas.exe', args: ['mcp'], config: null as string | null, url: 'http://127.0.0.1:8790/mcp', lan_urls: [] as string[], windows: true }
 const code = (id: string, i = info, key?: string, mode: ConnectMode = 'stdio') => agentGuides(i, key, mode).find((a) => a.id === id)!.steps.flatMap((s) => s.code ?? [])
 
 it('有空格的路徑在指令中加引號，在 JSON 中正確跳脫', () => {

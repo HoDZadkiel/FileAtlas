@@ -2,13 +2,45 @@
 
 from __future__ import annotations
 
+from ipaddress import AddressValueError, IPv4Address, IPv4Network
+
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse, Response
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from fileatlas import __version__
 from fileatlas.metrics import render
 from fileatlas.services.atlas import AtlasService
+
+
+# 不用 is_private：它還包含文件用、保留等不是區域網路的位址
+LAN = [IPv4Network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16")]
+
+
+def is_lan(host: str) -> bool:
+    try:
+        return any(IPv4Address(host) in n for n in LAN)
+    except AddressValueError:
+        return False
+
+
+class LanGuard:
+    """開放區域網路時（D48）：這台電腦照常；區域網路的其他電腦只能用 /mcp；其他來源一律拒絕。"""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "lifespan":
+            host = (scope.get("client") or ("",))[0]
+            if not host.startswith("127.") and not (is_lan(host) and scope["path"].rstrip("/") == "/mcp"):
+                if scope["type"] == "http":
+                    await JSONResponse({"detail": "其他電腦只能從區域網路使用 /mcp"}, status_code=403)(scope, receive, send)
+                else:
+                    await send({"type": "websocket.close", "code": 1008})
+                return
+        await self.app(scope, receive, send)
 
 
 async def _healthz(_: Request) -> JSONResponse:

@@ -1134,7 +1134,8 @@ def app_cmd(
 def serve(
     ctx: typer.Context,
     only: Annotated[str, typer.Option(help="要啟動的元件，逗號分隔：worker,api,mcp（網頁 /ui 隨 api 提供）")] = "worker,api,mcp",
-    host: Annotated[str, typer.Option(help="預設只聽本機；對外開放請確認防火牆與 TLS")] = "127.0.0.1",
+    host: Annotated[str | None, typer.Option(
+        help="預設只聽本機；設定檔 lan_access: true 時，區域網路的電腦也能用 /mcp。自行指定時不限制來源與路徑，請確認防火牆與 TLS")] = None,
     port: Annotated[int | None, typer.Option(
         help="REST（/）、網頁（/ui）、MCP（/mcp）、/healthz、/metrics 共用的埠；預設取設定檔的 port（8765）")] = None,
     metrics_port: Annotated[int, typer.Option(help="只啟動 worker 時，/metrics 使用的埠")] = 9108,
@@ -1226,13 +1227,16 @@ def serve(
         if parts & {"api", "mcp"}:
             import uvicorn
 
-            from fileatlas.web import build_web_app
+            from fileatlas.web import LanGuard, build_web_app
 
             svc = build_service(settings, sf)
             if watcher is not None:
                 svc.on_activity = watcher.touch
             app = build_web_app(svc, rest="api" in parts, mcp="mcp" in parts)
-            server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, **uvicorn_kwargs(settings.log)))
+            if host is None and settings.lan_access:
+                host, app = "0.0.0.0", LanGuard(app)
+                log.info("已開放區域網路：其他電腦可以使用 /mcp（連線沒有加密）")
+            server = uvicorn.Server(uvicorn.Config(app, host=host or "127.0.0.1", port=port, **uvicorn_kwargs(settings.log)))
             stoppers.append(lambda: setattr(server, "should_exit", True))
             if watcher is not None:
                 watcher.start()
@@ -1240,6 +1244,7 @@ def serve(
         else:
             from prometheus_client import start_http_server
 
+            host = host or "127.0.0.1"
             start_http_server(metrics_port, addr=host, registry=REGISTRY)
             log.info("worker 執行中；metrics：http://%s:%s/metrics（Ctrl+C 結束）", host, metrics_port)
             if watcher is not None:

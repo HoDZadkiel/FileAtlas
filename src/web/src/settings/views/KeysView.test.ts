@@ -26,7 +26,7 @@ async function click(text: string): Promise<void> {
 beforeEach(async () => {
   keys = [key]
   get.mockReset().mockImplementation((p: string) => Promise.resolve(
-    p === '/keys' ? { items: keys } : p === '/targets' ? { items: [] } : { command: 'fileatlas', args: ['mcp'], config: null, url: 'u', windows: true }))
+    p === '/keys' ? { items: keys } : p === '/targets' ? { items: [] } : { command: 'fileatlas', args: ['mcp'], config: null, url: 'u', lan_urls: [], windows: true }))
   post.mockReset().mockResolvedValue({ key })
   el = document.createElement('div')
   app = createApp(KeysView)

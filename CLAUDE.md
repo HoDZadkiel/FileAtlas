@@ -15,7 +15,7 @@
 - 平台：Windows、Linux 必須支援，且**整個專案都要能不靠 Docker 原生執行**；macOS 原生執行已於 M14 實作（實機驗收未完成），寫程式時不要做出只能在 Windows/Linux 跑的假設
 - 部署矩陣（D32，最終版本）：NAS 共享由使用者自行掛載到個人電腦（權限由掛載用的 NAS 帳號決定；Docker CIFS 直連與 M11 已於 2026-12-13 取消）；Linux 本機用 Docker compose＋bind mount，或 x64 免安裝版（`src/scripts/build_linux.sh`，2026-12-24）；macOS 原生執行；Windows 安裝程式（Inno Setup，`deploy/inno/`）與免安裝 exe。不做程式碼簽章與 Apple 公證；SMB 帳密不寫進 `config/`
 - 跨平台套件選型與理由見 `docs/package-research.html`；Windows 上不擷取檔案擁有者（owner 欄位為 NULL）
-- **動手實作前必讀 `docs/architecture.md`**：它是架構、部件職責、設計決策（D1~D46；D37～D42 已於 M15a 實作，D43 已於 M15b 實作，D44 已於 M16 實作，D45 已於 M17 實作）與工作流程的正式依據。修改架構時，`architecture.md`、`architecture.html`、`architecture.drawio` 三者必須同步
+- **動手實作前必讀 `docs/architecture.md`**：它是架構、部件職責、設計決策（D1~D48；D37～D42 已於 M15a 實作，D43 已於 M15b 實作，D44 已於 M16 實作，D45 已於 M17 實作）與工作流程的正式依據。修改架構時，`architecture.md`、`architecture.html`、`architecture.drawio` 三者必須同步
 
 ## 資料夾用途
 
@@ -57,6 +57,7 @@ FileAtlas/
 - 網頁介面（`/ui`）只能唯讀：不得新增提出／核准／還原 Plan、觸發掃描、purge 或任何寫入功能；網頁帳號只能用 CLI 建立，網頁上不得有註冊或改權限的功能
 - 本機設定 App（`fileatlas app`，D43）是唯一能改 API key 權限、白名單與服務模式的圖形介面：管理端點只能綁 127.0.0.1、檢查 Host 標頭、用一次性 token 換 cookie，REST／MCP／`/ui` 都不能呼叫它；不得加入 Plan 核准、purge、全量掃描、檔案內容（這些照舊只在 CLI）；每個寫入都要寫 audit_log（`interface=app`）
   - 掃描設定（D45、M17，使用者 2026-12-24 同意）：App 可新增、修改、停用掃描資料夾，設定排程、顯示模式、權限上限與搬移改名的自動核准（生效前後端必須要求再次確認），以及「立即掃描」（增量，只排進佇列），以及修改服務使用的埠（使用者 2026-12-24 要求）；永久移除（`max_remove: permanent`、`allow_permanent_remove`）與其他進階設定仍只能改設定檔，端點不得接受。YAML 仍是唯一來源，只能改到動過的值，不得整份重新輸出
+  - 開放區域網路（D48，使用者 2026-12-25 決定）：App 可開關 `lan_access`，開啟前後端必須要求確認；其他電腦只能用 `/mcp`，不得放寬到 REST、`/ui`、`/metrics` 或區域網路以外的來源
 - 一般 `remove` 只能移入安全移除目錄（`.fileatlasdelete`，D41）；真正刪除只有兩條路徑，不得新增其他刪除方式：
   - 人工 `quarantine purge`
   - 永久移除（D42，使用者 2026-12-12 決定）：key 的 remove 權限為 `permanent`、target 設 `max_remove: permanent` 且 `allow_permanent_remove: true`、每份 Plan 都在 CLI 人工核准並輸入 `DELETE <數量>`（`plan_admin.approve` 本身就檢查，不能只靠 CLI）。Executor 刪除前要比對 hash、資料夾底下不能有索引以外的項目；不得讓它被自動核准、不得用 API key 核准、undo 只能回報不可還原

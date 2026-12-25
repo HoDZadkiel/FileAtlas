@@ -1661,3 +1661,17 @@
 ### 待辦事項（TODO）
 - 既有的工具允許清單（例如 `mcp__fileatlas__search_files`）要改成 `mcp__fileatlas__fileatlas_query`
 - 打包後的冒煙測試還在找舊的 `search_files` 工具而中止：`src/scripts/smoke_exe.py` 改成檢查新的兩個工具
+
+### 修改內容（Changes）
+- 開放區域網路連線（todo 第 3 批，D48）：
+  - `config.py`：`lan_access`（預設 `false`）；`web.py`：`LanGuard` 限制其他電腦只能用 `/mcp`；`cli.py`：`serve` 沒有指定 `--host` 時套用
+  - `app/server.py`、`app/control.py`、`app/targets.py`：`/api/config/lan`（要確認、會重新啟動服務）、`/api/connect` 的 `lan_urls`
+  - `src/web/src/settings/`：「設定」頁的「從其他電腦連線」、使用教學的「agent 在哪台電腦」
+  - 測試與文件：test_lan_guard、test_app_admin、architecture（md／html）、usage、ui-guidelines、installer-acceptance、CLAUDE.md、設定範例
+
+### 問題與解法（Problems & Solutions）
+- 使用者決定：只需要區域網路與 127.0.0.1，不做 VPN 或 HTTPS；連線沒有加密，所以開啟前要確認
+- 原本改監聽位址會連 REST、`/ui`、`/metrics` 一起開放：改成依連線來源限制
+
+### 待辦事項（TODO）
+- 從另一台實體電腦驗收，包含 Windows 防火牆 → TODO.md

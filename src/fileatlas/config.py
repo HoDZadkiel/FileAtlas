@@ -296,6 +296,8 @@ class Settings(BaseSettings):
     # masked 模式的假名密鑰；只從環境變數 FILEATLAS_MASK_SECRET 設定，未設定時自動產生並存於使用者資料目錄
     mask_secret: SecretStr | None = None
     port: int = Field(default=8765, ge=1, le=65535)  # serve、設定 App 與常駐服務使用的埠；--port 可覆寫
+    # 開放區域網路的其他電腦連線（D48）：serve 改聽 0.0.0.0，但其他電腦只能用 /mcp；明確指定 --host 時不套用
+    lan_access: bool = False
     run_mode: Literal["resident", "ephemeral"] = "resident"  # D37；serve --run-mode 可覆寫
     ephemeral_idle_minutes: float = Field(default=5, gt=0)  # 臨時模式與 stdio MCP 的閒置結束時間
     audit_days: int = Field(default=365, ge=0)  # agent 行為紀錄（audit_log）保留天數，worker 每天清除；0 = 永久保留（D40）

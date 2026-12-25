@@ -32,8 +32,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
-from fileatlas.app.control import ControlError, Controller
-from fileatlas.app.targets import NeedsConfirm, TargetsFile, check_overlap, check_root, permission_changes
+from fileatlas.app.control import ControlError, Controller, lan_addresses
+from fileatlas.app.targets import NeedsConfirm, Snapshot, TargetsFile, check_overlap, check_root, permission_changes
 from fileatlas.config import Settings, TargetConfig, default_config_path
 from fileatlas.platform.service import mcp_command
 from fileatlas.services.auth import (
@@ -131,6 +131,14 @@ class PortIn(BaseModel):
 
     digest: str
     port: int = Field(ge=1024, le=65535)  # 1024 以下在 Linux／macOS 需要管理者權限
+
+
+class LanIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    digest: str
+    enabled: bool
+    confirm: bool = False
 
 
 def _check_auto_approve(before: bool, after: bool, confirmed: bool) -> None:
@@ -268,13 +276,18 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
                 "config_error": snap.reason if snap.settings is None else None, "run_mode": settings.run_mode,
                 "idle_minutes": settings.ephemeral_idle_minutes, "user": caller}
 
+    def lan_enabled(snap: Snapshot) -> bool:
+        return (snap.settings or settings).lan_access
+
     @app.get("/api/connect")
     def connect(fa_app: Sess = None) -> dict:
         """agent 連線設定要用的值；設定檔不在預設位置時，agent 要用環境變數指定。"""
         require(fa_app)
         cmd = mcp_command()
         config = Path(controller.config).resolve()
+        lan = lan_enabled(targets_file.snapshot())
         return {"command": cmd.program, "args": list(cmd.args),
+                "lan_urls": [f"http://{a}:{controller.port}/mcp" for a in lan_addresses()] if lan else [],
                 "config": None if config == default_config_path().resolve() else str(config),
                 "url": f"http://127.0.0.1:{controller.port}/mcp", "windows": sys.platform == "win32"}
 
@@ -408,7 +421,8 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
         require(fa_app)
         snap = targets_file.snapshot()
         return {"digest": snap.digest, "config": str(controller.config), "editable": snap.reason is None,
-                "reason": snap.reason, "port": controller.port}
+                "reason": snap.reason, "port": controller.port, "lan": lan_enabled(snap),
+                "windows": sys.platform == "win32"}
 
     @app.post("/api/config/port")
     def config_port_set(body: PortIn, fa_app: Sess = None) -> dict:
@@ -417,6 +431,19 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
         return act("app.config.port", {"before": controller.port, "after": body.port}, lambda: {
             "restarted": controller.change_port(body.port, lambda: targets_file.set_port(body.digest, body.port)),
             "port": body.port})
+
+    @app.post("/api/config/lan")
+    def config_lan_set(body: LanIn, fa_app: Sess = None) -> dict:
+        """開啟或關閉區域網路連線（D48）；由 App 管理的服務會重新啟動。"""
+        require(fa_app)
+
+        def run() -> dict:
+            if body.enabled and not body.confirm:
+                raise NeedsConfirm("開啟後，同一個網路的電腦都連得到這個服務，而且連線沒有加密")
+            return {"restarted": controller.change_lan(lambda: targets_file.set_lan(body.digest, body.enabled)),
+                    "enabled": body.enabled}
+
+        return act("app.config.lan", {"enabled": body.enabled}, run)
 
     @app.post("/api/pick-folder")
     def pick(fa_app: Sess = None) -> dict:

@@ -266,11 +266,17 @@ class TargetsFile:
                            lambda b, a: self._verify(b, a, name, changes))
 
     def set_port(self, digest: str, port: int) -> Settings:
-        def verify(before: Settings, after: Settings) -> None:
-            if after.port != port or before.model_dump(exclude={"port"}) != after.model_dump(exclude={"port"}):
-                raise ControlError("沒有儲存：環境變數 FILEATLAS_PORT 蓋過設定檔，或這份設定檔的寫法會連帶改到其他設定")
+        return self._set(digest, "port", port)
 
-        return self._write(digest, lambda t: set_value(t, "port", port), verify)
+    def set_lan(self, digest: str, enabled: bool) -> Settings:
+        return self._set(digest, "lan_access", enabled)
+
+    def _set(self, digest: str, key: str, value: object) -> Settings:
+        def verify(before: Settings, after: Settings) -> None:
+            if getattr(after, key) != value or before.model_dump(exclude={key}) != after.model_dump(exclude={key}):
+                raise ControlError(f"沒有儲存：環境變數 FILEATLAS_{key.upper()} 蓋過設定檔，或這份設定檔的寫法會連帶改到其他設定")
+
+        return self._write(digest, lambda t: set_value(t, key, value), verify)
 
     def _write(self, digest: str, change: Callable[[str], str],
                verify: Callable[[Settings, Settings], None]) -> Settings:

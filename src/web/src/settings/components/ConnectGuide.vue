@@ -13,7 +13,8 @@ const tick = ref(0)
 const { data, error, loading, reload } = useLoader(tick, () => api.get<ConnectInfo>('/connect'))
 const mode = ref<ConnectMode>('http')
 const selected = ref('claude-code')
-const guides = computed(() => (data.value ? agentGuides(data.value, props.apiKey, mode.value) : []))
+const lanUrl = ref('') // 空白＝agent 在這台電腦
+const guides = computed(() => (data.value ? agentGuides({ ...data.value, url: lanUrl.value || data.value.url }, props.apiKey, mode.value) : []))
 const skill = computed(() => skillSteps(selected.value, data.value?.windows ?? true))
 const guide = computed(() => guides.value.find((g) => g.id === selected.value))
 </script>
@@ -37,8 +38,16 @@ const guide = computed(() => guides.value.find((g) => g.id === selected.value))
           <button type="button" :aria-pressed="mode === 'stdio'" @click="mode = 'stdio'">由 agent 啟動</button>
         </div>
       </div>
+      <div v-if="mode === 'http' && data?.lan_urls.length" class="field">
+        <label for="connect-from">agent 在哪台電腦</label>
+        <select id="connect-from" v-model="lanUrl" class="select">
+          <option value="">這台電腦</option>
+          <option v-for="u in data.lan_urls" :key="u" :value="u">區域網路的其他電腦（{{ u }}）</option>
+        </select>
+        <span v-if="lanUrl" class="help">下面的步驟要在那台電腦上做。連不上時，先確認兩台電腦在同一個網路，再確認這台電腦的防火牆允許 FileAtlas；有多個網址時換一個試試。</span>
+      </div>
       <p class="small muted">
-        <template v-if="mode === 'http'">agent 連到執行中的 FileAtlas 服務。服務沒有執行就連不上，建議先在<RouterLink :to="{ name: 'service' }">服務</RouterLink>啟用「常駐」。改了服務的埠，這裡的設定也要更新。</template>
+        <template v-if="mode === 'http'">agent 連到執行中的 FileAtlas 服務。服務沒有執行就連不上，建議先在<RouterLink :to="{ name: 'service' }">服務</RouterLink>啟用「常駐」。改了服務的埠，這裡的設定也要更新。<template v-if="!data?.lan_urls.length">其他電腦要連線，先到<RouterLink :to="{ name: 'settings' }">設定</RouterLink>開放區域網路。</template></template>
         <template v-else>每個 agent 各自啟動一份 FileAtlas，服務沒有執行也能查詢。</template>
       </p>
     </div>

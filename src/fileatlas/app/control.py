@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from fileatlas.platform import service
+from fileatlas.web import is_lan
 
 STOP_LINE = "stop"  # 與 serve --stop-on-stdin 相同
 LOG_PREFIX = re.compile(r"^\S+ \S+ [A-Z]+ [\w.]+: ")  # 日誌行的「時間 等級 logger:」
@@ -67,6 +68,22 @@ class Status:
         return {"platform": self.platform, "resident": self.resident, "resident_installed": self.resident is not None,
                 "ephemeral_running": self.ephemeral_pid is not None, "ephemeral_pid": self.ephemeral_pid,
                 "port": self.port, "responding": self.responding is not None, "version": self.responding}
+
+
+def lan_addresses() -> list[str]:
+    """這台電腦在區域網路上的位址，對外連線使用的那一張網卡排最前面（其餘可能是虛擬網卡）。"""
+    found: list[str] = []
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))  # UDP 的 connect 只選路由，不會送出封包
+            found.append(s.getsockname()[0])
+    except OSError:
+        pass
+    try:
+        found += [i[4][0] for i in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)]
+    except OSError:
+        pass
+    return [a for a in dict.fromkeys(found) if is_lan(a) and not a.startswith("169.254.")]
 
 
 def port_free(port: int) -> bool:
@@ -199,12 +216,25 @@ class Controller:
         if port == self.port:
             save()
             return False
-        resident, ephemeral = self.resident_state() is not None, self.child_pid() is not None
-        if not resident and not ephemeral and self._probe(self.port) is not None:
-            raise ControlError("執行中的 FileAtlas 不是從這個 App 啟動的，無法替它換埠；請先停止它，再修改")
+        self._check_managed()
         if not port_free(port):
             raise ControlError(f"埠 {port} 已被其他程式使用，或被系統保留，請換一個")
         save()
+        return self._restart(port, f"埠已改成 {port} 並儲存")
+
+    def change_lan(self, save: Callable[[], object]) -> bool:
+        """開啟或關閉區域網路連線（D48）；服務啟動時才決定監聽位址，所以要重新啟動。"""
+        self._check_managed()
+        save()
+        return self._restart(self.port, "設定已儲存")
+
+    def _check_managed(self) -> None:
+        if self.resident_state() is None and self.child_pid() is None and self._probe(self.port) is not None:
+            raise ControlError("執行中的 FileAtlas 不是從這個 App 啟動的，無法替它重新啟動；請先停止它，再修改")
+
+    def _restart(self, port: int, saved: str) -> bool:
+        """讓由這個 App 管理的服務以新的設定重新啟動；沒有在執行就不啟動，回傳 False。"""
+        resident, ephemeral = self.resident_state() is not None, self.child_pid() is not None
         old = self.port
         try:
             if resident:
@@ -220,7 +250,7 @@ class Controller:
             elif ephemeral:
                 self.start_ephemeral()
         except ControlError as exc:
-            raise ControlError(f"埠已改成 {port} 並儲存，但服務沒有重新啟動，請到「服務」頁處理：{exc}") from exc
+            raise ControlError(f"{saved}，但服務沒有重新啟動，請到「服務」頁處理：{exc}") from exc
         return resident or ephemeral
 
     def _last_error(self) -> str:

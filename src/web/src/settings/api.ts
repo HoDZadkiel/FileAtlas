@@ -62,6 +62,7 @@ export interface ConnectInfo {
   args: string[]
   config: string | null
   url: string
+  lan_urls: string[]
   windows: boolean
 }
 
@@ -71,6 +72,8 @@ export interface PortInfo {
   editable: boolean
   reason: string | null
   port: number
+  lan: boolean
+  windows: boolean
 }
 
 export interface TargetInfo {
