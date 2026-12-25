@@ -1660,3 +1660,4 @@
 
 ### 待辦事項（TODO）
 - 既有的工具允許清單（例如 `mcp__fileatlas__search_files`）要改成 `mcp__fileatlas__fileatlas_query`
+- 打包後的冒煙測試還在找舊的 `search_files` 工具而中止：`src/scripts/smoke_exe.py` 改成檢查新的兩個工具

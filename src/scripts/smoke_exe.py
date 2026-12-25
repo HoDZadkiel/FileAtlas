@@ -178,8 +178,8 @@ def main() -> None:
     check_serve(app, "fileatlas", "--only", "api").kill()
     step("mcp（stdio）：tools/list")
     tools = check_mcp(app, key)
-    print(f"   {len(tools)} 個 tool：{', '.join(sorted(tools)[:6])} …")
-    if "search_files" not in tools:
+    print(f"   {len(tools)} 個 tool：{', '.join(sorted(tools))}")
+    if set(tools) != {"fileatlas_query", "fileatlas_request"}:
         raise SystemExit("tool 清單不完整")
 
     if sys.platform == "linux":
