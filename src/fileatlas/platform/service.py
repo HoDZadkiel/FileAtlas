@@ -34,7 +34,9 @@ class ServiceError(Exception):
 
 def _run(cmd: Sequence[str]) -> subprocess.CompletedProcess:
     # 設定 App 沒有主控台：不加這個旗標，Windows 會為 powershell、schtasks 另開一個黑窗
-    flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
+    # 系統工具用 OEM 字碼頁輸出（繁中為 cp950）；打包版是 UTF-8 模式，不指定會解碼失敗而看不到錯誤原因
+    flags = ({"creationflags": subprocess.CREATE_NO_WINDOW, "encoding": "oem", "errors": "replace"}
+             if sys.platform == "win32" else {})
     return subprocess.run(list(cmd), capture_output=True, text=True, check=False, **flags)  # 參數固定、不經 shell
 
 

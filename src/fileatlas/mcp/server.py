@@ -53,7 +53,7 @@ def _credentials() -> tuple[str | None, str]:
 
 
 def create_mcp(svc: AtlasService) -> FastMCP:
-    mcp = FastMCP("FileAtlas", instructions=INSTRUCTIONS)
+    mcp = FastMCP("FileAtlas", instructions=INSTRUCTIONS, mask_error_details=True)  # 未預期的錯誤可能含實際路徑（D46）
 
     async def run(tool: str, **params) -> dict:
         key, interface = _credentials()  # 必須在 async context 取得 HTTP request

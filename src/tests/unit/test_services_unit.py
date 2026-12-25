@@ -4,7 +4,7 @@ import pytest
 
 from fileatlas.config import TargetConfig
 from fileatlas.perms import PRESETS, Perms
-from fileatlas.services.auth import AuthContext, effective_access
+from fileatlas.services.auth import AuthContext, effective_access, location_pattern
 from fileatlas.services.errors import BadRequest
 from fileatlas.services.masking import Masker, filter_features
 from fileatlas.services.shaping import decode_cursor, encode_cursor, estimate_tokens
@@ -86,3 +86,16 @@ def test_tampered_cursor_is_bad_request():
 def test_token_estimate_counts_cjk_heavier_than_ascii():
     # CJK 字元每字約 1 token，ASCII 約 4 字元 1 token；同字數下中文估計值應明顯較高
     assert estimate_tokens("文" * 400) > 3 * estimate_tokens("a" * 400)
+
+
+@pytest.mark.parametrize(("root", "text", "expected"), [
+    (r"D:\報表", str(PermissionError(13, "拒絕存取", r"D:\報表\薪資\a.txt")), r"[Errno 13] 拒絕存取: '<資料夾>\\薪資\\a.txt'"),
+    (r"D:\報表", str(FileNotFoundError(2, "x", "\\\\?\\D:\\報表\\a")), r"[Errno 2] x: '<資料夾>\\a'"),
+    ("D:/報表", r"找不到 d:\報表", "找不到 <資料夾>"),
+    (r"\\nas\share\人事", r"無法讀取 \\?\UNC\nas\share\人事\a", r"無法讀取 <資料夾>\a"),
+    ("/data", "/data/a 與 /database/b", "<資料夾>/a 與 /database/b"),  # 只是開頭相同的另一個資料夾
+    ("/", "/etc/a", "/etc/a"),
+])
+def test_real_location_is_removed_from_system_messages(root, text, expected):
+    """D46：系統錯誤訊息會帶完整路徑（還可能是 repr 或長路徑寫法），agent 拿到就能繞過 FileAtlas 直接開檔。"""
+    assert location_pattern(root).sub("<資料夾>", text) == expected

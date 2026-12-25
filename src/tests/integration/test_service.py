@@ -11,11 +11,12 @@ import pytest
 from pypdf import PdfWriter
 from sqlalchemy import select
 
+from fileatlas.perms import PRESETS
 from fileatlas.services.atlas import AtlasService
-from fileatlas.services.auth import create_key, revoke_key
+from fileatlas.services.auth import AuthContext, create_key, effective_access, revoke_key
 from fileatlas.services.errors import BadRequest, Forbidden, NotFound, Unauthorized
 from fileatlas.services.masking import Masker
-from fileatlas.store.models import AuditLog, ScanRun
+from fileatlas.store.models import AuditLog, PlanOp, ScanError, ScanRun, ScanTarget
 from tests.conftest import OLD_NS, write_file
 
 # 這些字串出現在真實檔名、資料夾名或文件標題中；masked 模式下任何回傳都不得包含
@@ -252,3 +253,28 @@ def test_every_call_is_audited_with_caller_and_size(env):
     a = audits(atlas)[-1]
     assert (a.caller, a.interface, a.tool, a.status) == ("agent-1", "test", "get_stats", "ok")
     assert a.params == {"target": "t"} and a.est_tokens > 0
+
+
+def test_agents_never_learn_where_the_folder_is(env):
+    """D46：能執行指令的 agent 拿到實際位置，就能不經過 Plan 直接改檔案。網頁帳號是使用者本人，照常看得到。"""
+    atlas, svc, key = env
+    k = key("clear", mode="organize")
+    real = str(atlas.root)
+    boom = str(PermissionError(13, "拒絕存取", os.path.join(real, "public", "readme.txt")))
+    plan = call(svc, "propose_plan", k, target="t", title="p", ops=[{"op": "mkdir", "dest_dir": "", "name": "new"}])["plan_id"]
+    with atlas.sf() as s:
+        run = s.scalar(select(ScanRun).order_by(ScanRun.id.desc()))
+        run.notes = f"根目錄無法列舉：{boom}"
+        s.add(ScanError(run_id=run.id, rel_path="public/readme.txt", error_type="permission", message=boom))
+        s.scalar(select(PlanOp).where(PlanOp.plan_id == plan)).error = boom
+        s.commit()
+    out = [call(svc, "list_targets", k), call(svc, "get_scan_status", k, target="t"),
+           call(svc, "get_plan", k, target="t", plan_id=plan)]
+    dump = json.dumps(out, ensure_ascii=False)
+    assert dump.count("拒絕存取") == 3  # 原因要留著，只拿掉位置
+    assert "readme.txt" in dump and "root" not in out[0]["items"][0]
+    assert atlas.root.parent.name not in dump and atlas.root.name not in dump
+
+    web = AuthContext(None, "me", "web", None, PRESETS["observe"], "clear", False, web_user_id=1)
+    with atlas.sf() as s:
+        assert effective_access(web, s.scalar(select(ScanTarget))).public_text(boom) == boom

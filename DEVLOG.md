@@ -1580,3 +1580,31 @@
 ### 問題與解法（Problems & Solutions）
 - 原圖縮到 16～48px 時格線糊在一起，深藍色在深色工作列上看不清楚 → 64px 以下用有淺色外框的簡化版
 - 驗證：安裝程式以隔離版本實際走過安裝、升級與移除；執行檔與系統匣的圖示要重新打包後確認
+
+### 修改內容（Changes）
+- `platform/service.py`：Windows 系統工具（schtasks、powershell）的輸出以 OEM 字碼頁解碼，啟用常駐失敗時看得到中文原因；`test_service_install.py` 以 schtasks 實際的錯誤訊息測試，修正前失敗、修正後通過
+- `docs/usage.md`：補上 Claude Desktop 的操作步驟與 Claude Code 的設定指令
+- `test_service_install.py`：macOS 安裝測試單獨執行會失敗（`27530ae` 起安裝時會讀設定檔，用到預設資料庫位置）→ 測試的設定檔指定資料庫
+
+### 問題與解法（Problems & Solutions）
+- 修正 ↑ 2026-12-25 各次驗證的「PostgreSQL 略過」：未跑 → 在 WSL 以 `2855d8a` 加上這次的修改、臨時 PostgreSQL 16 跑 unit＋integration，1210 項通過、32 項略過、0 失敗；略過的是其他平台、另一種資料庫專屬或需要 CIFS／服務環境的測試
+- Windows 跑了 unit 全部，以及 `test_app_admin`、`test_deploy`、`test_scope`；其餘 integration 沒有在 Windows 重跑
+- `usage.md` 的 Claude Code 指令以隔離設定執行，新增與移除都成功；非互動模式的 `--allowedTools` 例子沒有實際跑過
+- agent 知道實際位置的來源：clear 模式的 `list_targets` 會回傳 `root`，掃描備註與錯誤訊息可能含完整路徑；masked 都不回傳
+
+### 待辦事項（TODO）
+- 不讓 agent 知道實際資料夾的位置（使用者 2026-12-25 新增） → TODO.md
+
+### 修改內容（Changes）
+- D46：REST 與 MCP 不再回傳資料夾的實際位置（使用者 2026-12-25 決定）。`services/auth.py` 新增 `location_pattern`、`TargetAccess.public_text`；`list_targets` 不回傳 `root`，掃描備註、掃描錯誤、Plan 操作的錯誤訊息把位置換成 `<資料夾>`；MCP 開啟 `mask_error_details`。網頁帳號與設定 App 照常顯示
+- 設定 App「使用教學」與 `docs/usage.md` 新增「避免 agent 繞過 FileAtlas」：以另一個 Windows 帳號執行 agent
+- `CLAUDE.md`、`docs/architecture.md`、`docs/architecture.html`、`docs/ui-guidelines.md`、`todo.md` 同步；`docs/architecture.drawio` 沒有這個層級的內容，不用改
+
+### 問題與解法（Problems & Solutions）
+- 錯誤訊息裡的路徑有多種寫法（反斜線被 repr 成兩個、`\\?\` 與 UNC 前綴、大小寫不同）→ 逐段比對根目錄，不用單純的字串取代
+- 只處理會帶系統訊息的欄位，不對整個回傳做取代：相對路徑剛好含有同名片段時會被改壞，agent 就無法用它查詢
+- 這台電腦的 `%LOCALAPPDATA%\fileatlas` 允許 `CodexSandboxUsers` 讀取：Codex 的沙箱仍能讀到設定檔與索引，已寫進 `usage.md`，沒有更動權限
+- 驗證：Windows unit 275、integration 480、e2e 16、前端 26 項通過；D46 的修改沒有在 PostgreSQL 重跑。`icacls` 以測試資料夾、`claude mcp add --transport http` 以隔離設定執行過；`runas` 與完整隔離流程沒有測
+
+### 待辦事項（TODO）
+- 以另一個 Windows 帳號實際走一次「避免 agent 繞過 FileAtlas」 → TODO.md

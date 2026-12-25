@@ -99,6 +99,16 @@ uv run fileatlas apikey edit sorter --remove safe              # 只改指定的
 uv run fileatlas apikey edit sorter --scope "projects:inbox"   # 以新的白名單取代整份；--clear-scope 恢復整個 target
 ```
 
+**避免 agent 繞過 FileAtlas（D46）**：REST 與 MCP 不會回傳資料夾的實際位置，錯誤訊息裡的位置也會換成 `<資料夾>`；網頁與設定 App 照常顯示。這只減少線索：能執行指令或讀寫檔案的 agent，仍可能從設定檔、索引資料庫或搜尋磁碟找到檔案。要確實擋住，讓 agent 用另一個帳號執行（Windows）：
+
+1. 在「設定」→「帳戶」→「其他使用者」新增一個標準帳號，例如 `agent`。不要設成系統管理員。
+2. 每個資料夾執行一次 `icacls "<資料夾位置>" /deny "agent:(OI)(CI)F"`。要恢復時執行 `icacls "<資料夾位置>" /remove:d agent`。
+3. 執行 `runas /user:agent powershell`，在開啟的視窗裡安裝並執行 agent。
+4. FileAtlas 服務設為常駐，agent 用網址連線。以 Claude Code 為例：`claude mcp add --transport http fileatlas http://127.0.0.1:8765/mcp -s user --header "Authorization: Bearer <key>"`
+5. 在 agent 的視窗執行 `Get-ChildItem "<資料夾位置>"`，應該顯示拒絕存取。
+
+安裝版的設定檔與索引在你的 `%LOCALAPPDATA%\fileatlas`，其他標準帳號預設讀不到；免安裝版或把資料庫放在別處時，那個資料夾也要做第 2 步。有些 agent 的沙箱會自行加上讀取權限（例如 Codex 的 `CodexSandboxUsers`），可用 `icacls "$env:LOCALAPPDATA\fileatlas"` 查看。Linux、macOS 的做法相同：另開帳號，並以檔案權限不讓它讀寫。
+
 **agent 行為紀錄（D40）**：每次 REST／MCP 呼叫（包括驗證失敗，不記 key 明文）、CLI 的人工操作、Executor 的每一步都寫入 `audit_log`；Executor 的紀錄連到提出 Plan 的 key；在第一步之前就被擋下的 Plan 記為 `plan.blocked`。使用已撤銷的 key 時記下是哪一把；認不出來的 key 名稱顯示為 `-`。masked key 提出的 Plan，紀錄中不含真實路徑。紀錄保留 `audit_days` 天（預設 365，0 = 永久），由 worker 每天清除。
 
 ```powershell
@@ -262,6 +272,18 @@ copy fileatlas.example.yaml fileatlas.yaml     # 編輯 targets
 }
 ```
 
+在 Claude Desktop 開啟「設定」→「開發人員」→「編輯設定」，用文字編輯器打開 `claude_desktop_config.json`。檔案是空的就貼上整段；已經有 `mcpServers` 時，只加入 `fileatlas` 那一段。存檔後完全結束 Claude Desktop（包含系統匣圖示），再重新開啟。
+
+**Claude Code**（`<key>` 換成明文，會存進 Claude Code 的使用者設定，所有專案都能用）：
+
+```powershell
+claude mcp add fileatlas -e "FILEATLAS_API_KEY=<key>" -s user -- C:/Apps/fileatlas/fileatlas.exe mcp
+```
+
+重新開啟 Claude Code，輸入 `/mcp` 確認 `fileatlas` 已連線。以 `claude -p` 非互動執行時，要用的工具得先允許，例如 `--allowedTools "mcp__fileatlas__list_targets,mcp__fileatlas__search_files"`。不再使用時執行 `claude mcp remove fileatlas -s user`。
+
+以上路徑是免安裝版的例子；用安裝程式安裝時，從設定 App 的「使用教學」複製已填好實際路徑的設定。
+
 **Codex CLI**：在 `~/.codex/config.toml` 加上（路徑用 `/`）。API key 從環境變數帶入，不寫進設定檔：
 
 ```toml
@@ -341,7 +363,7 @@ cp fileatlas.example.yaml fileatlas.yaml       # 編輯 targets
 ./fileatlas service install                    # 登入時自動啟動 serve：http://127.0.0.1:8765
 ```
 
-Claude Desktop 的設定與 Windows 相同，`command` 改為 `/Users/<你>/Apps/fileatlas/fileatlas`。
+Claude Desktop、Claude Code 的設定與 Windows 相同，程式路徑改為 `/Users/<你>/Apps/fileatlas/fileatlas`。
 
 **檔案存取權限（TCC）**：macOS 會擋下程式讀取「桌面」「文件」「下載項目」、iCloud Drive、外接與網路磁碟，即使檔案權限允許。被擋下時掃描不會中止，那些目錄會記成 `permission` 錯誤（`fileatlas runs show <id>` 看得到）。
 
@@ -379,7 +401,7 @@ uv run fileatlas app --browser        # 改用預設瀏覽器開啟（Linux 一�
 - **永久移除的確認**：把 key 設成永久移除時會再問一次，按「確定允許永久刪除」才會儲存，避免誤選；CLI 的 `--remove permanent` 是明確輸入的，不另外詢問
 - **agent 紀錄**：預設只列出 agent 的呼叫（REST 與 MCP），來源改成「全部」可看到網頁、CLI 等；依時間、key、動作、結果、來源篩選，匯出 CSV（視窗會先問存檔位置；UTF-8 含 BOM，Excel 可直接開；以 `=`、`+`、`-`、`@` 開頭的內容前面會加 `'`，避免被 Excel 當成公式）
 - **設定**：修改服務使用的埠（設定檔的 `port`，預設 8765）。新的埠被其他程式使用時不會儲存；儲存後常駐或臨時服務會自動重新啟動。以網址連線的 agent 要改用新的網址，stdio（`fileatlas mcp`）不受影響。指令的 `--port` 優先於設定檔
-- **使用教學**：第一次設定的五個步驟與目前進度，以及 Claude Desktop、Claude Code、Codex、agy、opencode 的連線設定；程式位置會自動填好，可直接複製。剛建立 key 的畫面也有同一份設定，並已帶入 key
+- **使用教學**：第一次設定的五個步驟與目前進度，以及 Claude Desktop、Claude Code、Codex、agy、opencode 的連線設定；程式位置會自動填好，可直接複製。也說明如何用另一個 Windows 帳號擋住 agent 直接存取資料夾。剛建立 key 的畫面也有同一份設定，並已帶入 key
 - **不能在 App 做的事**：核准 Plan、purge、全量掃描、看檔案內容；永久移除（`max_remove: permanent`、`allow_permanent_remove`）與其他進階設定只能改設定檔
 - **改設定檔後不用重新啟動服務**：執行中的 worker 在下一次檢查（預設 10 秒）與每次執行 Plan 前套用新的 `targets`，在 App 改或自己編輯都一樣；檔案有錯誤時沿用先前的設定並記在日誌。資料庫、網頁登入、日誌等其他設定仍要重新啟動
 - 安全：App 自己的管理頁只聽 `127.0.0.1` 的隨機埠，網址帶一次性 token，第一次開啟後就失效；agent 的 REST／MCP 與網頁 `/ui` 都不能呼叫它。在 App 做的每個變更都記在 agent 紀錄（來源「設定 App」）

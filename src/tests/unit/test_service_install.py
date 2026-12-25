@@ -306,7 +306,7 @@ def macos(tmp_path, monkeypatch):
 
 def test_macos_install_uses_launchd_and_explains_secrets_and_permissions(tmp_path, monkeypatch, macos):
     cfg = tmp_path / "fileatlas.yaml"
-    cfg.write_text("targets: []\n")
+    cfg.write_text("database_url: sqlite:///x.db\ntargets: []\n")  # 預設位置要問 platformdirs，在其他平台上不認得 darwin
     got = {}
     monkeypatch.setattr(service, "launchd_install", lambda cmd, start: got.update(cmd=cmd) or tmp_path / "x.plist")
     out = CliRunner().invoke(app, ["-c", str(cfg), "service", "install"])
@@ -338,3 +338,18 @@ def test_state_queries_do_not_open_a_console_window():
     res = subprocess.run([sys.executable, "-c", parent], capture_output=True, text=True, check=True,
                          creationflags=subprocess.DETACHED_PROCESS)
     assert res.stdout.strip() == "0"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows 系統工具的輸出編碼")
+def test_windows_error_reason_is_readable_in_utf8_mode():
+    """打包版固定用 UTF-8 模式，schtasks、powershell 卻用系統的 OEM 字碼頁輸出：沒有指定編碼時，
+    啟用常駐失敗只會留下 UnicodeDecodeError，使用者看不到原因。以 schtasks 實際的失敗訊息檢查。"""
+    raw = subprocess.run(["schtasks", "/Query", "/TN", "FileAtlas-no-such-task"], capture_output=True, check=False,
+                         creationflags=subprocess.CREATE_NO_WINDOW).stderr
+    reason = raw.decode("oem").strip()
+    child = ("from fileatlas.platform import service\n"
+             "try: service._check(service._run(['schtasks', '/Query', '/TN', 'FileAtlas-no-such-task']), '查詢')\n"
+             "except service.ServiceError as e: print(e)")
+    res = subprocess.run([sys.executable, "-X", "utf8", "-c", child], capture_output=True, encoding="utf-8", check=True)
+    assert reason and reason in res.stdout
+    assert "UnicodeDecodeError" not in res.stderr

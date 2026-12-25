@@ -71,8 +71,8 @@
 - [x] 測試 agy CLI 連線
   完成條件：以 fileatlas.exe mcp 連上，能查詢並提出一份 Plan
   來源：使用者 2026-12-24 指定；DEVLOG 2026-12-24
-- [ ] 把三者的設定步驟寫進 docs/usage.md
-  完成條件：照文件從頭設定一次可以連上（Codex、agy 已寫入並驗證，剩 Claude）
+- [x] 把三者的設定步驟寫進 docs/usage.md
+  完成條件：照文件從頭設定一次可以連上
   來源：新增
 - [ ] 移除測試用的設定、key 與資料夾
   完成條件：Claude Desktop 的設定檔已還原，測試 key 已撤銷
@@ -185,12 +185,18 @@
 - [x] 在設定 App 的「設定」頁修改服務使用的埠
   完成條件：新的埠被占用時不儲存；儲存後服務自動改用新的埠
   來源：使用者 2026-12-24；architecture.md §15.7
-- [ ] 啟用常駐失敗時顯示 Windows 的錯誤原因
+- [x] 啟用常駐失敗時顯示 Windows 的錯誤原因
   完成條件：`platform/service.py` 執行 powershell、schtasks 時以正確編碼讀取輸出；中文錯誤訊息能顯示，日誌沒有 UnicodeDecodeError
   來源：DEVLOG 2026-12-25；打包版固定用 UTF-8 模式，系統工具輸出的是 cp950
 - [x] App 內加入基本使用教學，包含如何讓 agent 連線
   完成條件：第一次使用者照著 App 的說明，能完成加入資料夾、掃描、建立 key，並讓 Claude、Codex 等 agent 連上；連線設定可直接複製，路徑是實際的安裝位置
   來源：使用者 2026-12-24
+- [x] 不讓 agent 知道實際資料夾的位置，降低繞過 FileAtlas 直接改檔案的機會
+  完成條件：agent 的 REST／MCP 回傳（`list_targets` 的 `root`、掃描備註與錯誤訊息）不含實際位置，有測試；`docs/usage.md` 說明隱藏位置不等於防護，以及以另一個 Windows 帳號或 agent 沙箱擋住直接存取的做法
+  來源：使用者 2026-12-25；architecture.md D46
+- [ ] 以另一個 Windows 帳號實際走一次「避免 agent 繞過 FileAtlas」
+  完成條件：照使用教學設定後，agent 能用網址連線查詢，但直接開資料夾、設定檔與索引都被拒絕
+  來源：D46；步驟中的指令各自測過，完整流程要新增 Windows 帳號才能驗證
 
 ## 不做了
 

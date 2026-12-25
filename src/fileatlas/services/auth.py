@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import re
 import secrets
 from dataclasses import dataclass
 
@@ -59,6 +60,7 @@ class TargetAccess:
     perms: Perms
     display_mode: str
     scope: Scope | None = None  # None＝整個 target
+    location: re.Pattern[str] | None = None  # 要對呼叫者隱藏的實際位置（D46）；網頁帳號是使用者本人，不隱藏
 
     @property
     def masked(self) -> bool:
@@ -68,16 +70,34 @@ class TargetAccess:
     def op_mode(self) -> str:
         return self.perms.label
 
+    def public_text(self, text: str | None) -> str | None:
+        """系統錯誤訊息常帶完整路徑：回傳給 agent 前把 target 的實際位置換掉（D46）。"""
+        return self.location.sub("<資料夾>", text) if text and self.location else text
+
+
+def location_pattern(*roots: str) -> re.Pattern[str]:
+    """比對錯誤訊息裡的根目錄：分隔符號可能是 / 或 \\、被 repr 成兩個，也可能帶 \\\\?\\ 前綴，大小寫不拘。"""
+    alts = set()
+    for root in roots:
+        parts = [re.escape(x) for x in re.split(r"[\\/]+", root) if x]
+        lead = r"(?:[\\/]+\?[\\/]+)?" if re.match(r"[A-Za-z]:", root) else r"(?:[\\/]+\?[\\/]+UNC)?[\\/]+"
+        if parts:  # 根目錄是「/」時，路徑本來就等於相對路徑，沒有可隱藏的
+            alts.add(lead + r"[\\/]+".join(parts))
+    # 較長的先比對；後面接英數字時是另一個名稱（/data 與 /database）
+    return re.compile(rf"(?:{'|'.join(sorted(alts, key=len, reverse=True)) or '(?!)'})(?![A-Za-z0-9_])", re.IGNORECASE)
+
 
 def key_perms(row: ApiKey) -> Perms:
     return Perms(row.can_rename, row.remove_level)
 
 
 def effective_access(ctx: AuthContext, t: ScanTarget) -> TargetAccess:
-    perms = ctx.perms.cap(target_config(t).max_perms)
+    cfg = target_config(t)
+    perms = ctx.perms.cap(cfg.max_perms)
     display = max(ctx.display_mode, t.min_display, key=DISPLAY_ORDER.__getitem__)
     scope = Scope.build(ctx.scope[t.name], t.case_sensitive) if ctx.scope and t.name in ctx.scope else None
-    return TargetAccess(t.id, t.name, t.root_path, perms, display, scope)
+    location = None if ctx.interface == "web" else location_pattern(t.root_path, str(cfg.root), str(cfg.write_root))
+    return TargetAccess(t.id, t.name, t.root_path, perms, display, scope, location)
 
 
 def parse_scope(entries: list[str], targets: list[str] | None) -> dict[str, list[str]] | None:

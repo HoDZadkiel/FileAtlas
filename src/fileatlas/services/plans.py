@@ -519,7 +519,7 @@ def plan_view(s: Session, plan: Plan, acc: TargetAccess, masker: Masker,
         if o.replace_entry_id is not None:  # 目的地的舊檔會移入隔離區（D25）
             item["replace"] = True
         if o.error:
-            item["error"] = o.error if not acc.masked else "(masked)"
+            item["error"] = acc.public_text(o.error) if not acc.masked else "(masked)"
         items.append(item)
     permanent = permanent_summary(s, ops) if any(o.permanent for o in ops) else None
     # 與核准時要輸入的字串同一個來源（D42）；門檻用 DB 中的設定副本

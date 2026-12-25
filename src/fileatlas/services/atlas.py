@@ -355,7 +355,7 @@ class AtlasService:
                 "size": size,
                 "last_scan": {"status": last.status, "finished": dt_to_iso(last.finished_at)} if last else None,
             }
-            if not acc.masked:
+            if not acc.masked and acc.location is None:  # 實際位置只給網頁帳號，不給 agent（D46）
                 item["root"] = t.root_path
             items.append(item)
         return {"items": items, "count": len(items)}
@@ -663,7 +663,7 @@ class AtlasService:
                 item.update(scanned=r.scanned, added=r.added, modified=r.modified, moved=r.moved, deleted=r.deleted,
                             pending_deletions=r.pending_deletions, errors=r.errors)
             if not acc.masked and acc.scope is None:
-                item["notes"] = r.notes  # 可能含路徑或系統錯誤訊息
+                item["notes"] = acc.public_text(r.notes)  # 可能含路徑或系統錯誤訊息
             out_runs.append(item)
         latest_errors = []
         if recent:
@@ -678,7 +678,8 @@ class AtlasService:
                 latest_errors = [{"type": x.error_type,
                                   "path": paths[live[x.rel_path].id] if x.rel_path in live else None} for x in errs]
             else:
-                latest_errors = [{"type": x.error_type, "path": x.rel_path, "message": x.message} for x in errs]
+                latest_errors = [{"type": x.error_type, "path": x.rel_path, "message": acc.public_text(x.message)}
+                                 for x in errs]
         return {"access": self._access_info(acc), "runs": out_runs, "latest_errors": latest_errors,
                 "count": len(out_runs)}
 

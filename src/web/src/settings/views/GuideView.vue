@@ -37,6 +37,15 @@ const STEPS = [
 ] as const
 const state = computed(() => (id: keyof NonNullable<typeof data.value>) => (data.value ? label(SETUP_STEP, data.value[id] ? 'done' : 'todo') : null))
 
+const FOLDER = '<資料夾位置>'
+const ISOLATE = [
+  { text: '在 Windows「設定」→「帳戶」→「其他使用者」新增一個標準帳號給 agent 用，例如 agent。不要設成系統管理員。' },
+  { text: '不讓這個帳號存取資料夾。開啟 PowerShell，每個資料夾執行一次：', code: `icacls "${FOLDER}" /deny "agent:(OI)(CI)F"` },
+  { text: '以這個帳號開啟另一個 PowerShell 視窗，在裡面安裝並執行 agent：', code: 'runas /user:agent powershell' },
+  { text: 'FileAtlas 服務設為「常駐」，agent 改用網址連線：在上方「連接 agent」選「其他」，使用網址與 HTTP 標頭。' },
+  { text: '在 agent 的 PowerShell 視窗確認擋住了，應該顯示拒絕存取：', code: `Get-ChildItem "${FOLDER}"` },
+]
+
 const PROMPTS = [
   '用 FileAtlas 列出我有哪些資料夾，並說明各放了什麼。',
   '用 FileAtlas 找出最近一週新增或修改的檔案。',
@@ -74,6 +83,20 @@ const PROMPTS = [
     <div class="card-body stack">
       <p class="small muted">程式位置已經填好。把 <code>&lt;你的 API key&gt;</code> 換成建立 key 時顯示的內容；在建立完成的畫面上，下面的設定會直接帶入 key。key 等同密碼，不要傳給別人。</p>
       <ConnectGuide />
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>避免 agent 繞過 FileAtlas</h2></div>
+    <div class="card-body stack">
+      <p>FileAtlas 不會把資料夾的實際位置告訴 agent。但能執行指令或讀寫檔案的 agent，仍可能自己在電腦上找到這些檔案。要確實擋住，讓 agent 用另一個 Windows 帳號執行：</p>
+      <ol class="steps">
+        <li v-for="s in ISOLATE" :key="s.text" class="stack-sm">
+          <span>{{ s.text }}</span>
+          <CommandBox v-if="s.code" :command="s.code" config />
+        </li>
+      </ol>
+      <p class="small muted">要恢復存取，執行 <code>icacls "{{ FOLDER }}" /remove:d agent</code>。</p>
     </div>
   </section>
 
