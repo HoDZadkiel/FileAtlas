@@ -1752,3 +1752,10 @@
 
 ### 待辦事項（TODO）
 - 使用者決定兩階段掃描草案 §9 的項目 → TODO.md
+
+### 修改內容（Changes）
+- 使用者更新品牌圖片（第四版，多面體設計，SVG 已移除）：合併遠端後換掉程式圖示；`make_icons.py` 的 128px 以上改由 `icon-1024.png` 裁掉留白產生，64px 以下用新的 `icon-small.svg`；移除 `src/web/src/assets/icon.svg`
+
+### 問題與解法（Problems & Solutions）
+- 修正 ↑ 2026-12-25：第三版圖示 → 第四版（使用者重新設計；品牌資產的 PNG 與 ICO 也已正常）
+- 在 Nextcloud 資料夾 rebase 途中停住，沒有內容衝突，推測是同步時鎖住檔案；取消後改用 merge，commit 都保留

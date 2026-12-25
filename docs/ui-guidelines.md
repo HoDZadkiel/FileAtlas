@@ -83,7 +83,7 @@
 | `--accent-soft`／`--accent-ink` | 選中項目底色／其文字 | `#eef0ff`／`#3730a3` | `#23244a`／`#c7c9fd` |
 | `--focus` | 鍵盤焦點外框 | `#6366f1` | `#a5a8fb` |
 
-主色目前是 indigo（`--accent`），尚未定案，定案後只改 token。圖示已定案（2026-12-25，品牌資產第三版）：深藍色文件、青綠色路線、琥珀色定位點。品牌資產（橫式、直式、深淺色標誌）在 `docs/assets/branding/`，`src/web/src/assets/icon.svg` 與其中的 `svg/icon.svg` 相同，用在 128px 以上；`icon-small.svg` 是 64px 以下的簡化版（沒有格線、路線與定位點較大、有淺色外框），用在 `brand-mark`、favicon 與系統匣。改圖後執行 `src/scripts/make_icons.py`，並 commit 產生的 `.ico`、`.bmp`、`tray.png`。
+主色目前是 indigo（`--accent`），尚未定案，定案後只改 token。圖示已定案（2026-12-25，品牌資產第四版）：深藍色多面體、青綠色路線、琥珀色定位點。品牌資產（橫式、直式、深淺色標誌）在 `docs/assets/branding/`。128px 以上由其中的 `png/transparent/icon-1024.png` 裁掉留白產生；`src/web/src/assets/icon-small.svg` 是 64px 以下的簡化版（色塊較少、路線與定位點較大、有淺色外框），用在 `brand-mark`、favicon 與系統匣。改圖後執行 `src/scripts/make_icons.py`，並 commit 產生的 `.ico`、`.bmp`、`tray.png`。
 
 ### 5.2 語意色調（tone）
 
