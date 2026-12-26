@@ -26,6 +26,9 @@ from fileatlas.i18n import SOURCE, text
 from fileatlas.services.factory import build_sessions
 
 
+ICON = Path(__file__).with_name("fileatlas.ico")  # 不指定時用執行檔的圖示，從原始碼執行會變成 Python 的
+
+
 def free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind(("127.0.0.1", 0))
@@ -82,13 +85,13 @@ def tray_command(lang: str) -> list[str]:
 class AdminServer:
     """在背景執行緒跑管理端點（uvicorn）。"""
 
-    def __init__(self, settings: Settings, config: Path, service_port: int) -> None:
+    def __init__(self, settings: Settings, config: Path, service_port: int, approvals: bool = False) -> None:
         import uvicorn
 
         self.port = free_port()
         self.token = secrets.token_urlsafe(32)
         self.app = app = create_admin_app(build_sessions(settings), settings, Controller(config, service_port), self.port,
-                               self.token)
+                               self.token, approvals=approvals)
         self._server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=self.port, log_level="warning",
                                                      access_log=False))
         self._thread = threading.Thread(target=self._server.run, name="fileatlas-app-admin", daemon=True)
@@ -163,10 +166,27 @@ def run_window(server: AdminServer, lang: str) -> None:
 
     threading.Thread(target=read_tray, name="fileatlas-tray-reader", daemon=True).start()
     try:
-        webview.start()
+        webview.start(icon=str(ICON))
     finally:
         if tray.poll() is None:
             tray.terminate()
+
+
+def run_approvals(settings: Settings, config: Path, service_port: int) -> None:
+    """計畫確認視窗（D54）：由 serve 開啟，保持在最上層；關閉視窗就結束行程，沒有系統匣。"""
+    import webview
+
+    check_not_blocked(config)
+    server = AdminServer(settings, config, service_port, approvals=True)
+    server.start()
+    try:
+        window = webview.create_window(text(saved_language(config), "app.approve.window"), server.launch_url,
+                                       width=860, height=760, min_size=(480, 480), on_top=True)
+        # 等回應送出後才關閉：在處理要求的執行緒裡直接關，網頁還在等回應
+        server.app.state.close_window = lambda: threading.Timer(0.2, window.destroy).start()
+        webview.start(icon=str(ICON))
+    finally:
+        server.stop()
 
 
 def run_app(settings: Settings, config: Path, service_port: int, force_browser: bool,

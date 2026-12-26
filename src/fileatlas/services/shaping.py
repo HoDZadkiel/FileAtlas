@@ -4,12 +4,21 @@ from __future__ import annotations
 
 import base64
 import json
+import unicodedata
 from datetime import UTC, datetime
 
 from fileatlas.i18n import Message
 from fileatlas.services.errors import BadRequest
 
 MAX_LIMIT = 200
+BIDI = ("LRE", "RLE", "LRO", "RLO", "PDF", "LRI", "RLI", "FSI", "PDI")
+
+
+def visible(text: str) -> str:
+    """標題、理由由 agent 填寫，檔名來自磁碟：把控制字元與改變書寫方向的字元寫成代碼，免得偽造核准畫面。"""
+    return "".join(
+        f"<U+{ord(c):04X}>" if unicodedata.category(c) in ("Cc", "Zl", "Zp") or unicodedata.bidirectional(c) in BIDI
+        else c for c in text)
 
 
 def encode_cursor(data: dict) -> str:

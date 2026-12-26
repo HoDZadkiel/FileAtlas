@@ -85,6 +85,7 @@
   "joined_warnings": "{first}；{second}",
   "confirm_location": "{warnings}。建議先用檔案不多的小資料夾試用",
   "scan_unavailable": "「{name}」不存在或已停用，不能掃描",
+  "confirm_no_ask": "關閉後，AI 提出的計畫會直接執行，不再詢問你",
   "confirm_lan": "開啟後，同一個網路的電腦都連得到這個服務，而且連線沒有加密",
   "no_folder_dialog": "這個模式沒有資料夾對話框，請直接輸入路徑",
   "folder_not_indexed": "索引中找不到資料夾：{path}（尚未掃描？）",
@@ -105,5 +106,9 @@
     "heading": "這個連結已經失效",
     "once": "設定頁的連結只能使用一次。請關閉這個分頁，再從 FileAtlas App 重新開啟設定。",
     "command": "如果是用指令開啟的，請在終端機按 Ctrl+C 結束，再執行一次 {command}。"
-  }
+  },
+  "plan_not_found": "找不到計畫 {id}",
+  "plan_permanent_cli": "這份計畫會永久刪除檔案，只能在命令列執行 {command} 核准",
+  "plan_changed": "要移入隔離區的檔案數量有變動，請重新查看後再決定",
+  "plan_decided": "這份計畫已經處理過了"
 }

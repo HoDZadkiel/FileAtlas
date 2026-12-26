@@ -6,7 +6,8 @@
 - POST 必須帶 `X-FileAtlas-App: 1`（跨站表單送不出自訂標頭）；有 Origin 時必須是自己
 - 每個寫入操作寫 audit_log（interface=app，caller=作業系統使用者）
 - 掃描資料夾（D45）：新增、修改、停用與立即掃描（增量，只排進佇列）；永久移除與其他進階設定仍只能改設定檔
-- 不提供：Plan 核准、purge、全量掃描、檔案內容（這些照舊只在 CLI）
+- 不提供：Plan 核准、purge、全量掃描、檔案內容（這些照舊只在 CLI）。
+  例外是計畫確認視窗（D54）：approvals=True 時多了核准與拒絕的端點，只有 launcher.run_approvals 會這樣建立
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
+from fileatlas.app import approvals as plan_approvals
 from fileatlas.app.control import ControlError, Controller, lan_addresses
 from fileatlas.app.targets import NeedsConfirm, Snapshot, TargetsFile, check_overlap, check_root, permission_changes
 from fileatlas.config import Settings, TargetConfig, default_config_path
@@ -146,8 +148,20 @@ class PortIn(BaseModel):
     port: int = Field(ge=1024, le=65535)  # 1024 以下在 Linux／macOS 需要管理者權限
 
 
+class ApproveIn(BaseModel):
+    files: int  # 畫面上顯示的移入隔離區檔案數
+
+
 class LanguageIn(BaseModel):
     language: str
+
+
+class AskIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    digest: str
+    ask: bool
+    confirm: bool = False
 
 
 class LanIn(BaseModel):
@@ -219,8 +233,9 @@ def _audit_view(r: AuditLog) -> dict:
 
 
 def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: Controller, port: int,
-                     token: str, clock: Callable[[], float] = time.perf_counter) -> FastAPI:
-    """port：這個管理端點自己的埠（用來檢查 Host 與 Origin）。token：一次性啟動 token。"""
+                     token: str, clock: Callable[[], float] = time.perf_counter, approvals: bool = False) -> FastAPI:
+    """port：這個管理端點自己的埠（用來檢查 Host 與 Origin）。token：一次性啟動 token。
+    approvals：計畫確認視窗用，加上核准與拒絕的端點（D54）。"""
     app = FastAPI(title="FileAtlas App", docs_url=None, redoc_url=None, openapi_url=None)
     allowed_host = f"127.0.0.1:{port}"
     origin = f"http://{allowed_host}"
@@ -288,7 +303,7 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
                 command=text(lang, "server.link_used.command", command="<code>fileatlas app</code>")), status_code=401)
         state["token"] = None  # 一次性
         state["session"] = secrets.token_urlsafe(32)
-        r = RedirectResponse("/", status_code=303)
+        r = RedirectResponse("/#/approve" if approvals else "/", status_code=303)
         r.set_cookie(COOKIE, state["session"], httponly=True, samesite="strict", path="/")
         return r
 
@@ -478,6 +493,7 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
         snap = targets_file.snapshot()
         return {"digest": snap.digest, "config": str(controller.config), "editable": snap.reason is None,
                 "reason": localize(snap.reason, lang_of(request)), "port": controller.port, "lan": lan_enabled(snap),
+                "ask": (snap.settings or settings).ask_before_run,
                 "windows": sys.platform == "win32"}
 
     @app.post("/api/config/port")
@@ -500,6 +516,19 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
                     "enabled": body.enabled}
 
         return act("app.config.lan", {"enabled": body.enabled}, run)
+
+    @app.post("/api/config/ask")
+    def config_ask_set(body: AskIn, fa_app: Sess = None) -> dict:
+        """執行計畫前是否先問使用者（D55）；立即生效，不用重新啟動。"""
+        require(fa_app)
+
+        def run() -> dict:
+            if not body.ask and not body.confirm:
+                raise NeedsConfirm(Message("server.confirm_no_ask"))
+            sync(targets_file.set_ask(body.digest, body.ask))
+            return {"ask": body.ask}
+
+        return act("app.config.ask", {"ask": body.ask}, run)
 
     @app.post("/api/pick-folder")
     def pick(fa_app: Sess = None) -> dict:
@@ -662,6 +691,53 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
         # BOM：Excel 以 UTF-8 開啟中文
         return Response("﻿" + buf.getvalue(), media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": 'attachment; filename="fileatlas-audit.csv"'})
+
+    # ---- 計畫確認視窗（D54）---------------------------------------------------
+
+    if approvals:
+        app.state.close_window = None  # 由 launcher 換成關閉視窗的函式
+
+        @app.get("/api/approvals")
+        def approvals_list(fa_app: Sess = None) -> dict:
+            require(fa_app)
+            with sf() as s:
+                return plan_approvals.list_pending(s)
+
+        @app.get("/api/approvals/{plan_id}")
+        def approvals_detail(plan_id: int, fa_app: Sess = None) -> dict:
+            require(fa_app)
+            with sf() as s:
+                try:
+                    return plan_approvals.plan_detail(s, plan_id)
+                except ControlError as exc:
+                    raise HTTPException(404, detail=exc.args[0]) from exc
+
+        @app.post("/api/approvals/{plan_id}/approve")
+        def approvals_approve(plan_id: int, body: ApproveIn, fa_app: Sess = None) -> dict:
+            require(fa_app)
+
+            def run() -> dict:
+                with sf() as s:
+                    return plan_approvals.approve(s, plan_id, body.files)
+
+            return act("plan.approve", {"plan_id": plan_id, "files": body.files}, run)
+
+        @app.post("/api/approvals/{plan_id}/reject")
+        def approvals_reject(plan_id: int, fa_app: Sess = None) -> dict:
+            require(fa_app)
+
+            def run() -> dict:
+                with sf() as s:
+                    return plan_approvals.reject(s, plan_id)
+
+            return act("plan.reject", {"plan_id": plan_id}, run)
+
+        @app.post("/api/close")
+        def close_window(fa_app: Sess = None) -> dict:
+            require(fa_app)
+            if app.state.close_window is not None:
+                app.state.close_window()
+            return {"ok": True}
 
     if (STATIC / "assets").is_dir():
         class _Assets(StaticFiles):

@@ -53,9 +53,13 @@ class Command:
 
 
 def serve_command(config: Path, serve_args: Sequence[str] = ()) -> Command:
-    """打包版：Windows 用同資料夾的無視窗版 fileatlasw.exe；其他情況用目前的 Python 執行 `-m fileatlas`
+    return background_command(config, "serve", *serve_args)
+
+
+def background_command(config: Path, *command: str) -> Command:
+    """不開主控台視窗、在背景執行 fileatlas 的一個指令。打包版：Windows 用同資料夾的無視窗版 fileatlasw.exe；其他情況用目前的 Python 執行 `-m fileatlas`
     （Windows 換成 pythonw.exe，登入時才不會跳出主控台視窗）。"""
-    args = ("--config", str(config), "serve", *serve_args)
+    args = ("--config", str(config), *command)
     exe = Path(sys.executable)
     if getattr(sys, "frozen", False):
         w = exe.with_name("fileatlasw.exe")

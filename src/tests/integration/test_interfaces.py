@@ -136,13 +136,17 @@ def test_mcp_propose_and_get_plan(env, monkeypatch):
     monkeypatch.setenv("FILEATLAS_API_KEY", key("agent"))
     ops = [{"op": "mkdir", "dest_dir": "public", "name": "images"},
            {"op": "move", "source": "public/img0.jpg", "dest_dir": "public/images"}]
-    r = _mcp_call(svc, "propose_plan", {"target": "t", "title": "圖片歸檔", "ops": ops})
+    r = _mcp_call(svc, "propose_plan", {"target": "t", "title": "圖片歸檔", "rationale": "依類型分類", "ops": ops})
     assert r.data["status"] == "suggested" and r.data["count"] == 2
     got = _mcp_call(svc, "get_plan", {"target": "t", "plan_id": r.data["plan_id"]})
     assert [o["op"] for o in got.data["ops"]] == ["mkdir", "move"]
     # 不合法的 op 類型在 schema 層就被擋下
     with pytest.raises(ToolError):
-        _mcp_call(svc, "propose_plan", {"target": "t", "title": "x", "ops": [{"op": "delete", "source": "a"}]})
+        _mcp_call(svc, "propose_plan", {"target": "t", "title": "x", "rationale": "x",
+                                         "ops": [{"op": "delete", "source": "a"}]})
+    # 說明會顯示在確認視窗最上方，agent 一定要寫
+    with pytest.raises(ToolError, match="rationale"):
+        _mcp_call(svc, "propose_plan", {"target": "t", "title": "x", "ops": ops})
 
 
 def test_full_scan_request_via_rest_and_mcp_is_only_queued(env, monkeypatch):

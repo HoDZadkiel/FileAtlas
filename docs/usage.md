@@ -161,6 +161,10 @@ uv run fileatlas oplog [--target t] [--plan id]    # 依時間列出 Executor �
 
 核准畫面：紅色是永久刪除（無法復原），黃底是移入隔離區（可以還原），輸入處正上方列出受影響的檔案（最大的 10 個，資料夾會展開）。索引已與提出時不同的 Plan 會直接拒絕，不會先問。不想要顏色時設環境變數 `NO_COLOR=1`；輸出到檔案時自動不上色。標題、理由與檔名中的控制字元會顯示成 `<U+001B>` 這樣的代碼。
 
+**確認視窗**（Windows／macOS，D54）：服務執行中時，agent 提出需要核准的計畫後幾秒內會跳出視窗，列出會動到的檔案、數量與大小。按「同意執行」就會執行，不用輸入指令；按「拒絕」則不執行。還沒決定可以直接關閉視窗，檔案不會改動，下次啟動服務或有新的計畫時會再列出，也可以用上面的指令處理。執行完成後視窗會自動關閉；失敗時會留著，讓你看到原因。用鍵盤按「同意執行」時要先勾選「我看過了」，避免正在打字時誤按 Enter。含永久刪除的計畫只能用指令核准；Linux 與 Docker 沒有這個視窗。在聊天中回覆 agent「核准」沒有作用。
+
+**不想逐份核准**（D55）：在設定 App 的「設定」關閉「執行計畫前先問我」，或在 `fileatlas.yaml` 加上 `ask_before_run: false`（Linux、Docker 等沒有桌面的主機用這個；服務會自動套用，不用重新啟動）。之後資料夾與 API key 權限內的計畫，提出後就直接執行，包含移入隔離區；每份計畫仍有紀錄，可以用 `plan undo` 還原。永久刪除，以及使用假名的 AI 建立資料夾或改名，仍要你核准。關閉前請先確認每個資料夾與 key 的權限都是你要的範圍。
+
 masked 的 key 提出的新資料夾名稱與改名，撞名或不合法時不會告訴 agent（否則能用來猜出真實檔名），而是在 `plan show`／`plan approve` 顯示給你看並擋下；請 `plan reject` 後讓 agent 換個名稱。這類 Plan 即使開了 `auto_approve_organize` 也要人工核准，只有搬移的 Plan 不受影響。
 
 安全機制：Executor 動檔案前會重算 hash，與提出 Plan 時不同就不執行；目的地已有檔案時預設不覆寫，只有操作帶 `replace` 且舊檔符合 target 的 `replaceable` 規則（或內容相同且 `replace_identical: true`）才會取代，舊檔一樣先移入隔離區、可 undo；每份 Plan 的移除量有上限（`max_remove_per_plan`）；核准、還原、purge 等人工操作都寫入 `audit_log`。
@@ -318,7 +322,7 @@ env_vars = ["FILEATLAS_API_KEY"]
 
 啟動 Codex 前，先在同一個終端機把環境變數 `FILEATLAS_API_KEY` 設成 `apikey create` 顯示的明文。
 
-以 `codex exec` 非互動執行時沒有人能回答確認，不加最後一行，agent 會看不到任何 FileAtlas 工具。加上後呼叫工具不再逐次詢問；FileAtlas 的變更仍要你在 CLI 核准或自行匯出執行，不受影響。
+以 `codex exec` 非互動執行時沒有人能回答確認，不加最後一行，agent 會看不到任何 FileAtlas 工具。加上後呼叫工具不再逐次詢問；FileAtlas 的變更仍要你在確認視窗或 CLI 核准，或自行匯出執行，不受影響。
 
 **agy CLI**（`<key>` 換成明文，會存進 agy 的設定檔）：
 
@@ -425,7 +429,7 @@ uv run fileatlas app --browser        # 改用預設瀏覽器開啟（Linux 一�
 - **設定**：切換介面語言（繁體中文、簡體中文、英文、日文；沒選過時依作業系統），修改服務使用的埠（設定檔的 `port`，預設 8765）。新的埠被其他程式使用時不會儲存；儲存後常駐或臨時服務會自動重新啟動。以網址連線的 agent 要改用新的網址，stdio（`fileatlas mcp`）不受影響。指令的 `--port` 優先於設定檔
   - **從其他電腦連線**（D48）：預設只有這台電腦能連線。打開開關並確認後，同一個區域網路的電腦可以用 MCP 網址與 API key 連線，其他功能（REST、網頁、`/metrics`）仍只限這台電腦；步驟見下面「從區域網路的其他電腦連線」
 - **使用教學**：第一次設定的五個步驟與目前進度，以及 Claude Desktop、Claude Code、Codex、agy、opencode 的連線設定；程式位置會自動填好，可直接複製。也說明如何用另一個 Windows 帳號擋住 agent 直接存取資料夾。剛建立 key 的畫面也有同一份設定，並已帶入 key。連線方式預設用網址，也可以改成由 agent 啟動（stdio）；Claude Desktop 只能用後者。Claude Code 與 Codex 另有一份選用的 skill，加入後 agent 遇到檔案問題時會先想到 FileAtlas
-- **不能在 App 做的事**：核准 Plan、purge、全量掃描、看檔案內容；永久移除（`max_remove: permanent`、`allow_permanent_remove`）與其他進階設定只能改設定檔
+- **不能在 App 做的事**：核准 Plan（在另外跳出的確認視窗或 CLI）、purge、全量掃描、看檔案內容；永久移除（`max_remove: permanent`、`allow_permanent_remove`）與其他進階設定只能改設定檔
 - **改設定檔後不用重新啟動服務**：執行中的 worker 在下一次檢查（預設 10 秒）與每次執行 Plan 前套用新的 `targets`，在 App 改或自己編輯都一樣；檔案有錯誤時沿用先前的設定並記在日誌。資料庫、網頁登入、日誌等其他設定仍要重新啟動
 - 安全：App 自己的管理頁只聽 `127.0.0.1` 的隨機埠，網址帶一次性 token，第一次開啟後就失效；agent 的 REST／MCP 與網頁 `/ui` 都不能呼叫它。在 App 做的每個變更都記在 agent 紀錄（來源「設定 App」）
 - 視窗與系統匣需要 `app` extra：`uv sync --extra app`（免安裝版已內建）。沒有安裝時自動改用瀏覽器。Windows 的視窗用系統內建的 WebView2；關閉視窗只是隱藏，要結束請在系統匣圖示選「結束 FileAtlas 設定」

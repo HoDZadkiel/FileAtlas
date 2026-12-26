@@ -1824,3 +1824,26 @@
 - 使用者升級後以臨時模式查詢，Codex 回報 `Transport closed`：stdio MCP 前一晚閒置結束，Codex 不會重新啟動它，請求沒有送到 FileAtlas
 - 修正 ↑ 2026-12-26：原本文件寫「agent 下次使用時會重新啟動它」→ Codex 不會，要重新啟動 Codex（由 Codex 日誌確認）
 - `BadStatusLine: GET /healthz`：動態埠範圍包含 8765 又沒有服務時，連線會連到自己、收到自己送出的請求
+
+## 2026-12-26
+
+### 修改內容（Changes）
+- D54 計畫確認視窗：agent 提出需要核准的計畫後，`serve` 跳出置頂視窗，使用者按「同意執行」就執行；永久刪除仍只在 CLI（使用者決定）。新增 `app/approvals.py`、`ApprovalView.vue`、`fileatlas app --approvals`（隱藏選項），核准端點只存在於這個視窗
+- `idle.py`：確認視窗開著時，臨時服務不算閒置
+- `mcp/server.py`、`services/plans.py`、四種語言的 `skill.md`：要求 agent 說明計畫內容與去哪裡核准，寫明聊天中回覆不算核准、移入隔離區還不會釋出空間
+- `CLAUDE.md`、`architecture.md`／`.html`／`.drawio`、`usage.md`、`README.md`、`ui-guidelines.md` 與介面文字同步
+- 確認視窗依使用者試用後的意見修改：最上方顯示 agent 的說明（MCP `rationale` 改必填）、視窗圖示、成功後 5 秒自動關閉、Enter／空白鍵不能直接核准
+- D55 設定 App 新增「執行計畫前先問我」（`ask_before_run`）：關閉後權限內的計畫直接執行，沒有桌面的主機也能用；永久刪除與 masked 自訂名稱仍要核准
+
+### 問題與解法（Problems & Solutions）
+- 使用者以 Codex 測試：agent 聲稱已送出核准選項、請使用者在聊天中回覆「核准執行」，最後才說要執行指令而且找不到指令。原因是說明沒寫核准方式，安裝程式也不改 PATH
+- 實測（獨立資料夾、183 個重複檔）：提出後約 5 秒跳出視窗，核准後 10 秒內執行完成，`plan undo` 全部還原
+- 視窗剛開啟時焦點沒有落在標題：載入中標題還沒出現；改成畫面更新後才設定焦點（前端測試發現）
+- 共用資料夾有另一個 session 同時修改 `app/server.py`（D53），改在 Nextcloud 外的 worktree 進行
+- 使用者誤按 Enter 就核准：鍵盤觸發的 click 要先勾選才算，並以真正的按鍵（Edge）驗證 Enter、空白鍵、長按都不會核准
+- 圖示變成 Python 的：pywebview 沒指定時用執行檔的圖示，改為明確指定 `app/fileatlas.ico`
+
+### 待辦事項（TODO）
+- 沒有桌面的主機逐份核准計畫，做法待使用者決定 → TODO.md
+- 重新打包安裝後由使用者驗收 → TODO.md
+- macOS 實機測試確認視窗 → TODO.md

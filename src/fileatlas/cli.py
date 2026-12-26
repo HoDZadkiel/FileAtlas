@@ -6,7 +6,6 @@ import functools
 import getpass
 import sys
 import time
-import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
@@ -34,6 +33,7 @@ from fileatlas.services.auth import (
 )
 from fileatlas.services.errors import ServiceError
 from fileatlas.services.factory import DatabaseNotReady, build_service
+from fileatlas.services.shaping import visible as _clean
 from fileatlas.store.history import count_prunable, prune_history
 from fileatlas.store.models import (
     ApiKey,
@@ -671,16 +671,6 @@ PLAN_STATUS = {
 OPEN_STATUSES = ("suggested", "pending_approval", "approved")
 
 
-def _clean(text: str) -> str:
-    """標題、理由由 agent 填寫，檔名來自磁碟：把控制字元與改變書寫方向的字元寫成代碼，免得偽造核准畫面。"""
-    return "".join(
-        f"<U+{ord(c):04X}>" if unicodedata.category(c) in ("Cc", "Zl", "Zp") or unicodedata.bidirectional(c) in BIDI
-        else c for c in text)
-
-
-BIDI = ("LRE", "RLE", "LRO", "RLO", "PDF", "LRI", "RLI", "FSI", "PDI")
-
-
 def _echo_plan(plan: Plan, target: ScanTarget, ops: list[PlanOp], limit: int | None = None) -> None:
     """標題列、Plan 資訊與操作清單。limit：最多列幾個操作。"""
     typer.echo()
@@ -1098,19 +1088,24 @@ def app_cmd(
     browser: Annotated[bool, typer.Option("--browser", help="用預設瀏覽器開啟，不開原生視窗（Linux 一律如此）")] = False,
     tray_helper: Annotated[bool, typer.Option("--tray-helper", hidden=True)] = False,
     lang: Annotated[str, typer.Option("--lang", hidden=True)] = SOURCE,  # 系統匣選單的語言，和 --tray-helper 一起用
+    approvals: Annotated[bool, typer.Option("--approvals", hidden=True)] = False,  # 計畫確認視窗（D54），由 serve 開啟
 ) -> None:
-    """本機設定 App（D43）：服務模式、API key 權限、目錄白名單、agent 紀錄。只在這台電腦使用；核准 Plan 仍只在 CLI。"""
+    """本機設定 App（D43）：服務模式、API key 權限、目錄白名單、agent 紀錄。只在這台電腦使用。"""
     if tray_helper:  # 系統匣行程（由 App 自己啟動，見 fileatlas/app/tray.py）
         from fileatlas.app.tray import main
 
         main(lang)
         return
-    from fileatlas.app.launcher import WindowBlocked, run_app, show_error
+    from fileatlas.app.launcher import WindowBlocked, run_app, run_approvals, show_error
     from fileatlas.services.factory import DatabaseNotReady
 
     t0 = time.perf_counter()
-    _write_audit(ctx.obj, "app.start", {"browser": browser}, "ok", None, t0)
+    if not approvals:
+        _write_audit(ctx.obj, "app.start", {"browser": browser}, "ok", None, t0)
     try:
+        if approvals:
+            run_approvals(ctx.obj.settings, _config_path(ctx.obj), port or ctx.obj.settings.port)
+            return
         run_app(ctx.obj.settings, _config_path(ctx.obj), port or ctx.obj.settings.port, browser, echo=typer.echo)
     except DatabaseNotReady as exc:
         typer.echo(str(exc), err=True)
@@ -1185,6 +1180,15 @@ def serve(
         except LeaseHeld as exc:
             log.error("%s", exc)
             raise typer.Exit(2) from exc
+    prompter = None
+    if worker is not None:
+        from fileatlas.app.launcher import use_window
+
+        if use_window(False):  # 沒有視窗可用（Linux、Docker）時只能在 CLI 核准
+            from fileatlas.app.approvals import ApprovalPrompter
+
+            prompter = ApprovalPrompter(sf, _config_path(ctx.obj))
+            prompter.start()
     watcher = None
     stop_worker_only = threading.Event()
     stoppers: list = [stop_worker_only.set]
@@ -1210,7 +1214,8 @@ def serve(
                 stop()
 
         # 只開 api／mcp 時，掃描與 Plan 由另一個 worker 處理，這個行程只看呼叫
-        watcher = IdleWatcher(sf, settings.ephemeral_idle_minutes, _idle, watch_work="worker" in parts)
+        watcher = IdleWatcher(sf, settings.ephemeral_idle_minutes, _idle, watch_work="worker" in parts,
+                              waiting=prompter.is_open if prompter else lambda: False)
         _write_audit(ctx.obj, "serve.ephemeral_start", {"only": sorted(parts)}, "ok", None, time.perf_counter())
         log.info("臨時模式：%s 分鐘沒有 agent 呼叫且沒有待處理的掃描或 Plan 時結束；不跑 cron",
                  f"{settings.ephemeral_idle_minutes:g}")
@@ -1246,6 +1251,8 @@ def serve(
     finally:
         if watcher is not None:
             watcher.stop()
+        if prompter is not None:
+            prompter.stop()
         if sched is not None:
             worker.stop(sched)
 

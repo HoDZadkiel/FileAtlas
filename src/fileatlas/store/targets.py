@@ -30,12 +30,12 @@ def resolve_case(t: TargetConfig, profile: str | None, row: ScanTarget | None) -
     return default_case_sensitive(), "platform"
 
 
-def _values(t: TargetConfig, profile: str | None, row: ScanTarget | None) -> dict:
-    case, source = resolve_case(t, profile, row)
+def _values(t: TargetConfig, settings: Settings, row: ScanTarget | None) -> dict:
+    case, source = resolve_case(t, settings.effective_profile, row)
     return {
         "root_path": str(t.root),
         "cron": t.cron,
-        "config": t.model_dump(mode="json"),
+        "config": {**t.model_dump(mode="json"), "ask_before_run": settings.ask_before_run},
         "case_sensitive": case,
         "case_source": source,
         "inode_stable": t.inode_stable,
@@ -51,12 +51,17 @@ def target_config(row: ScanTarget) -> TargetConfig:
     return TargetConfig.model_validate(row.config)
 
 
+def asks_before_run(row: ScanTarget) -> bool:
+    """執行計畫前是否要使用者核准（D55）。全域設定，隨 target 同步：所有行程（含 stdio MCP）不用重新啟動就生效。"""
+    return row.config.get("ask_before_run") is not False
+
+
 def sync_targets(session: Session, settings: Settings) -> SyncResult:
     existing = {t.name: t for t in session.scalars(select(ScanTarget))}
     created, updated, disabled = [], [], []
     for cfg in settings.targets:
         row = existing.pop(cfg.name, None)
-        values = _values(cfg, settings.effective_profile, row)
+        values = _values(cfg, settings, row)
         if row is None:
             session.add(ScanTarget(name=cfg.name, **values))
             created.append(cfg.name)

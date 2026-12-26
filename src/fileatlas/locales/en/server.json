@@ -85,6 +85,7 @@
   "joined_warnings": "{first}; {second}",
   "confirm_location": "{warnings}. Try a small folder with few files first",
   "scan_unavailable": "\"{name}\" doesn't exist or is disabled, so it can't be scanned",
+  "confirm_no_ask": "Once off, Plans proposed by agents run right away without asking you",
   "confirm_lan": "Once on, every computer on the same network can reach this service, and the connection is not encrypted",
   "no_folder_dialog": "This mode has no folder dialog. Enter the path directly",
   "folder_not_indexed": "Folder not found in the index: {path} (not scanned yet?)",
@@ -105,5 +106,9 @@
     "heading": "This link has expired",
     "once": "The settings page link works only once. Close this tab, then reopen settings from the FileAtlas app.",
     "command": "If you opened it with a command, press Ctrl+C in the terminal to stop it, then run {command} again."
-  }
+  },
+  "plan_not_found": "Plan {id} was not found",
+  "plan_permanent_cli": "This Plan permanently deletes files, so it can only be approved on the command line with {command}",
+  "plan_changed": "The number of files moving to quarantine has changed. Review the Plan again before deciding",
+  "plan_decided": "This Plan has already been handled"
 }

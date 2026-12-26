@@ -17,7 +17,7 @@
     "plan": "Plan details"
   },
   "shell": {
-    "foot": "The web interface is view only. Proposing, approving, and undoing Plans and purge are not available here. Approval runs only in the CLI on the host.",
+    "foot": "The web interface is view only. Proposing, approving, and undoing Plans and purge are not available here. Approve Plans in the approval window or CLI on the host.",
     "maskedHint": "All names and paths are pseudonyms",
     "maskedBadge": "masked: names are pseudonyms",
     "maskedMode": "masked mode",
@@ -134,7 +134,7 @@
     "maskedFeatures": "masked: title, author, summary, and similar fields are hidden.",
     "sensitiveNoFeatures": "No content features are extracted from sensitive files",
     "noFeatures": "No features extracted",
-    "noContent": "The web interface doesn't provide file contents, previews, or downloads. To change files, use a Plan and approve it in the CLI on the host.",
+    "noContent": "The web interface doesn't provide file contents, previews, or downloads. To change files, use a Plan and approve it on the host.",
     "notFound": "File not found"
   },
   "plan": {
@@ -151,15 +151,15 @@
     "permanentWarning": "This Plan will permanently delete {n} file, bypassing quarantine. This cannot be undone. | This Plan will permanently delete {n} files, bypassing quarantine. This cannot be undone.",
     "permanentPhrase": "To approve, you must enter `{phrase}` in the CLI.",
     "permanentDecided": "This Plan has {n} permanent deletion operation. It bypasses quarantine, and deleted files cannot be restored. | This Plan has {n} permanent deletion operations. They bypass quarantine, and deleted files cannot be restored.",
-    "removeAndReplace": "Remove operations in this Plan: {removes}. Replace-existing-file operations: {replaces}. Removed files and replaced old files are moved to quarantine (not deleted directly), and manual approval is always required.",
-    "removeOnly": "This Plan has {n} remove operation. Files are moved to quarantine (not deleted directly), and manual approval is always required. | This Plan has {n} remove operations. Files are moved to quarantine (not deleted directly), and manual approval is always required.",
-    "replaceOnly": "This Plan has {n} operation that replaces an existing file. The old file at the destination is moved to quarantine (not deleted directly), and manual approval is always required. | This Plan has {n} operations that replace existing files. The old files at the destinations are moved to quarantine (not deleted directly), and manual approval is always required.",
+    "removeAndReplace": "Remove operations in this Plan: {removes}. Replace-existing-file operations: {replaces}. Removed files and replaced old files are moved to quarantine (not deleted directly).",
+    "removeOnly": "This Plan has {n} remove operation. Files are moved to quarantine (not deleted directly). | This Plan has {n} remove operations. Files are moved to quarantine (not deleted directly).",
+    "replaceOnly": "This Plan has {n} operation that replaces an existing file. The old file at the destination is moved to quarantine (not deleted directly). | This Plan has {n} operations that replace existing files. The old files at the destinations are moved to quarantine (not deleted directly).",
     "opCount": "Operations",
     "rationale": "Rationale",
     "maskedRationale": "masked accounts cannot see the title or rationale",
     "next": "Next steps (run on the host)",
     "noNext": "This Plan has no steps that need your action.",
-    "cliOnly": "Approving, rejecting, running, and undoing happen only in the CLI on the host. The web interface doesn't offer these actions.",
+    "cliOnly": "Approve or reject in the approval window or CLI on the host. Running and undoing happen only in the CLI. The web interface doesn't offer these actions.",
     "ops": "Operation list",
     "items": "{n} item | {n} items",
     "noOps": "No operations",
@@ -169,7 +169,7 @@
   "plans": {
     "sub": "File change plans proposed by agents. View only.",
     "allStatus": "All statuses",
-    "cliOnly": "Approve, reject, run, and undo with the CLI on the host, for example `{command}`. The web interface offers no write actions.",
+    "cliOnly": "Approve, reject, run, and undo on the host, for example `{command}`. The web interface offers no write actions.",
     "emptyStatus": "No Plans with this status",
     "empty": "No Plans",
     "emptyText": "Plans that agents propose through MCP or REST appear here.",

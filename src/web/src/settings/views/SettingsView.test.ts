@@ -7,11 +7,13 @@ const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 vi.mock('../api', () => ({ api: { get, post } }))
 import SettingsView from './SettingsView.vue'
 
-const info = { port: 8765, lan: false, windows: true, digest: 'd', editable: true, reason: null, config: 'c' }
+const info = { port: 8765, lan: false, ask: true, windows: true, digest: 'd', editable: true, reason: null, config: 'c' }
 let app: App
 let el: HTMLElement
 const flush = () => new Promise((r) => setTimeout(r, 0))
-const lan = () => el.querySelector<HTMLButtonElement>('[role="switch"]')!
+const toggle = (title: string) => el.querySelector<HTMLButtonElement>(`[aria-labelledby="${title}"] [role="switch"]`)!
+const lan = () => toggle('lan-title')
+const ask = () => toggle('ask-title')
 const button = (text: string) => [...el.querySelectorAll('button')].find((b) => b.textContent === text)!
 
 beforeEach(async () => {
@@ -51,4 +53,21 @@ it('確認後才開放，再按一次直接關閉', async () => {
   await flush()
   expect(post).toHaveBeenLastCalledWith('/config/lan', undefined, { digest: 'd', enabled: false, confirm: false })
   expect(lan().getAttribute('aria-checked')).toBe('false')
+})
+
+it('關閉「執行前先問我」要先確認；取消就維持詢問', async () => {
+  ask().click()
+  await flush()
+  expect(ask().getAttribute('aria-checked')).toBe('true')
+  button('維持先問我').click()
+  await flush()
+  expect(post).not.toHaveBeenCalled()
+  ask().click()
+  await flush()
+  get.mockResolvedValue({ ...info, ask: false })
+  button('不再詢問').click()
+  await flush()
+  await flush()
+  expect(post).toHaveBeenLastCalledWith('/config/ask', undefined, { digest: 'd', ask: false, confirm: true })
+  expect(ask().getAttribute('aria-checked')).toBe('false')
 })

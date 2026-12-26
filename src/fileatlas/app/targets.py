@@ -276,6 +276,9 @@ class TargetsFile:
     def set_lan(self, digest: str, enabled: bool) -> Settings:
         return self._set(digest, "lan_access", enabled)
 
+    def set_ask(self, digest: str, ask: bool) -> Settings:
+        return self._set(digest, "ask_before_run", ask)
+
     def _set(self, digest: str, key: str, value: object) -> Settings:
         def verify(before: Settings, after: Settings) -> None:
             if getattr(after, key) != value or before.model_dump(exclude={key}) != after.model_dump(exclude={key}):

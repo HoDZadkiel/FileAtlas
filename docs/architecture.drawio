@@ -34,7 +34,7 @@
         <mxCell id="ifCli" value="CLI&#10;(typer，含核准)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="L1">
           <mxGeometry x="434" y="40" width="125" height="55" as="geometry" />
         </mxCell>
-        <mxCell id="ifApp" value="設定 App（本機）&#10;資料夾 · 服務 · key · 紀錄&#10;（不含核准）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="L1">
+        <mxCell id="ifApp" value="設定 App（本機）&#10;資料夾 · 服務 · key · 紀錄&#10;＋計畫確認視窗（核准）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="L1">
           <mxGeometry x="572" y="40" width="125" height="55" as="geometry" />
         </mxCell>
 
@@ -53,7 +53,7 @@
         <mxCell id="svShaper" value="ResponseShaper&#10;分頁 / 摘要化 / token 預估" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11;" vertex="1" parent="L2">
           <mxGeometry x="560" y="45" width="150" height="80" as="geometry" />
         </mxCell>
-        <mxCell id="svAdmin" value="AdminService&#10;核准（僅 CLI）/ 觸發掃描&#10;apikey / 隔離區" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11;" vertex="1" parent="L2">
+        <mxCell id="svAdmin" value="AdminService&#10;核准（CLI、確認視窗）/ 觸發掃描&#10;apikey / 隔離區" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11;" vertex="1" parent="L2">
           <mxGeometry x="20" y="160" width="150" height="70" as="geometry" />
         </mxCell>
         <mxCell id="svPlan" value="PlanService&#10;驗證模式 / 解析假名與樣板&#10;記錄前置條件" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11;" vertex="1" parent="L2">

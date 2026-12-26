@@ -21,7 +21,7 @@
 - **agent 不碰檔案系統**：掃描器唯讀走訪目錄，agent 只能查詢索引，安全、省資源、可追溯
 - **增量掃描與變更歷史**：依排程偵測新增、修改、搬移與刪除，搬移的檔案不重讀；可隨時查詢「這段時間變了什麼」
 - **特徵擷取與搜尋**：mime、hash、重複檔、規則標籤，以及 txt／md／PDF／Office 內文的全文搜尋（內文只留在索引，不會回傳）
-- **變更只能提 Plan**：agent 提出計畫，由你匯出腳本自行執行，或經 CLI 核准後由 Executor 執行；每步可 undo，`remove` 只移入 `.fileatlasdelete`；永久刪除預設關閉，開啟後每份 Plan 都要在 CLI 輸入確認字串
+- **變更只能提 Plan**：agent 提出計畫，由你匯出腳本自行執行，或在跳出的確認視窗（或 CLI）核准後由 Executor 執行；每步可 undo，`remove` 只移入 `.fileatlasdelete`；想省略逐份核准時可在設定關閉詢問；永久刪除預設關閉，開啟後每份 Plan 都要在 CLI 輸入確認字串
 - **REST、MCP 與唯讀網頁**：同一套 service layer，每次查詢都經 API key 驗證並寫入 audit log；masked 模式下不外洩真實檔名與路徑
 - **細分權限**：API key 可分別開關改名與移除（不可／安全／永久），並限定 target 內的目錄白名單；`fileatlas audit list` 查 agent 的每次呼叫與 Executor 的每一步
 - **跨平台**：Windows、Linux 可原生執行，不依賴 Docker；Linux 另有 Docker compose；NAS 共享由使用者自行掛載到電腦後掃描

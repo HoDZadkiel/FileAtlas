@@ -11,7 +11,7 @@
 2. **讀寫分離**：Surveyor（含 Extractor）只能唯讀，包括唯讀開檔與有界讀取。**唯一能寫入的是 Executor**，而且只能執行已通過模式檢查與核准的 Plan。
 3. Agent 的每個變更都必須先寫成結構化的 **Plan**，不能直接下指令。可用的操作由 key 與 target 的權限決定：`rename`、`remove`（none／safe／permanent）可分別設定，observe / organize / full 是預設組合（D16、D38）。
 4. 所有查詢與操作都要經過驗證（agent 用 API key；人看的唯讀網頁用 CLI 建立的帳號，D30）並寫入 `audit_log`，包含本機 stdio MCP。
-5. 「核准」只能由人在 CLI 執行，任何 API key 都不能核准 Plan。唯一不需逐份核准的是只含 mkdir、move、rename 的 Plan，而且要由使用者先在 target 設定 `auto_approve_organize: true`（預設 false，D18）。
+5. 「核准」只能由人在主機的計畫確認視窗（D54）或 CLI 執行，任何 API key 都不能核准 Plan。不需逐份核准的只有兩種，都要由使用者先開啟：target 設定 `auto_approve_organize: true` 時只含 mkdir、move、rename 的 Plan（D18），以及全域設定 `ask_before_run: false` 時權限內的 Plan（D55）。兩者預設都要核准；永久移除一律要核准。
 6. 不提供檔案內容下載或預覽。
 7. 一般的「移除」不是真正刪除，而是移到隔離區（`.fileatlasdelete`，D41）。真正刪除只有兩條路徑：人工 `quarantine purge`，以及預設關閉、每份 Plan 都由人在 CLI 核准的永久移除（D42）。
 8. Windows、Linux 必須能**不靠 Docker 原生執行全部元件**（各用途的預設部署方式見 D32，Docker 不是必要條件）；macOS 同樣原生執行（M14 已實作，實機驗收未完成），程式不得做出排除 macOS 的假設。
@@ -37,7 +37,7 @@
 | D15 | Symlink | 預設不跟隨 symlink 與 junction（可依 target 開啟，並防止迴圈） |
 | D16 | 操作模式 | `observe`：只能提交 Plan 當作建議，由使用者匯出成腳本自行執行。`organize`：Executor 可執行 `mkdir`、`move`、`rename`。`full`：再加上 `remove`。target 在 YAML 設定 `max_mode`（預設 observe），生效的權限不超過上限。M15a 起三種模式是 `rename`／`remove` 權限的預設組合，可分別覆寫（D38） |
 | D17 | 顯示模式 | `clear`：完整顯示。`masked`：檔名與資料夾名換成穩定假名，**保留副檔名**；標題、作者、文字摘要、路徑規則產生的標籤一併隱藏。target 在 YAML 設定 `min_display`（預設 clear），key 只能指定同等或更嚴格的模式 |
-| D18 | 核准 | `remove` 一律需要人工核准（`fileatlas plan approve`）。`mkdir`、`move`、`rename` 依 target 的 `auto_approve_organize` 設定（預設 false，也就是需要核准）；masked 的 key 含 mkdir 或 rename 時一律需要核准 |
+| D18 | 核准 | `remove` 需要人工核准，除非使用者關閉 `ask_before_run`（D55）（計畫確認視窗，D54；或 `fileatlas plan approve`）。`mkdir`、`move`、`rename` 依 target 的 `auto_approve_organize` 設定（預設 false，也就是需要核准）；masked 的 key 含 mkdir 或 rename 時一律需要核准 |
 | D19 | 移除語意 | 移到 target 內的隔離區 `<root>/.fileatlasdelete/<plan_id>/`（原為 `.fileatlas-quarantine`，由 D41 取代；同磁碟搬移，瞬間完成），保留 30 天（可設定）可還原；隔離區的清除只能由人執行 `fileatlas quarantine purge`（永久移除是另一條路徑，見 D42）。隔離區永遠排除在掃描之外 |
 | D20 | 掃描模式 | 增量與全量混合。兩者都會走完整棵目錄樹比對 metadata；**增量**（`cron`，預設每天）只重讀新增、大小或 mtime 有變、或擷取設定改過的檔案；**全量**（`full_cron`，預設不排程；或 `fileatlas scan --full`）重讀所有檔案內容，hash 改變但大小與 mtime 沒變的檔案記為 modified，並記一筆 `content_changed` 錯誤（被保留 mtime 的工具改寫，或位元損壞）。擷取設定改變時 hash 不可比較，不做此判定。全量涵蓋增量：要求全量時，排隊中的增量直接升級。**觸發只負責排程，執行與否由 worker 依 target 的 `full_policy` 決定**（agent 的 `trigger_scan(full=true)` 與 `full_cron` 都適用）：距上次成功的全量未滿 `min_interval_hours`（預設 24）時改做增量；不在 `window`（如 `01:00-06:00`，worker 當地時間，可跨午夜）內時狀態改為 `deferred`，時段開始後才執行，期間增量照常進行。人工 `fileatlas scan --full` 不受策略限制。Pillow 讀不了的 SVG、HEIC／HEIF 不送進 `image` 擷取器 |
 | D21 | 搜尋後端（M6） | 不使用 Elasticsearch／OpenSearch。全文與檔名搜尋用 DB 內建：SQLite 用 FTS5 trigram tokenizer，PG 用 `pg_trgm`（GIN）；兩者都以 trigram 做子字串比對，中日韓文字不需斷詞。查詢少於 3 個字時退回 `LIKE`。向量搜尋見 D24 |
@@ -71,6 +71,8 @@
 | D49 | 介面多語言，文字與網頁分開（已實作） | 使用者 2026-12-25 決定：繁體中文、簡體中文、英文、日文，並要求文字與網頁開發分離。文字放在 `src/fileatlas/locales/<語言>/*.json`，前端在開啟頁面時才載入，Python 也讀同一份；改文字或新增語言不必重新建置前端。範圍是 `/ui`、設定 App 與安裝程式；CLI、MCP、REST、日誌與 audit_log 維持繁體中文。前端用 vue-i18n（執行時編譯不使用 `eval`，CSP 不必放寬）；沒有採用 Paraglide，因為它把文字編進 JS，每次改文字都要重新建置。推翻 D31 的「不引入 i18n 套件」。見 §15.9 |
 | D51 | 只在登入時自動啟動，不提供開機時啟動 | 使用者 2026-12-25 決定，實測後放棄開機啟動。程式放在使用者可寫的資料夾，開機啟動的行程只要有較高權限，換掉程式就能提升權限。實測（Windows 11、帳號屬於系統管理員群組）：① 工作排程器 `BootTrigger`＋`S4U`，即使設 `LeastPrivilege`，行程仍有系統管理員權限；② 先經 `runas /trustlevel:0x20000`，系統管理員群組停用，但完整性層級仍是 High，工作也停不掉 FileAtlas，停用、升級、移除都會失敗。Windows 服務用 SYSTEM 執行有同樣問題，用使用者帳號要儲存密碼。確實需要未登入也能連線時，再設計低權限專用帳號的服務（掃描資料夾與資料庫要逐一授權） |
 | D52 | 服務開關控制所有 MCP 連線 | 使用者 2026-12-26 決定。`fileatlas mcp`（stdio 與它的 HTTP）由 agent 或使用者另外啟動、直接連 DB，原本服務停了仍可查詢。現在每次呼叫在驗證 key 之後檢查 worker 租約（`surveyor/lease.py` `worker_running`）：沒有有效租約就以 `forbidden` 拒絕並寫入 audit_log；行程照常啟動，服務打開後不用重新啟動 agent。強制結束而沒釋放的租約不算執行中。臨時服務（D37）把通過驗證的 stdio 呼叫也算活動（查 audit_log），agent 還在查詢時不會結束。只啟動 `serve --only api`／`mcp` 而沒有 worker 時，stdio 不能查詢 |
+| D54 | 計畫確認視窗（已實作；放寬 D18、D27、D43「核准只在 CLI」） | 使用者 2026-12-26 決定：計畫提出後跳出視窗，按「同意執行」就執行，不用輸入指令；永久移除（D42）仍只能在 CLI。`serve` 的 worker 行程每 3 秒檢查待核准的 Plan（`app/approvals.py` `ApprovalPrompter`），有還沒問過的就啟動 `fileatlas app --approvals`：獨立行程、置頂的 pywebview 視窗，同時只有一個。視窗列出全部操作、移入隔離區的數量與大小、與索引的差異；按下按鈕取代輸入 `REMOVE <數量>`，後端比對畫面上的數量與現在相同才核准，仍由 `plan_admin.approve` 檢查，並寫 audit_log（`plan.approve`，interface=`app`）。核准端點只存在於這個視窗自己的本機管理端點（一次性 token、Host 檢查，同 D43）；設定 App、REST、MCP、`/ui` 都沒有。不由 agent 在聊天中代為核准，因為 FileAtlas 無法分辨使用者是否真的同意過。最上方顯示 agent 寫的說明（MCP 的 `rationale` 必填；控制字元與改變書寫方向的字元會寫成代碼）。鍵盤觸發的按鈕要先勾選「我看過了」，而且視窗出現 1 秒內按鈕無效，避免正在別處打字的 Enter 變成核准。執行成功或拒絕後 5 秒自動關閉，失敗時留著。直接關閉視窗時 Plan 維持待核准，下次啟動服務或有新的 Plan 時再列出；視窗開著時臨時服務（D37）不算閒置。沒有原生視窗的環境（Linux、Docker）只能用 CLI。限制：能操作桌面的 agent 也可能按到按鈕，和它能執行 CLI 的風險相同 |
+| D55 | 執行前是否先詢問（已實作；放寬 D18「remove 一律人工核准」） | 使用者 2026-12-26 決定：不在意逐份核准、或已自行管理 AI 可見範圍的使用者，可以關閉詢問，讓 agent 的計畫直接執行；沒有桌面的主機也適用。全域設定 `ask_before_run`（預設 `true`），在設定 App 的「設定」切換（關閉時後端必須要求確認，audit `app.config.ask`），或直接改 YAML。關閉後，權限內的 Plan（含移入隔離區）提出時就是 `approved`。仍走同一條路：權限上限、`max_remove_per_plan`、Executor 的執行前檢查、操作紀錄與 undo 都不變；observe 仍只能建議。不受影響、一律要核准的：永久移除（D42）、masked 的 mkdir／rename（執行成敗會透露真名）。值隨 target 同步到 `scan_targets.config`，所以 stdio MCP 等其他行程不用重新啟動就生效；資料庫沒有這個值時視為要詢問。關閉前已在等待的 Plan 不會自動核准 |
 
 ## 3. 分層與部件職責
 
@@ -93,6 +95,7 @@
 | 唯讀網頁（M8；M9 改 Vue 3） | `/ui`：靜態頁面（M9 起為 Vue 3 建置產物，D31；`/ui/assets/*` 檔名含 hash、長期快取）＋`/ui/api/*`（帳密登入、session cookie），轉給 AtlasService（interface=`web`） | 寫入任何東西、提出／核准 Plan、回傳檔案內容、接受 API key |
 | CLI (typer) | 使用者與管理指令：`serve`、`api`、`mcp`、`scan`、`runs`（list / show / approve / reject）、`plan`（list / show / approve / reject / export / execute / undo / recover）、`oplog`、`quarantine`（list / restore / purge）、`history prune`、`audit list`、`apikey`（create / edit / list / revoke）、`user`（網頁帳號）、`index rebuild`、`db migrate`、`targets`（sync / list）、`service`（install / uninstall / status，D36）、`app`（開啟設定 App，D43） | 查詢指令同樣要走 Service 層 |
 | 本機設定 App（M15b，D43） | `fileatlas app`：切換服務與修改埠、管理掃描資料夾與立即掃描（D45）、管理 API key 與白名單、檢視 agent 紀錄、使用教學與 agent 連線設定；管理端點只綁 127.0.0.1、一次性 token 換 cookie，寫入都記 audit（interface=`app`） | 核准 Plan、purge、全量掃描、回傳檔案內容、開啟永久移除 |
+| 計畫確認視窗（D54） | `fileatlas app --approvals`（由 `serve` 啟動）：列出待核准 Plan 的內容，核准或拒絕 | 核准永久移除、提出 Plan、直接改動檔案 |
 
 ### 3.2 服務層
 
@@ -102,7 +105,7 @@
 | Masking | display=masked 時，在**出口**把真實名稱換成假名，在**入口**把假名解析回 entry id。假名 = `d_`/`f_` + base32(HMAC-SHA256(mask_secret, target_id:entry_id))[:8] + 原副檔名。同一個檔案的假名穩定，搬移後也不變。masked 模式下拒絕依檔名或路徑字串搜尋 |
 | QueryService | 8 個查詢：`list_targets`、`get_tree`、`search_files`、`get_file_info`、`find_duplicates`、`get_changes`、`get_stats`、`get_scan_status`。只做唯讀查詢 |
 | PlanService | 接收 agent 提交的 Plan：檢查格式、檢查模式是否允許該操作、檢查目標存在與衝突、把假名與樣板解析成真實路徑、記錄前置條件（預期的 size、mtime、hash）、決定狀態是 `pending_approval` 還是 `approved`。提供查詢 Plan 狀態的功能 |
-| AdminService | 手動觸發掃描（寫入 `queued` run）、核准或拒絕 Plan 與 suspicious run（**僅限 CLI 呼叫**）、管理 API key 與隔離區 |
+| AdminService | 手動觸發掃描（寫入 `queued` run）、核准或拒絕 Plan（**僅限 CLI 與計畫確認視窗呼叫**，D54）與 suspicious run（**僅限 CLI 呼叫**）、管理 API key 與隔離區 |
 | ResponseShaper | cursor 分頁（`search_files`／`get_changes` 為 keyset，`find_duplicates` 為 offset；`search_files` 預設每頁 50 筆，上限 200）；`get_tree` 預設深度 2、每個目錄最多 30 個子項，超出部分折疊成 `+N more (size)`；回傳 `estimated_tokens`（JSON 中 ASCII 約 4 字元 1 token、非 ASCII 1 字元 1 token）與 `truncated` |
 | AuditService | 每次呼叫都寫入 `audit_log`：caller、interface、tool、params（masked 時記錄假名）、result_count、est_tokens、duration、status。拒絕的請求也要寫。保留 `audit_days` 天（預設 365，0 代表永久），由 worker 每天清除（D40） |
 
@@ -210,7 +213,7 @@ Plan 的操作格式與規則（M4 實作）：
 - masked 的 mkdir、rename（以及搬進同一份 Plan 新建的資料夾）：撞名、名稱沒有改變、代入真名後不合法，提出時一律不回報，不論有沒有猜中，回應都相同；否則 agent 可以用自訂名稱逐一猜出真名。這些問題改由 `plan show`／`plan approve`／`plan export` 告訴使用者，有問題就不能核准或匯出。masked 的 rename 不能帶 `replace`。
 - 任何一個操作不合法，整份 Plan 都不會建立，錯誤訊息會指出是第幾個操作。
 - 腳本匯出（`fileatlas plan export`，只限 suggested）：PowerShell 使用 .NET 的 File / Directory API；sh 使用 POSIX 指令（支援 GNU 與 BSD stat）。每一步都會先確認來源與目的地：檔案比對大小與 mtime（shell 無法計算 xxh3），資料夾只檢查存在；目的地已存在就停止。只改大小寫的改名以暫存名稱分兩步完成。路徑一律以單引號字串輸出並跳脫；agent 提供的標題與理由只出現在已移除換行的單行註解中。ps1 以 UTF-8 BOM 輸出，讓 Windows PowerShell 5.1 能正確讀取。`--root <路徑>` 以指定路徑取代 target 根目錄（例如在容器內匯出、到主機上執行）：必須是該腳本格式的絕對路徑（ps1 為含磁碟機或 UNC 的 Windows 路徑，sh 為 POSIX 路徑），腳本開頭會註明已取代。
-- 核准（`fileatlas plan approve`，只限 pending_approval）：先與目前索引比對前置條件，不一致就拒絕核准。
+- 核准（計畫確認視窗或 `fileatlas plan approve`，只限 pending_approval）：先與目前索引比對前置條件，不一致就拒絕核准。
 
 Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式下只能用樣板（細節見上）。
 
@@ -273,7 +276,7 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
 4. 依生效模式決定後續：
    - **observe**：狀態設為 `suggested`（建議）。使用者執行 `fileatlas plan export <id> --format ps1|sh` 產生腳本。腳本使用真實路徑，每一步都先檢查前置條件，不符合就停止。使用者自行檢查並執行，FileAtlas 不會代為執行。
    - **organize / full**：含 `remove` 或取代時一律 `pending_approval`；只有 mkdir、move、rename 時，若 target 設定 `auto_approve_organize=true` 就直接 `approved`，否則 `pending_approval`。masked 的 key 提出的 Plan 只要含 mkdir 或 rename，就一律 `pending_approval`：自動執行的成敗同樣會透露有沒有猜中。
-5. 人工核准：`fileatlas plan show <id>`（以真實路徑顯示、列出移入隔離區的數量與總大小，並與目前索引比對差異）→ `plan approve <id>` 或 `plan reject <id>`。移除量超過 `remove_confirm_files`／`remove_confirm_bytes` 時，必須輸入 `REMOVE <數量>` 才能核准，`--yes` 也不能略過（D27）。含永久移除時一律要輸入 `DELETE <數量>`（D42）。兩種情況都有時要一起輸入，例如 `DELETE 1 REMOVE 25`（2026-12-24）。都由 `plan_admin.approve` 本身檢查，不只靠 CLI。核准、拒絕等人工操作都寫入 `audit_log`（D29）。
+5. 人工核准：Windows／macOS 由服務跳出計畫確認視窗（D54）；也可以用 CLI：`fileatlas plan show <id>`（以真實路徑顯示、列出移入隔離區的數量與總大小，並與目前索引比對差異）→ `plan approve <id>` 或 `plan reject <id>`。移除量超過 `remove_confirm_files`／`remove_confirm_bytes` 時，必須輸入 `REMOVE <數量>` 才能核准，`--yes` 也不能略過（D27）。含永久移除時一律要輸入 `DELETE <數量>`（D42）。兩種情況都有時要一起輸入，例如 `DELETE 1 REMOVE 25`（2026-12-24）。都由 `plan_admin.approve` 本身檢查，不只靠 CLI。核准、拒絕等人工操作都寫入 `audit_log`（D29）。
 6. Scheduler 輪詢到 `approved` 的 Plan 後，取得 target 鎖，交給 Executor。
 7. Executor 逐一執行操作：把這一步標為 `running`（並更新 Plan 心跳）後 commit → Validator 重新檢查前置條件（大小、修改時間，以及依 target hash 設定重算的 hash，D28）→ 執行 → Journal 記錄為 `done`。`remove` 是把檔案搬進隔離區並寫入 `quarantine_items`（含 hash）；取代是先把舊檔搬進隔離區（`reason=replace`）再搬入新檔，搬入失敗就把舊檔放回原位。永久移除是先搬進隔離區再立即刪除（D42）。遇到第一個失敗就停止，Plan 狀態設為 `partially_done` 或 `failed`。
 8. 每一步完成時直接改寫索引：搬移沿用原 entry id 並記為 `move_method=executor`，移除記為 `quarantined`，最後重算目錄彙總。
@@ -822,7 +825,7 @@ FileAtlas 本身不寫登錄檔；設定 App 的 WebView2 用私密模式，資�
 | 停用、重新啟用 | 可以 | 寫入 `enabled`；索引與歷史保留。App 不提供刪除 |
 | 改名稱或位置 | 不行 | 索引以它們辨識：改位置會讓整批檔案被當成刪除。要換位置就新增一個並停用舊的 |
 | 永久移除 | 不行 | 只能改設定檔。設定檔已開啟的會顯示，App 可以調低，不能調回去 |
-| 核准 Plan、purge、還原 | 不行 | 維持只在 CLI |
+| 核准 Plan、purge、還原 | 不行 | purge、還原只在 CLI；核准在計畫確認視窗（D54）或 CLI |
 | 其他設定（`sensitive`、`exclude`、`exec_root`、`content_index`、`replaceable`、移除門檻、資料庫等） | 不行 | 畫面標示「另有進階設定」並可開啟設定檔；App 儲存時原樣保留 |
 
 常駐／臨時模式的切換沿用現有的「服務」頁。
