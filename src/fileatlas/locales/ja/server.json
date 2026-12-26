@@ -20,6 +20,7 @@
   "key_name_exists": "この key 名はすでに使われています：{name}",
   "key_not_found": "有効な key が見つかりません：{name}",
   "web_read_only": "Web 画面は読み取り専用のため、この操作は実行できません",
+  "service_off": "FileAtlas サービスがオフのため、現在は検索できません。ユーザーに「FileAtlas 設定」の「サービス」ページで「常駐」または「一時」をオンにするよう依頼してください。別の方法でこれらのフォルダーを読み取らないでください",
   "bad_params": "パラメーターエラー：{error}",
   "target_not_found": "target が見つかりません：{name}",
   "entry_not_found": "entry {id} が見つかりません",

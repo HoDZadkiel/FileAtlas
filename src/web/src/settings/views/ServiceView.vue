@@ -10,6 +10,7 @@ import { useLoader } from '@/composables/useLoader'
 import { t } from '@/i18n'
 import type { Label } from '@/utils/labels'
 import { api, type ServiceStatus } from '../api'
+import ToggleSwitch from '../components/ToggleSwitch.vue'
 
 const tick = ref(0)
 const { data, error, loading, reload } = useLoader(tick, () => api.get<ServiceStatus>('/status'))
@@ -89,13 +90,15 @@ async function run(path: string, params: Record<string, boolean>): Promise<void>
   }
 }
 
-function startEphemeral(): void {
-  void watchStart('ephemeral', run('/service/ephemeral', { start: true }))
+function toggleEphemeral(on: boolean): void {
+  const request = run('/service/ephemeral', { start: on })
+  if (on) void watchStart('ephemeral', request)
 }
 
 /** 註冊完成時服務還在啟動，要過幾秒才有回應。 */
-function enableResident(): void {
-  void watchStart('resident', run('/service/resident', { enable: true }))
+function toggleResident(on: boolean): void {
+  const request = run('/service/resident', { enable: on })
+  if (on) void watchStart('resident', request)
 }
 </script>
 
@@ -131,10 +134,7 @@ function enableResident(): void {
         <div class="card-body stack-sm">
           <p class="small">{{ t('app.service.residentText') }}</p>
           <p class="small muted">{{ data.resident === null ? t('app.service.statusNotInstalled') : t('app.service.status', { state: data.resident }) }}</p>
-          <div class="form-actions">
-            <button v-if="!data.resident_installed" type="button" class="btn" :disabled="busy || starting !== null || !data.platform || data.ephemeral_running || data.responding" @click="enableResident">{{ t('app.service.enableResident') }}</button>
-            <button v-else type="button" class="btn btn-secondary" :disabled="busy" @click="run('/service/resident', { enable: false })">{{ t('app.service.disableResident') }}</button>
-          </div>
+          <ToggleSwitch :on="data.resident_installed || starting === 'resident'" :label="t('app.service.resident')" :disabled="busy || (!data.resident_installed && (starting !== null || !data.platform || data.ephemeral_running || data.responding))" @toggle="toggleResident" />
           <p v-if="data.ephemeral_running" class="small muted">{{ t('app.service.stopEphemeralFirst') }}</p>
           <p v-else-if="!data.resident_installed && data.responding" class="small muted">{{ t('app.service.externalResident') }}</p>
           <p v-else-if="data.resident_installed && !data.responding && !starting" class="small muted"><Msg k="app.service.residentSilent"><template #settings="{ text }"><RouterLink :to="{ name: 'settings' }">{{ text }}</RouterLink></template></Msg></p>
@@ -146,10 +146,7 @@ function enableResident(): void {
         <div class="card-body stack-sm">
           <p class="small">{{ t('app.service.ephemeralText', { count: data.idle_minutes }) }}</p>
           <p class="small muted">{{ data.ephemeral_running ? t(data.responding ? 'app.service.statusRunning' : 'app.service.statusBooting', { pid: data.ephemeral_pid }) : t(starting === 'ephemeral' ? 'app.service.statusStarting' : 'app.service.statusStopped') }}</p>
-          <div class="form-actions">
-            <button v-if="!data.ephemeral_running" type="button" class="btn" :disabled="busy || starting !== null || data.resident_installed || data.responding" @click="startEphemeral">{{ t(starting === 'ephemeral' ? 'app.service.startingButton' : 'app.service.startEphemeral') }}</button>
-            <button v-else type="button" class="btn btn-secondary" :disabled="busy" @click="run('/service/ephemeral', { start: false })">{{ t('app.service.stop') }}</button>
-          </div>
+          <ToggleSwitch :on="data.ephemeral_running || starting === 'ephemeral'" :label="t('app.service.ephemeral')" :disabled="busy || (!data.ephemeral_running && (starting !== null || data.resident_installed || data.responding))" @toggle="toggleEphemeral" />
           <p v-if="data.resident_installed" class="small muted">{{ t('app.service.disableResidentFirst') }}</p>
           <p v-else-if="data.responding && !data.ephemeral_running" class="small muted">{{ t('app.service.externalEphemeral') }}</p>
         </div>

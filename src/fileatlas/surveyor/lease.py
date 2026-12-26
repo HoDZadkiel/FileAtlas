@@ -211,6 +211,13 @@ def info(s: Session) -> LeaseInfo:
     return LeaseInfo(None, None) if row is None else LeaseInfo(row.holder, _aware(row.heartbeat_at))
 
 
+def worker_running(s: Session) -> bool:
+    """服務（worker）是否正在執行。被強制結束而來不及釋放的租約不算。"""
+    cur = info(s)
+    return (cur.holder is not None and cur.heartbeat_at is not None and utcnow() - cur.heartbeat_at <= LEASE_TTL
+            and not _dead_local_holder(cur.holder))
+
+
 # ---- 掃描 ---------------------------------------------------------------
 
 

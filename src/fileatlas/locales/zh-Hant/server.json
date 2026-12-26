@@ -20,6 +20,7 @@
   "key_name_exists": "key 名稱已存在：{name}",
   "key_not_found": "找不到有效的 key：{name}",
   "web_read_only": "網頁介面是唯讀的，不能執行這個操作",
+  "service_off": "FileAtlas 服務已關閉，現在不能查詢。請使用者開啟「FileAtlas 設定」，在「服務」頁打開「常駐」或「臨時」；不要改用其他方式讀取這些資料夾",
   "bad_params": "參數錯誤：{error}",
   "target_not_found": "找不到 target：{name}",
   "entry_not_found": "找不到 entry {id}",

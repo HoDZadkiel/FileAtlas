@@ -91,7 +91,7 @@ fileatlas scan <名稱>
 fileatlas service install
 ```
 
-不要自動啟動時，請使用者在設定視窗的「服務」頁啟動臨時服務，或在另一個終端機執行 `fileatlas serve` 並保持開啟。沒有 systemd 的 Linux 只能用 `fileatlas serve`。
+不要自動啟動時，請使用者在設定視窗的「服務」頁開啟「臨時」，或在另一個終端機執行 `fileatlas serve` 並保持開啟。沒有 systemd 的 Linux 只能用 `fileatlas serve`。
 
 完成條件：`http://127.0.0.1:8765/healthz` 回傳 `"status":"ok"`。
 

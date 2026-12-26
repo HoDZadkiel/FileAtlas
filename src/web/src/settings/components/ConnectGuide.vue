@@ -51,7 +51,7 @@ const guide = computed(() => guides.value.find((g) => g.id === selected.value))
       </div>
       <p class="small muted">
         <template v-if="mode === 'http'"><Msg k="app.connect.httpNote"><template #service="{ text }"><RouterLink :to="{ name: 'service' }">{{ text }}</RouterLink></template></Msg>{{ ' ' }}<Msg v-if="!data?.lan_urls.length" k="app.connect.lanClosedNote"><template #settings="{ text }"><RouterLink :to="{ name: 'settings' }">{{ text }}</RouterLink></template></Msg></template>
-        <template v-else>{{ t('app.connect.stdioNote') }}</template>
+        <Msg v-else k="app.connect.stdioNote"><template #service="{ text }"><RouterLink :to="{ name: 'service' }">{{ text }}</RouterLink></template></Msg>
       </p>
     </div>
     <ol class="steps">

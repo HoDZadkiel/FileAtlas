@@ -21,7 +21,7 @@
 | # | 主題 | 決策 |
 |---|------|------|
 | D1 | 執行型態 | `fileatlas serve` 單一行程內含 Scheduler + Surveyor + Executor + REST + MCP(HTTP)；`serve --only worker,api,mcp` 的任意組合可拆分部署（worker 包含 Scheduler、Surveyor、Executor；api 與 mcp 共用同一個埠） |
-| D2 | MCP 傳輸 | 同時支援 stdio（由 client 以子行程啟動、直接連 DB）與 streamable HTTP |
+| D2 | MCP 傳輸 | 同時支援 stdio（由 client 以子行程啟動、直接連 DB；服務執行中才能查詢，D52）與 streamable HTTP |
 | D3 | 安裝 | `uv tool install` / `pipx install`；各用途的預設部署方式見 D32（Windows 安裝程式與免安裝 exe 見 D36、D44，macOS 打包見 D36） |
 | D4 | 設定來源 | 掃描目標、規則、模式上限以 YAML 為真實來源，機密走環境變數；API key 由 CLI 或本機設定 App（D43）發行，只把 hash 存在 DB 的 `api_keys` 表 |
 | D5 | DB 後端 | 雙後端：SQLite（預設，零安裝）與 PostgreSQL（進階）。核心 schema 只用兩者共通的功能 |
@@ -70,6 +70,7 @@
 | D48 | 開放區域網路連線（已實作） | 使用者 2026-12-25 決定：只需要這台電腦與區域網路，不做 VPN 或 HTTPS。設定 `lan_access`（預設 `false`）；開啟後 `serve` 改聽 `0.0.0.0`，由 `web.LanGuard` 依連線來源限制：這台電腦照常，私有 IPv4 位址只能用 `/mcp`，其他來源與路徑（REST、`/ui`、`/metrics`、`/healthz`）一律 403。連線沒有加密，因此在設定 App 開啟時後端必須要求確認（428）。明確指定 `--host`（例如 Docker）時不套用，維持原本行為 |
 | D49 | 介面多語言，文字與網頁分開（已實作） | 使用者 2026-12-25 決定：繁體中文、簡體中文、英文、日文，並要求文字與網頁開發分離。文字放在 `src/fileatlas/locales/<語言>/*.json`，前端在開啟頁面時才載入，Python 也讀同一份；改文字或新增語言不必重新建置前端。範圍是 `/ui`、設定 App 與安裝程式；CLI、MCP、REST、日誌與 audit_log 維持繁體中文。前端用 vue-i18n（執行時編譯不使用 `eval`，CSP 不必放寬）；沒有採用 Paraglide，因為它把文字編進 JS，每次改文字都要重新建置。推翻 D31 的「不引入 i18n 套件」。見 §15.9 |
 | D51 | 只在登入時自動啟動，不提供開機時啟動 | 使用者 2026-12-25 決定，實測後放棄開機啟動。程式放在使用者可寫的資料夾，開機啟動的行程只要有較高權限，換掉程式就能提升權限。實測（Windows 11、帳號屬於系統管理員群組）：① 工作排程器 `BootTrigger`＋`S4U`，即使設 `LeastPrivilege`，行程仍有系統管理員權限；② 先經 `runas /trustlevel:0x20000`，系統管理員群組停用，但完整性層級仍是 High，工作也停不掉 FileAtlas，停用、升級、移除都會失敗。Windows 服務用 SYSTEM 執行有同樣問題，用使用者帳號要儲存密碼。確實需要未登入也能連線時，再設計低權限專用帳號的服務（掃描資料夾與資料庫要逐一授權） |
+| D52 | 服務開關控制所有 MCP 連線 | 使用者 2026-12-26 決定。`fileatlas mcp`（stdio 與它的 HTTP）由 agent 或使用者另外啟動、直接連 DB，原本服務停了仍可查詢。現在每次呼叫在驗證 key 之後檢查 worker 租約（`surveyor/lease.py` `worker_running`）：沒有有效租約就以 `forbidden` 拒絕並寫入 audit_log；行程照常啟動，服務打開後不用重新啟動 agent。強制結束而沒釋放的租約不算執行中。臨時服務（D37）把通過驗證的 stdio 呼叫也算活動（查 audit_log），agent 還在查詢時不會結束。只啟動 `serve --only api`／`mcp` 而沒有 worker 時，stdio 不能查詢 |
 
 ## 3. 分層與部件職責
 
@@ -759,7 +760,7 @@ src/web/                      # 不進 wheel（hatch 只打包 src/fileatlas）
 | 項目 | 由誰建立 | 現在的移除方式 |
 |------|----------|----------------|
 | 解壓資料夾（程式、`fileatlas.yaml`、`data/` 的 DB、`mask_secret`、`logs/`） | 使用者解壓 | 手動刪資料夾 |
-| 排程工作 `\FileAtlas`（工作排程器，系統內部也記在登錄檔） | `service install`、設定 App 的「啟用常駐」 | `service uninstall`；**先刪資料夾會留下指向不存在程式的工作** |
+| 排程工作 `\FileAtlas`（工作排程器，系統內部也記在登錄檔） | `service install`、設定 App 的「常駐」開關 | `service uninstall`；**先刪資料夾會留下指向不存在程式的工作** |
 | 非攜帶模式的設定與資料（都在 `%LOCALAPPDATA%\fileatlas`） | `uv tool install` 等 | 手動 |
 | 系統匣圖示設定（`HKCU\Control Panel\NotifyIconSettings`） | Windows | 無 |
 | 防火牆規則（只有改綁非本機位址並在提示中允許時） | Windows | 無 |

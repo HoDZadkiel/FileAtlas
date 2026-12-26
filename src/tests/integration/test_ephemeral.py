@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import time
+from datetime import timedelta
 
 import pytest
 from sqlalchemy import select
@@ -172,3 +173,31 @@ def test_closing_stdin_does_not_stop_the_service(env, tmp_path):
     finally:
         proc.kill()
         proc.wait()
+
+
+def test_queries_from_an_agent_started_mcp_keep_the_service_alive(env):
+    """stdio MCP 是另一個行程：agent 還在查詢時，臨時服務不能因為自己沒收到呼叫就結束。"""
+    atlas, svc, key = env
+    w, clock, _ = watcher(atlas)
+    clock.t = 1000
+    svc.invoke("list_targets", key("agent"), "mcp-stdio")
+    assert not w.check()
+    clock.t = 1200
+    with atlas.sf() as s:  # 那次呼叫已是 200 秒前：不能從檢查的時間重新計時
+        s.scalars(select(AuditLog)).one().ts -= timedelta(seconds=200)
+        s.commit()
+    assert not w.check()
+    clock.t = 1301
+    with atlas.sf() as s:  # 假時鐘走了 101 秒，紀錄也要跟著變舊
+        s.scalars(select(AuditLog)).one().ts -= timedelta(seconds=101)
+        s.commit()
+    assert w.check()
+
+
+def test_unauthorized_stdio_calls_do_not_keep_it_alive(env):
+    atlas, svc, key = env
+    w, clock, _ = watcher(atlas)
+    with pytest.raises(Unauthorized):
+        svc.invoke("list_targets", "fa_" + "x" * 43, "mcp-stdio")
+    clock.t = 300
+    assert w.check()

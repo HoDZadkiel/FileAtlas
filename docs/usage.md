@@ -76,7 +76,7 @@ url = "http://127.0.0.1:8765/mcp"
 http_headers = { Authorization = "Bearer <key>" }
 ```
 
-**MCP 接入（stdio）**：Claude Desktop 不能連到本機網址，要用這個方式；其他 agent 也可以用，服務沒有執行時一樣能查詢。以 `uv tool install` 安裝後，`fileatlas` 會在 PATH 上：
+**MCP 接入（stdio）**：Claude Desktop 不能連到本機網址，要用這個方式；其他 agent 也可以用。服務（常駐或臨時）執行中才能查詢；關閉服務後 agent 會收到「服務已關閉」，重新開啟就能繼續，不用重新啟動 agent。以 `uv tool install` 安裝後，`fileatlas` 會在 PATH 上：
 
 ```json
 {
@@ -418,7 +418,7 @@ uv run fileatlas app --browser        # 改用預設瀏覽器開啟（Linux 一�
   - 名稱與位置建立後不能改（索引以它們辨識檔案）：要換位置，加入新的、停用舊的。停用後不再掃描、AI 查不到，已核准但還沒執行的 Plan 也不會執行；索引保留，可以重新啟用
   - 不接受系統資料夾、FileAtlas 自己的資料夾、和其他資料夾重疊的位置；整顆磁碟、使用者資料夾、網路位置要再確認一次
   - 設定檔有錯誤、是唯讀，或 `targets` 由環境變數提供時，只能看、不能改
-- **服務**：常駐＝登入時自動啟動並一直執行（同 `fileatlas service install`；Windows 用工作排程器，不是 Windows 服務，重新開機後要登入才會啟動；App 負責啟用、停用與看狀態）；臨時＝由 App 啟動 `serve --run-mode ephemeral`，閒置 `ephemeral_idle_minutes` 分鐘後自行結束。兩者只能擇一；埠上已有其他 FileAtlas 在執行時不能啟用常駐。按「停止」時臨時服務會正常結束（跑完目前的步驟、釋放 worker 租約），可以馬上再啟動；啟動失敗會顯示原因。結束 App 不會停止服務：常駐照常執行，臨時閒置後自己結束。啟動、結束與在 App 以外的變化會自動更新在畫面上
+- **服務**：常駐＝登入時自動啟動並一直執行（同 `fileatlas service install`；Windows 用工作排程器，不是 Windows 服務，重新開機後要登入才會啟動；App 負責啟用、停用與看狀態）；臨時＝由 App 啟動 `serve --run-mode ephemeral`，閒置 `ephemeral_idle_minutes` 分鐘後自行結束。兩者只能擇一；埠上已有其他 FileAtlas 在執行時不能開啟常駐。兩個開關都關閉時，以網址連線或由 agent 自己啟動（stdio）的 MCP 都不能查詢。關閉「臨時」時服務會正常結束（跑完目前的步驟、釋放 worker 租約），可以馬上再啟動；啟動失敗會顯示原因。結束 App 不會停止服務：常駐照常執行，臨時閒置後自己結束。啟動、結束與在 App 以外的變化會自動更新在畫面上
 - **API key**：建立（明文只顯示一次）、修改 rename／remove／顯示、重新產生（設定不變，舊的立即失效）、停用與啟用、撤銷（無法恢復）；資料夾上限比 key 嚴格時，清單會列出實際權限；已核准的 Plan 不受停用或撤銷影響；目錄白名單以樹狀勾選（讀索引，未掃描的資料夾不會出現）。key 可存取哪些 target、可否觸發掃描在建立後不能改，要改請撤銷後重建
 - **永久移除的確認**：把 key 設成永久移除時會再問一次，按「確定允許永久刪除」才會儲存，避免誤選；CLI 的 `--remove permanent` 是明確輸入的，不另外詢問
 - **agent 紀錄**：預設只列出 agent 的呼叫（REST 與 MCP），來源改成「全部」可看到網頁、CLI 等；依時間、key、動作、結果、來源篩選，匯出 CSV（視窗會先問存檔位置；UTF-8 含 BOM，Excel 可直接開；以 `=`、`+`、`-`、`@` 開頭的內容前面會加 `'`，避免被 Excel 當成公式）

@@ -1804,3 +1804,13 @@
 
 ### 問題與解法（Problems & Solutions）
 - 隔離測試以 `SendMessage` 自動點擊時，安裝程式回報「無法結束執行中的 FileAtlas」：Windows 不允許在同步輸入中呼叫 COM，是測試方式造成的；改用 `PostMessage` 後四種語言都正常走到完成頁
+
+### 修改內容（Changes）
+- 設定 App「服務」頁：常駐與臨時改成開關（`components/ToggleSwitch.vue`、`.switch`），狀態只看後端資料，失敗會回到原位；四種語言同步
+- D52：`fileatlas mcp`（stdio 等由 agent 自己啟動的 MCP）只有服務執行中才能查詢。`surveyor/lease.py` `worker_running` 看 worker 租約，`AtlasService.service_running` 在驗證 key 後檢查，拒絕也寫 audit_log；服務打開後不用重新啟動 agent
+- `idle.py`：臨時服務把通過驗證的 stdio 呼叫也算活動，agent 還在查詢時不會結束
+- `src/scripts/accept_claude_cli.py` 測試前先啟動服務；`architecture.md`／`.html`、`usage.md`、`agent-setup.md`、`ui-guidelines.md`、`CLAUDE.md` 同步（`architecture.drawio` 的部件與連線沒有改變，不用改）
+
+### 問題與解法（Problems & Solutions）
+- 使用者停用服務後 Codex 仍能查詢：stdio MCP 直接讀資料庫，不經過服務。使用者決定兩種連線都要受開關控制
+- 開關關閉時看不到圓鈕：用了不存在的顏色變數 `--text-3`，改用 `--muted`；型別檢查與測試抓不到，靠截圖發現

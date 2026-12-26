@@ -534,6 +534,12 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 legend { padding: 0; margin-bottom: 4px; }
 .input-action { display: flex; gap: 8px; }
 .input-action .input { flex: 1; min-width: 0; }
+.switch { display: inline-flex; align-items: center; gap: 10px; align-self: flex-start; min-height: 36px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.switch-track { width: 40px; height: 22px; padding: 2px; border: 1px solid var(--muted); border-radius: 11px; background: var(--surface-2); transition: background .15s; }
+.switch-thumb { display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--muted); transition: transform .15s; }
+.switch[aria-checked="true"] .switch-track { background: var(--accent); border-color: var(--accent); }
+.switch[aria-checked="true"] .switch-thumb { background: var(--on-accent); transform: translateX(18px); }
+.switch:disabled { opacity: .55; cursor: not-allowed; }
 .check { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--text-2); cursor: pointer; }
 .check input { accent-color: var(--accent); width: 16px; height: 16px; }
 .secret { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: var(--radius); background: var(--surface-2); border: 1px solid var(--border); }

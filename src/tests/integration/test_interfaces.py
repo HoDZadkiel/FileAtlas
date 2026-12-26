@@ -4,17 +4,22 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import subprocess
+import sys
 from types import SimpleNamespace
 from typing import get_args
 
 import pytest
 from fastapi.testclient import TestClient
 from fastmcp import Client
+from fastmcp.client.transports import StdioTransport
 from fastmcp.exceptions import ToolError
 
 from fileatlas.api.app import create_app
 from fileatlas.mcp.server import Query, Request, create_mcp
 from fileatlas.services.shaping import estimate_tokens
+from fileatlas.surveyor import lease
 from tests.integration.test_service import SECRETS, audits, env  # noqa: F401 — env 是 fixture
 
 
@@ -170,3 +175,55 @@ def test_mcp_invalid_argument_is_rejected_before_reaching_service(env, monkeypat
     monkeypatch.setenv("FILEATLAS_API_KEY", key("k"))
     with pytest.raises(ToolError, match="展開幾層"):  # 錯誤附上用法，agent 可以直接改正
         _mcp_call(svc, "get_tree", {"target": "t", "depth": 99})  # schema 限制 0~6
+
+
+def test_agent_started_mcp_only_answers_while_the_service_is_on(env, monkeypatch):
+    """使用者關掉服務就是不讓 agent 查詢；自己啟動 FileAtlas 的 agent 不能繞過。"""
+    atlas, svc, key = env
+    svc.service_running = lease.worker_running
+    monkeypatch.setenv("FILEATLAS_API_KEY", key("codex"))
+    with pytest.raises(ToolError, match="forbidden"):
+        _mcp_call(svc, "list_targets")
+    a = audits(atlas)[-1]
+    assert (a.interface, a.caller, a.status) == ("mcp-stdio", "codex", "forbidden")
+
+    holder = lease.new_holder_id()
+    with atlas.sf() as s:
+        lease.acquire(s, holder)
+    assert _mcp_call(svc, "list_targets").data["count"] == 1  # 打開後不用重新啟動 agent
+    with atlas.sf() as s:
+        lease.release(s, holder)
+    with pytest.raises(ToolError, match="forbidden"):
+        _mcp_call(svc, "list_targets")
+
+
+def test_a_killed_service_counts_as_off(env):
+    """停用常駐在 Windows 是強制結束，來不及釋放租約；不能讓 agent 再查兩分鐘。"""
+    atlas, _, _ = env
+    gone = subprocess.Popen([sys.executable, "-c", ""])
+    gone.wait()
+    parts = lease.new_holder_id().split(":")
+    parts[1] = str(gone.pid)
+    with atlas.sf() as s:
+        lease.acquire(s, ":".join(parts))
+        assert not lease.worker_running(s)
+        lease.acquire(s, "other-host:1:x:y", now=lease.utcnow() + lease.LEASE_TTL * 2)
+        assert lease.worker_running(s)  # 其他電腦或容器：只看心跳
+        lease.renew(s, "other-host:1:x:y", now=lease.utcnow() - lease.LEASE_TTL * 2)
+        assert not lease.worker_running(s)
+
+
+def test_mcp_command_checks_the_service(env, tmp_path):
+    atlas, _, key = env
+    cfg = tmp_path / "fa.yaml"
+    cfg.write_text(f"database_url: {atlas.db_url}\ntargets: []\n", encoding="utf-8")
+    transport = StdioTransport(sys.executable, ["-m", "fileatlas", "-c", str(cfg), "mcp"],
+                               env={**os.environ, "PYTHONUTF8": "1", "FILEATLAS_API_KEY": key("codex")})
+
+    async def go():
+        async with Client(transport) as c:
+            assert len(await c.list_tools()) == 2  # 服務沒開時 agent 仍能啟動它，只是不能查詢
+            await c.call_tool("fileatlas_query", {"action": "list_targets"})
+
+    with pytest.raises(ToolError, match="service|服務"):
+        asyncio.run(go())

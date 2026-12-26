@@ -120,7 +120,14 @@ def verify(work: Path, archive: Path, claude: str) -> None:
     before = sorted(p.relative_to(sample) for p in sample.rglob("*"))
 
     step("請 Claude 查詢並提出計畫（約一兩分鐘）")
-    events = run_claude(claude, work, exe, {**env, "FILEATLAS_API_KEY": key})
+    # agent 自己啟動的 MCP 只有服務執行時才能查詢（D52）
+    service = subprocess.Popen([str(exe), "serve", "--only", "worker", "--metrics-port", "0"], env=env,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        events = run_claude(claude, work, exe, {**env, "FILEATLAS_API_KEY": key})
+    finally:
+        service.kill()
+        service.wait()
     answer = next(e for e in events if e.get("type") == "result")["result"]
     print("\n".join(f"   | {line}" for line in answer.splitlines()), flush=True)
 

@@ -18,6 +18,8 @@ const running = { ...booting, responding: true, version: '0.1.0' }
 let app: App
 let el: HTMLElement
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+const toggle = (name: string) => el.querySelector<HTMLButtonElement>(`[role="switch"][aria-label="${name}"]`)!
+const isOn = (name: string) => toggle(name).getAttribute('aria-checked') === 'true'
 const modeText = () => el.querySelector('.kpi')?.textContent ?? ''
 
 function mount(): void {
@@ -41,8 +43,7 @@ afterEach(() => {
 
 it('啟用常駐後，服務一有回應畫面就更新，不必按重新整理', async () => {
   get.mockResolvedValue(booting)
-  const button = [...el.querySelectorAll('button')].find((b) => b.textContent === '啟用常駐')
-  button!.click()
+  toggle('常駐').click()
   await wait(3000)
   expect(post).toHaveBeenCalledWith('/service/resident', { enable: true })
   expect(modeText()).toContain('啟動中')
@@ -70,8 +71,29 @@ it('離開頁面後不再查詢', async () => {
 
 it('等待常駐啟用時，臨時服務不顯示啟動中', async () => {
   post.mockReturnValueOnce(new Promise(() => {}))
-  ;[...el.querySelectorAll('button')].find((b) => b.textContent === '啟用常駐')!.click()
+  toggle('常駐').click()
   await wait(1000)
   expect(modeText()).toContain('啟動中')
-  expect(el.textContent).toContain('啟動臨時服務')
+  expect(isOn('常駐')).toBe(true)
+  expect(isOn('臨時')).toBe(false)
+})
+
+it('關閉開關會停止對應的服務', async () => {
+  get.mockResolvedValue({ ...stopped, ephemeral_running: true, ephemeral_pid: 1, responding: true, version: '0.1.0' })
+  await wait(10_000)
+  expect(isOn('臨時')).toBe(true)
+  expect(toggle('常駐').disabled).toBe(true) // 兩者只能擇一
+  get.mockResolvedValue(stopped)
+  toggle('臨時').click()
+  await wait(0)
+  expect(post).toHaveBeenCalledWith('/service/ephemeral', { start: false })
+  expect(isOn('臨時')).toBe(false)
+})
+
+it('開啟失敗時開關回到關閉並顯示原因', async () => {
+  post.mockRejectedValueOnce(new Error('埠被占用'))
+  toggle('臨時').click()
+  await wait(2000)
+  expect(isOn('臨時')).toBe(false)
+  expect(el.querySelector('[role="alert"]')?.textContent).toContain('埠被占用')
 })

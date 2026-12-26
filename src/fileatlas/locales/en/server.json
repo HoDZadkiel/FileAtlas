@@ -20,6 +20,7 @@
   "key_name_exists": "Key name already exists: {name}",
   "key_not_found": "No active key found: {name}",
   "web_read_only": "The web interface is read-only and can't perform this action",
+  "service_off": "The FileAtlas service is off, so queries aren't available. Ask the user to open FileAtlas Settings and turn on Always-on or Temporary on the Service page. Don't read these folders another way",
   "bad_params": "Invalid parameters: {error}",
   "target_not_found": "Target not found: {name}",
   "entry_not_found": "Entry {id} not found",

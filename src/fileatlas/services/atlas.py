@@ -85,6 +85,8 @@ class AtlasService:
         self._masker = masker
         self.web = web or WebConfig()
         self.on_activity: Callable[[], None] | None = None  # 臨時模式（D37）：每次通過驗證的 REST／MCP 呼叫
+        # 由 agent 自己啟動的 MCP（D52）：服務沒有執行時拒絕查詢；None 表示本身就是服務，不用檢查
+        self.service_running: Callable[[Session], bool] | None = None
         self._tools: dict[str, Callable[..., dict]] = {
             "whoami": self._whoami,
             "list_targets": self._list_targets,
@@ -127,6 +129,8 @@ class AtlasService:
                     ctx = authenticate(s, api_key, interface)
                     if self.on_activity is not None:
                         self.on_activity()
+                    if self.service_running is not None and not self.service_running(s):
+                        raise Forbidden(Message("server.service_off"))
                 call = _Call(s, ctx)
                 try:
                     inspect.signature(fn).bind(call, **params)

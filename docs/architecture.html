@@ -88,7 +88,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <div class="wrap"><table>
 <tr><th>主題</th><th>決策</th></tr>
 <tr><td>執行型態</td><td><code>fileatlas serve</code> 一個行程跑全部元件；<code>--only worker|api|mcp</code> 可以拆分部署（worker 包含 Scheduler、Surveyor、Executor）</td></tr>
-<tr><td>MCP 傳輸</td><td>streamable HTTP（連到執行中的服務，設定 App 預設產生）＋ stdio（本機 client 以子行程啟動）</td></tr>
+<tr><td>MCP 傳輸</td><td>streamable HTTP（連到執行中的服務，設定 App 預設產生）＋ stdio（本機 client 以子行程啟動；服務執行中才能查詢，D52）</td></tr>
 <tr><td>區域網路連線（D48）</td><td>預設只有這台電腦能連線；在設定 App 確認後可開放，其他電腦只能從私有 IPv4 位址使用 <code>/mcp</code>，連線沒有加密</td></tr>
 <tr><td>介面多語言（D49）</td><td>繁體中文、簡體中文、英文、日文；文字放在 <code>src/fileatlas/locales/</code>，開啟頁面時載入，改文字不必重新建置前端。CLI、MCP、REST 維持繁體中文</td></tr>
 <tr><td>MCP 工具（D47）</td><td>只提供 <code>fileatlas_query</code> 與 <code>fileatlas_request</code> 兩個工具，以 <code>action</code> 選擇動作，用法由 <code>help</code> 列出；沒用到時幾乎不佔 agent 的上下文</td></tr>

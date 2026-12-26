@@ -1071,12 +1071,14 @@ def serve_mcp(
     host: str = "127.0.0.1",
     port: int = 8766,
 ) -> None:
-    """啟動 MCP server。stdio 從環境變數 FILEATLAS_API_KEY 取 key；http 從 Authorization 標頭取。"""
+    """啟動 MCP server；服務（serve 的 worker）執行中才能查詢。stdio 從環境變數 FILEATLAS_API_KEY 取 key；http 從 Authorization 標頭取。"""
     from fileatlas.logs import configure_logging, uvicorn_kwargs
     from fileatlas.mcp.server import create_mcp
+    from fileatlas.surveyor.lease import worker_running
 
     configure_logging(ctx.obj.settings.log)
     svc = _service(ctx.obj)
+    svc.service_running = worker_running
     mcp = create_mcp(svc)
     if transport == "stdio":
         # stdio 由 agent 啟動、隨 agent 結束；閒置太久（agent 忘了關）也自行結束（D37）
