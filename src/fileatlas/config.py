@@ -302,7 +302,7 @@ class Settings(BaseSettings):
     # 開放區域網路的其他電腦連線（D48）：serve 改聽 0.0.0.0，但其他電腦只能用 /mcp；明確指定 --host 時不套用
     lan_access: bool = False
     run_mode: Literal["resident", "ephemeral"] = "resident"  # D37；serve --run-mode 可覆寫
-    ephemeral_idle_minutes: float = Field(default=5, gt=0)  # 臨時模式與 stdio MCP 的閒置結束時間
+    ephemeral_idle_minutes: float = Field(default=5, gt=0)  # 臨時模式的閒置結束時間
     audit_days: int = Field(default=365, ge=0)  # agent 行為紀錄（audit_log）保留天數，worker 每天清除；0 = 永久保留（D40）
     web: WebConfig = Field(default_factory=WebConfig)
     log: LogConfig = Field(default_factory=LogConfig)

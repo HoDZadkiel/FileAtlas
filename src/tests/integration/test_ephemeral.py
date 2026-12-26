@@ -81,7 +81,7 @@ def test_pending_work_keeps_it_alive_until_done(env, busy):
     assert not w.check()
     clock.t = 1300
     assert w.check()
-    # stdio MCP 沒有 worker：只看呼叫
+    # 只開 api／mcp 的行程沒有 worker：只看呼叫
     w2, clock2, _ = watcher(atlas, watch_work=False)
     clock2.t = 300
     assert w2.check()

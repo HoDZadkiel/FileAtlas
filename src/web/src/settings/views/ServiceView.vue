@@ -2,6 +2,7 @@
 // 服務：常駐＝登入時自動啟動的系統服務；臨時＝由 App 啟動，閒置後自行結束（D37）。兩者互斥。
 import { computed, onBeforeUnmount, ref } from 'vue'
 import Icon from '@/components/Icon.vue'
+import CommandBox from '@/components/CommandBox.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import LoadingBlock from '@/components/LoadingBlock.vue'
 import Msg from '@/components/Msg.vue'
@@ -157,7 +158,15 @@ function toggleResident(on: boolean): void {
       <div class="card-head"><h2>{{ t('app.service.connection') }}</h2></div>
       <div class="card-body">
         <dl class="dl">
-          <dt>{{ t('app.service.endpoint') }}</dt><dd><code class="path">{{ endpoint }}</code><Msg k="app.service.changePort"><template #port="{ text }"><RouterLink :to="{ name: 'settings' }">{{ text }}</RouterLink></template></Msg></dd>
+          <dt>{{ t('app.service.endpoint') }}</dt><dd class="stack-sm">
+            <span v-if="data.lan_urls.length" class="muted">{{ t('app.connect.thisComputer') }}</span>
+            <CommandBox :command="endpoint" config />
+            <template v-if="data.lan_urls.length">
+              <span class="muted">{{ t('app.service.endpointLan') }}</span>
+              <CommandBox v-for="u in data.lan_urls" :key="u" :command="u" config />
+            </template>
+            <span><Msg k="app.service.changePort"><template #port="{ text }"><RouterLink :to="{ name: 'settings' }">{{ text }}</RouterLink></template></Msg></span>
+          </dd>
           <dt>{{ t('app.service.configFile') }}</dt><dd><code class="path">{{ data.config }}</code></dd>
           <dt>{{ t('app.service.user') }}</dt><dd>{{ data.user }}</dd>
         </dl>

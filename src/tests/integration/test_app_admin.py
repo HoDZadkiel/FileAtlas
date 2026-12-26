@@ -8,13 +8,14 @@ import os
 import socket
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from fileatlas.app.control import ControlError, Controller
+from fileatlas.app.control import ControlError, Controller, probe
 from fileatlas.app.server import create_admin_app
 from fileatlas.services.atlas import AtlasService
 from fileatlas.services.auth import authenticate
@@ -239,9 +240,6 @@ def test_audit_pages_through_agent_calls_only(app_env):
 def test_local_service_check_ignores_proxies(monkeypatch):
     # 公司網路常設代理；本機的 healthz 走代理會失敗，畫面就一直停在「啟動中」
     import http.server
-    import threading
-
-    from fileatlas.app.control import probe
 
     class H(http.server.BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802
@@ -262,6 +260,18 @@ def test_local_service_check_ignores_proxies(monkeypatch):
         assert probe(srv.server_port) == "9"
     finally:
         srv.shutdown()
+
+
+def test_probe_treats_its_own_echo_as_no_service():
+    """埠在動態埠範圍內又沒有服務時，Windows 可能讓連線連到自己、收到自己送出的請求；狀態頁不能因此出錯。"""
+    with socket.create_server(("127.0.0.1", 0)) as srv:
+        def echo() -> None:
+            conn, _ = srv.accept()
+            with conn:
+                conn.sendall(conn.recv(4096))
+
+        threading.Thread(target=echo, daemon=True).start()
+        assert probe(srv.getsockname()[1]) is None
 
 
 def test_csv_export_neutralizes_formulas_from_untrusted_text(app_env):
@@ -763,18 +773,21 @@ def test_opening_the_lan_needs_confirmation_and_restarts_the_service(app_env, mo
     ctl.resident = "Running"
     before = ctl.config.read_bytes()
     assert client.get("/api/connect").json()["lan_urls"] == []
+    assert client.get("/api/status").json()["lan_urls"] == []
     assert set_lan(client, True).status_code == 428
     assert ctl.config.read_bytes() == before and ctl.calls == []
 
     assert set_lan(client, True, confirm=True).json() == {"restarted": True, "enabled": True}
     assert load_settings(ctl.config).lan_access is True and ctl.calls == ["resident_off", "resident_on"]
     assert client.get("/api/connect").json()["lan_urls"] == ["http://192.168.1.20:8765/mcp"]
+    assert client.get("/api/status").json()["lan_urls"] == ["http://192.168.1.20:8765/mcp"]
     assert client.get("/api/connect").json()["url"] == "http://127.0.0.1:8765/mcp"  # 本機的設定不變
 
     ctl.calls.clear()
     assert set_lan(client, False).json() == {"restarted": True, "enabled": False}  # 關閉不用再問
     assert load_settings(ctl.config).lan_access is False and ctl.calls == ["resident_off", "resident_on"]
     assert client.get("/api/connect").json()["lan_urls"] == []
+    assert client.get("/api/status").json()["lan_urls"] == []
     assert [(a.status, a.params["enabled"]) for a in audits(atlas, "app.config.lan")] == [
         ("error", True), ("ok", True), ("ok", False)]
 

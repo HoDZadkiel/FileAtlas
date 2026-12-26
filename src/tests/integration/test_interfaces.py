@@ -216,14 +216,28 @@ def test_a_killed_service_counts_as_off(env):
 def test_mcp_command_checks_the_service(env, tmp_path):
     atlas, _, key = env
     cfg = tmp_path / "fa.yaml"
-    cfg.write_text(f"database_url: {atlas.db_url}\ntargets: []\n", encoding="utf-8")
+    cfg.write_text(f"database_url: {atlas.db_url}\nephemeral_idle_minutes: 0.01\ntargets: []\n", encoding="utf-8")
     transport = StdioTransport(sys.executable, ["-m", "fileatlas", "-c", str(cfg), "mcp"],
                                env={**os.environ, "PYTHONUTF8": "1", "FILEATLAS_API_KEY": key("codex")})
 
     async def go():
         async with Client(transport) as c:
             assert len(await c.list_tools()) == 2  # 服務沒開時 agent 仍能啟動它，只是不能查詢
-            await c.call_tool("fileatlas_query", {"action": "list_targets"})
+            with pytest.raises(ToolError, match="service|服務"):
+                await c.call_tool("fileatlas_query", {"action": "list_targets"})
+            # 閒置超過臨時服務的時限（0.6 秒）仍要能用：Codex 不會重新啟動已結束的 MCP，只會一直回報連線中斷
+            await asyncio.sleep(3)
+            assert len(await c.list_tools()) == 2
 
-    with pytest.raises(ToolError, match="service|服務"):
-        asyncio.run(go())
+    asyncio.run(go())
+
+
+def test_mcp_command_exits_when_the_agent_closes(env, tmp_path):
+    """沒有閒置逾時，就靠 stdin 關閉結束；agent 當掉也不能留下行程。"""
+    atlas, _, key = env
+    cfg = tmp_path / "fa.yaml"
+    cfg.write_text(f"database_url: {atlas.db_url}\ntargets: []\n", encoding="utf-8")
+    p = subprocess.run([sys.executable, "-m", "fileatlas", "-c", str(cfg), "mcp"], stdin=subprocess.DEVNULL,
+                       capture_output=True, timeout=60, check=False,
+                       env={**os.environ, "PYTHONUTF8": "1", "FILEATLAS_API_KEY": key("codex")})
+    assert p.returncode == 0, p.stderr

@@ -9,6 +9,6 @@ defineEmits<{ toggle: [on: boolean] }>()
 <template>
   <button type="button" class="switch" role="switch" :aria-checked="on" :aria-label="label" :disabled="disabled" @click="$emit('toggle', !on)">
     <span class="switch-track"><span class="switch-thumb" /></span>
-    <span aria-hidden="true">{{ t(on ? 'app.service.on' : 'app.service.off') }}</span>
+    <span aria-hidden="true">{{ t(on ? 'app.switch.on' : 'app.switch.off') }}</span>
   </button>
 </template>

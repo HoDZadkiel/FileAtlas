@@ -34,10 +34,12 @@
     "lanWindows": "Windows 询问是否允许网络访问时，只勾选“专用网络”。",
     "lanConfirm": "确定开放",
     "lanCancel": "保持仅限这台电脑",
-    "lanClose": "改成仅限这台电脑",
-    "lanOpen": "开放局域网",
     "language": "界面语言",
     "languageHelp": "网页与安装程序有各自的语言设置。窗口标题和系统托盘菜单在下次打开时更新。"
+  },
+  "switch": {
+    "on": "已打开",
+    "off": "已关闭"
   },
   "tray": {
     "open": "打开设置",
@@ -356,8 +358,6 @@
     "statusBooting": "状态：启动中，还没有响应（pid {pid}）",
     "statusStarting": "状态：启动中",
     "statusStopped": "状态：未运行",
-    "on": "已打开",
-    "off": "已关闭",
     "stopEphemeralFirst": "临时服务正在运行；要改用常驻，请先关闭临时。",
     "externalResident": "另一个 FileAtlas 服务正在运行，不是从这个 App 启动的；请先停止它，再打开常驻。",
     "residentSilent": "已打开常驻，但服务没有响应。请关闭后再打开一次；仍然不行时，到[设置](settings)换一个端口。",
@@ -368,6 +368,7 @@
     "externalEphemeral": "另一个 FileAtlas 服务正在运行，不是从这个 App 启动的；请先停止它，再打开临时。",
     "connection": "连接信息",
     "endpoint": "MCP 端点",
+    "endpointLan": "局域网内的其他电脑（有多个时，连不上就换下一个）",
     "changePort": "（[修改端口](port)）",
     "configFile": "配置文件",
     "user": "用户"

@@ -324,10 +324,14 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
         snap = targets_file.snapshot()
         return {**controller.status().as_dict(), "config": str(controller.config),
                 "config_error": localize(snap.reason, lang_of(request)) if snap.settings is None else None, "run_mode": settings.run_mode,
-                "idle_minutes": settings.ephemeral_idle_minutes, "user": caller}
+                "idle_minutes": settings.ephemeral_idle_minutes, "user": caller, "lan_urls": lan_urls(snap)}
 
     def lan_enabled(snap: Snapshot) -> bool:
         return (snap.settings or settings).lan_access
+
+    def lan_urls(snap: Snapshot) -> list[str]:
+        """其他電腦連線用的 MCP 網址；沒有開放區域網路時是空的。"""
+        return [f"http://{a}:{controller.port}/mcp" for a in lan_addresses()] if lan_enabled(snap) else []
 
     @app.get("/api/connect")
     def connect(fa_app: Sess = None) -> dict:
@@ -335,9 +339,8 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
         require(fa_app)
         cmd = mcp_command()
         config = Path(controller.config).resolve()
-        lan = lan_enabled(targets_file.snapshot())
         return {"command": cmd.program, "args": list(cmd.args),
-                "lan_urls": [f"http://{a}:{controller.port}/mcp" for a in lan_addresses()] if lan else [],
+                "lan_urls": lan_urls(targets_file.snapshot()),
                 "config": None if config == default_config_path().resolve() else str(config),
                 "url": f"http://127.0.0.1:{controller.port}/mcp", "windows": sys.platform == "win32"}
 

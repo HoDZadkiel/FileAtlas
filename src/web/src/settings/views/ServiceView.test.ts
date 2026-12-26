@@ -10,7 +10,7 @@ import ServiceView from './ServiceView.vue'
 const stopped = {
   platform: 'windows', resident: null as string | null, resident_installed: false, ephemeral_running: false,
   ephemeral_pid: null, port: 8765, responding: false, version: null as string | null, config: 'c', config_error: null,
-  run_mode: 'resident', idle_minutes: 5, user: 'u',
+  run_mode: 'resident', idle_minutes: 5, user: 'u', lan_urls: [] as string[],
 }
 const booting = { ...stopped, resident: 'Running', resident_installed: true }
 const running = { ...booting, responding: true, version: '0.1.0' }
@@ -96,4 +96,25 @@ it('開啟失敗時開關回到關閉並顯示原因', async () => {
   await wait(2000)
   expect(isOn('臨時')).toBe(false)
   expect(el.querySelector('[role="alert"]')?.textContent).toContain('埠被占用')
+})
+
+it('可以直接複製 MCP 端點，貼到 agent 的設定', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  vi.stubGlobal('navigator', { clipboard: { writeText } })
+  el.querySelector<HTMLButtonElement>('.dl .cmd button')!.click()
+  await wait(0)
+  expect(writeText).toHaveBeenCalledWith('http://127.0.0.1:8765/mcp')
+  expect(el.querySelector('.dl .cmd')?.textContent).toContain('已複製')
+  vi.unstubAllGlobals()
+})
+
+it('開放區域網路後，另外列出其他電腦要用的 MCP 端點；關閉後收起', async () => {
+  const urls = () => [...el.querySelectorAll('.dl .cmd code')].map((c) => c.textContent)
+  expect(urls()).toEqual(['http://127.0.0.1:8765/mcp'])
+  get.mockResolvedValue({ ...running, lan_urls: ['http://192.168.1.20:8765/mcp'] })
+  await wait(10_000)
+  expect(urls()).toEqual(['http://127.0.0.1:8765/mcp', 'http://192.168.1.20:8765/mcp']) // 127.0.0.1 在其他電腦上連不到這裡
+  get.mockResolvedValue(running)
+  await wait(10_000)
+  expect(urls()).toEqual(['http://127.0.0.1:8765/mcp'])
 })

@@ -1814,3 +1814,13 @@
 ### 問題與解法（Problems & Solutions）
 - 使用者停用服務後 Codex 仍能查詢：stdio MCP 直接讀資料庫，不經過服務。使用者決定兩種連線都要受開關控制
 - 開關關閉時看不到圓鈕：用了不存在的顏色變數 `--text-3`，改用 `--muted`；型別檢查與測試抓不到，靠截圖發現
+
+### 修改內容（Changes）
+- `cli.py`：stdio MCP 不再因閒置自行結束，隨 agent 關閉（stdin 關閉）結束；`architecture.md` D37、`usage.md`、設定檔範例同步
+- `app/control.py` `probe`：回應不是 HTTP 時視為沒有服務，不再讓狀態頁出錯
+- 設定 App：「從其他電腦連線」改成開關，開啟前仍要確認；「服務」頁的 MCP 端點可以直接複製，開放區域網路時另列其他電腦要用的網址（`/api/status` 新增 `lan_urls`）；四種語言同步
+
+### 問題與解法（Problems & Solutions）
+- 使用者升級後以臨時模式查詢，Codex 回報 `Transport closed`：stdio MCP 前一晚閒置結束，Codex 不會重新啟動它，請求沒有送到 FileAtlas
+- 修正 ↑ 2026-12-26：原本文件寫「agent 下次使用時會重新啟動它」→ Codex 不會，要重新啟動 Codex（由 Codex 日誌確認）
+- `BadStatusLine: GET /healthz`：動態埠範圍包含 8765 又沒有服務時，連線會連到自己、收到自己送出的請求

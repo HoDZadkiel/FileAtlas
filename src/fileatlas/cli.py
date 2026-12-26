@@ -1081,20 +1081,7 @@ def serve_mcp(
     svc.service_running = worker_running
     mcp = create_mcp(svc)
     if transport == "stdio":
-        # stdio 由 agent 啟動、隨 agent 結束；閒置太久（agent 忘了關）也自行結束（D37）
-        import logging
-        import os
-
-        from fileatlas.idle import IdleWatcher
-
-        def _exit() -> None:
-            _write_audit(ctx.obj, "mcp.idle_exit", {"transport": "stdio"}, "ok", None, time.perf_counter())
-            logging.shutdown()
-            os._exit(0)  # stdin 讀取卡在背景執行緒，無法從這裡中斷；沒有需要收尾的狀態（每次呼叫都已 commit）
-
-        watcher = IdleWatcher(svc._sf, ctx.obj.settings.ephemeral_idle_minutes, _exit, watch_work=False)
-        svc.on_activity = watcher.touch
-        watcher.start()
+        # 隨 agent 結束（stdin 關閉）。不能因閒置自行結束：Codex 等 agent 不會重新啟動它，之後的呼叫全部失敗（D37）
         mcp.run(transport="stdio", show_banner=False)
     elif transport == "http":
         mcp.run(transport="http", host=host, port=port, show_banner=False,

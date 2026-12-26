@@ -34,10 +34,12 @@
     "lanWindows": "When Windows asks whether to allow network access, check only \"Private networks\".",
     "lanConfirm": "Open access",
     "lanCancel": "Keep local only",
-    "lanClose": "Make local only",
-    "lanOpen": "Open to network",
     "language": "Interface language",
     "languageHelp": "The web interface and the installer have their own language settings. The window title and system tray menu update the next time they open."
+  },
+  "switch": {
+    "on": "On",
+    "off": "Off"
   },
   "tray": {
     "open": "Open settings",
@@ -356,8 +358,6 @@
     "statusBooting": "Status: starting, no response yet (pid {pid})",
     "statusStarting": "Status: starting",
     "statusStopped": "Status: not running",
-    "on": "On",
-    "off": "Off",
     "stopEphemeralFirst": "The temporary service is running. Turn it off before switching to always-on.",
     "externalResident": "Another FileAtlas service is running that this app didn't start. Stop it before turning on always-on.",
     "residentSilent": "Always-on is on, but the service isn't responding. Turn it off and on again. If that fails, change the port in [Settings](settings).",
@@ -368,6 +368,7 @@
     "externalEphemeral": "Another FileAtlas service is running that this app didn't start. Stop it before turning on temporary.",
     "connection": "Connection info",
     "endpoint": "MCP endpoint",
+    "endpointLan": "Other computers on the local network (if there are several, try the next one when one doesn't connect)",
     "changePort": " ([change port](port))",
     "configFile": "Config file",
     "user": "User"

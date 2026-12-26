@@ -2,7 +2,7 @@
 
 有工作在進行或等著處理（排隊中／執行中的掃描、已核准或執行中的 Plan）時不算閒置，
 等它們處理完才重新計時。agent 自己啟動的 stdio MCP 是另一個行程，它的呼叫從 audit_log 得知，同樣算活動（D52）。
-stdio MCP 本身沒有 worker，只看呼叫（watch_work=False）。
+只開 api／mcp 的行程沒有 worker，只看呼叫（watch_work=False）。
 """
 
 from __future__ import annotations

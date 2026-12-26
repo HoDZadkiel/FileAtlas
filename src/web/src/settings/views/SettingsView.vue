@@ -9,6 +9,7 @@ import LoadingBlock from '@/components/LoadingBlock.vue'
 import Msg from '@/components/Msg.vue'
 import { useLoader } from '@/composables/useLoader'
 import { api, type PortInfo } from '../api'
+import ToggleSwitch from '../components/ToggleSwitch.vue'
 
 const tick = ref(0)
 const { data, error, loading, reload } = useLoader(tick, () => api.get<PortInfo>('/config/port'))
@@ -95,6 +96,7 @@ async function run(change: () => Promise<string>): Promise<void> {
     <section class="card" aria-labelledby="lan-title">
       <div class="card-head"><h2 id="lan-title">{{ t('app.settings.lan') }}</h2></div>
       <div class="card-body stack">
+        <ToggleSwitch :on="data.lan" :label="t('app.settings.lan')" :disabled="busy || askLan || !data.editable" @toggle="(on) => (on ? openLan() : setLan(false))" />
         <p>{{ t(data.lan ? 'app.settings.lanOn' : 'app.settings.lanOff') }}</p>
         <p class="small muted"><Msg k="app.settings.lanNote"><template #guide="{ text }"><RouterLink :to="{ name: 'guide' }">{{ text }}</RouterLink></template></Msg></p>
       </div>
@@ -107,10 +109,6 @@ async function run(change: () => Promise<string>): Promise<void> {
           <button type="button" class="btn btn-secondary" :disabled="busy" @click="setLan(true)">{{ busy ? t('app.saving') : t('app.settings.lanConfirm') }}</button>
           <button type="button" class="btn" :disabled="busy" @click="askLan = false">{{ t('app.settings.lanCancel') }}</button>
         </div>
-      </div>
-      <div v-else class="card-foot form-actions">
-        <button v-if="data.lan" type="button" class="btn" :disabled="busy || !data.editable" @click="setLan(false)">{{ busy ? t('app.saving') : t('app.settings.lanClose') }}</button>
-        <button v-else type="button" class="btn btn-secondary" :disabled="busy || !data.editable" @click="openLan">{{ t('app.settings.lanOpen') }}</button>
       </div>
     </section>
   </template>

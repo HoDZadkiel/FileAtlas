@@ -8,6 +8,7 @@ worker 來不及釋放租約，2 分鐘內就無法再啟動 worker，執行中�
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
@@ -52,7 +53,8 @@ def probe(port: int, timeout: float = 1.0) -> str | None:
     try:
         with _DIRECT.open(f"http://127.0.0.1:{port}/healthz", timeout=timeout) as r:
             data = json.loads(r.read().decode("utf-8"))
-    except (OSError, ValueError, urllib.error.URLError):
+    # HTTPException：回應不是 HTTP。埠在系統的動態埠範圍內又沒有服務時，可能連到自己，收到自己送出的請求
+    except (OSError, ValueError, urllib.error.URLError, http.client.HTTPException):
         return None
     return data.get("version") if isinstance(data, dict) and data.get("status") == "ok" else None
 

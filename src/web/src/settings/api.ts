@@ -55,6 +55,7 @@ export interface ServiceStatus {
   run_mode: string
   idle_minutes: number
   user: string
+  lan_urls: string[]
 }
 
 export interface ConnectInfo {
