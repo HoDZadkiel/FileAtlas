@@ -22,7 +22,7 @@
 | 限制 | 對設計的意思 |
 |------|-------------|
 | 全站唯讀 | 除了登入、登出，沒有任何寫入按鈕或表單：不能提出／核准／拒絕／執行／還原 Plan、觸發掃描、purge |
-| 核准只在 CLI | 需要人處理的步驟以 `CommandBox` 顯示可複製的 CLI 指令，不做成按鈕；複製只用剪貼簿，不送出請求 |
+| 不能核准 | 核准只在主機的計畫確認視窗（§15）或 CLI；需要人處理的步驟以 `CommandBox` 顯示可複製的 CLI 指令，不做成按鈕；複製只用剪貼簿，不送出請求 |
 | 不提供檔案內容 | 沒有預覽、縮圖、下載、開啟；檔案詳情只有 metadata 與擷取的特徵 |
 | 帳號只能用 CLI 建立 | 沒有註冊、忘記密碼、改密碼、改權限、帳號管理頁 |
 | masked 模式 | 只顯示後端給的假名，前端不得「還原」或推測名稱；見 §9 |
@@ -250,7 +250,7 @@
 `fileatlas app` 的設定視窗（`src/web/app.html`、`src/web/src/settings/`，產物在 `src/fileatlas/app/static`）。它**不是** `/ui`：只在本機、由管理端點 `src/fileatlas/app/server.py` 提供，所以 §2 的「全站唯讀」不適用；其餘規則（CSP、不載入外部資源、禁止 `v-html`、token、元件、文案、無障礙、三態）全部照舊。
 
 - **功能範圍固定**：資料夾（新增、修改、停用、立即掃描；D45）、服務（常駐／臨時切換）、API key（建立、修改 rename／remove／顯示與白名單、重新產生、停用／啟用、撤銷）、agent 紀錄（每頁 50 筆，預設只看 REST 與 MCP；篩選、匯出 CSV）、使用教學（設定步驟與進度、各 agent 的連線設定（預設網址，可切換 stdio）、選用的 skill、計畫的核准指令；只有說明，不能在這裡核准）、設定（語言、登入時自動啟動、埠、區域網路、服務與紀錄；D53）。不得加入核准／拒絕／執行／還原 Plan、purge、立即全量掃描、檔案內容、開啟永久移除；新增頁面或功能要先和專案擁有者確認（`CLAUDE.md` 禁止事項）
-- **版型**：與 `AppShell` 相同的側邊欄＋頂列，但用自己的 `SettingsApp.vue`（6 個選單項目、頂列顯示「本機設定」），不共用 `/ui` 的 session、`TargetPicker` 或登入頁；頂列與側邊欄底部要說明核准仍只在 CLI
+- **版型**：與 `AppShell` 相同的側邊欄＋頂列，但用自己的 `SettingsApp.vue`（6 個選單項目、頂列顯示「本機設定」），不共用 `/ui` 的 session、`TargetPicker` 或登入頁；側邊欄底部要說明核准在另外跳出的確認視窗
 - **API**：只用 `src/settings/api.ts`（同源、POST 帶 `X-FileAtlas-App: 1`）；錯誤沿用 `HttpError`，直接顯示後端的 `detail`
 - **寫入按鈕**：主要動作用 `btn`（建立 key、儲存）；破壞性或可逆的動作用 `btn-secondary`／`btn-ghost`（修改、重新產生、停用、撤銷）。撤銷與重新產生要兩步：先按一次顯示後果，再出現「確定…」與「取消」；停用可以恢復，不用再問；不用瀏覽器的 `confirm()`
 - **key 明文**：只在建立與重新產生後以 `.secret` 區塊顯示一次，搭配 `alert-warning` 說明關掉後無法再看，並提供複製；不寫進網址、紀錄或 localStorage
@@ -274,3 +274,14 @@
 - **建置**：`npm run build` 同時建置 `/ui` 與設定 App（`vite.app.config.ts`）；兩份產物與原始碼放在同一個 commit
 - **驗收**：`src/tests/integration/test_app_admin.py`（本機限定、一次性 token、CSRF、audit、沒有核准等路由）；畫面以 `fileatlas app --browser` 在 1440px／390px、淺色／深色檢查
 
+## 15. 計畫確認視窗（D54）
+
+`settings/views/ApprovalView.vue`：由服務開啟、置頂的獨立視窗，網址是 `#/approve`，由 `settings/main.ts` 單獨掛載，沒有選單，也不能換到設定。規則：
+
+- 第一眼要看到：會動到幾個檔案、多大、能不能還原；下面是完整操作清單，在自己的框內捲動（`.approve-ops`），按鈕固定在底部（`.approve-bar`）
+- 標題下方是 agent 的說明（`.approve-note`），標明是 AI 寫的；數量、大小與清單由系統計算，不採用 agent 的說法
+- 主要按鈕「同意執行」、次要按鈕「拒絕」；滑鼠按一次就生效，不再多問，因為整個視窗就是確認
+- 防止誤觸：開啟時焦點放在標題；出現 1 秒內按鈕無效；鍵盤觸發（`detail` 為 0）要先勾選「我看過了」
+- 含永久刪除時沒有核准按鈕，只用 `CommandBox` 給指令；檔案已變動時停用核准並說明原因
+- 核准後在同一個畫面顯示執行結果與還原方式，成功或拒絕時倒數 5 秒自動關閉（還有別份計畫就換下一份），失敗時不自動關閉
+- 驗收：`src/tests/integration/test_approvals.py`、`ApprovalView.test.ts`；畫面以 `serve` 加上實際提出的計畫檢查

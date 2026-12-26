@@ -20,6 +20,9 @@ run_mode: resident
 # port: 8765
 # 讓區域網路的其他電腦用 MCP 連線（只開放 /mcp，連線沒有加密，只在信任的網路使用）；也可以在設定 App 開啟
 # lan_access: false
+# 執行計畫前先由使用者核准（D55）。改成 false：資料夾與 API key 權限內的計畫，agent 提出後直接執行（含移入隔離區）；
+# 永久移除、masked 的 key 自訂名稱仍要核准。沒有桌面的主機可用；服務會自動套用，不用重新啟動
+# ask_before_run: true
 ephemeral_idle_minutes: 5
 audit_days: 365           # agent 行為紀錄（audit_log）保留天數；0 = 永久保留（D40）
 

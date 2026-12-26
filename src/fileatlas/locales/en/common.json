@@ -220,6 +220,7 @@
         "config": {
           "open": "Open config file",
           "port": "Change service port",
+          "ask": "Change whether to ask before running Plans",
           "lan": "Open or close local network access",
           "settings": "Change service settings"
         },

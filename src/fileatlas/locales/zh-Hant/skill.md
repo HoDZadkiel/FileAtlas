@@ -11,7 +11,7 @@ description: 查詢使用者資料夾的檔案索引。使用者要列出或掃�
 2. 照使用者的問題查詢，參數放在 `params`，例如 `action="search_files"`、`params={"target": "名稱", "name_contains": "關鍵字"}`。
    常用：`get_tree`、`search_files`、`find_duplicates`、`get_changes`、`get_stats`。
 3. 不確定參數時才用 `action="help"`；看單一動作用 `params={"action": "動作名稱"}`。
-4. 要改名、搬移或移除檔案時，用 `fileatlas_request` 的 `propose_plan` 提出計畫，由使用者決定是否執行。不要自己改動檔案。
+4. 要改名、搬移或移除檔案時，用 `fileatlas_request` 的 `propose_plan` 提出計畫，由使用者決定是否執行。不要自己改動檔案。提出後說明會動到哪些檔案、數量與大小，再請使用者到電腦上跳出的 FileAtlas 確認視窗決定；在聊天中回覆同意不算核准。回傳的 status 是 approved 時，表示使用者設定了不用逐份核准，計畫會直接執行：用 `get_plan` 確認結果後回報。
 
 - 使用者說「掃描」通常是想知道資料夾裡有什麼：直接查詢索引，不用重新掃描。
 - 使用者說的資料夾對不到 `list_targets` 的名稱時，列出現有名稱，問使用者是哪一個；不要自己在電腦上找。

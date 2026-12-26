@@ -17,7 +17,7 @@
     "plan": "Plan 內容"
   },
   "shell": {
-    "foot": "網頁只能查看。提出 Plan、核准、還原、purge 都不在網頁上：核准只能在主機的 CLI 執行。",
+    "foot": "網頁只能查看。提出 Plan、核准、還原、purge 都不在網頁上：核准只能在主機的確認視窗或 CLI 進行。",
     "maskedHint": "所有名稱與路徑都是假名",
     "maskedBadge": "masked：名稱皆為假名",
     "maskedMode": "masked 模式",
@@ -134,7 +134,7 @@
     "maskedFeatures": "masked：標題、作者、摘要等欄位不顯示。",
     "sensitiveNoFeatures": "敏感檔不擷取任何內容特徵",
     "noFeatures": "沒有擷取到特徵",
-    "noContent": "網頁不提供檔案內容、預覽或下載；要處理檔案請透過 Plan，並在主機的 CLI 核准。",
+    "noContent": "網頁不提供檔案內容、預覽或下載；要處理檔案請透過 Plan，並在主機上核准。",
     "notFound": "找不到這個檔案"
   },
   "plan": {
@@ -151,15 +151,15 @@
     "permanentWarning": "這個 Plan 會永久刪除 {n} 個檔案，不經過隔離區，無法復原。",
     "permanentPhrase": "核准時必須在 CLI 輸入 `{phrase}`。",
     "permanentDecided": "這個 Plan 含 {n} 個永久刪除操作：不經過隔離區，已刪除的檔案無法復原。",
-    "removeAndReplace": "這個 Plan 含 {removes} 個移除操作、{replaces} 個取代既有檔案的操作：被移除的檔案與被取代的舊檔會移入隔離區（不會直接刪除），一律需要人工核准。",
-    "removeOnly": "這個 Plan 含 {n} 個移除操作：檔案會移入隔離區（不會直接刪除），一律需要人工核准。",
-    "replaceOnly": "這個 Plan 含 {n} 個取代既有檔案的操作：目的地的舊檔會移入隔離區（不會直接刪除），一律需要人工核准。",
+    "removeAndReplace": "這個 Plan 含 {removes} 個移除操作、{replaces} 個取代既有檔案的操作：被移除的檔案與被取代的舊檔會移入隔離區（不會直接刪除）。",
+    "removeOnly": "這個 Plan 含 {n} 個移除操作：檔案會移入隔離區（不會直接刪除）。",
+    "replaceOnly": "這個 Plan 含 {n} 個取代既有檔案的操作：目的地的舊檔會移入隔離區（不會直接刪除）。",
     "opCount": "操作數",
     "rationale": "理由",
     "maskedRationale": "masked 帳號看不到標題與理由",
     "next": "下一步（在主機執行）",
     "noNext": "這個 Plan 目前沒有需要人處理的步驟。",
-    "cliOnly": "核准、拒絕、執行、還原只能在主機的 CLI 進行；網頁不提供這些操作。",
+    "cliOnly": "核准與拒絕在主機跳出的確認視窗或 CLI 進行；執行、還原只能用 CLI。網頁不提供這些操作。",
     "ops": "操作清單",
     "items": "{n} 項",
     "noOps": "沒有操作",
@@ -169,7 +169,7 @@
   "plans": {
     "sub": "agent 提出的檔案變更計畫，只能查看。",
     "allStatus": "全部狀態",
-    "cliOnly": "核准、拒絕、執行、還原都要在主機上用 CLI，例如 `{command}`。網頁不提供任何寫入操作。",
+    "cliOnly": "核准、拒絕、執行、還原都要在主機上進行，例如 `{command}`。網頁不提供任何寫入操作。",
     "emptyStatus": "沒有這個狀態的 Plan",
     "empty": "沒有 Plan",
     "emptyText": "agent 透過 MCP 或 REST 提出 Plan 後會出現在這裡。",

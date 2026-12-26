@@ -11,7 +11,7 @@ Query with FileAtlas's MCP tools. Don't walk the user's folders with the command
 2. Query according to the user's question, putting arguments in `params`, for example `action="search_files"`, `params={"target": "name", "name_contains": "keyword"}`.
    Common actions: `get_tree`, `search_files`, `find_duplicates`, `get_changes`, `get_stats`.
 3. Use `action="help"` only when unsure about parameters; for a single action, use `params={"action": "action name"}`.
-4. To rename, move or remove files, propose a plan with `propose_plan` of `fileatlas_request` and let the user decide whether to run it. Don't change files yourself.
+4. To rename, move or remove files, propose a plan with `propose_plan` of `fileatlas_request` and let the user decide whether to run it. Don't change files yourself. After proposing, explain which files are affected, how many and how large, then ask the user to decide in the FileAtlas approval window that opens on their computer. Agreeing in chat does not approve the plan. If the returned status is approved, the user has chosen not to approve each plan and it runs right away: check the result with `get_plan`, then report it.
 
 - When the user says "scan", they usually want to know what is in a folder, so query the index directly without rescanning.
 - If the folder the user mentions doesn't match any name from `list_targets`, list the existing names and ask which one. Don't search the computer yourself.

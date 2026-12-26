@@ -34,7 +34,6 @@
   "sort_invalid": "sort must be {values}",
   "cursor_sort_mismatch": "cursor doesn't match the current sort settings",
   "no_extension": "(none)",
-  "plan_not_found": "Plan {id} not found",
   "no_username": "Can't get the current username (USERNAME)",
   "need_path_or_id": "path or id is required",
   "stats_needs_dir": "get_stats works only on folders",
@@ -85,6 +84,7 @@
   "joined_warnings": "{first}; {second}",
   "confirm_location": "{warnings}. Try a small folder with few files first",
   "scan_unavailable": "\"{name}\" doesn't exist or is disabled, so it can't be scanned",
+  "confirm_no_ask": "Once off, Plans proposed by agents run right away without asking you",
   "confirm_lan": "Once on, every computer on the same network can reach this service, and the connection is not encrypted",
   "no_folder_dialog": "This mode has no folder dialog. Enter the path directly",
   "folder_not_indexed": "Folder not found in the index: {path} (not scanned yet?)",
@@ -114,5 +114,9 @@
   "warn_limits": "This loosens the protection against removing or changing many files",
   "warn_symlinks": "Links can point outside this folder, and the files there will also be scanned and visible to AI",
   "rule_invalid_tag": "Tag rule {n} is incomplete. A tag can use only letters, numbers, and . _ + - and at least one of extensions, file types, or location is required",
-  "rule_invalid_replace": "Replacement rule {n} is incomplete. Enter at least one of extensions, file types, or location"
+  "rule_invalid_replace": "Replacement rule {n} is incomplete. Enter at least one of extensions, file types, or location",
+  "plan_not_found": "Plan {id} was not found",
+  "plan_permanent_cli": "This Plan permanently deletes files, so it can only be approved on the command line with {command}",
+  "plan_changed": "The number of files moving to quarantine has changed. Review the Plan again before deciding",
+  "plan_decided": "This Plan has already been handled"
 }

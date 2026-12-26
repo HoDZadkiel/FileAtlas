@@ -1,5 +1,5 @@
 // 本機設定 App 的 API（M15b，D43）：同源 cookie；寫入一律 POST 並帶 X-FileAtlas-App: 1。
-// 安全限制（只接受 127.0.0.1、一次性 token、不提供核准／purge）由後端 app/server.py 保證。
+// 安全限制（只接受 127.0.0.1、一次性 token、不提供 purge；核准只有計畫確認視窗有）由後端 app/server.py 保證。
 import { HttpError, send } from '@/api/client'
 
 type Params = Record<string, string | number | boolean | null | undefined>
@@ -74,6 +74,7 @@ export interface PortInfo {
   reason: string | null
   port: number
   lan: boolean
+  ask: boolean
   windows: boolean
   settings: GeneralSettings
 }
@@ -190,6 +191,24 @@ export interface ApiKeyInfo {
   can_trigger_scan: boolean
   scope: Scope | null
   created: string | null
+}
+
+/** 計畫確認視窗（D54） */
+export interface PendingPlan { id: number; title: string; target: string }
+
+export interface PlanDetail extends PendingPlan {
+  rationale: string | null
+  status: string
+  notes: string | null
+  caller: string | null
+  created: string | null
+  root: string
+  removal: { files: number; bytes: number }
+  permanent: boolean
+  permanent_files: number
+  problems: string[]
+  service_running: boolean
+  ops: { seq: number; op: string; source: string | null; dest: string | null; size: number | null; permanent: boolean; replace: boolean; status: string; error: string | null }[]
 }
 
 export interface AuditItem {

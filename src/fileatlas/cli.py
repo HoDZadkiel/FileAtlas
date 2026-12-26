@@ -6,7 +6,6 @@ import functools
 import getpass
 import sys
 import time
-import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
@@ -34,6 +33,7 @@ from fileatlas.services.auth import (
 )
 from fileatlas.services.errors import ServiceError
 from fileatlas.services.factory import DatabaseNotReady, build_service
+from fileatlas.services.shaping import visible as _clean
 from fileatlas.store.history import count_prunable, prune_history
 from fileatlas.store.models import (
     ApiKey,
@@ -671,16 +671,6 @@ PLAN_STATUS = {
 OPEN_STATUSES = ("suggested", "pending_approval", "approved")
 
 
-def _clean(text: str) -> str:
-    """標題、理由由 agent 填寫，檔名來自磁碟：把控制字元與改變書寫方向的字元寫成代碼，免得偽造核准畫面。"""
-    return "".join(
-        f"<U+{ord(c):04X}>" if unicodedata.category(c) in ("Cc", "Zl", "Zp") or unicodedata.bidirectional(c) in BIDI
-        else c for c in text)
-
-
-BIDI = ("LRE", "RLE", "LRO", "RLO", "PDF", "LRI", "RLI", "FSI", "PDI")
-
-
 def _echo_plan(plan: Plan, target: ScanTarget, ops: list[PlanOp], limit: int | None = None) -> None:
     """標題列、Plan 資訊與操作清單。limit：最多列幾個操作。"""
     typer.echo()
@@ -694,7 +684,9 @@ def _echo_plan(plan: Plan, target: ScanTarget, ops: list[PlanOp], limit: int | N
     typer.echo(f"  位置　{target.name}｜{_clean(target.root_path)}")
     typer.echo(f"  提出　{_clean(plan.caller or '-')}（{plan.mode_at_submit}）")
     if plan.rationale:
-        typer.echo(f"  理由　{_clean(plan.rationale)}")
+        typer.echo("  AI 的說明")
+        for line in plan.rationale.replace("\r\n", "\n").strip().split("\n"):  # 每行都有「│」：不能偽裝成 FileAtlas 的訊息
+            typer.echo(f"  │ {_clean(line)}")
     _echo_plan_notes(plan)
     typer.echo()
     typer.secho(f"操作（{len(ops)} 個）", bold=True)
@@ -788,6 +780,149 @@ def plan_approve(
             raise _Refused(str(exc), plan=s.get(Plan, plan_id)) from exc
     typer.secho(f"plan {plan_id} 已核准", fg="green", bold=True)
     typer.echo(f"之後由 worker 執行；要立即執行：fileatlas plan execute {plan_id}")
+
+
+WATCH_SECONDS = 2.0
+
+
+@plan_app.command("watch")
+def plan_watch(ctx: typer.Context) -> None:
+    """在終端機等待 agent 提出的計畫，逐份顯示說明與清單，由你輸入 y／n 決定。按 Ctrl+C 離開。"""
+    from fileatlas.app.approvals import pending_ids
+
+    if not _interactive():  # 用管線餵入 y 等於沒有人看過
+        raise _Refused("plan watch 只能在終端機使用")
+    sf = _sessions(ctx.obj)
+    seen: set[int] = set()  # 已經問過、使用者決定先不處理的
+    typer.echo("等待 AI 提出計畫，按 Ctrl+C 離開（還沒決定的計畫會維持待核准）")
+    try:
+        while True:
+            with sf() as s:
+                waiting = [i for i in pending_ids(s) if i not in seen]
+            for plan_id in waiting:
+                seen.add(plan_id)
+                try:
+                    _watch_one(ctx, sf, plan_id)
+                except typer.Exit:  # 原因已經印出：例如剛好在別處核准，或檔案在看的時候變動
+                    pass
+                typer.echo("\n等待下一份計畫…")
+            time.sleep(WATCH_SECONDS)
+    except (KeyboardInterrupt, click.exceptions.Abort, typer.Abort):
+        typer.echo("\n已離開")
+
+
+def _watch_one(ctx: typer.Context, sf, plan_id: int) -> None:  # noqa: ANN001
+    with sf() as s:  # 等待輸入時不佔用資料庫連線，決定後再重新檢查
+        try:
+            plan, target, ops = plan_admin.get_plan(s, plan_id)
+        except plan_admin.PlanStateError as exc:
+            raise _Refused(str(exc)) from exc
+        _echo_plan(plan, target, ops, limit=20)
+        problems = plan_admin.check_preconditions(s, target, ops)
+        files = plan_admin.removal_summary(s, ops).files
+        phrase = plan_admin.required_phrase(s, ops, target_config(target)) if any(o.permanent for o in ops) else None
+        if not problems:
+            _echo_impact(s, ops)
+    if problems:
+        typer.secho("檔案和提出時不同，不能執行：", fg="red", bold=True)
+        for p in problems:
+            typer.echo(f"  ! {_clean(p)}")
+        if _ask_yn("拒絕這份計畫，讓 AI 重新提出？"):
+            _watch_reject(ctx=ctx, plan_id=plan_id)
+        else:
+            typer.echo("維持待核准")
+        return
+    if not _ask_yn(f"執行 plan {plan_id}？y＝執行，n＝拒絕"):
+        _watch_reject(ctx=ctx, plan_id=plan_id)
+        return
+    if phrase and not _ask_phrase(phrase, "含永久刪除，要執行"):  # D42：只按 y 不夠
+        typer.secho("輸入不符，沒有執行，維持待核准", fg="red")
+        return
+    _watch_approve(ctx=ctx, plan_id=plan_id, files=files)
+    _watch_result(sf, plan_id)
+
+
+@_audit("plan.approve")
+def _watch_approve(ctx: typer.Context, plan_id: int, files: int) -> None:
+    """files：畫面上顯示的移入隔離區檔案數；和現在不同就不核准。"""
+    with _sessions(ctx.obj)() as s:
+        plan = None
+        try:
+            plan, target, ops = plan_admin.get_plan(s, plan_id)
+            if plan_admin.removal_summary(s, ops).files != files:
+                raise plan_admin.PlanStateError("檔案數量和剛才顯示的不同，沒有核准")
+            cfg = target_config(target)
+            # 永久刪除的確認字串已由使用者輸入；一般移除以 y 取代 REMOVE <數量>（同確認視窗，D54）
+            plan_admin.approve(s, plan_id, plan_admin.required_phrase(s, ops, cfg), cfg)
+        except plan_admin.PlanStateError as exc:
+            raise _Refused(str(exc), plan=plan) from exc
+
+
+@_audit("plan.reject")
+def _watch_reject(ctx: typer.Context, plan_id: int) -> None:
+    with _sessions(ctx.obj)() as s:
+        plan = s.get(Plan, plan_id)
+        if plan.status != "pending_approval":  # 看的時候已在別處核准：不能從舊畫面取消
+            raise _Refused(f"plan {plan_id} 狀態為 {plan.status}，不能拒絕", plan=plan)
+        plan_admin.reject(s, plan_id)
+    typer.echo("已拒絕，檔案沒有改動")
+
+
+def _watch_result(sf, plan_id: int) -> None:  # noqa: ANN001
+    """等服務執行完並顯示結果。"""
+    from fileatlas.surveyor.lease import worker_running
+
+    typer.echo("執行中…")
+    while True:
+        with sf() as s:
+            plan = s.get(Plan, plan_id)
+            if plan.status not in ("approved", "executing"):
+                break
+            if not worker_running(s):
+                typer.secho(f"已核准，但服務沒有在執行。啟動服務後會自動執行，或執行：fileatlas plan execute {plan_id}",
+                            fg="yellow")
+                return
+        time.sleep(1)
+    if plan.status == "succeeded":
+        typer.secho("已完成", fg="green", bold=True)
+        typer.echo(f"還原：fileatlas plan undo {plan_id}（永久刪除的檔案無法還原）" if any(
+            o.permanent for o in _plan_ops(sf, plan_id)) else f"還原：fileatlas plan undo {plan_id}")
+        return
+    typer.secho(f"沒有全部完成（{PLAN_STATUS.get(plan.status, plan.status)}）", fg="red", bold=True)
+    _echo_plan_notes(plan)
+    for o in _plan_ops(sf, plan_id):
+        if o.error:
+            typer.echo(f"  #{o.seq} {o.op} [{o.status}]｜{_clean(o.error)}")
+
+
+def _plan_ops(sf, plan_id: int) -> list[PlanOp]:  # noqa: ANN001
+    with sf() as s:
+        return list(s.scalars(select(PlanOp).where(PlanOp.plan_id == plan_id).order_by(PlanOp.seq)))
+
+
+def _interactive() -> bool:
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def _ask_yn(question: str) -> bool:
+    """只接受 y 或 n：直接按 Enter 會再問一次。先丟掉計畫出現前就打進終端機的字，不能當成回答。"""
+    _drop_typeahead()
+    while True:
+        answer = typer.prompt(f"{question} [y/n]", default="", show_default=False).strip().lower()
+        if answer in ("y", "yes", "n", "no"):
+            return answer.startswith("y")
+
+
+def _drop_typeahead() -> None:
+    if sys.platform == "win32":
+        import msvcrt
+
+        while msvcrt.kbhit():
+            msvcrt.getwch()
+    else:
+        import termios
+
+        termios.tcflush(sys.stdin, termios.TCIFLUSH)
 
 
 @plan_app.command("reject")
@@ -1098,19 +1233,24 @@ def app_cmd(
     browser: Annotated[bool, typer.Option("--browser", help="用預設瀏覽器開啟，不開原生視窗（Linux 一律如此）")] = False,
     tray_helper: Annotated[bool, typer.Option("--tray-helper", hidden=True)] = False,
     lang: Annotated[str, typer.Option("--lang", hidden=True)] = SOURCE,  # 系統匣選單的語言，和 --tray-helper 一起用
+    approvals: Annotated[bool, typer.Option("--approvals", hidden=True)] = False,  # 計畫確認視窗（D54），由 serve 開啟
 ) -> None:
-    """本機設定 App（D43）：服務模式、API key 權限、目錄白名單、agent 紀錄。只在這台電腦使用；核准 Plan 仍只在 CLI。"""
+    """本機設定 App（D43）：服務模式、API key 權限、目錄白名單、agent 紀錄。只在這台電腦使用。"""
     if tray_helper:  # 系統匣行程（由 App 自己啟動，見 fileatlas/app/tray.py）
         from fileatlas.app.tray import main
 
         main(lang)
         return
-    from fileatlas.app.launcher import WindowBlocked, run_app, show_error
+    from fileatlas.app.launcher import WindowBlocked, run_app, run_approvals, show_error
     from fileatlas.services.factory import DatabaseNotReady
 
     t0 = time.perf_counter()
-    _write_audit(ctx.obj, "app.start", {"browser": browser}, "ok", None, t0)
+    if not approvals:
+        _write_audit(ctx.obj, "app.start", {"browser": browser}, "ok", None, t0)
     try:
+        if approvals:
+            run_approvals(ctx.obj.settings, _config_path(ctx.obj), port or ctx.obj.settings.port)
+            return
         run_app(ctx.obj.settings, _config_path(ctx.obj), port or ctx.obj.settings.port, browser, echo=typer.echo)
     except DatabaseNotReady as exc:
         typer.echo(str(exc), err=True)
@@ -1185,6 +1325,15 @@ def serve(
         except LeaseHeld as exc:
             log.error("%s", exc)
             raise typer.Exit(2) from exc
+    prompter = None
+    if worker is not None:
+        from fileatlas.app.launcher import use_window
+
+        if use_window(False):  # 沒有視窗可用（Linux、Docker）時只能在 CLI 核准
+            from fileatlas.app.approvals import ApprovalPrompter
+
+            prompter = ApprovalPrompter(sf, _config_path(ctx.obj))
+            prompter.start()
     watcher = None
     stop_worker_only = threading.Event()
     stoppers: list = [stop_worker_only.set]
@@ -1210,7 +1359,8 @@ def serve(
                 stop()
 
         # 只開 api／mcp 時，掃描與 Plan 由另一個 worker 處理，這個行程只看呼叫
-        watcher = IdleWatcher(sf, settings.ephemeral_idle_minutes, _idle, watch_work="worker" in parts)
+        watcher = IdleWatcher(sf, settings.ephemeral_idle_minutes, _idle, watch_work="worker" in parts,
+                              waiting=prompter.is_open if prompter else lambda: False)
         _write_audit(ctx.obj, "serve.ephemeral_start", {"only": sorted(parts)}, "ok", None, time.perf_counter())
         log.info("臨時模式：%s 分鐘沒有 agent 呼叫且沒有待處理的掃描或 Plan 時結束；不跑 cron",
                  f"{settings.ephemeral_idle_minutes:g}")
@@ -1246,6 +1396,8 @@ def serve(
     finally:
         if watcher is not None:
             watcher.stop()
+        if prompter is not None:
+            prompter.stop()
         if sched is not None:
             worker.stop(sched)
 

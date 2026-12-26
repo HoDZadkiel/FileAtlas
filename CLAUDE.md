@@ -53,9 +53,11 @@ FileAtlas/
 ## 禁止事項
 
 - Surveyor / Extractor 只能唯讀開檔；**對被管理目錄的寫入只能由 Executor 執行**，且只能執行已通過模式檢查與核准的 Plan（見 `docs/architecture.md` D16~D19）
-- 不得新增任何讓 agent 繞過 Plan 直接改動檔案的路徑；不得新增讓 API key 核准 Plan 的端點（核准只能在 CLI）
+- 不得新增任何讓 agent 繞過 Plan 直接改動檔案的路徑；不得新增讓 API key 核准 Plan 的端點（核准只能在 CLI 或計畫確認視窗，D54）
 - 網頁介面（`/ui`）只能唯讀：不得新增提出／核准／還原 Plan、觸發掃描、purge 或任何寫入功能；網頁帳號只能用 CLI 建立，網頁上不得有註冊或改權限的功能
-- 本機設定 App（`fileatlas app`，D43）是唯一能改 API key 權限、白名單與服務模式的圖形介面：管理端點只能綁 127.0.0.1、檢查 Host 標頭、用一次性 token 換 cookie，REST／MCP／`/ui` 都不能呼叫它；不得加入 Plan 核准、purge、立即全量掃描、檔案內容（這些照舊只在 CLI）；每個寫入都要寫 audit_log（`interface=app`）
+- 計畫確認視窗（D54，使用者 2026-12-26 決定）：`serve` 在 agent 提出計畫後跳出，由使用者按「同意執行」。核准端點只能存在於這個視窗（`create_admin_app(approvals=True)`），不得加到設定 App、REST、MCP、`/ui`；含永久移除的 Plan 不能在視窗核准；不得做成由 agent 轉達使用者同意；鍵盤觸發要先勾選，不能讓 Enter 直接核准。`plan watch`（終端機版）只接受終端機輸入，不得加入 `--yes` 之類略過詢問的選項；永久移除仍要輸入 `DELETE <數量>`
+- 執行前是否先詢問（D55，使用者 2026-12-26 決定）：`ask_before_run: false` 時權限內的 Plan 直接執行。預設必須是 `true`，只能由使用者在設定 App（後端要求確認）或 YAML 關閉，REST、MCP、`/ui` 不得修改；永久移除與 masked 的 mkdir／rename 不受影響，一律要核准
+- 本機設定 App（`fileatlas app`，D43）是唯一能改 API key 權限、白名單與服務模式的圖形介面：管理端點只能綁 127.0.0.1、檢查 Host 標頭、用一次性 token 換 cookie，REST／MCP／`/ui` 都不能呼叫它；不得加入 Plan 核准、purge、立即全量掃描、檔案內容；每個寫入都要寫 audit_log（`interface=app`）
   - 掃描設定（D45、M17，使用者 2026-12-24 同意）：App 可新增、修改、停用掃描資料夾，設定排程、顯示模式、權限上限與搬移改名的自動核准（生效前後端必須要求再次確認），以及「立即掃描」（增量，只排進佇列），以及修改服務使用的埠（使用者 2026-12-24 要求）；永久移除（`max_remove: permanent`、`allow_permanent_remove`）仍只能改設定檔，端點不得接受。YAML 仍是唯一來源，只能改到動過的值，不得整份重新輸出
   - 其他設定（D53，使用者 2026-12-26 決定）：可修改的項目固定列在 `app/server.py` 的 `SettingsIn` 與 `TargetOptions`（全量掃描只能設定排程）；資料庫、假名密鑰、`profile`、`run_mode`、`exec_root`、`quarantine_dir` 不得加入；內建敏感檔樣式不能從 App 移除；開啟文字摘要、減少敏感檔樣式、縮短紀錄保留天數，以及放寬保護（可取代的檔案、移除與大量刪除的門檻、`min_idle_minutes`、跟隨連結），後端必須要求再次確認
   - 開放區域網路（D48，使用者 2026-12-25 決定）：App 可開關 `lan_access`，開啟前後端必須要求確認；其他電腦只能用 `/mcp`，不得放寬到 REST、`/ui`、`/metrics` 或區域網路以外的來源

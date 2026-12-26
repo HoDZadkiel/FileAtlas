@@ -11,7 +11,7 @@ description: 查询用户文件夹的文件索引。用户要列出或扫描文�
 2. 按用户的问题查询，参数放在 `params`，例如 `action="search_files"`、`params={"target": "名称", "name_contains": "关键字"}`。
    常用：`get_tree`、`search_files`、`find_duplicates`、`get_changes`、`get_stats`。
 3. 不确定参数时才用 `action="help"`；查看单个操作用 `params={"action": "操作名称"}`。
-4. 要重命名、移动或移除文件时，用 `fileatlas_request` 的 `propose_plan` 提出计划，由用户决定是否执行。不要自己改动文件。
+4. 要重命名、移动或移除文件时，用 `fileatlas_request` 的 `propose_plan` 提出计划，由用户决定是否执行。不要自己改动文件。提出后说明会涉及哪些文件、数量与大小，再请用户到电脑上弹出的 FileAtlas 确认窗口决定；在聊天中回复同意不算批准。返回的 status 是 approved 时，表示用户设置了不用逐份批准，计划会直接执行：用 `get_plan` 确认结果后汇报。
 
 - 用户说“扫描”通常是想知道文件夹里有什么：直接查询索引，不用重新扫描。
 - 用户说的文件夹对不上 `list_targets` 的名称时，列出现有名称，问用户是哪一个；不要自己在电脑上找。

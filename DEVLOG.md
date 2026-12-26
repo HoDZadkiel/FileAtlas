@@ -1825,6 +1825,38 @@
 - 修正 ↑ 2026-12-26：原本文件寫「agent 下次使用時會重新啟動它」→ Codex 不會，要重新啟動 Codex（由 Codex 日誌確認）
 - `BadStatusLine: GET /healthz`：動態埠範圍包含 8765 又沒有服務時，連線會連到自己、收到自己送出的請求
 
+## 2026-12-26
+
+### 修改內容（Changes）
+- D54 計畫確認視窗：agent 提出需要核准的計畫後，`serve` 跳出置頂視窗，使用者按「同意執行」就執行；永久刪除仍只在 CLI（使用者決定）。新增 `app/approvals.py`、`ApprovalView.vue`、`fileatlas app --approvals`（隱藏選項），核准端點只存在於這個視窗
+- `idle.py`：確認視窗開著時，臨時服務不算閒置
+- `mcp/server.py`、`services/plans.py`、四種語言的 `skill.md`：要求 agent 說明計畫內容與去哪裡核准，寫明聊天中回覆不算核准、移入隔離區還不會釋出空間
+- `CLAUDE.md`、`architecture.md`／`.html`／`.drawio`、`usage.md`、`README.md`、`ui-guidelines.md` 與介面文字同步
+- 確認視窗依使用者試用後的意見修改：最上方顯示 agent 的說明（MCP `rationale` 改必填）、視窗圖示、成功後 5 秒自動關閉、Enter／空白鍵不能直接核准
+- D55 設定 App 新增「執行計畫前先問我」（`ask_before_run`）：關閉後權限內的計畫直接執行，沒有桌面的主機也能用；永久刪除與 masked 自訂名稱仍要核准
+
+### 問題與解法（Problems & Solutions）
+- 使用者以 Codex 測試：agent 聲稱已送出核准選項、請使用者在聊天中回覆「核准執行」，最後才說要執行指令而且找不到指令。原因是說明沒寫核准方式，安裝程式也不改 PATH
+- 實測（獨立資料夾、183 個重複檔）：提出後約 5 秒跳出視窗，核准後 10 秒內執行完成，`plan undo` 全部還原
+- 視窗剛開啟時焦點沒有落在標題：載入中標題還沒出現；改成畫面更新後才設定焦點（前端測試發現）
+- 共用資料夾有另一個 session 同時修改 `app/server.py`（D53），改在 Nextcloud 外的 worktree 進行
+- 使用者誤按 Enter 就核准：鍵盤觸發的 click 要先勾選才算，並以真正的按鍵（Edge）驗證 Enter、空白鍵、長按都不會核准
+- 圖示變成 Python 的：pywebview 沒指定時用執行檔的圖示，改為明確指定 `app/fileatlas.ico`
+
+### 待辦事項（TODO）
+- 沒有桌面的主機逐份核准計畫，做法待使用者決定 → TODO.md
+- 重新打包安裝後由使用者驗收 → TODO.md
+- macOS 實機測試確認視窗 → TODO.md
+
+### 修改內容（Changes）
+- `fileatlas plan watch`（`cli.py`）：在終端機等待計畫，逐份顯示 AI 的說明與清單，輸入 y／n 決定；給沒有桌面的主機使用。永久刪除仍要輸入 `DELETE <數量>`
+- `plan show`／`approve` 的「理由」改為「AI 的說明」，多行說明逐行顯示並加上「│」，不能偽裝成 FileAtlas 的訊息
+- 新增 `test_plan_watch.py`；`architecture.md`／`.html`、`usage.md`、`README.md`、`CLAUDE.md`、`todo.md` 同步（`architecture.drawio` 的部件與連線沒有改變，不用改）
+
+### 問題與解法（Problems & Solutions）
+- 終端機會保留計畫出現前打的字，可能直接變成 y：詢問前先清除輸入緩衝區（Linux、Windows 做法不同，都以真正的終端機測過）
+- Ctrl+C 沒有正常離開：這版 typer 的 `Abort` 和 click 的不是同一個類別，兩個都要處理
+
 ### 修改內容（Changes）
 - 設定 App 可修改更多設定（D53 第一批）：「設定」頁加上「登入時自動啟動」與 13 項服務設定；資料夾表單加上掃描範圍、全量掃描排程、檔案內容、保留天數
 - `app/targets.py` 支援下一層的設定與清單，只改有變的那幾行；`app/server.py` 新增 `POST /api/config/settings`，`TargetOptions` 供新增與修改共用；`change_lan` 改名 `change_settings`
@@ -1846,3 +1878,10 @@
 ### 問題與解法（Problems & Solutions）
 - 表單變長後，按儲存的結果顯示在頁首、看不到：資料夾表單的錯誤移到按鈕上方，設定頁把結果捲到畫面內
 - 修正 ↑ 2026-12-26：待辦「D53 第二批」→ 已完成
+
+### 修改內容（Changes）
+- 合併 D53 與 D54／D55、`plan watch`：關閉「執行計畫前先問我」仍走自己的端點並要求確認，不能從 `/api/config/settings` 修改（新增測試）
+- 資料夾表單「移除超過幾個檔案要多確認一次」的說明改為只適用 `plan approve`；確認視窗與 `plan watch` 不用輸入 `REMOVE`
+
+### 問題與解法（Problems & Solutions）
+- `server.json` 有重複的 `plan_not_found`（後面那筆生效）：移除前一筆，顯示文字不變

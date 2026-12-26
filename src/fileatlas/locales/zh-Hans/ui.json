@@ -17,7 +17,7 @@
     "plan": "Plan 内容"
   },
   "shell": {
-    "foot": "网页只能查看。提出 Plan、批准、还原、purge 都不在网页上：批准只能在主机的 CLI 执行。",
+    "foot": "网页只能查看。提出 Plan、批准、还原、purge 都不在网页上：批准只能在主机的确认窗口或 CLI 进行。",
     "maskedHint": "所有名称与路径都是假名",
     "maskedBadge": "masked：名称均为假名",
     "maskedMode": "masked 模式",
@@ -134,7 +134,7 @@
     "maskedFeatures": "masked：标题、作者、摘要等字段不显示。",
     "sensitiveNoFeatures": "敏感文件不提取任何内容特征",
     "noFeatures": "没有提取到特征",
-    "noContent": "网页不提供文件内容、预览或下载；要处理文件请通过 Plan，并在主机的 CLI 批准。",
+    "noContent": "网页不提供文件内容、预览或下载；要处理文件请通过 Plan，并在主机上批准。",
     "notFound": "找不到这个文件"
   },
   "plan": {
@@ -151,15 +151,15 @@
     "permanentWarning": "这个 Plan 会永久删除 {n} 个文件，不经过隔离区，无法恢复。",
     "permanentPhrase": "批准时必须在 CLI 输入 `{phrase}`。",
     "permanentDecided": "这个 Plan 含 {n} 个永久删除操作：不经过隔离区，已删除的文件无法恢复。",
-    "removeAndReplace": "这个 Plan 含 {removes} 个移除操作、{replaces} 个替换现有文件的操作：被移除的文件与被替换的旧文件会移入隔离区（不会直接删除），一律需要人工批准。",
-    "removeOnly": "这个 Plan 含 {n} 个移除操作：文件会移入隔离区（不会直接删除），一律需要人工批准。",
-    "replaceOnly": "这个 Plan 含 {n} 个替换现有文件的操作：目标位置的旧文件会移入隔离区（不会直接删除），一律需要人工批准。",
+    "removeAndReplace": "这个 Plan 含 {removes} 个移除操作、{replaces} 个替换现有文件的操作：被移除的文件与被替换的旧文件会移入隔离区（不会直接删除）。",
+    "removeOnly": "这个 Plan 含 {n} 个移除操作：文件会移入隔离区（不会直接删除）。",
+    "replaceOnly": "这个 Plan 含 {n} 个替换现有文件的操作：目标位置的旧文件会移入隔离区（不会直接删除）。",
     "opCount": "操作数",
     "rationale": "理由",
     "maskedRationale": "masked 账号看不到标题与理由",
     "next": "下一步（在主机执行）",
     "noNext": "这个 Plan 目前没有需要人处理的步骤。",
-    "cliOnly": "批准、拒绝、执行、还原只能在主机的 CLI 进行；网页不提供这些操作。",
+    "cliOnly": "批准与拒绝在主机弹出的确认窗口或 CLI 进行；执行、还原只能用 CLI。网页不提供这些操作。",
     "ops": "操作清单",
     "items": "{n} 项",
     "noOps": "没有操作",
@@ -169,7 +169,7 @@
   "plans": {
     "sub": "agent 提出的文件变更计划，只能查看。",
     "allStatus": "全部状态",
-    "cliOnly": "批准、拒绝、执行、还原都要在主机上用 CLI，例如 `{command}`。网页不提供任何写入操作。",
+    "cliOnly": "批准、拒绝、执行、还原都要在主机上进行，例如 `{command}`。网页不提供任何写入操作。",
     "emptyStatus": "没有这个状态的 Plan",
     "empty": "没有 Plan",
     "emptyText": "agent 通过 MCP 或 REST 提出 Plan 后会出现在这里。",

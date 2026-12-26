@@ -34,7 +34,6 @@
   "sort_invalid": "sort 需为 {values}",
   "cursor_sort_mismatch": "cursor 与当前的排序条件不符",
   "no_extension": "(无)",
-  "plan_not_found": "找不到 plan {id}",
   "no_username": "无法取得当前的用户名（USERNAME）",
   "need_path_or_id": "需要 path 或 id",
   "stats_needs_dir": "get_stats 只能用于文件夹",
@@ -85,6 +84,7 @@
   "joined_warnings": "{first}；{second}",
   "confirm_location": "{warnings}。建议先用文件不多的小文件夹试用",
   "scan_unavailable": "“{name}”不存在或已停用，不能扫描",
+  "confirm_no_ask": "关闭后，AI 提出的计划会直接执行，不再询问你",
   "confirm_lan": "开启后，同一个网络的电脑都能连到这个服务，而且连接没有加密",
   "no_folder_dialog": "这个模式没有文件夹对话框，请直接输入路径",
   "folder_not_indexed": "索引中找不到文件夹：{path}（尚未扫描？）",
@@ -114,5 +114,9 @@
   "warn_limits": "这会放宽大量移除或变更文件时的保护",
   "warn_symlinks": "链接可能指向这个文件夹以外的位置，那里的文件也会被扫描，AI 查得到",
   "rule_invalid_tag": "标签规则第 {n} 条不完整：标签只能用文字、数字和 . _ + -，而且扩展名、文件类型、位置至少要填一项",
-  "rule_invalid_replace": "可以被替换的文件第 {n} 条不完整：扩展名、文件类型、位置至少要填一项"
+  "rule_invalid_replace": "可以被替换的文件第 {n} 条不完整：扩展名、文件类型、位置至少要填一项",
+  "plan_not_found": "找不到计划 {id}",
+  "plan_permanent_cli": "这份计划会永久删除文件，只能在命令行执行 {command} 批准",
+  "plan_changed": "要移入隔离区的文件数量有变动，请重新查看后再决定",
+  "plan_decided": "这份计划已经处理过了"
 }

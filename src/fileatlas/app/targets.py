@@ -371,6 +371,9 @@ class TargetsFile:
     def set_lan(self, digest: str, enabled: bool) -> Settings:
         return self.set(digest, {"lan_access": enabled})
 
+    def set_ask(self, digest: str, ask: bool) -> Settings:
+        return self.set(digest, {"ask_before_run": ask})
+
     def set(self, digest: str, changes: dict[str, object]) -> Settings:
         """改 targets 以外的設定，全部成功才寫入。"""
         def change(text: str) -> str:

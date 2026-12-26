@@ -1,4 +1,4 @@
-"""人工處理 Plan（只由 CLI 呼叫；任何 API key 都不能核准）。"""
+"""人工處理 Plan（只由 CLI 與計畫確認視窗（D54）呼叫；任何 API key 都不能核准）。"""
 
 from __future__ import annotations
 

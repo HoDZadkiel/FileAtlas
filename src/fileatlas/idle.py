@@ -44,11 +44,13 @@ def stdio_idle_seconds(s: Session, within: float) -> float | None:
 class IdleWatcher:
     def __init__(self, sf: sessionmaker[Session], idle_minutes: float, on_idle: Callable[[], None],
                  watch_work: bool = True, check_seconds: float | None = None,
+                 waiting: Callable[[], bool] = lambda: False,
                  clock: Callable[[], float] = time.monotonic) -> None:
         self._sf = sf
         self._limit = idle_minutes * 60
         self._on_idle = on_idle
         self._watch_work = watch_work
+        self._waiting = waiting  # 正在等使用者回答（計畫確認視窗開著，D54）
         self._check = check_seconds or min(15.0, max(self._limit / 4, 0.5))
         self._clock = clock
         self._last = clock()
@@ -61,6 +63,9 @@ class IdleWatcher:
 
     def check(self) -> bool:
         """到了閒置時限就呼叫 on_idle 並回傳 True。"""
+        if self._waiting():
+            self.touch()
+            return False
         if self._watch_work:
             try:
                 with self._sf() as s:

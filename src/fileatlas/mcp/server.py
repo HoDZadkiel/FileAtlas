@@ -35,6 +35,11 @@ HELP = """\
 get_file_info 看單一檔案 → 需要整理時用 propose_plan 提出計畫，再用 get_plan 追蹤。
 
 注意：
+- 提出計畫後，用幾句話告訴使用者：會動到哪些檔案、數量與大小、能不能還原，再照回傳的 next_step 說明怎麼核准。
+  你不能替使用者核准，也不要請使用者在聊天中回覆「核准」：那不會讓計畫執行。使用者說已核准時，用 get_plan 確認結果。
+- 使用者可以設定不用逐份核准：這時回傳的 status 是 approved，計畫提出後就會執行。所以只提出使用者要求的變更，
+  不確定範圍就先問；提出後用 get_plan 確認結果再回報。
+- 移入隔離區不會釋出磁碟空間，要等使用者清除隔離區才會；不要說「已釋出空間」。
 - 你不能直接改動檔案，但任何權限都能提出計畫（op_mode 為 observe 時是建議，由使用者自行執行），不要因為 observe 就回答無法整理。
 - 索引會定時更新。使用者說「掃描資料夾」多半是想知道裡面有什麼，直接查詢即可；要求更新索引時才用 trigger_scan。
 - 結果有分頁：next_cursor 不為 null 時，帶入 cursor 取下一頁。estimated_tokens 是這次回傳的大小，可用來控制範圍。
@@ -254,14 +259,15 @@ def create_actions(svc: AtlasService) -> FastMCP:
         target: Target,
         title: Annotated[str, Field(max_length=200, description="一句話說明這份計畫要做什麼")],
         ops: Annotated[list[PlanOpIn], Field(min_length=1, max_length=1000, description="依序執行的操作")],
-        rationale: Annotated[str | None, Field(max_length=2000, description="為什麼建議這樣整理")] = None,
+        rationale: Annotated[str, Field(min_length=1, max_length=2000, description=(
+            "給使用者看的說明，會顯示在確認視窗最上方。用使用者的語言寫 1～3 句：這次要做什麼、為什麼、會保留什麼"))],
     ) -> dict:
         """提交檔案整理計畫。你不能直接改動檔案；所有變更都要以計畫提出，由使用者決定。
 
         能提交哪些操作取決於 list_targets 中的 rename 與 remove：
         - 兩者都沒有（op_mode observe）：任何操作都可提出，但只是「建議」；使用者會匯出成腳本自行檢查與執行。
         - rename：mkdir / move / rename。是否需要使用者核准依資料夾設定（預設需要）。
-        - remove 為 safe：可以 remove。remove 一律需要使用者核准，且只會移到隔離區（.fileatlasdelete），可以還原。
+        - remove 為 safe：可以 remove。remove 一律需要使用者核准，且只會移到隔離區（.fileatlasdelete），可以還原，也還不會釋出磁碟空間。
         - remove 為 permanent：remove 可以加 "permanent": true 真正刪除（無法復原、不能 undo）。使用者核准時
           必須輸入確認字串；請只在使用者明確要求刪除時使用，其他情況用一般 remove。
 

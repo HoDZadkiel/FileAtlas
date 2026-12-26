@@ -22,7 +22,7 @@ from fileatlas.services.auth import authenticate
 from fileatlas.services.errors import ServiceError, Unauthorized
 from fileatlas.services.factory import build_service
 from fileatlas.services.masking import Masker
-from fileatlas.store.models import ApiKey, AuditLog
+from fileatlas.store.models import ApiKey, AuditLog, ScanTarget
 from tests.conftest import write_file
 
 PORT = 47123
@@ -624,13 +624,14 @@ def test_native_window_allows_the_csv_download(monkeypatch):
     settings = {"ALLOW_DOWNLOADS": False}  # pywebview 的預設值
     at_start = {}
     monkeypatch.setitem(sys.modules, "webview", SimpleNamespace(
-        settings=settings, create_window=lambda *_a, **_k: window, start=lambda: at_start.update(settings)))
+        settings=settings, create_window=lambda *_a, **_k: window, start=lambda **kw: at_start.update(settings, **kw)))
     monkeypatch.setattr(launcher.subprocess, "Popen",
                         lambda *_a, **_k: SimpleNamespace(stdout=io.StringIO(""), poll=lambda: 0))
     app = SimpleNamespace(state=SimpleNamespace(pick_folder=None))
     launcher.run_window(SimpleNamespace(launch_url="http://127.0.0.1:1/auth?t=x", app=app), "zh-Hant")
     assert app.state.pick_folder is not None  # 視窗模式才有資料夾對話框
     assert at_start["ALLOW_DOWNLOADS"] is True
+    assert Path(at_start["icon"]).is_file()  # 不指定就是執行檔的圖示，從原始碼執行會變成 Python 的
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="下載標記是 NTFS 的 Zone.Identifier")
@@ -792,6 +793,37 @@ def test_opening_the_lan_needs_confirmation_and_restarts_the_service(app_env, mo
     assert client.get("/api/status").json()["lan_urls"] == []
     assert [(a.status, a.params["enabled"]) for a in audits(atlas, "app.config.lan")] == [
         ("error", True), ("ok", True), ("ok", False)]
+
+
+def test_turning_off_the_question_needs_confirmation_and_applies_at_once(app_env, tmp_path):
+    """D55：關閉後 agent 的計畫會直接執行，所以後端也要求確認；不靠重新啟動，重新開啟才會立刻有效。"""
+    from fileatlas.config import load_settings
+    from fileatlas.store.targets import asks_before_run
+
+    atlas, client, ctl = app_env
+
+    def ask(on: bool, **kw):  # noqa: ANN003, ANN202
+        digest = client.get("/api/config/port").json()["digest"]
+        return client.post("/api/config/ask", headers=POST, json={"digest": digest, "ask": on, **kw})
+
+    def in_db() -> list[bool]:
+        with atlas.sf() as s:
+            return [asks_before_run(t) for t in s.scalars(select(ScanTarget).where(ScanTarget.enabled.is_(True)))]
+
+    assert client.post("/api/config/ask", headers=POST, json={"digest": "x", "ask": False, "confirm": True}).status_code == 401
+    login(client)
+    (tmp_path / "docs").mkdir()
+    assert add_folder(client, tmp_path / "docs").status_code == 200
+    before = ctl.config.read_bytes()
+    assert client.get("/api/config/port").json()["ask"] is True
+    assert ask(False).status_code == 428 and ctl.config.read_bytes() == before
+    assert ask(False, confirm=True).json() == {"ask": False}
+    assert load_settings(ctl.config).ask_before_run is False and in_db() and not any(in_db())
+    assert ask(True).json() == {"ask": True}  # 恢復詢問不用再確認
+    assert load_settings(ctl.config).ask_before_run is True and all(in_db())
+    assert ctl.calls == []
+    assert [(a.status, a.params["ask"]) for a in audits(atlas, "app.config.ask")] == [
+        ("error", False), ("ok", False), ("ok", True)]
 
 
 def test_lan_is_not_changed_under_a_service_the_app_does_not_manage(app_env):
@@ -974,6 +1006,17 @@ def test_settings_outside_the_agreed_list_are_refused(app_env):
     assert ctl.config.read_bytes() == before
     text = client.get("/api/config/port").text
     assert "database_url" not in text and "mask_secret" not in text
+
+
+def test_the_general_settings_endpoint_cannot_turn_off_asking(app_env):
+    """關閉「執行計畫前先問我」一定要確認（D55）：不能從不問這件事的 /api/config/settings 繞過。"""
+    _, client, ctl = app_env
+    login(client)
+    digest = client.get("/api/config/port").json()["digest"]
+    body = {"digest": digest, "ask_before_run": False, "confirm": True}
+    assert client.post("/api/config/settings", json=body, headers=POST).status_code == 422
+    assert client.post("/api/config/ask", json={"digest": digest, "ask": False}, headers=POST).status_code == 428
+    assert client.get("/api/config/port").json()["ask"] is True
 
 
 def test_loosening_protection_needs_confirmation_and_tightening_does_not(app_env, tmp_path):

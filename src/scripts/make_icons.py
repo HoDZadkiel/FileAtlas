@@ -51,7 +51,8 @@ def main() -> None:
         images = [small(browser, s) for s in SMALL] + [large(s) for s in LARGE]
         corner, tray = small(browser, 104), small(browser, 64)
         browser.close()
-    images[-1].save(ROOT / "deploy" / "pyinstaller" / "fileatlas.ico", sizes=[i.size for i in images], append_images=images[:-1])
+    for path in (ROOT / "deploy" / "pyinstaller", ROOT / "src" / "fileatlas" / "app"):  # 執行檔；視窗
+        images[-1].save(path / "fileatlas.ico", sizes=[i.size for i in images], append_images=images[:-1])
     on_white(large(280), 328, 628).save(ROOT / "deploy" / "inno" / "wizard.bmp")
     on_white(corner, 110, 116).save(ROOT / "deploy" / "inno" / "wizard-small.bmp")
     tray.save(ROOT / "src" / "fileatlas" / "app" / "tray.png")

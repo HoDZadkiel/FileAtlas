@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// 設定：介面語言、登入時自動啟動（與「服務」頁的常駐相同）、埠、區域網路（D48）與服務的其他設定（D53）。
-// 後三項寫入使用者的 YAML 設定檔；由這個 App 管理的服務會重新啟動。
+// 設定：介面語言、登入時自動啟動（與「服務」頁的常駐相同）、埠、執行計畫前是否先問（D55）、區域網路（D48）與服務的其他設定（D53）。
+// 語言與自動啟動以外都寫入使用者的 YAML 設定檔；埠、區域網路與其他設定修改後，由這個 App 管理的服務會重新啟動。
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { t } from '@/i18n'
 import ErrorState from '@/components/ErrorState.vue'
@@ -77,6 +77,8 @@ const setAutostart = (enable: boolean): Promise<void> => run(async () => {
 })
 
 const askLan = ref(false)
+const askOff = ref(false)
+const offBox = ref<HTMLElement | null>(null)
 const confirmBox = ref<HTMLElement | null>(null)
 
 const save = (): Promise<void> => run(async () => {
@@ -95,6 +97,17 @@ const setLan = (enabled: boolean): Promise<void> => run(async () => {
   return t(enabled ? 'app.settings.lanOpened' : 'app.settings.lanClosed', { after: after(r.restarted) })
 })
 
+async function openOff(): Promise<void> {
+  askOff.value = true
+  await nextTick()
+  offBox.value?.focus()
+}
+
+const setAsk = (ask: boolean): Promise<void> => run(async () => {
+  await api.post('/config/ask', undefined, { digest: data.value?.digest, ask, confirm: !ask })
+  return t(ask ? 'app.settings.askTurnedOn' : 'app.settings.askTurnedOff')
+})
+
 const after = (restarted: boolean): string => t(restarted ? 'app.settings.restarted' : 'app.settings.nextStart')
 const saveLanguage = (language: string): Promise<unknown> => api.post('/language', undefined, { language })
 
@@ -106,7 +119,7 @@ async function run(change: () => Promise<string | null>): Promise<void> {
   } catch (err) {
     actionError.value = err instanceof Error ? err.message : String(err)
   } finally {
-    busy.value = askLan.value = false
+    busy.value = askLan.value = askOff.value = false
     tick.value += 1
     await nextTick() // 從頁尾的表單儲存時，結果在畫面外
     document.getElementById('settings-result')?.scrollIntoView({ block: 'center' })
@@ -162,6 +175,25 @@ async function run(change: () => Promise<string | null>): Promise<void> {
         <button type="submit" class="btn" :disabled="busy || !data.editable || port === data.port">{{ busy ? t('app.saving') : t('app.save') }}</button>
       </div>
     </form>
+
+    <section class="card" aria-labelledby="ask-title">
+      <div class="card-head"><h2 id="ask-title">{{ t('app.settings.ask') }}</h2></div>
+      <div class="card-body stack">
+        <ToggleSwitch :on="data.ask" :label="t('app.settings.ask')" :disabled="busy || askOff || !data.editable" @toggle="(on) => (on ? setAsk(true) : openOff())" />
+        <p>{{ t(data.ask ? 'app.settings.askOn' : 'app.settings.askOff') }}</p>
+        <p class="small muted">{{ t('app.settings.askNote') }}</p>
+      </div>
+      <div v-if="askOff" ref="offBox" class="card-foot stack-sm" role="group" aria-labelledby="ask-confirm" tabindex="-1">
+        <div class="alert alert-warning">
+          <Icon name="alert" :size="16" />
+          <span><strong id="ask-confirm">{{ t('app.settings.askAsk') }}</strong> {{ t('app.settings.askRisk') }}</span>
+        </div>
+        <div class="form-actions">
+          <button type="button" class="btn btn-secondary" :disabled="busy" @click="setAsk(false)">{{ busy ? t('app.saving') : t('app.settings.askConfirm') }}</button>
+          <button type="button" class="btn" :disabled="busy" @click="askOff = false">{{ t('app.settings.askCancel') }}</button>
+        </div>
+      </div>
+    </section>
 
     <section class="card" aria-labelledby="lan-title">
       <div class="card-head"><h2 id="lan-title">{{ t('app.settings.lan') }}</h2></div>

@@ -15,12 +15,13 @@ const settings = {
 }
 const service = { platform: 'windows', resident_installed: false, ephemeral_running: false, responding: false }
 let status: object
-const info = { settings, port: 8765, lan: false, windows: true, digest: 'd', editable: true, reason: null, config: 'c' }
+const info = { settings, port: 8765, lan: false, ask: true, windows: true, digest: 'd', editable: true, reason: null, config: 'c' }
 let app: App
 let el: HTMLElement
 const flush = () => new Promise((r) => setTimeout(r, 0))
 const toggle = (label: string) => el.querySelector<HTMLButtonElement>(`[role="switch"][aria-label="${label}"]`)!
 const lan = () => toggle('從其他電腦連線')
+const ask = () => toggle('執行計畫前先問我')
 const autostart = () => toggle('登入時自動啟動')
 const showing = (data: object) => get.mockImplementation((path: string) => Promise.resolve(path === '/status' ? status : data))
 const type = (id: string, value: string) => {
@@ -111,4 +112,21 @@ it('切換別的開關時，填到一半的內容還在', async () => {
   await flush()
   await flush()
   expect(el.querySelector<HTMLInputElement>('#idle')!.value).toBe('20')
+})
+
+it('關閉「執行前先問我」要先確認；取消就維持詢問', async () => {
+  ask().click()
+  await flush()
+  expect(ask().getAttribute('aria-checked')).toBe('true')
+  button('維持先問我').click()
+  await flush()
+  expect(post).not.toHaveBeenCalled()
+  ask().click()
+  await flush()
+  showing({ ...info, ask: false })
+  button('不再詢問').click()
+  await flush()
+  await flush()
+  expect(post).toHaveBeenLastCalledWith('/config/ask', undefined, { digest: 'd', ask: false, confirm: true })
+  expect(ask().getAttribute('aria-checked')).toBe('false')
 })

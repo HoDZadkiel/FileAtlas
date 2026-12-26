@@ -151,6 +151,7 @@ agent 提出、由你決定：
 uv run fileatlas plan list --status suggested      # observe 模式的建議
 uv run fileatlas plan show <id>                    # 以真實路徑檢視，並與目前索引比對
 uv run fileatlas plan export <id> --format ps1     # 匯出腳本，檢查後自行執行（Linux / macOS 用 --format sh；--root 可替換根目錄）
+uv run fileatlas plan watch                        # 在終端機等待計畫，逐份顯示後輸入 y／n（Ctrl+C 離開）
 uv run fileatlas plan approve <id>                 # organize / full 模式：核准後由 worker 的 Executor 執行（移除量大時要輸入 REMOVE <數量>）
 uv run fileatlas plan execute <id>                 # 不等 worker，立即執行已核准的 Plan；沒有全部完成時結束碼為 1
 uv run fileatlas plan undo <id> [--op <序號>]      # 逆序還原（mkdir 建立的資料夾會保留）；--op 只還原單一步；有步驟沒還原成功時結束碼為 1
@@ -160,6 +161,12 @@ uv run fileatlas oplog [--target t] [--plan id]    # 依時間列出 Executor �
 ```
 
 核准畫面：紅色是永久刪除（無法復原），黃底是移入隔離區（可以還原），輸入處正上方列出受影響的檔案（最大的 10 個，資料夾會展開）。索引已與提出時不同的 Plan 會直接拒絕，不會先問。不想要顏色時設環境變數 `NO_COLOR=1`；輸出到檔案時自動不上色。標題、理由與檔名中的控制字元會顯示成 `<U+001B>` 這樣的代碼。
+
+**確認視窗**（Windows／macOS，D54）：服務執行中時，agent 提出需要核准的計畫後幾秒內會跳出視窗，列出會動到的檔案、數量與大小。按「同意執行」就會執行，不用輸入指令；按「拒絕」則不執行。還沒決定可以直接關閉視窗，檔案不會改動，下次啟動服務或有新的計畫時會再列出，也可以用上面的指令處理。執行完成後視窗會自動關閉；失敗時會留著，讓你看到原因。用鍵盤按「同意執行」時要先勾選「我看過了」，避免正在打字時誤按 Enter。含永久刪除的計畫只能用指令核准；Linux 與 Docker 沒有這個視窗。在聊天中回覆 agent「核准」沒有作用。
+
+**在終端機逐份核准**：Linux 主機、Docker 或用 SSH 連線時，開著 `fileatlas plan watch`（Docker 用 `docker exec -it <容器> fileatlas plan watch`）。AI 提出計畫後會顯示說明、檔案清單、數量與大小，輸入 `y` 執行、`n` 拒絕，完成後顯示結果與還原指令。直接按 Enter 不算回答；含永久刪除時還要輸入 `DELETE <數量>`。按 Ctrl+C 離開，還沒決定的計畫會維持待核准，下次再開會重新列出。
+
+**不想逐份核准**（D55）：在設定 App 的「設定」關閉「執行計畫前先問我」，或在 `fileatlas.yaml` 加上 `ask_before_run: false`（Linux、Docker 等沒有桌面的主機用這個；服務會自動套用，不用重新啟動）。之後資料夾與 API key 權限內的計畫，提出後就直接執行，包含移入隔離區；每份計畫仍有紀錄，可以用 `plan undo` 還原。永久刪除，以及使用假名的 AI 建立資料夾或改名，仍要你核准。關閉前請先確認每個資料夾與 key 的權限都是你要的範圍。
 
 masked 的 key 提出的新資料夾名稱與改名，撞名或不合法時不會告訴 agent（否則能用來猜出真實檔名），而是在 `plan show`／`plan approve` 顯示給你看並擋下；請 `plan reject` 後讓 agent 換個名稱。這類 Plan 即使開了 `auto_approve_organize` 也要人工核准，只有搬移的 Plan 不受影響。
 
@@ -318,7 +325,7 @@ env_vars = ["FILEATLAS_API_KEY"]
 
 啟動 Codex 前，先在同一個終端機把環境變數 `FILEATLAS_API_KEY` 設成 `apikey create` 顯示的明文。
 
-以 `codex exec` 非互動執行時沒有人能回答確認，不加最後一行，agent 會看不到任何 FileAtlas 工具。加上後呼叫工具不再逐次詢問；FileAtlas 的變更仍要你在 CLI 核准或自行匯出執行，不受影響。
+以 `codex exec` 非互動執行時沒有人能回答確認，不加最後一行，agent 會看不到任何 FileAtlas 工具。加上後呼叫工具不再逐次詢問；FileAtlas 的變更仍要你在確認視窗或 CLI 核准，或自行匯出執行，不受影響。
 
 **agy CLI**（`<key>` 換成明文，會存進 agy 的設定檔）：
 
@@ -428,7 +435,7 @@ uv run fileatlas app --browser        # 改用預設瀏覽器開啟（Linux 一�
   - **服務與紀錄**（D53）：臨時服務閒置時間、agent 紀錄保留天數、網頁登入（登出、鎖定、HTTPS）、日誌與效能。儲存後服務會重新啟動；縮短保留天數會再確認一次
   - **從其他電腦連線**（D48）：預設只有這台電腦能連線。打開開關並確認後，同一個區域網路的電腦可以用 MCP 網址與 API key 連線，其他功能（REST、網頁、`/metrics`）仍只限這台電腦；步驟見下面「從區域網路的其他電腦連線」
 - **使用教學**：第一次設定的五個步驟與目前進度，以及 Claude Desktop、Claude Code、Codex、agy、opencode 的連線設定；程式位置會自動填好，可直接複製。也說明如何用另一個 Windows 帳號擋住 agent 直接存取資料夾。剛建立 key 的畫面也有同一份設定，並已帶入 key。連線方式預設用網址，也可以改成由 agent 啟動（stdio）；Claude Desktop 只能用後者。Claude Code 與 Codex 另有一份選用的 skill，加入後 agent 遇到檔案問題時會先想到 FileAtlas
-- **不能在 App 做的事**：核准 Plan、purge、立即全量掃描、看檔案內容；永久移除（`max_remove: permanent`、`allow_permanent_remove`）與畫面上沒有的設定只能改設定檔
+- **不能在 App 做的事**：核准 Plan（在另外跳出的確認視窗或 CLI）、purge、立即全量掃描、看檔案內容；永久移除（`max_remove: permanent`、`allow_permanent_remove`）與畫面上沒有的設定只能改設定檔
 - **改設定檔後不用重新啟動服務**：執行中的 worker 在下一次檢查（預設 10 秒）與每次執行 Plan 前套用新的 `targets`，在 App 改或自己編輯都一樣；檔案有錯誤時沿用先前的設定並記在日誌。資料庫、網頁登入、日誌等其他設定仍要重新啟動
 - 安全：App 自己的管理頁只聽 `127.0.0.1` 的隨機埠，網址帶一次性 token，第一次開啟後就失效；agent 的 REST／MCP 與網頁 `/ui` 都不能呼叫它。在 App 做的每個變更都記在 agent 紀錄（來源「設定 App」）
 - 視窗與系統匣需要 `app` extra：`uv sync --extra app`（免安裝版已內建）。沒有安裝時自動改用瀏覽器。Windows 的視窗用系統內建的 WebView2；關閉視窗只是隱藏，要結束請在系統匣圖示選「結束 FileAtlas 設定」

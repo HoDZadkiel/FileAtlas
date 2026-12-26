@@ -1,0 +1,159 @@
+"""計畫確認視窗（D54）：agent 提出需要核准的 Plan 後跳出視窗，由使用者按「同意執行」或「拒絕」。
+
+- 端點只掛在確認視窗自己的本機管理端點（launcher.run_approvals）；設定 App、REST、MCP、`/ui` 都沒有核准功能
+- 含永久移除（D42）的 Plan 不能在這裡核准，只能在 CLI 輸入確認字串
+- ApprovalPrompter 在 serve 內執行，發現還沒問過的待核准 Plan 就開視窗。使用者直接關掉視窗時 Plan 維持待核准，
+  不會一直重跳；下次啟動服務或有新的 Plan 時會再列出，也可以用 CLI 處理
+"""
+
+from __future__ import annotations
+
+import logging
+import subprocess
+import sys
+import threading
+from collections.abc import Callable
+from pathlib import Path
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from fileatlas.app.control import ControlError
+from fileatlas.i18n import Message
+from fileatlas.platform.service import background_command
+from fileatlas.services import plan_admin
+from fileatlas.services.shaping import dt_to_iso, visible
+from fileatlas.store.models import Entry, Plan, PlanOp, ScanTarget
+from fileatlas.store.targets import target_config
+from fileatlas.surveyor.lease import worker_running
+
+log = logging.getLogger("fileatlas.approvals")
+
+POLL_SECONDS = 3.0  # 要比視窗更新清單的間隔（2 秒）長，見 ApprovalPrompter.check
+
+
+def pending_ids(s: Session) -> list[int]:
+    return list(s.scalars(select(Plan.id).where(Plan.status == "pending_approval").order_by(Plan.id)))
+
+
+def list_pending(s: Session) -> dict:
+    rows = s.execute(select(Plan.id, Plan.title, ScanTarget.name).join(ScanTarget)
+                     .where(Plan.status == "pending_approval").order_by(Plan.id)).all()
+    return {"items": [{"id": i, "title": visible(title), "target": name} for i, title, name in rows]}
+
+
+def _get(s: Session, plan_id: int) -> tuple[Plan, ScanTarget, list[PlanOp]]:
+    try:
+        return plan_admin.get_plan(s, plan_id)
+    except plan_admin.PlanStateError as exc:
+        raise ControlError(Message("server.plan_not_found", id=plan_id)) from exc
+
+
+def plan_detail(s: Session, plan_id: int) -> dict:
+    """以真實路徑顯示（只給這台電腦的使用者看）；核准後也用它查詢執行結果。"""
+    plan, target, ops = _get(s, plan_id)
+    entries = {e.id: e for e in s.scalars(select(Entry).join(PlanOp, PlanOp.entry_id == Entry.id)
+                                          .where(PlanOp.plan_id == plan_id))}
+    pending = plan.status == "pending_approval"
+    removal, permanent = plan_admin.removal_summary(s, ops), plan_admin.permanent_summary(s, ops)
+
+    def shown(path: str | None) -> str | None:
+        return None if path is None else visible(path)
+
+    def size(o: PlanOp) -> int | None:
+        e = entries.get(o.entry_id)
+        now = None if e is None else e.subtree_size if e.kind == "dir" else e.size
+        return o.expect_size if now is None else now  # 執行後索引已沒有這個檔案
+
+    return {
+        "id": plan.id, "title": visible(plan.title),
+        "rationale": "\n".join(map(visible, (plan.rationale or "").splitlines())).strip() or None, "status": plan.status, "notes": plan.notes,
+        "caller": plan.caller, "created": dt_to_iso(plan.created_at), "target": target.name, "root": target.root_path,
+        "removal": {"files": removal.files, "bytes": removal.bytes},
+        "permanent_files": permanent.files, "permanent": any(o.permanent for o in ops),
+        "problems": plan_admin.check_preconditions(s, target, ops) if pending else [],
+        "service_running": worker_running(s),
+        "ops": [{"seq": o.seq, "op": o.op, "source": shown(o.src_rel_path),
+                 "dest": shown(o.dst_rel_path) if o.op != "remove" else None,
+                 "size": size(o), "permanent": bool(o.permanent), "replace": o.replace_entry_id is not None,
+                 "status": o.status, "error": o.error} for o in ops],
+    }
+
+
+def approve(s: Session, plan_id: int, files: int) -> dict:
+    """files：畫面上顯示的移入隔離區檔案數。與現在的數量不同（資料夾內容變了）就不能核准，要重新看過。"""
+    _, target, ops = _get(s, plan_id)
+    if any(o.permanent for o in ops):
+        raise ControlError(Message("server.plan_permanent_cli", command=f"fileatlas plan approve {plan_id}"))
+    if plan_admin.removal_summary(s, ops).files != files:
+        raise ControlError(Message("server.plan_changed"))
+    cfg = target_config(target)
+    try:  # 視窗列出數量並由使用者按下按鈕，取代在 CLI 輸入 REMOVE <數量>（D27）
+        plan_admin.approve(s, plan_id, plan_admin.required_phrase(s, ops, cfg), cfg)
+    except plan_admin.PlanStateError as exc:
+        raise ControlError(str(exc)) from exc
+    return {"ok": True}
+
+
+def reject(s: Session, plan_id: int) -> dict:
+    plan, _, _ = _get(s, plan_id)
+    if plan.status != "pending_approval":  # 已在別處核准：不能從還沒更新的畫面取消
+        raise ControlError(Message("server.plan_decided"))
+    plan_admin.reject(s, plan_id)
+    return {"ok": True}
+
+
+class ApprovalPrompter:
+    """在 serve 內定期檢查，有還沒問過的待核准 Plan 就開確認視窗（另一個行程，同時只有一個）。"""
+
+    def __init__(self, sf: sessionmaker[Session], config: Path,
+                 popen: Callable[..., subprocess.Popen] = subprocess.Popen) -> None:
+        self._sf, self._config, self._popen = sf, config, popen
+        self._child: subprocess.Popen | None = None
+        self._asked: set[int] = set()
+        self._listed: set[int] = set()  # 上次檢查時視窗開著、已在待核准清單中的 Plan
+        self._stop = threading.Event()
+
+    def is_open(self) -> bool:
+        return self._child is not None and self._child.poll() is None
+
+    def check(self) -> None:
+        with self._sf() as s:
+            pending = set(pending_ids(s))
+        if self.is_open():
+            # 視窗自己會列出新的 Plan。隔一次檢查才算問過：剛好在關閉視窗時提出的 Plan 才不會漏掉
+            self._asked |= self._listed
+            self._listed = pending
+            return
+        if self._child is not None:
+            if self._child.returncode:
+                log.warning("計畫確認視窗異常結束（代碼 %s）；請改用 fileatlas plan approve 核准", self._child.returncode)
+            self._child, self._listed = None, set()
+        if pending - self._asked:
+            self._asked |= pending
+            self._open()
+
+    def _open(self) -> None:
+        cmd = background_command(self._config, "app", "--approvals")
+        flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
+        try:
+            self._child = self._popen(cmd.argv(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                      stderr=subprocess.DEVNULL, **flags)
+        except OSError as exc:
+            log.warning("無法開啟計畫確認視窗：%s；請改用 fileatlas plan approve 核准", exc)
+
+    def start(self) -> None:
+        threading.Thread(target=self._loop, name="fileatlas-approvals", daemon=True).start()
+
+    def _loop(self) -> None:
+        while not self._stop.wait(POLL_SECONDS):
+            try:
+                self.check()
+            except Exception:  # noqa: BLE001 — 資料庫暫時無法使用：下次再試
+                log.exception("檢查待核准的 Plan 失敗")
+
+    def stop(self) -> None:
+        """服務結束：視窗一起關閉，核准了也沒有服務可以執行。"""
+        self._stop.set()
+        if self.is_open():
+            self._child.terminate()  # type: ignore[union-attr]

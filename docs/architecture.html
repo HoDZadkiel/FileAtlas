@@ -77,7 +77,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
   <div class="card"><b>Agent 不碰檔案系統</b>只能透過服務層查詢索引、提交 Plan</div>
   <div class="card"><b>讀寫分離</b>Surveyor 只讀；唯一能寫入的是 Executor，而且只執行已核准的 Plan</div>
   <div class="card"><b>變更必須寫成 Plan</b>可用的操作由 key 與 target 的權限決定；observe / organize / full 是預設組合</div>
-  <div class="card"><b>核准只能由人</b>只能在 CLI 執行，任何 API key 都不能核准；只含 mkdir、move、rename 的 Plan 可由使用者在 target 設定自動核准（預設關閉）</div>
+  <div class="card"><b>核准只能由人</b>在主機跳出的計畫確認視窗或 CLI 執行（永久移除只能在 CLI），任何 API key 都不能核准；使用者可以設定搬移改名自動核准，或關閉「執行計畫前先問我」讓權限內的計畫直接執行（預設都要核准）；永久移除一律要核准</div>
   <div class="card"><b>移除先進隔離區</b>真正刪除只有兩條路徑：人工 <code>quarantine purge</code>，以及預設關閉、每份 Plan 都由人在 CLI 核准的永久移除</div>
   <div class="card"><b>全面 audit</b>所有請求都要驗證 API key 並寫入 audit_log，連本機 stdio 也不例外</div>
   <div class="card"><b>不提供內容</b>不提供檔案下載與預覽</div>
@@ -104,7 +104,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>權限模型</td><td>API key 綁定 target 清單、操作權限、顯示模式、是否可觸發掃描與選用的目錄白名單；生效權限 = key 與 target 上限逐項取較嚴者</td></tr>
 <tr><td>操作模式</td><td>observe / organize / full（見下一節）；target 在 YAML 設定 <code>max_mode</code>，預設 observe</td></tr>
 <tr><td>顯示模式</td><td>clear / masked；target 在 YAML 設定 <code>min_display</code>，預設 clear</td></tr>
-<tr><td>核准</td><td><code>remove</code> 一律需要人工核准；mkdir、move、rename 依 target 的 <code>auto_approve_organize</code>（預設需要核准）；masked 的 key 含 mkdir 或 rename 時一律需要核准</td></tr>
+<tr><td>核准</td><td>預設 <code>remove</code> 需要人工核准（可用 <code>ask_before_run: false</code> 關閉，D55；永久移除不受影響）；mkdir、move、rename 依 target 的 <code>auto_approve_organize</code>（預設需要核准）；masked 的 key 含 mkdir 或 rename 時一律需要核准</td></tr>
 <tr><td>搜尋後端（M6）</td><td>不使用 Elasticsearch；SQLite 用 FTS5 trigram，PG 用 pg_trgm，中日韓文字不需斷詞</td></tr>
 <tr><td>內文擷取（M6）</td><td>依 target 開啟（預設關閉），存在 <code>entry_text</code>，只供索引與 LLM 使用，不回傳給 API／MCP；敏感檔與雲端檔不擷取</td></tr>
 <tr><td>LLM（M6）</td><td>可插拔：本機或內網的 OpenAI 相容端點，或 Claude API；依 target 開啟，雲端 provider 需另外設定 <code>allow_cloud</code>；掃描後由 worker 排程，有每輪上限</td></tr>
@@ -137,7 +137,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><th>操作模式</th><th>agent 能做的</th><th>誰執行變更</th></tr>
 <tr><td>observe</td><td>查詢索引，提交 Plan 當作建議</td><td><strong>使用者</strong>：<code>fileatlas plan export &lt;id&gt; --format ps1|sh</code> 在本機產生使用真實路徑的腳本，每一步都會先檢查前置條件；使用者檢查後自行執行</td></tr>
 <tr><td>organize</td><td>再加上 <code>mkdir</code>、<code>move</code>、<code>rename</code></td><td>Executor（預設需要人工核准，可依 target 設為自動）</td></tr>
-<tr><td>full</td><td>再加上 <code>remove</code>（移入隔離區）</td><td>Executor（<code>remove</code> 一律需要人工核准）</td></tr>
+<tr><td>full</td><td>再加上 <code>remove</code>（移入隔離區）</td><td>Executor（<code>remove</code> 預設需要人工核准，D55）</td></tr>
 </table></div>
 <div class="wrap" style="margin-top:12px"><table>
 <tr><th>顯示模式</th><th>agent 看到的內容</th></tr>
@@ -161,8 +161,9 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>唯讀網頁（M8；M9 改 Vue 3）</td><td><code>/ui</code>：靜態頁面（M9 起為 Vue 3 建置產物，<code>/ui/assets</code> 長期快取）＋<code>/ui/api</code>，帳密登入後以 session cookie 呼叫 Service（interface=web），只允許唯讀查詢；不接受 API key</td></tr>
 <tr><td>MCP（stdio）</td><td>給本機 Claude Desktop / Code 使用，key 從 <code>FILEATLAS_API_KEY</code> 讀取</td></tr>
 <tr><td>MCP（HTTP）</td><td>給遠端 agent 使用，以 <code>Authorization: Bearer</code> 傳 key</td></tr>
-<tr><td>CLI</td><td><code>serve</code> <code>api</code> <code>mcp</code> <code>scan</code> <code>runs</code>（list / show / approve / reject）<code>plan</code>（list / show / approve / reject / export / execute / undo / recover）<code>oplog</code> <code>quarantine</code>（list / restore / purge）<code>history prune</code> <code>audit list</code> <code>apikey</code>（create / edit / list / revoke）<code>user</code>（網頁帳號）<code>index rebuild</code> <code>db migrate</code> <code>targets</code> <code>service</code>（install / uninstall / status）<code>app</code>。<strong>核准只能在這裡執行</strong></td></tr>
+<tr><td>CLI</td><td><code>serve</code> <code>api</code> <code>mcp</code> <code>scan</code> <code>runs</code>（list / show / approve / reject）<code>plan</code>（list / show / watch / approve / reject / export / execute / undo / recover）<code>oplog</code> <code>quarantine</code>（list / restore / purge）<code>history prune</code> <code>audit list</code> <code>apikey</code>（create / edit / list / revoke）<code>user</code>（網頁帳號）<code>index rebuild</code> <code>db migrate</code> <code>targets</code> <code>service</code>（install / uninstall / status）<code>app</code>。<strong>核准只能在這裡執行</strong></td></tr>
 <tr><td>本機設定 App（M15b）</td><td><code>fileatlas app</code>：切換服務與登入時自動啟動、修改服務設定（埠、保留天數、網頁登入、日誌等，D53）、管理掃描資料夾與立即掃描、管理 API key 與白名單、檢視 agent 紀錄、使用教學與 agent 連線設定；只綁 127.0.0.1，不能核准 Plan、purge、立即全量掃描或開啟永久移除</td></tr>
+<tr><td>計畫確認視窗（D54）</td><td>由 <code>serve</code> 在 agent 提出需要核准的 Plan 時跳出（Windows／macOS），列出內容，由使用者按「同意執行」或「拒絕」；永久移除不能在這裡核准，核准端點不對設定 App、REST、MCP、<code>/ui</code> 開放</td></tr>
 </table></div></div>
 
 <div class="layer sv"><h3>服務層：所有查詢與操作的唯一入口</h3>
@@ -172,7 +173,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>Masking</td><td>masked 模式下，出口把名稱換成假名，入口把假名解析回 entry id；拒絕依檔名字串搜尋</td></tr>
 <tr><td>QueryService</td><td><code>list_targets</code> <code>get_tree</code> <code>search_files</code> <code>get_file_info</code> <code>find_duplicates</code> <code>get_changes</code> <code>get_stats</code> <code>get_scan_status</code></td></tr>
 <tr><td>PlanService</td><td>接收 <code>propose_plan</code>：檢查模式、敏感檔、衝突、越界；解析假名與樣板；記錄前置條件（size、mtime、hash）；決定是否需要核准</td></tr>
-<tr><td>AdminService</td><td>手動觸發掃描、核准或拒絕 Plan 與 suspicious run（僅限 CLI）、管理 API key 與隔離區</td></tr>
+<tr><td>AdminService</td><td>手動觸發掃描、核准或拒絕 Plan（僅限 CLI 與計畫確認視窗）與 suspicious run（僅限 CLI）、管理 API key 與隔離區</td></tr>
 <tr><td>ResponseShaper</td><td>cursor 分頁（預設 50 筆）、樹狀結構摘要化（預設深度 2、每個目錄最多 30 個子項）、token 預估、截斷旗標</td></tr>
 <tr><td>AuditService</td><td>每次呼叫都寫入 audit_log，被拒絕的請求也要寫；保留 <code>audit_days</code> 天（預設 365）</td></tr>
 </table></div></div>

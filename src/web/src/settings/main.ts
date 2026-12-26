@@ -3,6 +3,7 @@ import { createApp } from 'vue'
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { matchLanguage, startI18n } from '../i18n'
 import { api } from './api'
+import ApprovalView from './views/ApprovalView.vue'
 import SettingsApp from './SettingsApp.vue'
 import '../styles/app.css'
 
@@ -28,4 +29,6 @@ await startI18n(['common', 'app'], async () => {
     return matchLanguage(navigator.languages) // 例如連結已失效：頁面仍要開得起來，才看得到原因
   }
 })
-createApp(SettingsApp).use(router).mount('#app')
+// 計畫確認視窗（D54）只有這一個畫面，沒有選單，也不能換到設定
+if (location.hash === '#/approve') createApp(ApprovalView).mount('#app')
+else createApp(SettingsApp).use(router).mount('#app')

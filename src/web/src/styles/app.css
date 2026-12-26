@@ -551,3 +551,16 @@ legend { padding: 0; margin-bottom: 4px; }
 .check input { accent-color: var(--accent); width: 16px; height: 16px; }
 .secret { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: var(--radius); background: var(--surface-2); border: 1px solid var(--border); }
 .secret code { font-family: var(--font-mono); font-size: var(--fs-sm); overflow-wrap: anywhere; flex: 1; min-width: 0; }
+
+/* 計畫確認視窗（D54）：清單在自己的框內捲動，按鈕固定在視窗底部 */
+.approve-page { max-width: 960px; padding-bottom: 0; }
+.approve-page h1:focus { outline: none; }
+.approve-ops { max-height: 320px; overflow: auto; }
+.approve-bar {
+  position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px;
+  padding: 14px 0; background: var(--bg); border-top: 1px solid var(--border);
+}
+.approve-bar .muted, .approve-check { margin-right: auto; }
+.approve-note { padding: 12px 16px; border-radius: var(--radius); background: var(--accent-soft); }
+.approve-note h2 { font-size: var(--fs-sm); color: var(--accent-ink); }
+.approve-note p { margin-top: 4px; font-size: var(--fs-lg); line-height: 1.6; overflow-wrap: anywhere; }

@@ -37,7 +37,7 @@ from fileatlas.services.plan_admin import permanent_summary, required_phrase
 from fileatlas.store.models import Entry, Feature, Plan, PlanOp, ScanTarget
 from fileatlas.store.notify import notify_work
 from fileatlas.store.paths import under
-from fileatlas.store.targets import target_config
+from fileatlas.store.targets import asks_before_run, target_config
 from fileatlas.store.tree import sensitive_inside, tree_digest
 from fileatlas.surveyor.rules import Rules
 from fileatlas.surveyor.tags import match_rule
@@ -464,8 +464,10 @@ def propose(s: Session, ctx: AuthContext, acc: TargetAccess, masker: Masker, tit
     unchecked = acc.masked and any(o.op in ("mkdir", "rename") for o in ops)
     if acc.perms.suggest_only:
         status = "suggested"
-    elif any(b.op.op == "remove" or b.op.replace_entry_id for b in built) \
-            or unchecked or not target.auto_approve_organize:
+    elif unchecked or any(b.op.permanent for b in built):  # 不受 ask_before_run 影響（D42、D55）
+        status = "pending_approval"
+    elif asks_before_run(target) and (
+            not target.auto_approve_organize or any(b.op.op == "remove" or b.op.replace_entry_id for b in built)):
         status = "pending_approval"
     else:
         status = "approved"
@@ -489,10 +491,13 @@ def _next_step(status: str, plan_id: int, phrase: str | None, unchecked: bool = 
     """phrase：含永久移除時，使用者核准要輸入的確認字串。unchecked：masked 且含自訂名稱。"""
     typed = f"，並輸入「{phrase}」確認永久刪除（無法復原）" if phrase else ""
     note = "。masked 模式提出時不檢查新名稱是否撞名或不合法，使用者核准前才會看到" if unchecked else ""
+    command = f"在 FileAtlas 命令列執行 `fileatlas plan approve {plan_id}`"
+    how = f"含永久刪除，使用者要{command}{typed}" if phrase else (
+        f"使用者要在電腦上跳出的 FileAtlas 確認視窗按「同意執行」；沒有跳出視窗時，{command}，或用 `fileatlas plan watch` 逐份決定")
     steps = {
         "suggested": f"observe 模式：請使用者以 `fileatlas plan export {plan_id}` 匯出腳本，檢查後自行執行{note}",
-        "pending_approval": f"等待使用者以 `fileatlas plan approve {plan_id}` 核准{typed}{note}",
-        "approved": "已核准，等待 Executor 執行",
+        "pending_approval": f"還沒有核准，檔案都沒有改動。{how}。只有使用者能核准，在聊天中回覆同意不算{note}",
+        "approved": "已核准（或使用者設定不用逐份核准），幾秒後執行；用 get_plan 確認結果",
     }
     return steps.get(status, "")
 

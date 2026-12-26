@@ -34,7 +34,6 @@
   "sort_invalid": "sort 需為 {values}",
   "cursor_sort_mismatch": "cursor 與目前的排序條件不符",
   "no_extension": "(無)",
-  "plan_not_found": "找不到 plan {id}",
   "no_username": "取不到目前的使用者名稱（USERNAME）",
   "need_path_or_id": "需要 path 或 id",
   "stats_needs_dir": "get_stats 只能用在資料夾",
@@ -85,6 +84,7 @@
   "joined_warnings": "{first}；{second}",
   "confirm_location": "{warnings}。建議先用檔案不多的小資料夾試用",
   "scan_unavailable": "「{name}」不存在或已停用，不能掃描",
+  "confirm_no_ask": "關閉後，AI 提出的計畫會直接執行，不再詢問你",
   "confirm_lan": "開啟後，同一個網路的電腦都連得到這個服務，而且連線沒有加密",
   "no_folder_dialog": "這個模式沒有資料夾對話框，請直接輸入路徑",
   "folder_not_indexed": "索引中找不到資料夾：{path}（尚未掃描？）",
@@ -114,5 +114,9 @@
   "warn_limits": "這會放寬大量移除或變更檔案時的保護",
   "warn_symlinks": "連結可能指向這個資料夾以外的位置，那裡的檔案也會被掃描，AI 查得到",
   "rule_invalid_tag": "標籤規則第 {n} 條不完整：標籤只能用文字、數字和 . _ + -，而且副檔名、檔案類型、位置至少要填一項",
-  "rule_invalid_replace": "可以被取代的檔案第 {n} 條不完整：副檔名、檔案類型、位置至少要填一項"
+  "rule_invalid_replace": "可以被取代的檔案第 {n} 條不完整：副檔名、檔案類型、位置至少要填一項",
+  "plan_not_found": "找不到計畫 {id}",
+  "plan_permanent_cli": "這份計畫會永久刪除檔案，只能在命令列執行 {command} 核准",
+  "plan_changed": "要移入隔離區的檔案數量有變動，請重新查看後再決定",
+  "plan_decided": "這份計畫已經處理過了"
 }
