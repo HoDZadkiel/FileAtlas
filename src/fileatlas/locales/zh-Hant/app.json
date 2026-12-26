@@ -47,7 +47,7 @@
     "language": "介面語言",
     "languageHelp": "網頁與安裝程式有各自的語言設定。視窗標題和系統匣選單在下次開啟時更新。",
     "autostart": "登入時自動啟動",
-    "autostartHelp": "登入電腦後，FileAtlas 會自動啟動並一直執行；開啟時也會立即啟動。這和[服務](service)頁的「常駐」是同一個開關，關閉後服務會停止。",
+    "autostartHelp": "登入電腦後，FileAtlas 會自動啟動並一直執行；開啟時也會立即啟動。在 Windows 上，右下角會有圖示，按一下就能打開這個視窗。這和[服務](service)頁的「常駐」是同一個開關，關閉後服務會停止。",
     "autostartOn": "已開啟登入時自動啟動，服務正在啟動。",
     "autostartOff": "已關閉登入時自動啟動，服務已停止。",
     "general": "服務與紀錄",

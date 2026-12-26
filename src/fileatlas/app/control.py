@@ -171,7 +171,7 @@ class Controller:
                 import tempfile
 
                 with tempfile.TemporaryDirectory() as tmp:
-                    service.windows_install(cmd, Path(tmp), True, **self._kw())
+                    service.windows_install(cmd, Path(tmp), True, icon=service.icon_command(self.config), **self._kw())
             elif plat == "macos":
                 service.launchd_install(cmd, True, **self._kw())
             else:

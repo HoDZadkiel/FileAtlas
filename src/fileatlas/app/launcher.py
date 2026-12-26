@@ -1,7 +1,8 @@
 """`fileatlas app`（M15b，D43）：啟動本機管理端點，再開設定視窗。
 
 - Windows／macOS：pywebview 視窗（WebView2／WKWebView）＋系統匣（另一個行程，見 tray.py）。
-  關閉視窗只是隱藏，從系統匣「結束」才真的結束
+  關閉視窗只是隱藏，從系統匣「結束」才真的結束。Windows 上已經開著時再開一次，會叫出原本的視窗
+- `--background`（D56）：登入時只放系統匣圖示，點圖示才載入設定視窗
 - Linux（或 --browser）：用預設瀏覽器開同一個頁面，沒有系統匣；在終端機按 Ctrl+C 結束
 - 管理端點只綁 127.0.0.1 的隨機埠；網址帶一次性 token，第一次開啟就換成 cookie 並失效
 - 結束 App 不會停止服務：常駐服務照常執行，臨時服務閒置後自行結束
@@ -9,6 +10,9 @@
 
 from __future__ import annotations
 
+import hashlib
+import os
+import queue
 import secrets
 import socket
 import subprocess
@@ -82,6 +86,97 @@ def tray_command(lang: str) -> list[str]:
     return [sys.executable, "-m", "fileatlas", "app", "--tray-helper", "--lang", lang]
 
 
+class SingleInstance:
+    """同一份設定檔只開一個設定 App（Windows）：後來的叫出原本的視窗就結束，系統匣才不會有兩個圖示。"""
+
+    def __init__(self, config: Path) -> None:
+        self.first = True
+        if sys.platform != "win32":
+            return
+        import ctypes
+        from ctypes import wintypes
+
+        self._k32 = k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateMutexW.argtypes = (ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR)
+        k32.CreateEventW.argtypes = (ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR)
+        k32.CreateMutexW.restype = k32.CreateEventW.restype = wintypes.HANDLE
+        k32.SetEvent.argtypes = k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        k32.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+        name = "Local\\FileAtlas-App-" + hashlib.sha256(os.path.normcase(config).encode()).hexdigest()[:16]
+        self._event = k32.CreateEventW(None, False, False, name + "-show")
+        self._mutex = k32.CreateMutexW(None, False, name)
+        self.first = ctypes.get_last_error() != 183  # ERROR_ALREADY_EXISTS
+        if not self._event or not self._mutex:
+            raise OSError("無法建立設定 App 的單一執行個體標記")
+
+    def wake(self) -> None:
+        """請已經開著的那一個顯示視窗。"""
+        import ctypes
+
+        ctypes.windll.user32.AllowSetForegroundWindow(-1)  # 使用者剛啟動的是這個行程：把帶到最前面的權利讓出去
+        self._k32.SetEvent(self._event)
+
+    def listen(self, signals: queue.Queue[str]) -> None:
+        def wait() -> None:
+            while self._k32.WaitForSingleObject(self._event, 0xFFFFFFFF) == 0:
+                signals.put("show")
+
+        if sys.platform == "win32":
+            threading.Thread(target=wait, name="fileatlas-app-wake", daemon=True).start()
+
+    def close(self) -> None:
+        if sys.platform == "win32":
+            self._k32.CloseHandle(self._mutex)
+
+
+class Shell:
+    """系統匣圖示，以及「顯示」「結束」的要求；設定視窗還沒載入時就能使用。"""
+
+    def __init__(self, instance: SingleInstance, lang: str) -> None:
+        self._instance = instance
+        self.signals: queue.Queue[str] = queue.Queue()  # show／quit；lost＝系統匣行程意外結束
+        flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
+        self._tray = subprocess.Popen(tray_command(lang), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                      stderr=subprocess.DEVNULL, text=True, **flags)
+        threading.Thread(target=self._read_tray, name="fileatlas-tray-reader", daemon=True).start()
+        instance.listen(self.signals)
+
+    def _read_tray(self) -> None:
+        for line in self._tray.stdout:  # type: ignore[union-attr]
+            self.signals.put(line.strip())
+        self.signals.put("lost")
+
+    def wait_open(self) -> bool:
+        """等使用者要開設定視窗；選「結束」時回傳 False。"""
+        word = self.signals.get()
+        if word == "lost":
+            raise RuntimeError("系統匣圖示意外結束")  # 排程工作會重試
+        return word == "show"
+
+    def close(self) -> None:
+        if self._tray.poll() is None:
+            self._tray.terminate()
+        self._instance.close()
+
+
+def open_shell(config: Path, background: bool) -> Shell | None:
+    """None＝不用再開視窗：已經有一個開著，或使用者從圖示選了「結束」。"""
+    instance = SingleInstance(config)
+    if not instance.first:
+        if not background:
+            instance.wake()
+        return None
+    shell = Shell(instance, saved_language(config))
+    try:
+        if not background or shell.wait_open():
+            return shell
+    except BaseException:
+        shell.close()
+        raise
+    shell.close()
+    return None
+
+
 class AdminServer:
     """在背景執行緒跑管理端點（uvicorn）。"""
 
@@ -125,7 +220,7 @@ def run_browser(server: AdminServer, echo: Callable[[str], None]) -> None:
         pass
 
 
-def run_window(server: AdminServer, lang: str) -> None:
+def run_window(server: AdminServer, lang: str, shell: Shell) -> None:
     import webview
 
     webview.settings["ALLOW_DOWNLOADS"] = True  # 預設會默默取消下載，「匯出 CSV」就沒有反應
@@ -147,29 +242,24 @@ def run_window(server: AdminServer, lang: str) -> None:
 
     window.events.closing += on_closing
 
-    flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
-    tray = subprocess.Popen(tray_command(lang), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL, text=True, **flags)
-
-    def read_tray() -> None:
-        for line in tray.stdout:  # type: ignore[union-attr]
-            word = line.strip()
+    def follow() -> None:
+        while True:
+            word = shell.signals.get()
             if word == "show":
                 window.show()
                 window.restore()
+                if sys.platform == "win32":  # 要求來自另一個行程，Windows 不一定讓視窗跳到前面：切一次置頂就會在最上層
+                    window.on_top = True
+                    window.on_top = False
             elif word == "quit":
                 state["quitting"] = True
                 window.destroy()
                 return
-        # 系統匣行程意外結束：沒辦法再叫出隱藏的視窗，所以之後關閉視窗就直接結束
-        state["quitting"] = True
+            else:  # 系統匣行程意外結束：沒有圖示可以叫出隱藏的視窗，所以之後關閉視窗就直接結束
+                state["quitting"] = True
 
-    threading.Thread(target=read_tray, name="fileatlas-tray-reader", daemon=True).start()
-    try:
-        webview.start(icon=str(ICON))
-    finally:
-        if tray.poll() is None:
-            tray.terminate()
+    threading.Thread(target=follow, name="fileatlas-app-signals", daemon=True).start()
+    webview.start(icon=str(ICON))
 
 
 def run_approvals(settings: Settings, config: Path, service_port: int) -> None:
@@ -189,16 +279,16 @@ def run_approvals(settings: Settings, config: Path, service_port: int) -> None:
         server.stop()
 
 
-def run_app(settings: Settings, config: Path, service_port: int, force_browser: bool,
+def run_app(settings: Settings, config: Path, service_port: int, shell: Shell | None,
             echo: Callable[[str], None] = print) -> None:
-    window = use_window(force_browser)
-    if window:
+    """shell 為 None 時用瀏覽器開啟。"""
+    if shell is not None:
         check_not_blocked(config)
     server = AdminServer(settings, config, service_port)
     server.start()
     try:
-        if window:
-            run_window(server, saved_language(config))
+        if shell is not None:
+            run_window(server, saved_language(config), shell)
         else:
             run_browser(server, echo)
     finally:

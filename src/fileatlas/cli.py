@@ -1234,6 +1234,7 @@ def app_cmd(
     tray_helper: Annotated[bool, typer.Option("--tray-helper", hidden=True)] = False,
     lang: Annotated[str, typer.Option("--lang", hidden=True)] = SOURCE,  # 系統匣選單的語言，和 --tray-helper 一起用
     approvals: Annotated[bool, typer.Option("--approvals", hidden=True)] = False,  # 計畫確認視窗（D54），由 serve 開啟
+    background: Annotated[bool, typer.Option("--background", hidden=True)] = False,  # 登入時只放系統匣圖示（D56）
 ) -> None:
     """本機設定 App（D43）：服務模式、API key 權限、目錄白名單、agent 紀錄。只在這台電腦使用。"""
     if tray_helper:  # 系統匣行程（由 App 自己啟動，見 fileatlas/app/tray.py）
@@ -1241,24 +1242,34 @@ def app_cmd(
 
         main(lang)
         return
-    from fileatlas.app.launcher import WindowBlocked, run_app, run_approvals, show_error
+    from fileatlas.app.launcher import WindowBlocked, open_shell, run_app, run_approvals, show_error, use_window
     from fileatlas.services.factory import DatabaseNotReady
 
-    t0 = time.perf_counter()
-    if not approvals:
-        _write_audit(ctx.obj, "app.start", {"browser": browser}, "ok", None, t0)
+    shell = None
+    if not approvals and use_window(browser):
+        shell = open_shell(_config_path(ctx.obj), background)  # 在讀設定檔之前：圖示可能放了好幾天才被點開
+        if shell is None:
+            return
+    elif background:
+        return
     try:
+        if not approvals:
+            _write_audit(ctx.obj, "app.start", {"browser": browser}, "ok", None, time.perf_counter())
         if approvals:
             run_approvals(ctx.obj.settings, _config_path(ctx.obj), port or ctx.obj.settings.port)
             return
-        run_app(ctx.obj.settings, _config_path(ctx.obj), port or ctx.obj.settings.port, browser, echo=typer.echo)
+        run_app(ctx.obj.settings, _config_path(ctx.obj), port or ctx.obj.settings.port, shell, echo=typer.echo)
     except DatabaseNotReady as exc:
         typer.echo(str(exc), err=True)
+        show_error(str(exc))
         raise typer.Exit(2) from exc
     except WindowBlocked as exc:
         typer.echo(str(exc), err=True)
         show_error(str(exc))
         raise typer.Exit(2) from exc
+    finally:
+        if shell is not None:
+            shell.close()
 
 
 @app.command("serve")
@@ -1449,6 +1460,7 @@ def service_install(
     ctx: typer.Context,
     port: Annotated[int | None, typer.Option(help="serve 使用的埠；預設取設定檔的 port（8765）")] = None,
     start: Annotated[bool, typer.Option("--start/--no-start", help="安裝後立即啟動")] = True,
+    icon_only: Annotated[bool, typer.Option("--icon-only", hidden=True)] = False,  # 安裝程式升級用：舊版的常駐沒有圖示
 ) -> None:
     """登入時自動啟動 `fileatlas serve`（以目前使用者身分，不需要系統管理員）。重複執行會以新設定覆蓋。"""
     import tempfile
@@ -1464,7 +1476,12 @@ def service_install(
     try:
         if plat == "windows":
             with tempfile.TemporaryDirectory() as tmp:
-                service.windows_install(cmd, Path(tmp), start)
+                icon = service.icon_command(config)
+                if icon_only:
+                    if icon is not None:
+                        service.windows_install_icon(icon, Path(tmp), start)
+                    return
+                service.windows_install(cmd, Path(tmp), start, icon=icon)
             typer.echo(f"已建立排程工作「{service.TASK_NAME}」：登入時啟動")
             typer.echo(f"日誌：{service.log_path()}")
         elif plat == "macos":

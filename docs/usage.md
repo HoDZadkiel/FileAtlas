@@ -227,6 +227,7 @@ fileatlas service uninstall          # 停止並移除
 ```
 
 - Windows：建立工作排程器的工作「FileAtlas」，登入時啟動、不限執行時間、改用電池也不停止、失敗時每分鐘重試（最多 3 次）。執行的是無視窗版（免安裝版的 `fileatlasw.exe`，或 `pythonw.exe -m fileatlas`），所以不會跳出主控台視窗；日誌寫到資料目錄的 `logs/fileatlas.log`（超過 10 MB 時舊的改名為 `.log.1`）。
+- Windows 另外建立工作「FileAtlas Icon」：登入時在右下角（系統匣）放圖示，按一下打開設定視窗；看不到時可能收在「^」裡。從圖示選「結束」只關閉設定 App，服務照常執行，下次登入會再出現。需要 `app` extra（安裝版與免安裝版已內建）
 - Linux：建立 systemd 使用者服務 `~/.config/systemd/user/fileatlas.service`（`Restart=on-failure`）；日誌用 `journalctl --user -u fileatlas.service`。要在登出後繼續執行，請執行一次 `loginctl enable-linger`。
 - macOS：建立 LaunchAgent `~/Library/LaunchAgents/com.github.hodzadkiel.fileatlas.plist`，登入時啟動，異常結束時重啟（至少間隔 10 秒）；日誌寫到資料目錄的 `logs/fileatlas.log`。`--no-start` 只寫入檔案，下次登入才載入。launchd 不讀 `~/.zshrc` 等 shell 設定檔，機密要用 `launchctl setenv FILEATLAS_DATABASE_URL …` 設定（重新開機後要再設一次）；掃描受保護的資料夾要先授權，見 [macOS 版](#macos-版)。
 - 設定檔以絕對路徑寫進排程（`--config` 或 `FILEATLAS_CONFIG` 指定的，否則為預設位置），改了設定檔位置要重新 install。機密（例如 `FILEATLAS_DATABASE_URL`）要設成**使用者層級**的環境變數，常駐的行程才讀得到。
@@ -241,6 +242,7 @@ fileatlas service uninstall          # 停止並移除
 | 「FileAtlas 設定」「FileAtlas 命令列」捷徑 | 使用者的開始功能表；勾選時桌面也有「FileAtlas 設定」 | 刪除 |
 | 「應用程式與功能」的項目 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall` | 刪除 |
 | 排程工作「FileAtlas」（安裝時選擇「登入 Windows 時啟動」，或之後在設定 App 啟用常駐） | 工作排程器 | 停止並刪除 |
+| 排程工作「FileAtlas Icon」（和上一項一起建立） | 工作排程器 | 刪除 |
 | 系統匣圖示的顯示設定（Windows 自己記的） | `HKCU\Control Panel\NotifyIconSettings` | 刪除 |
 | 設定檔、索引資料庫、`mask_secret`、日誌 | `%LOCALAPPDATA%\fileatlas` | **詢問，預設保留** |
 
@@ -337,7 +339,7 @@ agy 以 `-p` 非互動執行時會自動拒絕 MCP 工具；要用的工具得�
 
 攜帶模式下不需要 `FILEATLAS_CONFIG`：設定檔就在 exe 旁邊。
 
-**升級**：先 `.\fileatlas.exe service uninstall`（或結束常駐行程），用新版覆蓋 `fileatlas.exe`、`fileatlasw.exe` 與 `_internal\`（`fileatlas.yaml` 與 `data\` 保留），執行 `.\fileatlas.exe db migrate`，再 `service install`。
+**升級**：先 `.\fileatlas.exe service uninstall`（或結束常駐行程），並從右下角圖示選「結束 FileAtlas 設定」，用新版覆蓋 `fileatlas.exe`、`fileatlasw.exe` 與 `_internal\`（`fileatlas.yaml` 與 `data\` 保留），執行 `.\fileatlas.exe db migrate`，再 `service install`。
 
 **移除**：先執行 `.\fileatlas.exe service uninstall` 再刪除資料夾；直接刪資料夾會留下指向不存在程式的排程工作。
 
@@ -431,14 +433,14 @@ uv run fileatlas app --browser        # 改用預設瀏覽器開啟（Linux 一�
 - **永久移除的確認**：把 key 設成永久移除時會再問一次，按「確定允許永久刪除」才會儲存，避免誤選；CLI 的 `--remove permanent` 是明確輸入的，不另外詢問
 - **agent 紀錄**：預設只列出 agent 的呼叫（REST 與 MCP），來源改成「全部」可看到網頁、CLI 等；依時間、key、動作、結果、來源篩選，匯出 CSV（視窗會先問存檔位置；UTF-8 含 BOM，Excel 可直接開；以 `=`、`+`、`-`、`@` 開頭的內容前面會加 `'`，避免被 Excel 當成公式）
 - **設定**：切換介面語言（繁體中文、簡體中文、英文、日文；沒選過時依作業系統），修改服務使用的埠（設定檔的 `port`，預設 8765）。新的埠被其他程式使用時不會儲存；儲存後常駐或臨時服務會自動重新啟動。以網址連線的 agent 要改用新的網址，stdio（`fileatlas mcp`）不受影響。指令的 `--port` 優先於設定檔
-  - **登入時自動啟動**：和「服務」頁的「常駐」是同一個開關
+  - **登入時自動啟動**：和「服務」頁的「常駐」是同一個開關；Windows 登入後右下角也會有圖示
   - **服務與紀錄**（D53）：臨時服務閒置時間、agent 紀錄保留天數、網頁登入（登出、鎖定、HTTPS）、日誌與效能。儲存後服務會重新啟動；縮短保留天數會再確認一次
   - **從其他電腦連線**（D48）：預設只有這台電腦能連線。打開開關並確認後，同一個區域網路的電腦可以用 MCP 網址與 API key 連線，其他功能（REST、網頁、`/metrics`）仍只限這台電腦；步驟見下面「從區域網路的其他電腦連線」
 - **使用教學**：第一次設定的五個步驟與目前進度，以及 Claude Desktop、Claude Code、Codex、agy、opencode 的連線設定；程式位置會自動填好，可直接複製。也說明如何用另一個 Windows 帳號擋住 agent 直接存取資料夾。剛建立 key 的畫面也有同一份設定，並已帶入 key。連線方式預設用網址，也可以改成由 agent 啟動（stdio）；Claude Desktop 只能用後者。Claude Code 與 Codex 另有一份選用的 skill，加入後 agent 遇到檔案問題時會先想到 FileAtlas
 - **不能在 App 做的事**：核准 Plan（在另外跳出的確認視窗或 CLI）、purge、立即全量掃描、看檔案內容；永久移除（`max_remove: permanent`、`allow_permanent_remove`）與畫面上沒有的設定只能改設定檔
 - **改設定檔後不用重新啟動服務**：執行中的 worker 在下一次檢查（預設 10 秒）與每次執行 Plan 前套用新的 `targets`，在 App 改或自己編輯都一樣；檔案有錯誤時沿用先前的設定並記在日誌。資料庫、網頁登入、日誌等其他設定仍要重新啟動
 - 安全：App 自己的管理頁只聽 `127.0.0.1` 的隨機埠，網址帶一次性 token，第一次開啟後就失效；agent 的 REST／MCP 與網頁 `/ui` 都不能呼叫它。在 App 做的每個變更都記在 agent 紀錄（來源「設定 App」）
-- 視窗與系統匣需要 `app` extra：`uv sync --extra app`（免安裝版已內建）。沒有安裝時自動改用瀏覽器。Windows 的視窗用系統內建的 WebView2；關閉視窗只是隱藏，要結束請在系統匣圖示選「結束 FileAtlas 設定」
+- 視窗與系統匣需要 `app` extra：`uv sync --extra app`（免安裝版已內建）。沒有安裝時自動改用瀏覽器。Windows 的視窗用系統內建的 WebView2；關閉視窗只是隱藏，要結束請在系統匣圖示選「結束 FileAtlas 設定」。Windows 上已經開著時再開一次，會叫出原本的視窗
 
 ## 從區域網路的其他電腦連線
 

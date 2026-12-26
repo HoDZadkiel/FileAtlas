@@ -77,6 +77,15 @@ def background_command(config: Path, *command: str) -> Command:
     return Command(str(exe), ("-m", "fileatlas", *args))
 
 
+def icon_command(config: Path) -> Command | None:
+    """登入時只放系統匣圖示、不開視窗的指令（D56）；只有 Windows，沒有安裝 app extra 時為 None。"""
+    from importlib.util import find_spec
+
+    if sys.platform != "win32" or not (find_spec("webview") and find_spec("pystray")):
+        return None
+    return background_command(config, "app", "--background")
+
+
 def _is_console_exe(path: Path) -> bool:
     """Windows 執行檔是不是主控台程式（執行時會開啟黑色視窗）；讀不出來時當成不是。"""
     try:
@@ -101,13 +110,13 @@ def mcp_command() -> Command:
 # ---- Windows：工作排程器 --------------------------------------------------------
 
 
-def windows_task_xml(cmd: Command, user: str) -> str:
-    """登入時啟動、不限執行時間、不因改用電池而停止、失敗時每分鐘重試（最多 3 次）。"""
+def windows_task_xml(cmd: Command, user: str, what: str = "啟動 fileatlas serve", priority: int = 7) -> str:
+    """登入時啟動、不限執行時間、不因改用電池而停止、失敗時每分鐘重試（最多 3 次）。priority 7 是排程工作的預設（低於一般程式）。"""
     args = subprocess.list2cmdline(cmd.args)
     return f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>FileAtlas：登入時啟動 fileatlas serve（由 fileatlas service install 建立）</Description>
+    <Description>FileAtlas：登入時{what}（由 fileatlas service install 建立）</Description>
   </RegistrationInfo>
   <Triggers>
     <LogonTrigger>
@@ -127,6 +136,7 @@ def windows_task_xml(cmd: Command, user: str) -> str:
     <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
     <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
     <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Priority>{priority}</Priority>
     <RestartOnFailure>
       <Interval>PT1M</Interval>
       <Count>3</Count>
@@ -157,21 +167,43 @@ def _check(res: subprocess.CompletedProcess, what: Message) -> None:
         raise ServiceError(Message("server.service_step_failed", step=what, code=res.returncode, detail=detail))
 
 
-def windows_install(cmd: Command, workdir: Path, start: bool, run: Runner = _run) -> None:
+def _icon_task() -> str:
+    """登入時在系統匣放圖示的排程工作（D56）。和服務分開，結束圖示或重新啟動服務才不會互相影響；
+    由 TASK_NAME 組成，測試換掉名稱時才不會動到使用者真正的工作。"""
+    return f"{TASK_NAME} Icon"
+
+
+def _windows_create(name: str, xml_text: str, workdir: Path, run: Runner) -> None:
     xml = workdir / "fileatlas-task.xml"
-    xml.write_text(windows_task_xml(cmd, _windows_user()), encoding="utf-16")
+    xml.write_text(xml_text, encoding="utf-16")
     try:
-        _check(run(["schtasks", "/Create", "/TN", TASK_NAME, "/XML", str(xml), "/F"]), Message("server.service_step.task_create"))
+        _check(run(["schtasks", "/Create", "/TN", name, "/XML", str(xml), "/F"]), Message("server.service_step.task_create"))
     finally:
         xml.unlink(missing_ok=True)
+
+
+def windows_install(cmd: Command, workdir: Path, start: bool, run: Runner = _run, icon: Command | None = None) -> None:
+    _windows_create(TASK_NAME, windows_task_xml(cmd, _windows_user()), workdir, run)
     if start:
         _check(run(["schtasks", "/Run", "/TN", TASK_NAME]), Message("server.service_step.task_start"))
+    if icon is not None:
+        windows_install_icon(icon, workdir, start, run)
+
+
+def windows_install_icon(icon: Command, workdir: Path, start: bool, run: Runner = _run) -> None:
+    """系統匣圖示的排程工作（D56）。設定 App 已經開著時，start 啟動的那一個會自己結束，不會有兩個圖示。"""
+    _windows_create(_icon_task(), windows_task_xml(icon, _windows_user(), "在系統匣放圖示", 5), workdir, run)
+    if start:
+        _check(run(["schtasks", "/Run", "/TN", _icon_task()]), Message("server.service_step.task_start"))
 
 
 def windows_uninstall(run: Runner = _run) -> bool:
     """回傳是否有移除；本來就沒有安裝時回傳 False。"""
     if not windows_state(run):
         return False
+    # 只刪除、不結束：使用者可能正從這個圖示開著設定視窗操作
+    if run(["schtasks", "/Query", "/TN", _icon_task()]).returncode == 0:
+        _check(run(["schtasks", "/Delete", "/TN", _icon_task(), "/F"]), Message("server.service_step.task_delete"))
     run(["schtasks", "/End", "/TN", TASK_NAME])  # 沒在執行時會失敗，不影響移除
     _check(run(["schtasks", "/Delete", "/TN", TASK_NAME, "/F"]), Message("server.service_step.task_delete"))
     return True

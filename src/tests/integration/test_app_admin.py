@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import os
+import queue
 import socket
 import subprocess
 import sys
@@ -625,10 +626,9 @@ def test_native_window_allows_the_csv_download(monkeypatch):
     at_start = {}
     monkeypatch.setitem(sys.modules, "webview", SimpleNamespace(
         settings=settings, create_window=lambda *_a, **_k: window, start=lambda **kw: at_start.update(settings, **kw)))
-    monkeypatch.setattr(launcher.subprocess, "Popen",
-                        lambda *_a, **_k: SimpleNamespace(stdout=io.StringIO(""), poll=lambda: 0))
     app = SimpleNamespace(state=SimpleNamespace(pick_folder=None))
-    launcher.run_window(SimpleNamespace(launch_url="http://127.0.0.1:1/auth?t=x", app=app), "zh-Hant")
+    launcher.run_window(SimpleNamespace(launch_url="http://127.0.0.1:1/auth?t=x", app=app), "zh-Hant",
+                        SimpleNamespace(signals=queue.Queue()))
     assert app.state.pick_folder is not None  # 視窗模式才有資料夾對話框
     assert at_start["ALLOW_DOWNLOADS"] is True
     assert Path(at_start["icon"]).is_file()  # 不指定就是執行檔的圖示，從原始碼執行會變成 Python 的
@@ -649,9 +649,8 @@ def test_blocked_portable_build_tells_the_user_how_to_unblock(tmp_path, monkeypa
 
     mark = Path(f"{dll}:Zone.Identifier")
     mark.write_text("[ZoneTransfer]\nZoneId=3\n")
-    monkeypatch.setattr(launcher, "use_window", lambda _browser: True)
     with pytest.raises(launcher.WindowBlocked) as err:  # 管理端點啟動前就停下來
-        launcher.run_app(None, None, 0, False)
+        launcher.run_app(None, None, 0, object())
     command = str(err.value).splitlines()[-1]
     done = subprocess.run(["powershell", "-NoProfile", "-Command", command], capture_output=True, check=False)
     assert done.returncode == 0
@@ -750,6 +749,55 @@ def test_agent_settings_point_at_a_console_program_and_this_config(app_env, tmp_
     assert r["config"] == str(Path(ctl.config).resolve())
     monkeypatch.setattr(server, "default_config_path", lambda: ctl.config)
     assert client.get("/api/connect").json()["config"] is None
+
+
+def _tray_says(monkeypatch, *words: str) -> None:
+    """用一個只印出這些字的行程代替系統匣；印完後留著，像真的圖示一樣。"""
+    from fileatlas.app import launcher
+
+    code = f"import time; print({chr(10).join(words)!r}, flush=True); time.sleep(60)" if words else ""
+    monkeypatch.setattr(launcher, "tray_command", lambda _lang: [sys.executable, "-c", code])
+
+
+def test_the_icon_waits_until_the_user_opens_it(tmp_path, monkeypatch):
+    from fileatlas.app.launcher import open_shell
+
+    config = tmp_path / "fileatlas.yaml"
+    _tray_says(monkeypatch, "show")
+    shell = open_shell(config, background=True)
+    assert shell is not None
+    shell.close()
+    _tray_says(monkeypatch, "quit")
+    assert open_shell(config, background=True) is None  # 選「結束」：不載入視窗
+    _tray_says(monkeypatch)
+    with pytest.raises(RuntimeError):  # 圖示意外結束要以失敗收場，排程工作才會重試
+        open_shell(config, background=True)
+    _tray_says(monkeypatch, "show")
+    again = open_shell(config, background=True)  # 前面幾次都放開了標記，不會以為還有一個開著
+    assert again is not None
+    again.close()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="單一執行個體用 Windows 的具名物件")
+def test_opening_again_shows_the_existing_window_but_signing_in_does_not(tmp_path, monkeypatch):
+    """登入時已經有圖示：從開始功能表再開要叫出原本的視窗，不能多一個圖示；背景啟動則不能自己跳出視窗。"""
+    from fileatlas.app.launcher import open_shell
+
+    config = tmp_path / "fileatlas.yaml"
+    _tray_says(monkeypatch, "")
+    shell = open_shell(config, background=False)
+    assert shell is not None and shell.signals.get(timeout=20) == ""
+    try:
+        assert open_shell(config, background=True) is None
+        with pytest.raises(queue.Empty):
+            shell.signals.get(timeout=1)
+        assert open_shell(config, background=False) is None
+        assert shell.signals.get(timeout=5) == "show"
+        other = open_shell(tmp_path / "other.yaml", background=False)  # 另一份設定檔（例如免安裝版）互不影響
+        assert other is not None
+        other.close()
+    finally:
+        shell.close()
 
 
 def test_tray_icon_file_is_part_of_the_package():

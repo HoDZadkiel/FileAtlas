@@ -142,7 +142,24 @@ def test_windows_uninstall_does_nothing_when_not_installed():
 def test_windows_uninstall_stops_then_deletes():
     run = FakeRun(stdout={"powershell": "Running\n"})
     assert service.windows_uninstall(run) is True
-    assert [c[1] for c in run.calls[1:]] == ["/End", "/Delete"]
+    assert [(c[1], c[3]) for c in run.calls[1:]] == [
+        ("/Query", "FileAtlas Icon"), ("/Delete", "FileAtlas Icon"), ("/End", "FileAtlas"), ("/Delete", "FileAtlas")]
+    # 圖示只刪除、不 /End：使用者可能正從這個圖示開著設定視窗，按下關閉時視窗會跟著消失
+
+
+def test_uninstall_works_when_an_older_version_never_created_the_icon():
+    run = FakeRun(fail="schtasks /Query", stdout={"powershell": "Ready\n"})
+    assert service.windows_uninstall(run) is True
+    assert [c[1] for c in run.calls[1:]] == ["/Query", "/End", "/Delete"]
+
+
+def test_the_icon_is_its_own_task_and_the_service_comes_first(tmp_path, monkeypatch):
+    monkeypatch.setenv("USERNAME", "alice")
+    run = FakeRun()
+    icon = service.Command(r"C:\Apps\fileatlasw.exe", ("--config", "c.yaml", "app", "--background"))
+    service.windows_install(_cmd(), tmp_path, start=True, run=run, icon=icon)
+    assert [(c[1], c[3]) for c in run.calls] == [("/Create", "FileAtlas"), ("/Run", "FileAtlas"),
+                                                 ("/Create", "FileAtlas Icon"), ("/Run", "FileAtlas Icon")]
 
 
 # ---- systemd --user ---------------------------------------------------------------
@@ -295,7 +312,7 @@ def test_install_points_the_service_at_the_absolute_config(tmp_path, monkeypatch
     cfg = tmp_path / "fileatlas.yaml"
     cfg.write_text("targets: []\n")
     got = {}
-    monkeypatch.setattr(service, "windows_install", lambda cmd, workdir, start: got.update(cmd=cmd, start=start))
+    monkeypatch.setattr(service, "windows_install", lambda cmd, workdir, start, icon: got.update(cmd=cmd, start=start))
     monkeypatch.setattr(service, "systemd_install", lambda cmd, start: got.update(cmd=cmd, start=start) or tmp_path)
     monkeypatch.chdir(tmp_path)
     out = CliRunner().invoke(app, ["-c", "fileatlas.yaml", "service", "install", "--port", "9000", "--no-start"])

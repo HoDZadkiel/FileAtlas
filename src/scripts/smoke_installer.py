@@ -26,6 +26,7 @@ APP_ID = "{6D0B5C0E-3E0A-4B7B-9C51-0F6A2B8D7E44}"  # 與 deploy/inno/fileatlas.i
 UNINSTALL_KEY = rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{APP_ID}_is1"
 NOTIFY_KEY = r"Control Panel\NotifyIconSettings"
 TASK = "FileAtlas"
+ICON_TASK = f"{TASK} Icon"
 PORT = 8765
 LOCAL, ROAMING = Path(os.environ["LOCALAPPDATA"]), Path(os.environ["APPDATA"])
 APP = LOCAL / "Programs" / "FileAtlas"
@@ -51,9 +52,9 @@ def key_exists(path: str) -> bool:
         return False
 
 
-def task_target() -> str | None:
+def task_target(name: str = TASK) -> str | None:
     """排程工作要執行的程式；沒有這個工作時回傳 None。"""
-    res = subprocess.run(["schtasks", "/Query", "/TN", TASK, "/XML"], capture_output=True, check=False)
+    res = subprocess.run(["schtasks", "/Query", "/TN", name, "/XML"], capture_output=True, check=False)
     if res.returncode != 0:
         return None
     text = res.stdout.decode("mbcs", errors="replace")
@@ -130,6 +131,7 @@ def add_tray_setting(name: str, exe: Path) -> str:
 
 def check_removed() -> None:
     check(task_target() is None, "排程工作已刪除")
+    check(task_target(ICON_TASK) is None, "圖示的排程工作已刪除")
     check(not processes(), "沒有殘留的行程")
     check(not key_exists(UNINSTALL_KEY), "「應用程式與功能」的項目已刪除")
     check(not SHORTCUT.exists() and not SHORTCUT_CLI.exists(), "開始功能表捷徑已刪除")
@@ -175,6 +177,7 @@ def main() -> None:
         check(config.read_bytes() == edited, "設定檔沒有被覆蓋")
         check(not list(APP.glob("*.old")), "沒有留下舊版備份")
         check(Path(task_target() or "") == APP / "fileatlasw.exe", "排程工作指向安裝資料夾")
+        check(Path(task_target(ICON_TASK) or "") == APP / "fileatlasw.exe", "登入時會放系統匣圖示")
         wait_for(responding, "常駐服務有回應")
 
         step("升級中途失敗：舊版還原，服務啟動回來")
@@ -191,7 +194,9 @@ def main() -> None:
         before = processes()
         stale = APP / "_internal" / "old-version-only.txt"
         stale.write_text("舊版才有的檔案", encoding="utf-8")
+        subprocess.run(["schtasks", "/Delete", "/TN", ICON_TASK, "/F"], check=True, capture_output=True)  # 舊版沒有圖示
         install(setup)
+        check(Path(task_target(ICON_TASK) or "") == APP / "fileatlasw.exe", "從沒有圖示的舊版升級會補上")
         check(not stale.exists() and not list(APP.glob("*.old")), "舊版的程式庫檔案與備份已清掉")
         check(config.read_bytes() == edited, "設定檔沒有被覆蓋")
         wait_for(responding, "服務重新啟動")

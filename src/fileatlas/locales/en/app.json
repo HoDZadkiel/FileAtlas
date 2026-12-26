@@ -47,7 +47,7 @@
     "language": "Interface language",
     "languageHelp": "The web interface and the installer have their own language settings. The window title and system tray menu update the next time they open.",
     "autostart": "Start automatically at sign-in",
-    "autostartHelp": "FileAtlas starts when you sign in to this computer and keeps running. Turning this on also starts it now. This is the same switch as \"Always-on\" on the [Service](service) page. Turning it off stops the service.",
+    "autostartHelp": "FileAtlas starts when you sign in to this computer and keeps running. Turning this on also starts it now. On Windows, an icon appears near the clock. Click it to open this window. This is the same switch as \"Always-on\" on the [Service](service) page. Turning it off stops the service.",
     "autostartOn": "Automatic start is on. The service is starting.",
     "autostartOff": "Automatic start is off. The service has stopped.",
     "general": "Service and records",

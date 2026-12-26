@@ -1885,3 +1885,16 @@
 
 ### 問題與解法（Problems & Solutions）
 - `server.json` 有重複的 `plan_not_found`（後面那筆生效）：移除前一筆，顯示文字不變
+
+### 修改內容（Changes）
+- D56 登入時顯示系統匣圖示（Windows）：啟用常駐時另建排程工作「FileAtlas Icon」，執行 `app --background`，點圖示才載入設定視窗；`platform/service.py`、`app/launcher.py`、`cli.py`
+- 設定 App 同一份設定檔只開一個：再開一次會叫出原本的視窗，並帶到最上層
+- 安裝程式：升級時為舊版開啟的常駐補上圖示，移除時一起刪除；`smoke_installer.py` 加上對應檢查
+- 四種語言的「登入時自動啟動」說明、`architecture.md`／`.html`、`usage.md`、`installer-acceptance.md` 同步（`architecture.drawio` 的部件沒有改變，不用改）
+
+### 問題與解法（Problems & Solutions）
+- 使用者登出再登入後以為自動啟動失敗：服務其實已啟動，但右下角圖示屬於設定 App，登入時不會開啟
+- 圖示的工作名稱由 `TASK_NAME` 組成：`test_service_register.py` 會真的刪除排程工作，寫成固定名稱時會刪到使用者的
+
+### 待辦事項（TODO）
+- 重新打包後由使用者登出再登入驗收圖示

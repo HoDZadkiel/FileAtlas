@@ -92,6 +92,7 @@ Filename: "{app}\fileatlasw.exe"; Parameters: "app"; Description: "{cm:LaunchSet
 [Code]
 const
   TaskName = 'FileAtlas';  // 與 fileatlas.platform.service.TASK_NAME 相同
+  IconTaskName = 'FileAtlas Icon';  // 與 fileatlas.platform.service._icon_task() 相同
   NotifyKey = 'Control Panel\NotifyIconSettings';
 
 var
@@ -530,7 +531,9 @@ begin
     WizardForm.StatusLabel.Caption := CustomMessage('StatusAutostart');
     if not RunCli('service install', 'ServiceFailed') and OtherWasRunning and not InInstallDir(TaskTarget) then
       StartTask;  // 沒有換成這一份：把原本的服務啟動回來
-  end;
+  end
+  else if InInstallDir(TaskTarget) then
+    RunCli('service install --icon-only', 'ServiceFailed');  // 舊版開啟的常駐沒有系統匣圖示（D56）
   if RestartTask then
     StartTask;
 end;
@@ -564,6 +567,12 @@ begin
   if not InInstallDir(TaskTarget) then
     Exit;
   StopTask;
+  try
+    Folder := TaskFolder;
+    Folder.DeleteTask(IconTaskName, 0);
+  except
+    Log('沒有圖示的排程工作：' + GetExceptionMessage);
+  end;
   try
     Folder := TaskFolder;
     Folder.DeleteTask(TaskName, 0);

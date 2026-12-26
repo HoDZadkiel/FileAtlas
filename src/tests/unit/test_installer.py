@@ -25,7 +25,8 @@ ISS = (INNO / "fileatlas.iss").read_text(encoding="utf-8-sig")
 
 
 def test_uninstaller_targets_the_same_task_and_data_folders_as_the_program():
-    assert re.search(r"TaskName = '(.+?)'", ISS)[1] == service.TASK_NAME
+    assert re.search(r"\bTaskName = '(.+?)'", ISS)[1] == service.TASK_NAME
+    assert re.search(r"IconTaskName = '(.+?)'", ISS)[1] == service._icon_task()
     assert re.search(r'#define DataDir "(.+?)"', ISS)[1] == rf"{{localappdata}}\{APP_NAME}"
 
 
