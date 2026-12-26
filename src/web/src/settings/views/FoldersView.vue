@@ -124,7 +124,7 @@ function back(): void { // 設定檔可能在填寫期間被改過，回清單�
   <LoadingBlock v-if="loading && !data" />
   <ErrorState v-else-if="error" :message="error" @retry="reload" />
   <template v-else-if="data">
-    <FolderForm v-if="mode !== 'list'" :key="editing?.name ?? ''" :digest="data.digest" :used="data.items.map((f) => f.name)" :can-pick="data.can_pick" :editing="editing" @saved="saved" @cancel="back" />
+    <FolderForm v-if="mode !== 'list'" :key="editing?.name ?? ''" :digest="data.digest" :used="data.items.map((f) => f.name)" :can-pick="data.can_pick" :builtin-sensitive="editing?.sensitive_builtin ?? data.sensitive_builtin" :editing="editing" @saved="saved" @cancel="back" />
     <template v-else>
       <div v-if="data.reason" class="alert alert-warning" role="alert"><Icon name="alert" :size="16" /><span>{{ data.reason }}<br>{{ t('app.settings.configFile') }}<code>{{ data.config }}</code></span></div>
       <div v-if="actionError" class="alert alert-danger" role="alert"><Icon name="alert" :size="16" /><span>{{ actionError }}</span></div>

@@ -71,6 +71,7 @@
 | D49 | 介面多語言，文字與網頁分開（已實作） | 使用者 2026-12-25 決定：繁體中文、簡體中文、英文、日文，並要求文字與網頁開發分離。文字放在 `src/fileatlas/locales/<語言>/*.json`，前端在開啟頁面時才載入，Python 也讀同一份；改文字或新增語言不必重新建置前端。範圍是 `/ui`、設定 App 與安裝程式；CLI、MCP、REST、日誌與 audit_log 維持繁體中文。前端用 vue-i18n（執行時編譯不使用 `eval`，CSP 不必放寬）；沒有採用 Paraglide，因為它把文字編進 JS，每次改文字都要重新建置。推翻 D31 的「不引入 i18n 套件」。見 §15.9 |
 | D51 | 只在登入時自動啟動，不提供開機時啟動 | 使用者 2026-12-25 決定，實測後放棄開機啟動。程式放在使用者可寫的資料夾，開機啟動的行程只要有較高權限，換掉程式就能提升權限。實測（Windows 11、帳號屬於系統管理員群組）：① 工作排程器 `BootTrigger`＋`S4U`，即使設 `LeastPrivilege`，行程仍有系統管理員權限；② 先經 `runas /trustlevel:0x20000`，系統管理員群組停用，但完整性層級仍是 High，工作也停不掉 FileAtlas，停用、升級、移除都會失敗。Windows 服務用 SYSTEM 執行有同樣問題，用使用者帳號要儲存密碼。確實需要未登入也能連線時，再設計低權限專用帳號的服務（掃描資料夾與資料庫要逐一授權） |
 | D52 | 服務開關控制所有 MCP 連線 | 使用者 2026-12-26 決定。`fileatlas mcp`（stdio 與它的 HTTP）由 agent 或使用者另外啟動、直接連 DB，原本服務停了仍可查詢。現在每次呼叫在驗證 key 之後檢查 worker 租約（`surveyor/lease.py` `worker_running`）：沒有有效租約就以 `forbidden` 拒絕並寫入 audit_log；行程照常啟動，服務打開後不用重新啟動 agent。強制結束而沒釋放的租約不算執行中。臨時服務（D37）把通過驗證的 stdio 呼叫也算活動（查 audit_log），agent 還在查詢時不會結束。只啟動 `serve --only api`／`mcp` 而沒有 worker 時，stdio 不能查詢 |
+| D53 | 設定 App 可以修改更多設定（放寬 D45「其他進階設定只能改設定檔」） | 使用者 2026-12-26 決定，已實作。「設定」頁加上「登入時自動啟動」（與「服務」頁的常駐是同一個狀態）、臨時服務閒置時間、agent 紀錄保留天數、網頁登入、日誌與效能；資料夾加上掃描範圍、全量掃描的排程、檔案內容、保留天數、標籤與取代規則、移除門檻等安全限制、網路磁碟與相容性。**仍只能改設定檔**：永久移除、名稱與位置、`quarantine_dir`、`exec_root`、`profile`、`run_mode`；資料庫與假名密鑰走環境變數。App 仍沒有「立即全量掃描」。後端以固定欄位的模型接收，超出清單的一律拒絕；內建敏感檔樣式不能從 App 移除。細節見 §15.10 |
 
 ## 3. 分層與部件職責
 
@@ -823,7 +824,8 @@ FileAtlas 本身不寫登錄檔；設定 App 的 WebView2 用私密模式，資�
 | 改名稱或位置 | 不行 | 索引以它們辨識：改位置會讓整批檔案被當成刪除。要換位置就新增一個並停用舊的 |
 | 永久移除 | 不行 | 只能改設定檔。設定檔已開啟的會顯示，App 可以調低，不能調回去 |
 | 核准 Plan、purge、還原 | 不行 | 維持只在 CLI |
-| 其他設定（`sensitive`、`exclude`、`exec_root`、`content_index`、`replaceable`、移除門檻、資料庫等） | 不行 | 畫面標示「另有進階設定」並可開啟設定檔；App 儲存時原樣保留 |
+| 掃描範圍、全量排程、檔案內容、保留天數、標籤與取代規則、移除門檻、網路磁碟與相容性 | 可以 | D53，見 §15.10 |
+| 其他設定（`exec_root`、`quarantine_dir`、資料庫等） | 不行 | 畫面標示「另有進階設定」並可開啟設定檔；App 儲存時原樣保留 |
 
 常駐／臨時模式的切換沿用現有的「服務」頁。
 
@@ -890,3 +892,12 @@ FileAtlas 本身不寫登錄檔；設定 App 的 WebView2 用私密模式，資�
 - 安裝程式的文字在 `deploy/inno/`，因為 Inno Setup 只讀自己的格式。
 - 新增語言：在 `languages.json` 加一筆，複製一個語言資料夾並翻譯。`src/tests/unit/test_locales.py` 檢查 key 與變數一致、程式用到的 key 都存在、前端沒有寫死的中文。
 - 不翻譯：已經存進資料庫的文字（掃描備註、Plan 的標題與理由、audit_log 的錯誤）、設定檔驗證的詳細錯誤。
+
+### 15.10 其他設定（D53）
+
+- 設定頁：`GET /api/config/port` 的 `settings` 帶目前的值，`POST /api/config/settings` 只收有改的項目。這些設定在服務啟動時讀取，儲存後由 App 管理的服務會重新啟動（進行中的掃描會中斷，畫面有說明）；沒有變更就不重新啟動。寫入 audit（`app.config.settings`，含改變前後的值）。
+- 資料夾：`POST /api/config/targets` 與 `POST /api/config/targets/{name}` 共用 `TargetOptions`；服務自動套用，不用重新啟動。畫面只送出改過的項目，沒碰的設定不會被改寫。
+- 回 428、要求再次確認的情況：開啟 `text_snippet`（會把內容交給 agent）、從敏感檔清單拿掉自己加的樣式、縮短 `history_days` 或 `audit_days`（較舊的紀錄會被清除）、新增可取代規則或開啟 `replace_identical`、調高 `delete_threshold`／`max_remove_per_plan`／`remove_confirm_*`、調低 `min_idle_minutes`、開啟 `follow_symlinks`。收緊不用問。回應的 `X-FileAtlas-Confirm` 標頭（`auto`／`options`／`location`）說明是哪一種確認。
+- 敏感檔：App 只送內建清單以外的樣式（`sensitive_extra`），後端保留設定檔中已有的內建樣式再合併。
+- 規則（`tag_rules`、`replaceable`）：不完整時回 400 並指出第幾條；比對時忽略寫法差異（`.JPG` 與 `jpg`），沒改的規則維持原本的寫法。
+- 設定檔的寫法：下一層的設定（`web.idle_minutes`、`full_policy.window`）只改那一項；逐行的清單只增刪有變的那幾行，其他項目與註解留在原處。

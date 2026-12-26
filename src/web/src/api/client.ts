@@ -5,9 +5,11 @@ import { currentLanguage, t } from '@/i18n'
 
 export class HttpError extends Error {
   readonly status: number
-  constructor(status: number, message: string) {
+  readonly confirm: string // 428 時要再確認的是什麼（設定 App）
+  constructor(status: number, message: string, confirm = '') {
     super(message)
     this.status = status
+    this.confirm = confirm
     this.name = 'HttpError'
   }
 }

@@ -1,14 +1,17 @@
 <script setup lang="ts">
-// 新增或修改掃描資料夾（D45）。名稱與位置建立後不能改；永久移除與進階設定只能改設定檔。
+// 新增或修改掃描資料夾（D45）。名稱與位置建立後不能改；永久移除與畫面上沒有的設定只能改設定檔。
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { HttpError } from '@/api/client'
 import Icon from '@/components/Icon.vue'
 import Msg from '@/components/Msg.vue'
 import { t } from '@/i18n'
 import { api, type FolderInfo } from '../api'
-import { WEEKDAYS, parseCron, suggestName, toCron } from '../schedule'
+import { DEFAULTS, changed, fromForm, toForm } from '../options'
+import { parseCron, suggestName, toCron } from '../schedule'
+import FolderOptions from './FolderOptions.vue'
+import ScheduleFields from './ScheduleFields.vue'
 
-const props = defineProps<{ digest: string; used: string[]; canPick: boolean; editing?: FolderInfo | null }>()
+const props = defineProps<{ digest: string; used: string[]; canPick: boolean; builtinSensitive: string[]; editing?: FolderInfo | null }>()
 const emit = defineEmits<{ saved: [name: string]; cancel: [] }>()
 
 const LEVELS = {
@@ -27,7 +30,9 @@ const form = reactive({
   level: current as Level,
   display: e?.min_display ?? 'clear',
   auto: e?.auto_approve ?? false,
+  options: toForm(e ?? DEFAULTS),
 })
+const before = fromForm(form.options)
 const named = ref(false) // 使用者自己改過名稱後，就不再依位置建議
 watch(() => form.root, (r) => {
   if (!named.value) form.name = r.trim() ? suggestName(r.trim().replace(/^"|"$/g, ''), props.used) : ''
@@ -38,12 +43,17 @@ const error = ref<string | null>(null)
 const rename = computed(() => (form.level === 'keep' ? (e?.rename ?? false) : LEVELS[form.level].rename))
 
 // 後端回 428 代表要再確認一次；內容改了就要重新確認
-const asking = ref<{ what: 'auto' | 'location'; text: string } | null>(null)
-const confirmed = reactive({ auto: false, location: false })
+const asking = ref<{ what: 'auto' | 'options' | 'location'; text: string } | null>(null)
+const confirmed = reactive({ auto: false, options: false, location: false })
+const ASK = {
+  auto: { title: 'app.folderForm.askAuto', button: 'app.folderForm.confirmAuto' },
+  options: { title: 'app.folderForm.askOptions', button: 'app.folderForm.confirmOptions' },
+  location: { title: 'app.folderForm.askLocation', button: 'app.folderForm.confirmLocation' },
+} as const
 const confirmBox = ref<HTMLElement | null>(null)
 watch(() => JSON.stringify(form), () => {
   asking.value = null
-  confirmed.auto = confirmed.location = false
+  confirmed.auto = confirmed.options = confirmed.location = false
 })
 
 async function pick(): Promise<void> {
@@ -66,6 +76,7 @@ async function save(): Promise<void> {
   const body = {
     digest: props.digest, cron: toCron(form.schedule), min_display: form.display, ...perms,
     auto_approve: form.auto, confirm_auto_approve: confirmed.auto,
+    ...changed(before, fromForm(form.options)), confirm_options: confirmed.options,
   }
   try {
     if (e) await api.post(`/config/targets/${encodeURIComponent(e.name)}`, undefined, body)
@@ -73,8 +84,7 @@ async function save(): Promise<void> {
     emit('saved', e?.name ?? form.name.trim())
   } catch (err) {
     if (err instanceof HttpError && err.status === 428) {
-      const auto = form.auto && rename.value && !(e?.auto_approve && e.rename) && !confirmed.auto
-      asking.value = { what: auto ? 'auto' : 'location', text: err.message }
+      asking.value = { what: err.confirm as keyof typeof ASK, text: err.message }
       await nextTick()
       confirmBox.value?.focus()
     } else {
@@ -86,6 +96,12 @@ async function save(): Promise<void> {
   }
 }
 
+/** 收合起來的欄位填錯時，瀏覽器無法指出位置，按儲存會像沒有反應。 */
+function reveal(ev: Event): void {
+  const box = (ev.target as HTMLElement).closest('details')
+  if (box) box.open = true
+}
+
 function confirm(): void {
   if (!asking.value) return
   confirmed[asking.value.what] = true
@@ -94,11 +110,9 @@ function confirm(): void {
 </script>
 
 <template>
-  <form class="card" @submit.prevent="save">
+  <form class="card" @submit.prevent="save" @invalid.capture="reveal">
     <div class="card-head"><h2>{{ e ? t('app.folderForm.editTitle', { name: e.name }) : t('app.folderForm.addTitle') }}</h2></div>
     <div class="card-body stack">
-      <div v-if="error" class="alert alert-danger" role="alert"><Icon name="alert" :size="16" /><span>{{ error }}</span></div>
-
       <p v-if="e" class="small"><span class="path">{{ e.root }}</span><br><span class="muted">{{ t('app.folderForm.fixed') }}</span></p>
       <template v-else>
         <div class="field">
@@ -118,31 +132,7 @@ function confirm(): void {
 
       <fieldset class="stack-sm">
         <legend class="label">{{ t('app.folderForm.autoScan') }}</legend>
-        <div class="form-grid">
-          <div class="field">
-            <label for="folder-kind">{{ t('app.folderForm.frequency') }}</label>
-            <select id="folder-kind" v-model="form.schedule.kind" class="select">
-              <option value="daily">{{ t('app.folderForm.daily') }}</option>
-              <option value="weekly">{{ t('app.folderForm.weekly') }}</option>
-              <option value="custom">{{ t('app.folderForm.custom') }}</option>
-            </select>
-          </div>
-          <div v-if="form.schedule.kind === 'weekly'" class="field">
-            <label for="folder-day">{{ t('app.folderForm.weekday') }}</label>
-            <select id="folder-day" v-model="form.schedule.day" class="select">
-              <option v-for="day in WEEKDAYS" :key="day" :value="day">{{ t(`app.weekday.${day}`) }}</option>
-            </select>
-          </div>
-          <div v-if="form.schedule.kind !== 'custom'" class="field">
-            <label for="folder-time">{{ t('app.folderForm.time') }}</label>
-            <input id="folder-time" v-model="form.schedule.time" type="time" class="input" required />
-          </div>
-          <div v-else class="field">
-            <label for="folder-cron">cron</label>
-            <input id="folder-cron" v-model="form.schedule.raw" class="input" required autocomplete="off" spellcheck="false" />
-            <span class="help">{{ t('app.folderForm.cronHelp') }}</span>
-          </div>
-        </div>
+        <ScheduleFields id="folder" v-model="form.schedule" />
         <p class="small muted">{{ t('app.folderForm.scheduleNote') }}</p>
       </fieldset>
 
@@ -173,16 +163,21 @@ function confirm(): void {
         <p class="small muted">{{ t('app.folderForm.autoNote') }}</p>
       </div>
 
+      <div>
+        <FolderOptions v-model="form.options" :builtin-sensitive="builtinSensitive" />
+      </div>
+
       <p v-if="e?.advanced.length" class="small muted"><Msg k="app.folderForm.advanced" :params="{ list: e.advanced.join(t('app.sep.list')) }" /></p>
+      <div v-if="error" class="alert alert-danger" role="alert"><Icon name="alert" :size="16" /><span>{{ error }}</span></div>
     </div>
 
     <div v-if="asking" ref="confirmBox" class="card-foot stack-sm" role="group" aria-labelledby="folder-confirm" tabindex="-1">
       <div class="alert alert-warning">
         <Icon name="alert" :size="16" />
-        <span><strong id="folder-confirm">{{ t(asking.what === 'auto' ? 'app.folderForm.askAuto' : 'app.folderForm.askLocation') }}</strong>{{ t('app.folderForm.askDetail', { text: asking.text }) }}</span>
+        <span><strong id="folder-confirm">{{ t(ASK[asking.what].title) }}</strong>{{ t('app.folderForm.askDetail', { text: asking.text }) }}</span>
       </div>
       <div class="form-actions">
-        <button type="button" class="btn btn-secondary" :disabled="busy" @click="confirm">{{ t(asking.what === 'auto' ? 'app.folderForm.confirmAuto' : 'app.folderForm.confirmLocation') }}</button>
+        <button type="button" class="btn btn-secondary" :disabled="busy" @click="confirm">{{ t(ASK[asking.what].button) }}</button>
         <button type="button" class="btn" :disabled="busy" @click="asking = null">{{ t('app.action.backToEdit') }}</button>
       </div>
     </div>

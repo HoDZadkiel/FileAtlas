@@ -5,17 +5,36 @@ import { createApp, type App } from 'vue'
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 vi.mock('../api', () => ({ api: { get, post } }))
+import { HttpError } from '@/api/client'
 import SettingsView from './SettingsView.vue'
 
-const info = { port: 8765, lan: false, windows: true, digest: 'd', editable: true, reason: null, config: 'c' }
+const settings = {
+  ephemeral_idle_minutes: 5, audit_days: 365, extract_workers: 4, extract_batch: 64, batch_dirs: 50, mtime_granularity_s: 2,
+  web: { idle_minutes: 30, max_session_hours: 12, max_failed_logins: 5, lockout_minutes: 15, secure_cookie: 'auto' },
+  log: { format: 'text', level: 'INFO' },
+}
+const service = { platform: 'windows', resident_installed: false, ephemeral_running: false, responding: false }
+let status: object
+const info = { settings, port: 8765, lan: false, windows: true, digest: 'd', editable: true, reason: null, config: 'c' }
 let app: App
 let el: HTMLElement
 const flush = () => new Promise((r) => setTimeout(r, 0))
-const lan = () => el.querySelector<HTMLButtonElement>('[role="switch"]')!
+const toggle = (label: string) => el.querySelector<HTMLButtonElement>(`[role="switch"][aria-label="${label}"]`)!
+const lan = () => toggle('從其他電腦連線')
+const autostart = () => toggle('登入時自動啟動')
+const showing = (data: object) => get.mockImplementation((path: string) => Promise.resolve(path === '/status' ? status : data))
+const type = (id: string, value: string) => {
+  const input = el.querySelector<HTMLInputElement>(`#${id}`)!
+  input.value = value
+  input.dispatchEvent(new Event('input'))
+}
+const submit = () => el.querySelector('#idle')!.closest('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
 const button = (text: string) => [...el.querySelectorAll('button')].find((b) => b.textContent === text)!
 
 beforeEach(async () => {
-  get.mockReset().mockResolvedValue(info)
+  status = service
+  get.mockReset()
+  showing(info)
   post.mockReset().mockResolvedValue({ restarted: true })
   el = document.createElement('div')
   app = createApp(SettingsView)
@@ -39,16 +58,57 @@ it('打開前先確認；取消就維持關閉，不送出任何變更', async (
 it('確認後才開放，再按一次直接關閉', async () => {
   lan().click()
   await flush()
-  get.mockResolvedValue({ ...info, lan: true })
+  showing({ ...info, lan: true })
   button('確定開放').click()
   await flush()
   await flush()
   expect(post).toHaveBeenLastCalledWith('/config/lan', undefined, { digest: 'd', enabled: true, confirm: true })
   expect(lan().getAttribute('aria-checked')).toBe('true')
-  get.mockResolvedValue(info)
+  showing(info)
   lan().click()
   await flush()
   await flush()
   expect(post).toHaveBeenLastCalledWith('/config/lan', undefined, { digest: 'd', enabled: false, confirm: false })
   expect(lan().getAttribute('aria-checked')).toBe('false')
+})
+
+it('自動啟動就是常駐：開關顯示系統的實際狀態；臨時服務執行中不能開啟', async () => {
+  expect(autostart().getAttribute('aria-checked')).toBe('false')
+  status = { ...service, resident_installed: true, responding: true }
+  autostart().click()
+  await flush()
+  await flush()
+  expect(post).toHaveBeenLastCalledWith('/service/resident', { enable: true })
+  expect(autostart().getAttribute('aria-checked')).toBe('true')
+  status = { ...service, ephemeral_running: true, responding: true }
+  autostart().click()
+  await flush()
+  await flush()
+  expect(post).toHaveBeenLastCalledWith('/service/resident', { enable: false })
+  expect(autostart().disabled).toBe(true)
+  expect(el.textContent).toContain('請先關閉臨時')
+})
+
+it('只送出改過的項目；縮短保留天數要再確認', async () => {
+  type('audit-days', '30')
+  type('web-idle', '10')
+  post.mockRejectedValueOnce(new HttpError(428, '超過 30 天的紀錄會被清除'))
+  submit()
+  await flush()
+  await flush()
+  const body = { digest: 'd', audit_days: 30, web: { idle_minutes: 10 } }
+  expect(post).toHaveBeenLastCalledWith('/config/settings', undefined, { ...body, confirm: false })
+  expect(el.textContent).toContain('超過 30 天的紀錄會被清除')
+  button('確定縮短').click()
+  await flush()
+  expect(post).toHaveBeenLastCalledWith('/config/settings', undefined, { ...body, confirm: true })
+})
+
+it('切換別的開關時，填到一半的內容還在', async () => {
+  type('idle', '20')
+  status = { ...service, resident_installed: true }
+  autostart().click()
+  await flush()
+  await flush()
+  expect(el.querySelector<HTMLInputElement>('#idle')!.value).toBe('20')
 })

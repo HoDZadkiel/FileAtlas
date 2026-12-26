@@ -263,6 +263,7 @@ button, input, select { font: inherit; color: inherit; }
   background: var(--surface); border: 1px solid var(--border-strong); color: var(--text);
   transition: border-color 0.15s, box-shadow 0.15s;
 }
+textarea.input { height: auto; min-height: 60px; padding: 8px 12px; resize: vertical; font-family: var(--font-mono); font-size: var(--fs-sm); line-height: 1.5; }
 .input::placeholder { color: var(--muted); }
 .input:focus, .select:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 25%, transparent); }
 .input:disabled, .select:disabled { background: var(--surface-2); color: var(--muted); opacity: 1; cursor: not-allowed; }
@@ -530,6 +531,12 @@ a.name-link { display: inline; }
 .scope-label input { accent-color: var(--accent); width: 16px; height: 16px; flex: none; }
 .scope-label .path { overflow-wrap: anywhere; }
 .scope-box { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; max-height: 360px; overflow: auto; background: var(--surface); }
+.rule { padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); }
+.rule-head { justify-content: space-between; }
+details.more { border-top: 1px solid var(--border); }
+details.more:last-child { border-bottom: 1px solid var(--border); }
+details.more > summary { padding: 10px 0; font-size: var(--fs-sm); font-weight: 550; cursor: pointer; }
+details.more > :not(summary) { padding: 4px 0 16px; }
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 legend { padding: 0; margin-bottom: 4px; }
 .input-action { display: flex; gap: 8px; }

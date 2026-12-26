@@ -5,8 +5,9 @@
 - 啟動時產生一次性 token：視窗開 `/auth?t=<token>`，換成 HttpOnly、SameSite=Strict 的 cookie 後 token 立即失效
 - POST 必須帶 `X-FileAtlas-App: 1`（跨站表單送不出自訂標頭）；有 Origin 時必須是自己
 - 每個寫入操作寫 audit_log（interface=app，caller=作業系統使用者）
-- 掃描資料夾（D45）：新增、修改、停用與立即掃描（增量，只排進佇列）；永久移除與其他進階設定仍只能改設定檔
-- 不提供：Plan 核准、purge、全量掃描、檔案內容（這些照舊只在 CLI）
+- 掃描資料夾（D45）：新增、修改、停用與立即掃描（增量，只排進佇列）；可修改的設定列在 `TargetOptions`、`SettingsIn`（D53），
+  其他（永久移除、資料庫、假名密鑰等）仍只能改設定檔
+- 不提供：Plan 核准、purge、立即全量掃描（只能設定全量的排程）、檔案內容（這些照舊只在 CLI）
 """
 
 from __future__ import annotations
@@ -26,15 +27,25 @@ from typing import Annotated, Literal
 from fastapi import Cookie, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
 from fileatlas.app.control import ControlError, Controller, lan_addresses
-from fileatlas.app.targets import NeedsConfirm, Snapshot, TargetsFile, check_overlap, check_root, permission_changes
-from fileatlas.config import Settings, TargetConfig, default_config_path
+from fileatlas.app.targets import (
+    NeedsConfirm,
+    Snapshot,
+    TargetsFile,
+    check_overlap,
+    check_root,
+    flatten,
+    merge_list,
+    permission_changes,
+    pick,
+)
+from fileatlas.config import DEFAULT_SENSITIVE, FileMatch, Settings, TagRule, TargetConfig, default_config_path
 from fileatlas.i18n import LOCALES, Message, languages, localize, request_language, system_language, text
 from fileatlas.platform.service import mcp_command
 from fileatlas.services.auth import (
@@ -57,8 +68,10 @@ from fileatlas.ui.app import IMMUTABLE, SECURITY_HEADERS
 
 COOKIE = "fa_app"
 APP_HEADER = "x-fileatlas-app"
+CONFIRM_HEADER = "X-FileAtlas-Confirm"  # 428 時說明要確認什麼：auto／options／location
 STATIC = Path(__file__).parent / "static"
 MAX_AUDIT = 10000
+Pattern = Annotated[str, Field(max_length=500)]
 LINK_USED = """<!DOCTYPE html>
 <html lang="{lang}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -107,10 +120,67 @@ class KeyEdit(BaseModel):
     confirm_permanent: bool = False
 
 
-class TargetIn(BaseModel):
-    """新增掃描資料夾（D45）。未知欄位一律拒絕：進階設定與永久移除只能改設定檔。"""
+class FullPolicyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    min_interval_hours: float = Field(24, ge=0, le=8760)
+    window: str | None = None
+
+
+class MatchIn(BaseModel):
+    """一條規則；內容由 config.py 的 FileMatch／TagRule 檢查，錯誤才能說明是第幾條。"""
 
     model_config = ConfigDict(extra="forbid")
+
+    ext: list[Pattern] = Field([], max_length=200)
+    mime: list[Pattern] = Field([], max_length=200)
+    glob: list[Pattern] = Field([], max_length=200)
+
+
+class TagRuleIn(MatchIn):
+    tag: str
+
+
+class TargetOptions(BaseModel):
+    """新增與修改都能設定的項目（D53）；沒送的欄位不變。未知欄位一律拒絕：永久移除等只能改設定檔。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    full_cron: str | None = None  # null＝不排程
+    full_policy: FullPolicyIn = FullPolicyIn()
+    include: list[Pattern] = Field([], max_length=200)
+    exclude: list[Pattern] = Field([], max_length=200)
+    builtin_exclude: bool = True
+    max_depth: int | None = Field(None, ge=0, le=1000)
+    sensitive_extra: list[Pattern] = Field([], max_length=200)  # 內建清單以外的；內建的不能從這裡移除
+    content_index: bool = False
+    text_snippet: bool = False
+    text_snippet_chars: int = Field(200, ge=1, le=2000)
+    hash_sha256: bool = False
+    quarantine_days: int = Field(30, ge=1, le=36500)
+    history_days: int = Field(365, ge=0, le=36500)
+    partial_hash_threshold_mib: int = Field(256, ge=1, le=1048576)
+    partial_hash_chunk_mib: int = Field(4, ge=1, le=1024)
+    tag_rules: list[TagRuleIn] = Field([], max_length=200)
+    replaceable: list[MatchIn] = Field([], max_length=200)
+    replace_identical: bool = False
+    delete_threshold: float = Field(0.30, gt=0, le=1)
+    max_remove_per_plan: int = Field(200, ge=1, le=1_000_000)
+    remove_confirm_files: int = Field(20, ge=0, le=1_000_000)
+    remove_confirm_bytes: int = Field(1024**3, ge=0, le=1024**5)
+    min_idle_minutes: int = Field(0, ge=0, le=525600)
+    network_error_limit: int = Field(20, ge=1, le=10000)
+    list_timeout_seconds: float = Field(120, gt=0, le=3600)
+    clock_skew_seconds: float = Field(0, ge=0, le=86400)
+    read_limit_mib_s: float | None = Field(None, gt=0, le=100000)
+    follow_symlinks: bool = False
+    case_sensitive: bool | None = None  # null＝自動判斷
+    inode_stable: bool = True
+    confirm_options: bool = False
+
+
+class TargetIn(TargetOptions):
+    """新增掃描資料夾（D45）。"""
 
     digest: str  # 畫面載入時的設定檔內容；期間被改過就拒絕
     name: str = Field(pattern=r"^[A-Za-z0-9_.-]+$", max_length=100)
@@ -124,10 +194,8 @@ class TargetIn(BaseModel):
     confirm_location: bool = False
 
 
-class TargetEdit(BaseModel):
+class TargetEdit(TargetOptions):
     """修改掃描資料夾；沒給的欄位不變。名稱與位置不能改（索引以它們辨識檔案）。"""
-
-    model_config = ConfigDict(extra="forbid")
 
     digest: str
     cron: str | None = None
@@ -146,6 +214,44 @@ class PortIn(BaseModel):
     port: int = Field(ge=1024, le=65535)  # 1024 以下在 Linux／macOS 需要管理者權限
 
 
+class WebIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    idle_minutes: int = Field(30, ge=1, le=1440)
+    max_session_hours: int = Field(12, ge=1, le=720)
+    max_failed_logins: int = Field(5, ge=1, le=20)
+    lockout_minutes: int = Field(15, ge=1, le=1440)
+    secure_cookie: Literal["auto"] | bool = "auto"
+
+
+class LogIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    format: Literal["text", "json"] = "text"
+    level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+
+
+class SettingsIn(BaseModel):
+    """「設定」頁可以修改的項目（D53）；沒送的欄位不變，未知欄位一律拒絕。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    digest: str
+    confirm: bool = False
+    ephemeral_idle_minutes: float = Field(5, gt=0, le=1440)
+    audit_days: int = Field(365, ge=0, le=36500)
+    extract_workers: int = Field(4, ge=1, le=64)
+    extract_batch: int = Field(64, ge=1, le=10000)
+    batch_dirs: int = Field(50, ge=1, le=10000)
+    mtime_granularity_s: float = Field(2.0, ge=0, le=3600)
+    web: WebIn = WebIn()
+    log: LogIn = LogIn()
+
+
+SETTING_NAMES = set(SettingsIn.model_fields) - {"digest", "confirm"}
+OPTION_NAMES = set(TargetOptions.model_fields) - {"sensitive_extra", "confirm_options"}
+
+
 class LanguageIn(BaseModel):
     language: str
 
@@ -161,7 +267,79 @@ class LanIn(BaseModel):
 def _check_auto_approve(before: bool, after: bool, confirmed: bool) -> None:
     """before／after：搬移與改名會不會不經核准就執行。權限與自動核准分兩次開啟也要問。"""
     if after and not before and not confirmed:
-        raise NeedsConfirm(Message("server.confirm_auto_approve"))
+        raise NeedsConfirm(Message("server.confirm_auto_approve"), "auto")
+
+
+# 調高就是放寬保護：掃描的大量刪除門檻、每份 Plan 的移除上限、核准時要多輸入確認字串的門檻
+LIMITS = ("delete_threshold", "max_remove_per_plan", "remove_confirm_files", "remove_confirm_bytes")
+
+
+def _shorter(before: int, after: int) -> bool:
+    """保留天數變短（0＝永久）：較舊的紀錄會被清除，無法復原。"""
+    return after != 0 and (before == 0 or after < before)
+
+
+def _patterns(items: list[str]) -> list[str]:
+    return [x.strip() for x in items if x.strip()]
+
+
+def _rules(items: list[dict], model: type[FileMatch], message: Callable[[int], Message]) -> list[dict]:
+    out = []
+    for n, item in enumerate(items, 1):
+        try:
+            clean = {k: _patterns(v) if isinstance(v, list) else v.strip() for k, v in item.items()}
+            out.append(model.model_validate(clean).model_dump())
+        except ValidationError as exc:
+            raise ControlError(message(n)) from exc
+    return out
+
+
+def _option_changes(cfg: TargetConfig, body: TargetOptions) -> dict[str, object]:
+    """body 送來的進階項目中和現在不同的，以「外層.內層」表示。"""
+    asked = flatten(body.model_dump(include=OPTION_NAMES, exclude_unset=True))
+    if "include" in asked:
+        asked["include"] = merge_list(cfg.include, _patterns(asked["include"])) or ["**"]
+    if "exclude" in asked:
+        asked["exclude"] = merge_list(cfg.exclude, _patterns(asked["exclude"]))
+    if "sensitive_extra" in body.model_fields_set:
+        builtin = [x for x in cfg.sensitive if x in DEFAULT_SENSITIVE]
+        asked["sensitive"] = merge_list(cfg.sensitive, builtin + _patterns(body.sensitive_extra))
+    now = cfg.model_dump()
+    for key, model, message in (("tag_rules", TagRule, lambda n: Message("server.rule_invalid_tag", n=n)),
+                                ("replaceable", FileMatch, lambda n: Message("server.rule_invalid_replace", n=n))):
+        if key in asked:
+            asked[key] = merge_list(now[key], _rules(asked[key], model, message))
+    return {k: v for k, v in asked.items() if v != pick(now, k)}
+
+
+def _confirm(warnings: list[Message], confirmed: bool) -> None:
+    if warnings and not confirmed:
+        raise NeedsConfirm(_joined(warnings), "options")
+
+
+def _joined(warnings: list[Message]) -> Message:
+    joined = warnings[0]
+    for more in warnings[1:]:  # 串接的標點也依語言而定
+        joined = Message("server.joined_warnings", first=joined, second=more)
+    return joined
+
+
+def _option_warnings(cfg: TargetConfig, changes: dict[str, object], new: bool = False) -> list[Message]:
+    out = []
+    if changes.get("text_snippet"):
+        out.append(Message("server.warn_snippet"))
+    if set(cfg.sensitive) - set(changes.get("sensitive", cfg.sensitive)):
+        out.append(Message("server.warn_sensitive_removed"))
+    if not new and _shorter(cfg.history_days, changes.get("history_days", cfg.history_days)):
+        out.append(Message("server.warn_history_shorter", days=changes["history_days"]))
+    now = cfg.model_dump()
+    if changes.get("replace_identical") or any(r not in now["replaceable"] for r in changes.get("replaceable", [])):
+        out.append(Message("server.warn_replace"))
+    if any(changes.get(k, now[k]) > now[k] for k in LIMITS) or changes.get("min_idle_minutes", 10**9) < now["min_idle_minutes"]:
+        out.append(Message("server.warn_limits"))
+    if changes.get("follow_symlinks"):
+        out.append(Message("server.warn_symlinks"))
+    return out
 
 
 def _target_view(t: TargetConfig, advanced: list[str], row: ScanTarget | None, run: ScanRun | None,
@@ -170,6 +348,9 @@ def _target_view(t: TargetConfig, advanced: list[str], row: ScanTarget | None, r
     return {
         "name": t.name, "root": str(t.root), "enabled": t.enabled, "cron": t.cron, "full_cron": t.full_cron,
         "min_display": t.min_display, "rename": p.rename, "remove": p.remove, "auto_approve": t.auto_approve_organize,
+        **t.model_dump(include=OPTION_NAMES),
+        "sensitive_extra": [x for x in t.sensitive if x not in DEFAULT_SENSITIVE],
+        "sensitive_builtin": [x for x in t.sensitive if x in DEFAULT_SENSITIVE],
         "advanced": advanced, "synced": row is not None, "files": files,
         "scan": None if run is None else {
             "id": run.id, "status": run.status, "mode": run.mode, "notes": run.notes, "scanned": run.scanned,
@@ -239,7 +420,8 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
 
     @app.exception_handler(HTTPException)
     async def _http_error(request: Request, exc: HTTPException) -> JSONResponse:
-        return JSONResponse({"detail": localize(exc.detail, lang_of(request))}, status_code=exc.status_code)
+        return JSONResponse({"detail": localize(exc.detail, lang_of(request))}, status_code=exc.status_code,
+                            headers=exc.headers)
 
     @app.middleware("http")
     async def _guard(request: Request, call_next):  # noqa: ANN001, ANN202
@@ -272,7 +454,9 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
             result = fn()
         except (ServiceError, ControlError) as exc:
             audit(action, params, "error", str(exc), t0)
-            raise HTTPException(getattr(exc, "http_status", 400), detail=exc.args[0] if exc.args else str(exc)) from exc
+            what = getattr(exc, "what", "")
+            raise HTTPException(getattr(exc, "http_status", 400), detail=exc.args[0] if exc.args else str(exc),
+                                headers={CONFIRM_HEADER: what} if what else None) from exc
         except Exception as exc:
             audit(action, params, "error", f"{type(exc).__name__}: {exc}", t0)
             raise
@@ -324,7 +508,7 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
         snap = targets_file.snapshot()
         return {**controller.status().as_dict(), "config": str(controller.config),
                 "config_error": localize(snap.reason, lang_of(request)) if snap.settings is None else None, "run_mode": settings.run_mode,
-                "idle_minutes": settings.ephemeral_idle_minutes, "user": caller, "lan_urls": lan_urls(snap)}
+                "idle_minutes": (snap.settings or settings).ephemeral_idle_minutes, "user": caller, "lan_urls": lan_urls(snap)}
 
     def lan_enabled(snap: Snapshot) -> bool:
         return (snap.settings or settings).lan_access
@@ -379,7 +563,8 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
                     files = s.scalar(select(Entry.subtree_files).where(Entry.target_id == row.id, Entry.rel_path == ""))
                 items.append(_target_view(cfg, snap.advanced.get(cfg.name, []), row, run, files))
         return {"digest": snap.digest, "config": str(controller.config), "editable": snap.reason is None,
-                "reason": localize(snap.reason, lang_of(request)), "can_pick": app.state.pick_folder is not None, "items": items}
+                "reason": localize(snap.reason, lang_of(request)), "can_pick": app.state.pick_folder is not None,
+                "sensitive_builtin": DEFAULT_SENSITIVE, "items": items}
 
     def sync(new: Settings) -> None:
         for attempt in (1, 2):  # 服務可能同時在套用同一份設定而先寫入
@@ -401,7 +586,7 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
     @app.post("/api/config/targets")
     def config_target_add(body: TargetIn, fa_app: Sess = None) -> dict:
         require(fa_app)
-        params = body.model_dump(exclude={"digest"})
+        params = body.model_dump(exclude={"digest"}, exclude_unset=True)
 
         def run() -> dict:
             now = current()
@@ -413,15 +598,14 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
             if old is not None and Path(old) != root:
                 raise ControlError(Message("server.target_name_used", name=body.name, root=old))
             _check_auto_approve(False, body.auto_approve and body.rename, body.confirm_auto_approve)
+            fresh = TargetConfig(name=body.name, root=root)
+            options = _option_changes(fresh, body)
+            _confirm(_option_warnings(fresh, options, new=True), body.confirm_options)
             if warnings and not body.confirm_location:
-                joined = warnings[0]
-                for more in warnings[1:]:  # 串接的標點也依語言而定
-                    joined = Message("server.joined_warnings", first=joined, second=more)
-                raise NeedsConfirm(Message("server.confirm_location", warnings=joined))
+                raise NeedsConfirm(Message("server.confirm_location", warnings=_joined(warnings)), "location")
             values = {"name": body.name, "root": root.as_posix(), "cron": body.cron, "min_display": body.min_display,
-                      **{"max_mode": "observe", **permission_changes(TargetConfig(name=body.name, root=root),
-                                                                     body.rename, body.remove)},
-                      "auto_approve_organize": body.auto_approve}
+                      **{"max_mode": "observe", **permission_changes(fresh, body.rename, body.remove)},
+                      "auto_approve_organize": body.auto_approve, **options}
             sync(targets_file.add(body.digest, values))
             return {"ok": True}
 
@@ -430,7 +614,7 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
     @app.post("/api/config/targets/{name}")
     def config_target_edit(name: str, body: TargetEdit, fa_app: Sess = None) -> dict:
         require(fa_app)
-        asked = body.model_dump(exclude={"digest", "confirm_auto_approve"}, exclude_none=True)
+        asked = body.model_dump(exclude={"digest", "confirm_auto_approve", "confirm_options"}, exclude_unset=True)
         params: dict = {"name": name, **asked}
 
         def run() -> dict:
@@ -443,7 +627,9 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
                                ("auto_approve_organize", body.auto_approve)):
                 if value is not None and value != getattr(cfg, key):
                     changes[key] = value
-            params["before"] = {k: getattr(cfg, k) for k in changes}
+            options = _option_changes(cfg, body)
+            changes |= options
+            params["before"] = {k: pick(cfg.model_dump(mode="json"), k) for k in changes}
             params["after"] = changes
             if changes.get("enabled"):
                 check_overlap(cfg.root, [t for t in now.targets if t.name != name])
@@ -451,6 +637,7 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
             rename = cfg.max_perms.rename if body.rename is None else body.rename
             _check_auto_approve(cfg.auto_approve_organize and cfg.max_perms.rename, auto and rename,
                                 body.confirm_auto_approve)
+            _confirm(_option_warnings(cfg, options), body.confirm_options)
             if changes:
                 sync(targets_file.edit(body.digest, name, changes))
             return {"ok": True}
@@ -478,6 +665,7 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
         snap = targets_file.snapshot()
         return {"digest": snap.digest, "config": str(controller.config), "editable": snap.reason is None,
                 "reason": localize(snap.reason, lang_of(request)), "port": controller.port, "lan": lan_enabled(snap),
+                "settings": (snap.settings or settings).model_dump(include=SETTING_NAMES),
                 "windows": sys.platform == "win32"}
 
     @app.post("/api/config/port")
@@ -496,13 +684,31 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
         def run() -> dict:
             if body.enabled and not body.confirm:
                 raise NeedsConfirm(Message("server.confirm_lan"))
-            return {"restarted": controller.change_lan(lambda: targets_file.set_lan(body.digest, body.enabled)),
+            return {"restarted": controller.change_settings(lambda: targets_file.set_lan(body.digest, body.enabled)),
                     "enabled": body.enabled}
 
         return act("app.config.lan", {"enabled": body.enabled}, run)
 
+    @app.post("/api/config/settings")
+    def config_settings_set(body: SettingsIn, fa_app: Sess = None) -> dict:
+        """修改服務的其他設定（D53）；服務啟動時才讀取，所以由 App 管理的服務會重新啟動。"""
+        require(fa_app)
+        params: dict = {}
+
+        def run() -> dict:
+            now = current().model_dump(include=SETTING_NAMES)
+            asked = flatten(body.model_dump(include=SETTING_NAMES, exclude_unset=True))
+            changes = {k: v for k, v in asked.items() if v != pick(now, k)}
+            params.update(before={k: pick(now, k) for k in changes}, after=changes)
+            if _shorter(now["audit_days"], changes.get("audit_days", now["audit_days"])):
+                _confirm([Message("server.warn_audit_shorter", days=changes["audit_days"])], body.confirm)
+            return {"restarted": bool(changes) and controller.change_settings(
+                lambda: targets_file.set(body.digest, changes))}
+
+        return act("app.config.settings", params, run)
+
     @app.post("/api/pick-folder")
-    def pick(fa_app: Sess = None) -> dict:
+    def pick_folder(fa_app: Sess = None) -> dict:
         require(fa_app)
         if app.state.pick_folder is None:
             raise HTTPException(404, detail=Message("server.no_folder_dialog"))

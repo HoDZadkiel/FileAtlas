@@ -22,14 +22,19 @@ import yaml
 from yaml import YAMLError
 
 from fileatlas.app.control import ControlError
-from fileatlas.config import Settings, TargetConfig, config_dir, config_digest, data_dir, load_checked
+from fileatlas.config import FileMatch, Settings, TagRule, TargetConfig, config_dir, config_digest, data_dir, load_checked
 from fileatlas.i18n import Message
 from fileatlas.perms import PRESETS
 from fileatlas.platform.fs import is_network_path
 
 # App 畫面上能看到或修改的欄位；其他的算「進階設定」，原樣保留
 SHOWN = {"name", "root", "enabled", "cron", "full_cron", "min_display", "max_mode", "max_rename", "max_remove",
-         "auto_approve_organize"}
+         "auto_approve_organize", "full_policy", "include", "exclude", "builtin_exclude", "sensitive", "max_depth",
+         "content_index", "text_snippet", "text_snippet_chars", "hash_sha256", "quarantine_days", "history_days",
+         "tag_rules", "replaceable", "replace_identical", "delete_threshold", "max_remove_per_plan",
+         "remove_confirm_files", "remove_confirm_bytes", "min_idle_minutes", "network_error_limit",
+         "list_timeout_seconds", "clock_skew_seconds", "read_limit_mib_s", "follow_symlinks", "case_sensitive",
+         "inode_stable", "partial_hash_threshold_mib", "partial_hash_chunk_mib"}
 POSIX_SYSTEM = ("/proc", "/sys", "/dev", "/etc", "/usr", "/bin", "/sbin", "/boot", "/System", "/Library")
 
 
@@ -38,9 +43,13 @@ class ConfigChanged(ControlError):
 
 
 class NeedsConfirm(ControlError):
-    """可以做，但要使用者再確認一次。"""
+    """可以做，但要使用者再確認一次。what 告訴畫面是哪一種確認。"""
 
     http_status = 428
+
+    def __init__(self, message: Message, what: str = "") -> None:
+        super().__init__(message)
+        self.what = what
 
 
 @dataclass(frozen=True)
@@ -62,7 +71,19 @@ def _text(raw: bytes) -> str:
 
 
 def _scalar(v: object) -> str:
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    if isinstance(v, list):
+        v = [_plain(x) for x in v]
     return json.dumps(v, ensure_ascii=False)  # 字串一律加引號：不加的 on、123 會被讀成別的型別
+
+
+def _plain(item: object) -> object:
+    """清單的一項。規則（tag_rules、replaceable）只留有填的欄位，也讓不同寫法（.PDF、pdf）可以互相比對。"""
+    if not isinstance(item, dict):
+        return item
+    model = TagRule if "tag" in item else FileMatch
+    return model.model_validate(item).model_dump(exclude_defaults=True)
 
 
 def _get(node: yaml.MappingNode, key: str) -> yaml.Node | None:
@@ -117,31 +138,105 @@ def edit_target(text: str, name: str, changes: dict[str, object]) -> str:
                      if isinstance(t, yaml.MappingNode) and getattr(_get(t, "name"), "value", None) == name), None)
         if item is None:
             raise ControlError(Message("server.target_not_in_config", name=name))
-        old = _get(item, key)
-        if old is not None:
-            start, end = old.start_mark.index, old.end_mark.index
-            gap = " " if start and text[start - 1] == ":" else ""  # 「key:」後面沒有值
-            text = text[:start] + gap + _scalar(value) + text[end:]
-            continue
-        named = _get(item, "name")
-        if item.flow_style:
-            text = f"{text[:named.end_mark.index]}, {key}: {_scalar(value)}{text[named.end_mark.index:]}"
-        else:
-            text = _insert_line(text, named.end_mark.index, f"{' ' * item.start_mark.column}{key}: {_scalar(value)}")
+        text = _put(text, item, key.split("."), value, _get(item, "name"))
     return text
 
 
 def set_value(text: str, key: str, value: object) -> str:
-    """改最外層的一個設定；沒有這一項時加在檔尾。"""
+    """改最外層的一個設定（`web.idle_minutes` 這類寫法是下一層）；沒有這一項時加在檔尾。"""
     root = yaml.compose(text, yaml.SafeLoader)
     if root is not None and (not isinstance(root, yaml.MappingNode) or root.flow_style):
         raise ControlError(Message("server.config_not_block_mapping"))
-    old = None if root is None else _get(root, key)
+    path = key.split(".")
+    if root is None or _get(root, path[0]) is None:
+        return (text.rstrip("\n") + "\n\n" if text.strip() else "") + _rows(path, value, 0) + "\n"
+    return _put(text, root, path, value)
+
+
+def _rows(path: list[str], value: object, indent: int) -> str:
+    pad = " " * indent
+    return f"{pad}{path[0]}: {_scalar(value)}" if len(path) == 1 else (
+        f"{pad}{path[0]}:\n{_rows(path[1:], value, indent + 2)}")
+
+
+def _put(text: str, node: yaml.MappingNode, path: list[str], value: object, after: yaml.Node | None = None) -> str:
+    """改 node 底下的一個設定；沒有這一項時加在 after（預設為最後一項）後面。"""
+    key, *rest = path
+    old = _get(node, key)
+    if rest and isinstance(old, yaml.MappingNode):
+        return _put(text, old, rest, value)
     if old is None:
-        return (text.rstrip("\n") + "\n\n" if text.strip() else "") + f"{key}: {_scalar(value)}\n"
+        after = after or (node.value[-1][1] if node.value else None)
+        if not node.flow_style:
+            return _insert_line(text, _end(after), _rows(path, value, node.start_mark.column))
+        item = f"{key}: {_scalar(nest({'.'.join(rest): value}) if rest else value)}"
+        at = node.start_mark.index + 1 if after is None else after.end_mark.index
+        return f"{text[:at]}{'' if after is None else ', '}{item}{text[at:]}"
+    if isinstance(old, yaml.SequenceNode) and not old.flow_style and isinstance(value, list):
+        name = next(k for k, _ in reversed(node.value) if k.value == key)
+        return _edit_list(text, name, old, value)
     start, end = old.start_mark.index, old.end_mark.index
-    gap = " " if start and text[start - 1] == ":" else ""
+    gap = " " if start and text[start - 1] == ":" else ""  # 「key:」後面沒有值
     return text[:start] + gap + _scalar(value) + text[end:]
+
+
+def _edit_list(text: str, key: yaml.Node, node: yaml.SequenceNode, value: list) -> str:
+    """逐行的清單只增刪有變的那幾行，其他項目的註解才會留著。"""
+    loader = yaml.SafeLoader("")
+    value = [_plain(v) for v in value]
+    old = [_plain(loader.construct_object(n, deep=True)) for n in node.value]
+    added = "\n".join(f"{' ' * node.start_mark.column}- {_scalar(v)}" for v in value if v not in old)
+    if added:
+        text = _insert_line(text, _end(node), added)
+    for item, now in reversed(list(zip(node.value, old, strict=True))):  # 由後往前刪，前面的位置不會變
+        if now not in value:
+            start = text.rindex("\n", 0, item.start_mark.index) + 1
+            end = text.find("\n", _end(item))
+            text = text[:start] + ("" if end < 0 else text[end + 1:])
+    if not value:
+        colon = text.index(":", key.end_mark.index) + 1
+        text = f"{text[:colon]} []{text[colon:]}"
+    return text
+
+
+# ---- 以「外層.內層」表示的設定名稱 ------------------------------------------------
+
+
+def nest(flat: dict[str, object]) -> dict[str, object]:
+    out: dict = {}
+    for name, value in flat.items():
+        *outer, last = name.split(".")
+        at = out
+        for k in outer:
+            at = at.setdefault(k, {})
+        at[last] = value
+    return out
+
+
+def flatten(nested: dict[str, object], prefix: str = "") -> dict[str, object]:
+    out: dict[str, object] = {}
+    for k, v in nested.items():
+        out |= flatten(v, f"{prefix}{k}.") if isinstance(v, dict) else {prefix + k: v}
+    return out
+
+
+def pick(dump: dict, name: str) -> object:
+    for k in name.split("."):
+        dump = dump[k]
+    return dump
+
+
+def _without(dump: dict, names: set[str]) -> dict:
+    return {k: v for k, v in flatten(dump).items() if k not in names}
+
+
+def merge_list(old: list, new: list) -> list:
+    """保留原本的順序，新的加在後面：順序沒有意義，重排只會讓設定檔多出不必要的變動。"""
+    out = [x for x in old if x in new]
+    for x in new:
+        if x not in out:
+            out.append(x)
+    return out
 
 
 # ---- 位置檢查（15.3）---------------------------------------------------------
@@ -264,25 +359,34 @@ class TargetsFile:
 
     def add(self, digest: str, cfg: dict[str, object]) -> Settings:
         name = str(cfg["name"])
-        return self._write(digest, lambda t: add_target(t, cfg), lambda b, a: self._verify(b, a, name, cfg))
+        return self._write(digest, lambda t: add_target(t, nest(cfg)), lambda b, a: self._verify(b, a, name, cfg))
 
     def edit(self, digest: str, name: str, changes: dict[str, object]) -> Settings:
         return self._write(digest, lambda t: edit_target(t, name, changes),
                            lambda b, a: self._verify(b, a, name, changes))
 
     def set_port(self, digest: str, port: int) -> Settings:
-        return self._set(digest, "port", port)
+        return self.set(digest, {"port": port})
 
     def set_lan(self, digest: str, enabled: bool) -> Settings:
-        return self._set(digest, "lan_access", enabled)
+        return self.set(digest, {"lan_access": enabled})
 
-    def _set(self, digest: str, key: str, value: object) -> Settings:
+    def set(self, digest: str, changes: dict[str, object]) -> Settings:
+        """改 targets 以外的設定，全部成功才寫入。"""
+        def change(text: str) -> str:
+            for key, value in changes.items():
+                text = set_value(text, key, value)
+            return text
+
         def verify(before: Settings, after: Settings) -> None:
-            if getattr(after, key) != value or before.model_dump(exclude={key}) != after.model_dump(exclude={key}):
-                raise ControlError(
-                    Message("server.not_saved_env_override", variable=f"FILEATLAS_{key.upper()}"))
+            old, new = before.model_dump(), after.model_dump()
+            wrong = [k for k, v in changes.items() if pick(new, k) != v]
+            if wrong or _without(old, set(changes)) != _without(new, set(changes)):
+                key = (wrong or list(changes))[0]
+                raise ControlError(Message("server.not_saved_env_override",
+                                           variable=f"FILEATLAS_{key.upper().replace('.', '__')}"))
 
-        return self._write(digest, lambda t: set_value(t, key, value), verify)
+        return self._write(digest, change, verify)
 
     def _write(self, digest: str, change: Callable[[str], str],
                verify: Callable[[Settings, Settings], None]) -> Settings:
@@ -335,10 +439,10 @@ class TargetsFile:
             return s.model_dump(exclude={"targets"}), [t.model_dump() for t in s.targets if t.name != name]
 
         def untouched(s: Settings) -> dict:
-            return next((t.model_dump(exclude=set(expect)) for t in s.targets if t.name == name), {})
+            return next((_without(t.model_dump(), set(expect)) for t in s.targets if t.name == name), {})
 
         mine = after.target(name).model_dump(mode="json")
-        wrong = [k for k, v in expect.items() if k != "root" and mine[k] != v]
+        wrong = [k for k, v in expect.items() if k != "root" and pick(mine, k) != v]
         existed = any(t.name == name for t in before.targets)
         if wrong or others(before) != others(after) or (existed and untouched(before) != untouched(after)):
             raise ControlError(Message("server.would_change_others"))

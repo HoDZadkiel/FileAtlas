@@ -226,8 +226,8 @@ class Controller:
         save()
         return self._restart(port, Message("server.port_saved", port=port))
 
-    def change_lan(self, save: Callable[[], object]) -> bool:
-        """開啟或關閉區域網路連線（D48）；服務啟動時才決定監聽位址，所以要重新啟動。"""
+    def change_settings(self, save: Callable[[], object]) -> bool:
+        """修改服務啟動時才讀取的設定（監聽位址、保留天數、日誌等），所以要重新啟動。"""
         self._check_managed()
         save()
         return self._restart(self.port, Message("server.settings_saved"))

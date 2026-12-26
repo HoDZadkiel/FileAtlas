@@ -347,10 +347,10 @@ def test_first_setup_needs_no_yaml_editing(app_env, tmp_path):
     worker.tick()  # 服務在加入資料夾之前就已經在執行
     write_file(tmp_path / "新資料夾" / "hello.txt")
     assert add_folder(client, tmp_path / "新資料夾").status_code == 200
-    assert folder(client) | {"root": None} == {
-        "name": "new", "root": None, "enabled": True, "cron": "0 3 * * *", "full_cron": None, "min_display": "clear",
-        "rename": False, "remove": "none", "auto_approve": False, "advanced": [], "synced": True, "files": None,
-        "scan": None}
+    basics = {"name": "new", "enabled": True, "cron": "0 3 * * *", "full_cron": None, "min_display": "clear",
+              "rename": False, "remove": "none", "auto_approve": False, "advanced": [], "synced": True, "files": None,
+              "scan": None, "text_snippet": False, "content_index": False, "sensitive_extra": []}
+    assert folder(client) | basics == folder(client)
     r = client.post("/api/config/targets/new/scan", headers=POST)
     assert r.status_code == 200 and r.json()["already_pending"] is False
     assert client.post("/api/config/targets/new/scan", headers=POST).json()["already_pending"] is True
@@ -373,7 +373,8 @@ def test_folder_api_cannot_reach_permanent_remove_or_other_settings(app_env, tmp
     assert add_folder(client, root).status_code == 200
     before = ctl.config.read_bytes()
     for bad in ({"remove": "permanent"}, {"allow_permanent_remove": True}, {"max_remove": "permanent"},
-                {"exec_root": "C:/"}, {"root": "C:/"}, {"name": "x"}, {"sensitive": []}):
+                {"exec_root": "C:/"}, {"root": "C:/"}, {"name": "x"}, {"sensitive": []},
+                {"profile": "nas"}, {"quarantine_dir": "x"}, {"delete_threshold": 1.5}, {"full_policy": {"x": 1}}):
         assert edit_folder(client, "new", **bad).status_code == 422, bad
     assert add_folder(client, root, remove="permanent").status_code == 422
     assert ctl.config.read_bytes() == before
@@ -399,6 +400,7 @@ def test_risky_location_needs_confirmation_and_reused_name_is_refused(app_env, t
     atlas, client, ctl = app_env
     login(client)
     r = add_folder(client, tmp_path)  # 裡面有設定檔與資料庫
+    assert r.headers["X-FileAtlas-Confirm"] == "location"
     assert r.status_code == 428 and "FileAtlas 自己的檔案" in r.json()["detail"]
     root = tmp_path / "other"
     root.mkdir()
@@ -850,3 +852,180 @@ def test_the_app_serves_only_language_files_without_login(app_env):
                  "/locales/zh-Hant/%2e%2e/%2e%2e/i18n.py"):
         r = client.get(path)
         assert r.status_code == 404 and "def localize" not in r.text, path
+
+
+# ---- 進階設定（D53）----------------------------------------------------------------
+
+
+def saved_folder(ctl, name: str = "new"):  # noqa: ANN001, ANN201
+    from fileatlas.config import load_settings
+
+    return load_settings(ctl.config).target(name)
+
+
+def test_folder_options_can_be_set_when_adding_and_changed_later(app_env, tmp_path):
+    atlas, client, ctl = app_env
+    login(client)
+    write_file(tmp_path / "new" / "keep.txt")
+    write_file(tmp_path / "new" / "tmp" / "x.txt")
+    r = add_folder(client, tmp_path / "new", exclude=[" tmp ", ""], full_policy={"window": "01:00-06:00"}, content_index=True)
+    assert r.status_code == 200, r.text
+    cfg = saved_folder(ctl)
+    assert (cfg.exclude, cfg.full_policy.window, cfg.full_policy.min_interval_hours, cfg.content_index) == (
+        ["tmp"], "01:00-06:00", 24, True)
+    assert edit_folder(client, "new", full_cron="0 4 * * sun", max_depth=2, include=[]).status_code == 200
+    assert (saved_folder(ctl).full_cron, saved_folder(ctl).max_depth, saved_folder(ctl).include) == ("0 4 * * sun", 2, ["**"])
+    assert edit_folder(client, "new", full_cron=None, max_depth=None).status_code == 200  # null＝取消，不是「沒有送」
+    assert (saved_folder(ctl).full_cron, saved_folder(ctl).max_depth, saved_folder(ctl).exclude) == (None, None, ["tmp"])
+    row = audits(atlas, "app.target.edit")[-1]
+    assert row.params["before"] == {"full_cron": "0 4 * * sun", "max_depth": 2}
+    assert row.params["after"] == {"full_cron": None, "max_depth": None}
+    before = ctl.config.read_bytes()
+    assert edit_folder(client, "new", full_policy={"window": "03:00-03:00"}).status_code == 400
+    assert ctl.config.read_bytes() == before
+
+
+def test_letting_ai_see_content_needs_confirmation(app_env, tmp_path):
+    _, client, ctl = app_env
+    login(client)
+    (tmp_path / "new").mkdir()
+    r = add_folder(client, tmp_path / "new", text_snippet=True)
+    assert r.status_code == 428 and r.headers["X-FileAtlas-Confirm"] == "options"  # 畫面依它決定要問什麼
+    assert ctl.config.read_text(encoding="utf-8") == "targets: []\n"
+    assert add_folder(client, tmp_path / "new").status_code == 200
+    assert edit_folder(client, "new", text_snippet=True).status_code == 428
+    assert saved_folder(ctl).text_snippet is False
+    assert edit_folder(client, "new", text_snippet=True, confirm_options=True).status_code == 200
+    assert edit_folder(client, "new", text_snippet_chars=100).status_code == 200  # 已經開啟的不再問
+
+
+def test_built_in_sensitive_patterns_cannot_be_removed_and_own_ones_need_confirmation(app_env, tmp_path):
+    """內建清單擋的是私鑰與 .env：App 少送一項，不能變成開始讀取它們。"""
+    from fileatlas.config import DEFAULT_SENSITIVE
+
+    _, client, ctl = app_env
+    login(client)
+    (tmp_path / "new").mkdir()
+    assert add_folder(client, tmp_path / "new", sensitive_extra=["secrets/**"]).status_code == 200
+    assert saved_folder(ctl).sensitive == [*DEFAULT_SENSITIVE, "secrets/**"]
+    assert folder(client)["sensitive_extra"] == ["secrets/**"]
+    r = edit_folder(client, "new", sensitive_extra=[])
+    assert r.status_code == 428 and saved_folder(ctl).sensitive[-1] == "secrets/**"
+    assert edit_folder(client, "new", sensitive_extra=[], confirm_options=True).status_code == 200
+    assert saved_folder(ctl).sensitive == DEFAULT_SENSITIVE
+
+
+def test_shortening_history_needs_confirmation_but_keeping_longer_does_not(app_env, tmp_path):
+    _, client, ctl = app_env
+    login(client)
+    (tmp_path / "new").mkdir()
+    assert add_folder(client, tmp_path / "new", history_days=100).status_code == 200  # 新資料夾沒有舊紀錄可清
+    assert edit_folder(client, "new", history_days=0).status_code == 200  # 0＝永久，不是縮短
+    r = edit_folder(client, "new", history_days=400)
+    assert r.status_code == 428 and "400 天" in r.json()["detail"] and saved_folder(ctl).history_days == 0
+    assert edit_folder(client, "new", history_days=400, confirm_options=True).status_code == 200
+
+
+def set_settings(client: TestClient, **kw):  # noqa: ANN003, ANN201
+    return client.post("/api/config/settings", headers=POST,
+                       json={"digest": client.get("/api/config/port").json()["digest"], **kw})
+
+
+def test_service_settings_are_saved_and_restart_the_running_service(app_env):
+    """這些設定只在服務啟動時讀取：不重新啟動，畫面顯示的是新值，實際執行的卻是舊值。"""
+    from fileatlas.config import load_settings
+
+    atlas, client, ctl = app_env
+    login(client)
+    ctl.resident = "Running"
+    r = set_settings(client, ephemeral_idle_minutes=15, web={"idle_minutes": 10}, log={"level": "DEBUG"})
+    assert r.json() == {"restarted": True} and ctl.calls == ["resident_off", "resident_on"]
+    s = load_settings(ctl.config)
+    assert (s.ephemeral_idle_minutes, s.web.idle_minutes, s.web.max_session_hours, s.log.level) == (15, 10, 12, "DEBUG")
+    assert client.get("/api/config/port").json()["settings"]["web"]["idle_minutes"] == 10
+    assert client.get("/api/status").json()["idle_minutes"] == 15
+    row = audits(atlas, "app.config.settings")[-1]
+    assert row.params["after"] == {"ephemeral_idle_minutes": 15, "web.idle_minutes": 10, "log.level": "DEBUG"}
+    assert row.params["before"] == {"ephemeral_idle_minutes": 5, "web.idle_minutes": 30, "log.level": "INFO"}
+    ctl.calls.clear()
+    assert set_settings(client, web={"idle_minutes": 10}).json() == {"restarted": False} and ctl.calls == []  # 沒有變更
+
+
+def test_clearing_agent_records_sooner_needs_confirmation(app_env):
+    from fileatlas.config import load_settings
+
+    _, client, ctl = app_env
+    login(client)
+    before = ctl.config.read_bytes()
+    r = set_settings(client, audit_days=30)
+    assert r.status_code == 428 and "30 天" in r.json()["detail"] and ctl.config.read_bytes() == before
+    assert set_settings(client, audit_days=30, confirm=True).status_code == 200
+    assert set_settings(client, audit_days=0).status_code == 200
+    assert load_settings(ctl.config).audit_days == 0
+
+
+def test_settings_outside_the_agreed_list_are_refused(app_env):
+    _, client, ctl = app_env
+    login(client)
+    before = ctl.config.read_bytes()
+    for bad in ({"database_url": "sqlite:///x"}, {"mask_secret": "x"}, {"profile": "nas"}, {"run_mode": "ephemeral"},
+                {"targets": []}, {"lan_access": True}, {"web": {"x": 1}}, {"web": {"max_failed_logins": 0}}):
+        assert set_settings(client, **bad).status_code == 422, bad
+    assert ctl.config.read_bytes() == before
+    text = client.get("/api/config/port").text
+    assert "database_url" not in text and "mask_secret" not in text
+
+
+def test_loosening_protection_needs_confirmation_and_tightening_does_not(app_env, tmp_path):
+    """放寬的方向每一項不同：寬限時間是調低，其他是調高。方向弄反的話，放寬時不會問。"""
+    _, client, ctl = app_env
+    login(client)
+    (tmp_path / "new").mkdir()
+    assert add_folder(client, tmp_path / "new", min_idle_minutes=30).status_code == 200
+    rule = {"ext": ["tmp"]}
+    loose = ({"delete_threshold": 0.9}, {"max_remove_per_plan": 201}, {"remove_confirm_files": 21},
+             {"remove_confirm_bytes": 2 * 1024**3}, {"min_idle_minutes": 29}, {"replace_identical": True},
+             {"replaceable": [rule]}, {"follow_symlinks": True})
+    before = ctl.config.read_bytes()
+    for change in loose:
+        r = edit_folder(client, "new", **change)
+        assert (r.status_code, r.headers.get("X-FileAtlas-Confirm")) == (428, "options"), change
+    assert ctl.config.read_bytes() == before
+    for change in ({"delete_threshold": 0.1}, {"max_remove_per_plan": 10}, {"remove_confirm_files": 0},
+                   {"remove_confirm_bytes": 0}, {"min_idle_minutes": 60}):
+        assert edit_folder(client, "new", **change).status_code == 200, change
+    assert edit_folder(client, "new", replaceable=[rule], replace_identical=True, confirm_options=True).status_code == 200
+    assert edit_folder(client, "new", replaceable=[rule], max_depth=3).status_code == 200  # 已經有的規則不再問
+    assert edit_folder(client, "new", replaceable=[], replace_identical=False).status_code == 200
+
+
+def test_rules_set_in_the_app_tag_files_on_the_next_scan(app_env, tmp_path):
+    from fileatlas.config import load_settings
+    from fileatlas.store.models import EntryTag
+    from fileatlas.worker import Worker
+
+    atlas, client, ctl = app_env
+    login(client)
+    write_file(tmp_path / "new" / "a.PDF")
+    write_file(tmp_path / "new" / "b.txt")
+    r = add_folder(client, tmp_path / "new", tag_rules=[{"tag": "文件", "ext": [" .Pdf ", ""]}], case_sensitive=False)
+    assert r.status_code == 200, r.text
+    assert folder(client)["tag_rules"] == [{"ext": ["pdf"], "mime": [], "glob": [], "tag": "文件"}]
+    client.post("/api/config/targets/new/scan", headers=POST)
+    assert Worker(atlas.sf, load_settings(ctl.config), ctl.config).tick()["scans"] == 1
+    with atlas.sf() as s:
+        assert list(s.scalars(select(EntryTag.tag))) == ["文件"]
+
+
+def test_an_incomplete_rule_says_which_one(app_env, tmp_path):
+    _, client, ctl = app_env
+    login(client)
+    (tmp_path / "new").mkdir()
+    add_folder(client, tmp_path / "new")
+    before = ctl.config.read_bytes()
+    good = {"tag": "ok", "ext": ["pdf"]}
+    for bad in ({"tag": "x"}, {"tag": "a b", "ext": ["pdf"]}, {"tag": "", "ext": ["pdf"]}):
+        r = edit_folder(client, "new", tag_rules=[good, bad])
+        assert r.status_code == 400 and "第 2 條" in r.json()["detail"], bad
+    assert edit_folder(client, "new", replaceable=[{}]).status_code == 400
+    assert ctl.config.read_bytes() == before

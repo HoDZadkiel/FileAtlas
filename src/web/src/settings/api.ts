@@ -31,7 +31,7 @@ async function request<T>(method: 'GET' | 'POST', path: string, params?: Params,
   }
   if (!res.ok) {
     const detail = (data as { detail?: unknown } | null)?.detail
-    throw new HttpError(res.status, typeof detail === 'string' ? detail : `HTTP ${res.status}`)
+    throw new HttpError(res.status, typeof detail === 'string' ? detail : `HTTP ${res.status}`, res.headers.get('X-FileAtlas-Confirm') ?? '')
   }
   return data as T
 }
@@ -75,6 +75,19 @@ export interface PortInfo {
   port: number
   lan: boolean
   windows: boolean
+  settings: GeneralSettings
+}
+
+/** 「設定」頁可以修改的項目，欄位與設定檔相同（D53） */
+export interface GeneralSettings {
+  ephemeral_idle_minutes: number
+  audit_days: number
+  extract_workers: number
+  extract_batch: number
+  batch_dirs: number
+  mtime_granularity_s: number
+  web: { idle_minutes: number; max_session_hours: number; max_failed_logins: number; lockout_minutes: number; secure_cookie: 'auto' | boolean }
+  log: { format: 'text' | 'json'; level: 'DEBUG' | 'INFO' | 'WARNING' | 'ERROR' }
 }
 
 export interface TargetInfo {
@@ -86,12 +99,50 @@ export interface TargetInfo {
   min_display: string
 }
 
-export interface FolderInfo {
+/** 比對檔案的規則：欄位之間要同時符合，同一欄位符合一個就算 */
+export interface FileRule { ext: string[]; mime: string[]; glob: string[] }
+export interface TagRule extends FileRule { tag: string }
+
+/** 資料夾的進階設定；sensitive_extra 是內建敏感檔清單以外的 */
+export interface FolderSettings {
+  exclude: string[]
+  include: string[]
+  builtin_exclude: boolean
+  max_depth: number | null
+  sensitive_extra: string[]
+  full_cron: string | null
+  full_policy: { min_interval_hours: number; window: string | null }
+  content_index: boolean
+  text_snippet: boolean
+  text_snippet_chars: number
+  hash_sha256: boolean
+  history_days: number
+  quarantine_days: number
+  partial_hash_threshold_mib: number
+  partial_hash_chunk_mib: number
+  tag_rules: TagRule[]
+  replaceable: FileRule[]
+  replace_identical: boolean
+  delete_threshold: number
+  max_remove_per_plan: number
+  remove_confirm_files: number
+  remove_confirm_bytes: number
+  min_idle_minutes: number
+  network_error_limit: number
+  list_timeout_seconds: number
+  clock_skew_seconds: number
+  read_limit_mib_s: number | null
+  follow_symlinks: boolean
+  case_sensitive: boolean | null
+  inode_stable: boolean
+}
+
+export interface FolderInfo extends FolderSettings {
   name: string
   root: string
   enabled: boolean
   cron: string
-  full_cron: string | null
+  sensitive_builtin: string[]
   min_display: string
   rename: boolean
   remove: string
@@ -108,6 +159,7 @@ export interface FolderList {
   editable: boolean
   reason: string | null
   can_pick: boolean
+  sensitive_builtin: string[]
   items: FolderInfo[]
 }
 

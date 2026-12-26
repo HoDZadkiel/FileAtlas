@@ -249,7 +249,7 @@
 
 `fileatlas app` 的設定視窗（`src/web/app.html`、`src/web/src/settings/`，產物在 `src/fileatlas/app/static`）。它**不是** `/ui`：只在本機、由管理端點 `src/fileatlas/app/server.py` 提供，所以 §2 的「全站唯讀」不適用；其餘規則（CSP、不載入外部資源、禁止 `v-html`、token、元件、文案、無障礙、三態）全部照舊。
 
-- **功能範圍固定**：資料夾（新增、修改、停用、立即掃描；D45）、服務（常駐／臨時切換）、API key（建立、修改 rename／remove／顯示與白名單、重新產生、停用／啟用、撤銷）、agent 紀錄（每頁 50 筆，預設只看 REST 與 MCP；篩選、匯出 CSV）、使用教學（設定步驟與進度、各 agent 的連線設定（預設網址，可切換 stdio）、選用的 skill、計畫的核准指令；只有說明，不能在這裡核准）、設定（服務使用的埠）。不得加入核准／拒絕／執行／還原 Plan、purge、全量掃描、檔案內容、開啟永久移除；新增頁面或功能要先和專案擁有者確認（`CLAUDE.md` 禁止事項）
+- **功能範圍固定**：資料夾（新增、修改、停用、立即掃描；D45）、服務（常駐／臨時切換）、API key（建立、修改 rename／remove／顯示與白名單、重新產生、停用／啟用、撤銷）、agent 紀錄（每頁 50 筆，預設只看 REST 與 MCP；篩選、匯出 CSV）、使用教學（設定步驟與進度、各 agent 的連線設定（預設網址，可切換 stdio）、選用的 skill、計畫的核准指令；只有說明，不能在這裡核准）、設定（語言、登入時自動啟動、埠、區域網路、服務與紀錄；D53）。不得加入核准／拒絕／執行／還原 Plan、purge、立即全量掃描、檔案內容、開啟永久移除；新增頁面或功能要先和專案擁有者確認（`CLAUDE.md` 禁止事項）
 - **版型**：與 `AppShell` 相同的側邊欄＋頂列，但用自己的 `SettingsApp.vue`（6 個選單項目、頂列顯示「本機設定」），不共用 `/ui` 的 session、`TargetPicker` 或登入頁；頂列與側邊欄底部要說明核准仍只在 CLI
 - **API**：只用 `src/settings/api.ts`（同源、POST 帶 `X-FileAtlas-App: 1`）；錯誤沿用 `HttpError`，直接顯示後端的 `detail`
 - **寫入按鈕**：主要動作用 `btn`（建立 key、儲存）；破壞性或可逆的動作用 `btn-secondary`／`btn-ghost`（修改、重新產生、停用、撤銷）。撤銷與重新產生要兩步：先按一次顯示後果，再出現「確定…」與「取消」；停用可以恢復，不用再問；不用瀏覽器的 `confirm()`
@@ -260,14 +260,17 @@
 - **服務狀態**：開啟服務後每秒更新一次，不等啟動要求結束；開關停用時，原因寫在同一張卡片。連線資訊的 MCP 端點用 `CommandBox` 提供複製；開放區域網路時另列其他電腦要用的網址
 - **永久移除要多確認一次**：key 變成永久移除時，第一次送出只顯示確認區塊（主要按鈕是「改用安全移除」），按「確定允許永久刪除」才儲存；後端以 `confirm_permanent` 檢查，不能只靠畫面。原本就是永久移除的 key 改其他設定時不再問
 - **服務頁**：啟動期間每秒查一次、平時每 10 秒更新；埠的文字要說明是「服務正在使用」，不要寫成像被別的程式占用
-- **設定頁**：埠與「從其他電腦連線」各一張卡片。開放區域網路是危險動作：用開關，打開時先顯示確認區塊、開關維持關閉（主要按鈕是「維持只限這台電腦」），後端以 `confirm` 檢查；改回只限這台電腦不用再問
-- **資料夾頁**：權限用一般說法，設定值放括號（`FOLDER_LEVEL`）；位置有風險與開啟自動核准時後端回 428，畫面顯示確認區塊，主要按鈕是「返回修改」；內容改了就要重新確認。排程用「每天／每週＋時間」，看不懂的 cron 顯示原文、不翻譯（後端的數字 0 是星期一）。設定檔不能修改時停用按鈕，原因寫在清單上方
+- **設定頁**：「登入時自動啟動」、埠、「從其他電腦連線」各一張卡片，其餘在「服務與紀錄」一張表單、一次儲存。自動啟動就是常駐，狀態一律取自 `/status`，不另外記錄。切換開關會重新載入資料，填到一半的表單要保留。開放區域網路是危險動作：用開關，打開時先顯示確認區塊、開關維持關閉（主要按鈕是「維持只限這台電腦」），後端以 `confirm` 檢查；改回只限這台電腦不用再問
+- **資料夾頁**：權限用一般說法，設定值放括號（`FOLDER_LEVEL`）；位置有風險與開啟自動核准時後端回 428（`HttpError.confirm` 說明是哪一種），畫面顯示確認區塊，主要按鈕是「返回修改」；內容改了就要重新確認。排程用「每天／每週＋時間」，看不懂的 cron 顯示原文、不翻譯（後端的數字 0 是星期一）。設定檔不能修改時停用按鈕，原因寫在清單上方
+- **收合的進階設定**（`details.more`）：少用的項目放這裡，預設收合；資料夾表單在 `components/FolderOptions.vue`。表單要以 `@invalid.capture` 展開填錯的那一區，否則按儲存會像沒有反應。只送出改過的項目（`settings/options.ts` 的 `changed`）
+- **規則清單**（`components/RuleList.vue`，`.rule`）：自動標籤與可被取代的檔案共用；整列空白的規則不送出
+- **長表單的結果**：錯誤放在按鈕旁，或把訊息捲到看得見的位置；不能只出現在頁首
 - **使用教學頁**：連線設定由 `src/settings/connect.ts` 產生，格式要和 `docs/usage.md` 一致；改格式時要用該 agent 的 CLI 實際加入並連線。剛建立 key 時，同一份設定（`components/ConnectGuide.vue`）會帶入明文，關閉後就消失。「避免 agent 繞過 FileAtlas」要說清楚隱藏位置不等於擋住存取，步驟與 `docs/usage.md` 一致
 - **`CommandBox`**：長內容只捲動文字，複製按鈕固定在右上角；設定檔內容或文字用 `config`，不顯示 `$`
 - **建立 key**：target 不預設成「全部」，要使用者自己選；「可以觸發掃描」屬於權限區
 - **白名單目錄樹**（`components/ScopeNode.vue`）：`.scope-box` 內的 `.scope-tree`，展開時才向後端讀子資料夾；勾選上層後，子資料夾顯示為已勾選且停用（代表已涵蓋）；沒有子資料夾的列以 `.scope-spacer`（與 `.btn-icon` 同寬 36px）對齊
 - **表單**：`fieldset`＋`legend.label` 分組（全域已移除瀏覽器預設框線）；核取方塊用 `.check`；危險選項（永久移除）旁邊一律放 `alert-danger` 說明前提與 CLI 確認
-- **新增的共用項目**：`Icon` 的 `chevronDown`；`app.css` 的 `.scope-*`、`.check`、`.input-action`（輸入框＋按鈕）、`.secret`、`fieldset`／`legend` 重設；`labels.ts` 的 `REMOVE_LEVEL`、`KEY_PRESET`、`DISPLAY_MODE`、`KEY_STATE`、`FOLDER_LEVEL`、`FOLDER_STATE`、`AUDIT_STATUS`、`AUDIT_INTERFACE`
+- **新增的共用項目**：`Icon` 的 `chevronDown`；`app.css` 的 `.scope-*`、`.check`、`.input-action`（輸入框＋按鈕）、`textarea.input`（一行一個的清單）、`.secret`、`fieldset`／`legend` 重設；`labels.ts` 的 `REMOVE_LEVEL`、`KEY_PRESET`、`DISPLAY_MODE`、`KEY_STATE`、`FOLDER_LEVEL`、`FOLDER_STATE`、`AUDIT_STATUS`、`AUDIT_INTERFACE`
 - **建置**：`npm run build` 同時建置 `/ui` 與設定 App（`vite.app.config.ts`）；兩份產物與原始碼放在同一個 commit
 - **驗收**：`src/tests/integration/test_app_admin.py`（本機限定、一次性 token、CSRF、audit、沒有核准等路由）；畫面以 `fileatlas app --browser` 在 1440px／390px、淺色／深色檢查
 

@@ -105,5 +105,14 @@
     "heading": "This link has expired",
     "once": "The settings page link works only once. Close this tab, then reopen settings from the FileAtlas app.",
     "command": "If you opened it with a command, press Ctrl+C in the terminal to stop it, then run {command} again."
-  }
+  },
+  "warn_snippet": "AI will be able to see the start of your text files",
+  "warn_sensitive_removed": "Files you removed from the sensitive list will have their content read in the next scan, and AI can propose changes to them",
+  "warn_history_shorter": "Change history older than {days} days will be deleted and cannot be recovered",
+  "warn_audit_shorter": "Agent activity older than {days} days will be deleted and cannot be recovered.",
+  "warn_replace": "Plans from AI will be able to replace files already at the destination; the old files move to the safe-removal folder",
+  "warn_limits": "This loosens the protection against removing or changing many files",
+  "warn_symlinks": "Links can point outside this folder, and the files there will also be scanned and visible to AI",
+  "rule_invalid_tag": "Tag rule {n} is incomplete. A tag can use only letters, numbers, and . _ + - and at least one of extensions, file types, or location is required",
+  "rule_invalid_replace": "Replacement rule {n} is incomplete. Enter at least one of extensions, file types, or location"
 }

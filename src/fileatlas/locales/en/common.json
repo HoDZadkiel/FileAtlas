@@ -220,7 +220,8 @@
         "config": {
           "open": "Open config file",
           "port": "Change service port",
-          "lan": "Open or close local network access"
+          "lan": "Open or close local network access",
+          "settings": "Change service settings"
         },
         "service": {
           "resident_on": "Enable always-on service",

@@ -105,5 +105,14 @@
     "heading": "這個連結已經失效",
     "once": "設定頁的連結只能使用一次。請關閉這個分頁，再從 FileAtlas App 重新開啟設定。",
     "command": "如果是用指令開啟的，請在終端機按 Ctrl+C 結束，再執行一次 {command}。"
-  }
+  },
+  "warn_snippet": "開啟後，AI 看得到文字檔開頭的內容",
+  "warn_sensitive_removed": "從敏感檔清單拿掉的檔案，下次掃描會讀取內容，AI 也能提議變更",
+  "warn_history_shorter": "超過 {days} 天的變更歷史會被清除，無法復原",
+  "warn_audit_shorter": "超過 {days} 天的 agent 紀錄會被清除，無法復原。",
+  "warn_replace": "AI 的計畫執行後，可以取代目的地已有的檔案；舊檔會移到安全移除資料夾",
+  "warn_limits": "這會放寬大量移除或變更檔案時的保護",
+  "warn_symlinks": "連結可能指向這個資料夾以外的位置，那裡的檔案也會被掃描，AI 查得到",
+  "rule_invalid_tag": "標籤規則第 {n} 條不完整：標籤只能用文字、數字和 . _ + -，而且副檔名、檔案類型、位置至少要填一項",
+  "rule_invalid_replace": "可以被取代的檔案第 {n} 條不完整：副檔名、檔案類型、位置至少要填一項"
 }

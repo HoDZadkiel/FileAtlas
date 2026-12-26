@@ -132,7 +132,58 @@ def test_broken_or_environment_controlled_settings_are_read_only(tmp_path, monke
 
 
 def test_advanced_settings_are_reported(tmp_path):
-    assert make(tmp_path, FULL).snapshot().advanced == {"work": ["exclude"], "photos": []}
+    text = FULL.replace("    root: D:/photos\n", "    root: D:/photos\n    exec_root: D:/rw\n")
+    assert make(tmp_path, text).snapshot().advanced == {"work": [], "photos": ["exec_root"]}
+
+
+def test_a_list_edit_keeps_the_other_items_and_their_comments(tmp_path):
+    text = FULL.replace("      - \"**/tmp\"      # 暫存\n", "      - \"**/tmp\"      # 暫存\n      # 舊資料\n      - old\n")
+    f = make(tmp_path, text)
+    f.edit(f.snapshot().digest, "work", {"exclude": ["**/tmp", "*.iso"]})
+    assert read(f) == text.replace("      - old\n", '      - "*.iso"\n')
+    f.edit(f.snapshot().digest, "work", {"exclude": []})
+    assert load_settings(f.path).target("work").exclude == []
+    assert "    exclude: []\n      # 舊資料\n\n  # 照片，不要動\n" in read(f)
+    f.edit(f.snapshot().digest, "work", {"exclude": ["a", "b"]})  # 清空之後還能再加
+    assert load_settings(f.path).target("work").exclude == ["a", "b"]
+
+
+@pytest.mark.parametrize("folder", [
+    "  - name: a\n    root: D:/a  # 位置\n",
+    "  - name: a\n    root: D:/a\n    full_policy:\n      window: \"01:00-06:00\"  # 半夜\n",
+    "  - name: a\n    root: D:/a\n    full_policy: {window: \"01:00-06:00\"}\n",
+    "  - name: a\n    root: D:/a\n    full_policy: {}\n",
+    "  - {name: a, root: D:/a}\n",
+])
+def test_nested_values_can_be_set_however_the_file_is_written(tmp_path, folder):
+    """每一種寫法都要能改；改一項不能把同一組的其他設定變回預設。"""
+    f = make(tmp_path, f"targets:\n{folder}\n# 結尾\n")
+    before = load_settings(f.path).target("a").full_policy
+    after = f.edit(f.snapshot().digest, "a", {"full_policy.min_interval_hours": 48.0, "full_cron": "0 4 * * sun"}).target("a")
+    assert (after.full_policy.min_interval_hours, after.full_policy.window) == (48, before.window)
+    assert after.full_cron == "0 4 * * sun" and read(f).endswith("# 結尾\n")
+    for line in folder.split("\n"):
+        assert "#" not in line or line in read(f)
+    after = f.edit(f.snapshot().digest, "a", {"full_policy.window": None, "full_cron": None}).target("a")
+    assert after.full_policy.window is None and after.full_cron is None and after.full_policy.min_interval_hours == 48
+
+
+def test_several_service_settings_are_saved_together(tmp_path):
+    f = make(tmp_path, FULL)
+    f.set(f.snapshot().digest, {"audit_days": 30, "web.idle_minutes": 20, "web.secure_cookie": True, "log.level": "DEBUG"})
+    s = load_settings(f.path)
+    assert (s.audit_days, s.web.idle_minutes, s.web.secure_cookie, s.log.level) == (30, 20, True, "DEBUG")
+    assert read(f) == FULL.replace("audit_days: 100 ", "audit_days: 30 ").replace(
+        "  idle_minutes: 10\n", "  idle_minutes: 20\n  secure_cookie: true\n") + '\nlog:\n  level: "DEBUG"\n'
+
+
+def test_a_nested_setting_overridden_by_the_environment_is_refused(tmp_path, monkeypatch):
+    """寫進檔案也不會生效：要說明是哪個環境變數，不能顯示已儲存。"""
+    f = make(tmp_path, FULL)
+    monkeypatch.setenv("FILEATLAS_WEB__IDLE_MINUTES", "7")
+    with pytest.raises(ControlError, match="FILEATLAS_WEB__IDLE_MINUTES"):
+        f.set(f.snapshot().digest, {"web.idle_minutes": 20})
+    assert read(f) == FULL
 
 
 @pytest.mark.parametrize("extra", [{}, {"max_mode": "full"}, {"max_mode": "observe", "max_rename": True},
@@ -184,3 +235,33 @@ def test_unsafe_locations(tmp_path, monkeypatch):
 ])
 def test_port_is_changed_in_place(text, expected):
     assert set_value(text, "port", 9000) == expected
+
+
+RULES = """\
+targets:
+  - name: a
+    root: D:/a
+    tag_rules:                     # 說明
+      - {tag: 照片, ext: [.JPG, png]}  # 相機
+      # 工作文件
+      - tag: 文件
+        ext:
+          - pdf
+        glob: ["**/work/**"]
+      - {tag: 影片, mime: ["video/*"]}
+    max_mode: organize
+"""
+
+
+def test_rules_written_by_hand_stay_as_written_when_another_rule_changes(tmp_path):
+    """.JPG 與 jpg 是同一條規則：只刪一條時，其他條的寫法與註解不能跟著改。"""
+    f = make(tmp_path, RULES)
+    rules = [r.model_dump() for r in load_settings(f.path).target("a").tag_rules]
+    new = {"tag": "表格", "ext": ["xlsx"], "mime": [], "glob": []}
+    after = f.edit(f.snapshot().digest, "a", {"tag_rules": [rules[0], rules[2], new]})
+    assert [r.tag for r in after.target("a").tag_rules] == ["照片", "影片", "表格"]
+    assert read(f) == RULES.replace('      - tag: 文件\n        ext:\n          - pdf\n        glob: ["**/work/**"]\n', "").replace(
+        '["video/*"]}\n', '["video/*"]}\n      - {"ext": ["xlsx"], "tag": "表格"}\n')
+    after = f.edit(f.snapshot().digest, "a", {"tag_rules": [], "replaceable": [{"ext": [], "mime": [], "glob": ["out/**"]}]})
+    assert after.target("a").tag_rules == [] and after.target("a").replaceable[0].glob == ["out/**"]
+    assert after.target("a").max_mode == "organize" and "# 工作文件" in read(f)

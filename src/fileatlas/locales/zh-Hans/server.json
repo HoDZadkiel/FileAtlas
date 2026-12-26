@@ -105,5 +105,14 @@
     "heading": "这个链接已经失效",
     "once": "设置页的链接只能使用一次。请关闭这个标签页，再从 FileAtlas App 重新打开设置。",
     "command": "如果是用命令打开的，请在终端按 Ctrl+C 结束，再执行一次 {command}。"
-  }
+  },
+  "warn_snippet": "打开后，AI 看得到文本文件开头的内容",
+  "warn_sensitive_removed": "从敏感文件清单拿掉的文件，下次扫描会读取内容，AI 也能提议变更",
+  "warn_history_shorter": "超过 {days} 天的变更历史会被清除，无法恢复",
+  "warn_audit_shorter": "超过 {days} 天的 agent 记录会被清除，无法恢复。",
+  "warn_replace": "AI 的计划执行后，可以替换目标位置已有的文件；旧文件会移到安全移除文件夹",
+  "warn_limits": "这会放宽大量移除或变更文件时的保护",
+  "warn_symlinks": "链接可能指向这个文件夹以外的位置，那里的文件也会被扫描，AI 查得到",
+  "rule_invalid_tag": "标签规则第 {n} 条不完整：标签只能用文字、数字和 . _ + -，而且扩展名、文件类型、位置至少要填一项",
+  "rule_invalid_replace": "可以被替换的文件第 {n} 条不完整：扩展名、文件类型、位置至少要填一项"
 }

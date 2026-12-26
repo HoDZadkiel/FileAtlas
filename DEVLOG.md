@@ -1824,3 +1824,25 @@
 - 使用者升級後以臨時模式查詢，Codex 回報 `Transport closed`：stdio MCP 前一晚閒置結束，Codex 不會重新啟動它，請求沒有送到 FileAtlas
 - 修正 ↑ 2026-12-26：原本文件寫「agent 下次使用時會重新啟動它」→ Codex 不會，要重新啟動 Codex（由 Codex 日誌確認）
 - `BadStatusLine: GET /healthz`：動態埠範圍包含 8765 又沒有服務時，連線會連到自己、收到自己送出的請求
+
+### 修改內容（Changes）
+- 設定 App 可修改更多設定（D53 第一批）：「設定」頁加上「登入時自動啟動」與 13 項服務設定；資料夾表單加上掃描範圍、全量掃描排程、檔案內容、保留天數
+- `app/targets.py` 支援下一層的設定與清單，只改有變的那幾行；`app/server.py` 新增 `POST /api/config/settings`，`TargetOptions` 供新增與修改共用；`change_lan` 改名 `change_settings`
+- 前端新增 `FolderOptions.vue`、`ScheduleFields.vue`、`options.ts`，四種語言與建置產物同步
+- `CLAUDE.md`、`architecture.md`／`.html`、`usage.md`、`ui-guidelines.md` 更新可修改的範圍（使用者 2026-12-26 同意放寬）；`architecture.drawio` 沒有列出 App 的細項，不用改
+
+### 問題與解法（Problems & Solutions）
+- 自動啟動原本就能改，但只寫成「常駐」，使用者找不到：在「設定」頁用「登入時自動啟動」再放一次，兩邊是同一個狀態
+- 收合區塊裡的欄位填錯時，瀏覽器無法指出位置，按儲存會沒有反應：表單攔截 `invalid` 事件並展開該區
+
+### 待辦事項（TODO）
+- D53 第二批：標籤與取代規則、移除門檻等安全項目、網路磁碟相關設定（範圍見 `architecture.md` D53）
+
+### 修改內容（Changes）
+- D53 第二批完成：資料夾表單加上自動標籤、可被取代的檔案、移除與大量刪除的限制、網路磁碟與相容性，共 17 項；放寬保護時要再確認，收緊不用
+- 新增 `RuleList.vue`；`app/targets.py` 的清單編輯支援規則，沒改的規則維持原本的寫法與註解；428 回應以 `X-FileAtlas-Confirm` 標頭說明要確認什麼，畫面不再自行推測
+- 文件同步：`CLAUDE.md`、`architecture.md`、`usage.md`、`ui-guidelines.md`
+
+### 問題與解法（Problems & Solutions）
+- 表單變長後，按儲存的結果顯示在頁首、看不到：資料夾表單的錯誤移到按鈕上方，設定頁把結果捲到畫面內
+- 修正 ↑ 2026-12-26：待辦「D53 第二批」→ 已完成
