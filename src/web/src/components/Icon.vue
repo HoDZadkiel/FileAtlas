@@ -16,6 +16,8 @@ const PATHS = {
   logout: ['M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3', 'M10 17l-5-5 5-5', 'M5 12h11'],
   menu: ['M4 6h16', 'M4 12h16', 'M4 18h16'],
   x: ['M6 6l12 12', 'M18 6L6 18'],
+  minus: ['M5 12h14'],
+  square: ['M6 6h12v12H6z'],
   chevronRight: ['M9 6l6 6-6 6'],
   chevronLeft: ['M15 6l-6 6 6 6'],
   chevronDown: ['M6 9l6 6 6-6'],

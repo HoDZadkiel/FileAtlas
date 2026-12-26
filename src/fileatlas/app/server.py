@@ -233,6 +233,10 @@ class LogIn(BaseModel):
     level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
 
+class WindowIn(BaseModel):
+    action: Literal["minimize", "maximize", "close"]
+
+
 class SettingsIn(BaseModel):
     """「設定」頁可以修改的項目（D53）；沒送的欄位不變，未知欄位一律拒絕。"""
 
@@ -422,6 +426,7 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
     origin = f"http://{allowed_host}"
     state = {"token": token, "session": None}
     app.state.pick_folder = None  # 有原生視窗時由 launcher 換成資料夾對話框；瀏覽器模式直接輸入路徑
+    app.state.window_action = None  # 視窗沒有標題列時由 launcher 換成最小化／最大化／關閉（D57）
     targets_file = TargetsFile(controller.config)
     db = make_url(settings.database_url)
     own_files = [controller.config] + ([Path(db.database)] if db.drivername.startswith("sqlite") and db.database else [])
@@ -742,6 +747,20 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
         if app.state.pick_folder is None:
             raise HTTPException(404, detail=Message("server.no_folder_dialog"))
         return {"path": app.state.pick_folder()}
+
+    @app.get("/api/window")
+    def window_controls(fa_app: Sess = None) -> dict:
+        require(fa_app)
+        return {"controls": app.state.window_action is not None}
+
+    @app.post("/api/window")
+    def window_action(body: WindowIn, fa_app: Sess = None) -> dict:
+        """代替標題列的按鈕；只影響視窗，不是寫入，所以不寫 audit。"""
+        require(fa_app)
+        if app.state.window_action is None:
+            raise HTTPException(404)
+        app.state.window_action(body.action)
+        return {"ok": True}
 
     @app.post("/api/open-config")
     def open_config(fa_app: Sess = None) -> dict:

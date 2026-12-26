@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import os
 import queue
 import socket
@@ -621,7 +622,7 @@ def test_native_window_allows_the_csv_download(monkeypatch):
         def __iadd__(self, _handler):  # noqa: ANN001, ANN204
             return self
 
-    window = SimpleNamespace(events=SimpleNamespace(closing=Event()), destroy=lambda: None)
+    window = SimpleNamespace(events=SimpleNamespace(closing=Event(), before_show=Event()), destroy=lambda: None)
     settings = {"ALLOW_DOWNLOADS": False}  # pywebview 的預設值
     at_start = {}
     monkeypatch.setitem(sys.modules, "webview", SimpleNamespace(
@@ -632,6 +633,55 @@ def test_native_window_allows_the_csv_download(monkeypatch):
     assert app.state.pick_folder is not None  # 視窗模式才有資料夾對話框
     assert at_start["ALLOW_DOWNLOADS"] is True
     assert Path(at_start["icon"]).is_file()  # 不指定就是執行檔的圖示，從原始碼執行會變成 Python 的
+
+
+def test_window_buttons_exist_only_without_a_title_bar(app_env):
+    """瀏覽器模式或保留標題列時不能多出一組按鈕；有的時候要真的傳到視窗。"""
+    _, client, _ = app_env
+    login(client)
+    assert client.get("/api/window").json() == {"controls": False}
+    assert client.post("/api/window", json={"action": "close"}, headers=POST).status_code == 404
+    done = []
+    client.app.state.window_action = done.append
+    assert client.get("/api/window").json() == {"controls": True}
+    assert client.post("/api/window", json={"action": "minimize"}, headers=POST).status_code == 200
+    assert client.post("/api/window", json={"action": "destroy"}, headers=POST).status_code == 422
+    assert done == ["minimize"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows 的視窗框")
+def test_window_without_title_bar_keeps_its_size_and_frame():
+    """拿掉標題列後，WinForms 每次還原都會把標題列高度再加一次；最大化時不補邊框，頂列會被切到螢幕外。"""
+    pytest.importorskip("clr")
+    code = """
+import clr, ctypes, json
+from ctypes import wintypes
+clr.AddReference("System.Windows.Forms"); clr.AddReference("System.Threading")
+import System.Windows.Forms as F
+from System.Threading import Thread, ThreadStart, ApartmentState
+from fileatlas.app.frame import TitleBar
+def main():
+    form = F.Form(); form.Width, form.Height = 640, 480
+    bar = TitleBar(form.Handle.ToInt64())
+    u = ctypes.windll.user32; h = wintypes.HWND(form.Handle.ToInt64()); out = []
+    def measure():
+        r, p = wintypes.RECT(), wintypes.POINT(0, 0)
+        u.GetWindowRect(h, ctypes.byref(r)); u.ClientToScreen(h, ctypes.byref(p))
+        out.append((r.right - r.left, r.bottom - r.top, p.y - r.top))
+    plan = [measure, lambda: bar.act("minimize"), lambda: u.ShowWindow(h, 9), measure,
+            lambda: bar.act("maximize"), measure, lambda: bar.act("maximize"), measure, lambda: bar.act("close")]
+    timer = F.Timer(); timer.Interval = 400
+    timer.Tick += lambda *_: plan.pop(0)() if plan else None
+    form.Shown += lambda *_: timer.Start()
+    F.Application.Run(form); print(json.dumps(out))
+t = Thread(ThreadStart(main)); t.SetApartmentState(ApartmentState.STA); t.Start(); t.Join()
+"""
+    res = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, check=False)
+    assert res.returncode == 0, res.stderr
+    start, after_minimize, maximized, after_maximize = json.loads(res.stdout)
+    assert start[2] == 0  # 內容從視窗最上面開始：沒有標題列
+    assert after_minimize == start and after_maximize == start
+    assert maximized[2] > 0 and maximized[0] > start[0]
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="下載標記是 NTFS 的 Zone.Identifier")

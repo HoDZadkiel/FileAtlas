@@ -1898,3 +1898,15 @@
 
 ### 待辦事項（TODO）
 - 重新打包後由使用者登出再登入驗收圖示
+
+## 2026-12-27
+
+### 修改內容（Changes）
+- D57 設定視窗移除 Windows 標題列：新增 `app/frame.py`、`WindowControls.vue`、`/api/window`；拖曳、邊緣縮放、貼齊沿用系統行為
+- 視窗按鈕改用一般圖示按鈕，並和商標、頂列標題對齊同一條中線
+- 重新打包 `8f3bbe2` 並 push；驗收資料夾（安裝程式、免安裝版、`smoke_installer.py`、步驟單）已更新
+
+### 問題與解法（Problems & Solutions）
+- 還原視窗每次多高一截：WinForms 會再加一次標題列高度，還原期間不接受它重設大小
+- 從圖示叫回視窗時卡死：pywebview 的 `on_top` 跨執行緒設定屬性時不放開 GIL，改用 `SetWindowPos`
+- 修正 ↑ 2026-12-26：上一版（`b39157c`）的 MCP 封裝檢查全部通過 → 實際會失敗（檢查腳本沒有帶必填的 `rationale`；程式沒有問題）

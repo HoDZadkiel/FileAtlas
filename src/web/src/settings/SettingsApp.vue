@@ -5,6 +5,7 @@ import { useRoute } from 'vue-router'
 import { t } from '@/i18n'
 import Icon, { type IconName } from '@/components/Icon.vue'
 import { useShellFocus } from '@/composables/useShellFocus'
+import WindowControls from './components/WindowControls.vue'
 
 const route = useRoute()
 const navOpen = ref(false)
@@ -64,4 +65,5 @@ watch(() => (title.value ? `${title.value} · ` : '') + t('app.title'), (s) => (
       </main>
     </div>
   </div>
+  <WindowControls />
 </template>

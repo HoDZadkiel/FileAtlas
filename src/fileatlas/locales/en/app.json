@@ -2,6 +2,12 @@
   "title": "FileAtlas Settings",
   "badge": "Local settings",
   "foot": "Use only on this computer. When an agent proposes a Plan, a separate approval window opens. Purge still runs only in the CLI, and permanent deletion can be turned on only in the config file.",
+  "window": {
+    "label": "Window buttons",
+    "minimize": "Minimize",
+    "maximize": "Maximize or restore",
+    "close": "Close window (the icon near the clock stays)"
+  },
   "nav": {
     "heading": "Manage",
     "folders": "Folders",

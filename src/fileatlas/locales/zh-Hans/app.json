@@ -2,6 +2,12 @@
   "title": "FileAtlas 设置",
   "badge": "本机设置",
   "foot": "只在这台电脑上使用。AI 提出计划时会另外弹出确认窗口；purge 仍只能在 CLI 执行，永久移除只能在配置文件开启。",
+  "window": {
+    "label": "窗口按钮",
+    "minimize": "最小化",
+    "maximize": "最大化或还原",
+    "close": "关闭窗口（右下角图标仍在）"
+  },
   "nav": {
     "heading": "管理",
     "folders": "文件夹",

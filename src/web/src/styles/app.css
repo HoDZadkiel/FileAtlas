@@ -202,6 +202,18 @@ button, input, select { font: inherit; color: inherit; }
 
 .backdrop { position: fixed; inset: 0; background: var(--overlay); z-index: 39; }
 
+/* 設定視窗沒有 Windows 標題列時（D57）：頂列與側邊欄上方用來拖曳，右上角放視窗按鈕 */
+.window-controls {
+  position: fixed; top: 0; right: 18px; z-index: 70; height: var(--topbar-h);
+  display: flex; align-items: center; gap: 2px;
+}
+.window-controls button { app-region: no-drag; }
+.window-controls .close:hover { background: var(--tone-danger-bg); color: var(--tone-danger-fg); }
+.own-title-bar .topbar, .own-title-bar .sidebar-head { app-region: drag; }
+.own-title-bar .topbar :is(a, button), .own-title-bar .sidebar-head :is(a, button) { app-region: no-drag; }
+.own-title-bar .topbar { padding-right: 142px; } /* 三個 .btn-icon＋間距＋右邊界，再留 12px */
+.own-title-bar .sidebar { padding-top: 14px; } /* 商標和頂列的標題、按鈕在同一條中線 */
+
 @media (max-width: 960px) {
   .grid-main-side { grid-template-columns: minmax(0, 1fr); }
 }
