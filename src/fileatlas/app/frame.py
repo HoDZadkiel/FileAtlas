@@ -22,6 +22,28 @@ class _WindowPos(ctypes.Structure):
                 ("cx", ctypes.c_int), ("cy", ctypes.c_int), ("flags", wintypes.UINT)]
 
 
+class _MonitorInfo(ctypes.Structure):
+    _fields_ = [("size", wintypes.DWORD), ("monitor", wintypes.RECT), ("work", wintypes.RECT), ("flags", wintypes.DWORD)]
+
+
+def fit_to_screen(hwnd: int) -> None:
+    """視窗比螢幕的可用範圍大時縮小並置中：例如 1080p 縮放 150%，高 760 的視窗底部的按鈕會在螢幕外。"""
+    u32 = ctypes.WinDLL("user32")
+    u32.MonitorFromWindow.argtypes, u32.MonitorFromWindow.restype = [wintypes.HWND, wintypes.DWORD], wintypes.HANDLE
+    u32.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_MonitorInfo)]
+    u32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    u32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, *[ctypes.c_int] * 4, wintypes.UINT]
+    info, rect = _MonitorInfo(size=ctypes.sizeof(_MonitorInfo)), wintypes.RECT()
+    u32.GetWindowRect(hwnd, ctypes.byref(rect))
+    if not u32.GetMonitorInfoW(u32.MonitorFromWindow(hwnd, 2), ctypes.byref(info)):  # 2＝最近的螢幕
+        return
+    work, wide, high = info.work, rect.right - rect.left, rect.bottom - rect.top
+    width, height = min(wide, work.right - work.left), min(high, work.bottom - work.top)
+    if (width, height) != (wide, high):
+        u32.SetWindowPos(hwnd, None, (work.left + work.right - width) // 2, (work.top + work.bottom - height) // 2,
+                         width, height, 0x14)  # NOZORDER | NOACTIVATE
+
+
 class TitleBar:
     """拿掉一個視窗的標題列，並代替它的三個按鈕。要在視窗的執行緒建立。"""
 

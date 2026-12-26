@@ -52,7 +52,7 @@ watch(() => loaded.value && plan.value?.id, () => {
   readyTimer = setTimeout(() => (ready.value = true), READY_MS)
 }, { flush: 'post' })
 
-// 執行完成或拒絕後自動關閉；失敗時留著，讓使用者看到原因
+// 執行完成、或在別處（例如 CLI）拒絕後自動關閉；失敗時留著，讓使用者看到原因
 watch(() => [plan.value?.id, plan.value?.status], () => {
   clearInterval(closeTimer)
   closing.value = null
@@ -61,11 +61,7 @@ watch(() => [plan.value?.id, plan.value?.status], () => {
   closeTimer = setInterval(() => {
     closing.value = (closing.value ?? 1) - 1
     if (closing.value > 0) return
-    clearInterval(closeTimer)
-    closing.value = null
-    const next = others.value[0]
-    if (next) void show(next.id)
-    else void close()
+    void leave()
   }, 1000)
 })
 
@@ -114,9 +110,19 @@ async function onApprove(e: MouseEvent, p: PlanDetail): Promise<void> {
   }
   await approve(p)
 }
-const reject = (p: PlanDetail) => act(() => api.post(`/approvals/${p.id}/reject`))
+/** 視窗沒有標題列，拒絕就是關閉；還有別份計畫時換下一份。 */
+async function reject(p: PlanDetail): Promise<void> {
+  await act(() => api.post(`/approvals/${p.id}/reject`))
+  if (!actionError.value) await leave()
+}
 const show = (id: number) => act(() => open(id))
 const close = () => act(() => api.post('/close'))
+async function leave(): Promise<void> {
+  clearInterval(closeTimer)
+  closing.value = null
+  const next = others.value[0]
+  await (next ? show(next.id) : close())
+}
 
 document.title = t('app.approve.window')
 let left = false
@@ -136,19 +142,22 @@ onBeforeUnmount(() => {
 <template>
   <main class="page approve-page">
     <LoadingBlock v-if="!loaded" :rows="6" />
-    <ErrorState v-else-if="loadError && !plan" :message="loadError" heading @retry="refresh" />
+    <template v-else-if="loadError && !plan">
+      <ErrorState :message="loadError" heading @retry="refresh" />
+      <div class="approve-bar"><button type="button" class="btn btn-secondary" @click="close">{{ t('app.approve.close') }}</button></div>
+    </template>
     <template v-else-if="!plan">
-      <h1>{{ t('app.approve.window') }}</h1>
+      <div class="row approve-head"><img class="brand-mark" :src="brand" alt="" /><h1>{{ t('app.approve.window') }}</h1></div>
       <EmptyState icon="plan" :title="t('app.approve.none')" />
       <div class="approve-bar"><button type="button" class="btn btn-secondary" @click="close">{{ t('app.approve.close') }}</button></div>
     </template>
     <template v-else>
+      <div class="row approve-head">
+        <img class="brand-mark" :src="brand" alt="" />
+        <h1 ref="heading" tabindex="-1">{{ t('app.approve.heading') }}</h1>
+        <StatusChip :label="label(PLAN_STATUS, plan.status)" size="lg" />
+      </div>
       <div class="stack-sm">
-        <div class="row">
-          <img class="brand-mark" :src="brand" alt="" />
-          <h1 ref="heading" tabindex="-1">{{ t('app.approve.heading') }}</h1>
-          <StatusChip :label="label(PLAN_STATUS, plan.status)" size="lg" />
-        </div>
         <p><strong><span class="mono muted">#{{ plan.id }}</span> {{ plan.title }}</strong></p>
         <section class="approve-note" aria-labelledby="h-note">
           <h2 id="h-note">{{ t('app.approve.note') }}</h2>
@@ -175,7 +184,7 @@ onBeforeUnmount(() => {
       </div>
       <div v-if="actionError || loadError" class="alert alert-danger" role="alert"><Icon name="alert" :size="16" /><span>{{ actionError ?? loadError }}</span></div>
 
-      <section class="card" aria-labelledby="h-ops">
+      <section class="card approve-list" aria-labelledby="h-ops">
         <div class="card-head"><h2 id="h-ops">{{ t('app.approve.ops') }}</h2><span class="meta">{{ t('app.approve.items', { count: plan.ops.length }) }}</span></div>
         <div class="approve-ops" tabindex="0" role="region" aria-labelledby="h-ops">
           <DataTable :columns="columns" :rows="plan.ops" :row-key="(o) => o.seq" :caption="t('app.approve.ops')">
@@ -200,8 +209,10 @@ onBeforeUnmount(() => {
       <div class="approve-bar">
         <template v-if="waiting">
           <label v-if="keyboard" class="check approve-check"><input ref="checkbox" v-model="checked" type="checkbox" />{{ t('app.approve.keyboard') }}</label>
-          <span v-else class="small muted">{{ t('app.approve.later') }}</span>
+          <span v-else class="small muted">{{ t(plan.permanent ? 'app.approve.closeNote' : 'app.approve.rejectNote') }}</span>
           <button type="button" class="btn btn-secondary" :disabled="busy || !ready" @click="reject(plan)">{{ t('app.approve.reject') }}</button>
+          <!-- 永久刪除要到 CLI 核准：只有「拒絕」的話，沒辦法留著計畫離開 -->
+          <button v-if="plan.permanent" type="button" class="btn btn-secondary" :disabled="busy" @click="close">{{ t('app.approve.close') }}</button>
           <button v-if="!plan.permanent" type="button" class="btn" :disabled="busy || !ready || plan.problems.length > 0" @click="onApprove($event, plan)">{{ t('app.approve.approve') }}</button>
         </template>
         <template v-else>

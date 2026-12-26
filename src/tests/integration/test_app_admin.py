@@ -659,9 +659,13 @@ from ctypes import wintypes
 clr.AddReference("System.Windows.Forms"); clr.AddReference("System.Threading")
 import System.Windows.Forms as F
 from System.Threading import Thread, ThreadStart, ApartmentState
-from fileatlas.app.frame import TitleBar
+from fileatlas.app.frame import TitleBar, fit_to_screen
 def main():
-    form = F.Form(); form.Width, form.Height = 640, 480
+    tall = F.Form(); tall.Width, tall.Height = 640, 9000; before = tall.Height; fit_to_screen(tall.Handle.ToInt64())
+    work = F.Screen.FromHandle(tall.Handle).WorkingArea
+    fits = [before > work.Height, tall.Width == 640, tall.Height <= work.Height, tall.Top >= work.Top]
+    form = F.Form(); form.Width, form.Height = 640, 480; fit_to_screen(form.Handle.ToInt64())
+    fits.append((form.Width, form.Height) == (640, 480))
     bar = TitleBar(form.Handle.ToInt64())
     u = ctypes.windll.user32; h = wintypes.HWND(form.Handle.ToInt64()); out = []
     def measure():
@@ -673,12 +677,13 @@ def main():
     timer = F.Timer(); timer.Interval = 400
     timer.Tick += lambda *_: plan.pop(0)() if plan else None
     form.Shown += lambda *_: timer.Start()
-    F.Application.Run(form); print(json.dumps(out))
+    F.Application.Run(form); print(json.dumps([fits, *out]))
 t = Thread(ThreadStart(main)); t.SetApartmentState(ApartmentState.STA); t.Start(); t.Join()
 """
     res = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, check=False)
     assert res.returncode == 0, res.stderr
-    start, after_minimize, maximized, after_maximize = json.loads(res.stdout)
+    fits, start, after_minimize, maximized, after_maximize = json.loads(res.stdout)
+    assert all(fits)  # 比螢幕高的視窗會縮小，底部的按鈕才按得到；放得下的不變
     assert start[2] == 0  # 內容從視窗最上面開始：沒有標題列
     assert after_minimize == start and after_maximize == start
     assert maximized[2] > 0 and maximized[0] > start[0]

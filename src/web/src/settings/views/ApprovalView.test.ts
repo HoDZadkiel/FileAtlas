@@ -54,6 +54,53 @@ it('顯示數量，按一次就核准看到的那份，接著顯示執行結果'
   expect(post).toHaveBeenCalledWith('/close')
 })
 
+it('視窗沒有標題列：拒絕後馬上關閉，不必再按一次', async () => {
+  await mount(base)
+  await vi.advanceTimersByTimeAsync(1000)
+  click('拒絕')
+  detail = { ...base, status: 'rejected' }
+  await vi.advanceTimersByTimeAsync(0)
+  expect(post.mock.calls.map((c) => c[0])).toEqual(['/approvals/1/reject', '/close'])
+})
+
+it('拒絕失敗時不關閉，使用者才知道計畫還在', async () => {
+  await mount(base)
+  await vi.advanceTimersByTimeAsync(1000)
+  post.mockRejectedValue(new Error('資料庫忙碌'))
+  click('拒絕')
+  await vi.advanceTimersByTimeAsync(0)
+  expect(el.textContent).toContain('資料庫忙碌')
+  expect(post).not.toHaveBeenCalledWith('/close')
+})
+
+it('拒絕時還有別份計畫：換下一份，不能把它一起關掉', async () => {
+  await mount(base)
+  const other = { ...base, id: 2, title: '第二份' }
+  get.mockImplementation(async (path: string) =>
+    path === '/approvals' ? { items: [other] } : path.endsWith('/2') ? other : { ...base, status: 'rejected' })
+  await vi.advanceTimersByTimeAsync(1000)
+  click('拒絕')
+  await vi.advanceTimersByTimeAsync(0)
+  expect(el.textContent).toContain('第二份')
+  expect(post).not.toHaveBeenCalledWith('/close')
+})
+
+it('讀不到計畫時也關得掉', async () => {
+  get.mockRejectedValue(new Error('讀取失敗'))
+  app = createApp(ApprovalView)
+  app.mount(el)
+  await vi.advanceTimersByTimeAsync(0)
+  click('關閉')
+  expect(post).toHaveBeenCalledWith('/close')
+})
+
+it('永久刪除可以不拒絕就關閉：之後還要用指令核准', async () => {
+  await mount({ ...base, permanent: true, permanent_files: 3 })
+  click('關閉')
+  await vi.advanceTimersByTimeAsync(0)
+  expect(post.mock.calls.map((c) => c[0])).toEqual(['/close'])
+})
+
 it('永久刪除沒有核准按鈕，只給指令', async () => {
   await mount({ ...base, permanent: true, permanent_files: 3 })
   expect(button('同意執行')).toBeUndefined()

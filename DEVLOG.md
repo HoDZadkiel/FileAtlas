@@ -1904,6 +1904,7 @@
 ### 修改內容（Changes）
 - D57 設定視窗移除 Windows 標題列：新增 `app/frame.py`、`WindowControls.vue`、`/api/window`；拖曳、邊緣縮放、貼齊沿用系統行為
 - 視窗按鈕改用一般圖示按鈕，並和商標、頂列標題對齊同一條中線
+- 計畫確認視窗移除標題列、大小固定（螢幕放不下時縮小）；按「拒絕」就直接關閉或換下一份，含永久刪除的計畫保留「關閉」
 - 重新打包 `8f3bbe2` 並 push；驗收資料夾（安裝程式、免安裝版、`smoke_installer.py`、步驟單）已更新
 
 ### 問題與解法（Problems & Solutions）

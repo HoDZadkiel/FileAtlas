@@ -231,14 +231,40 @@ def bring_to_top(hwnd: int) -> None:
         move(hwnd, after, 0, 0, 0, 0, 0x3)  # NOSIZE | NOMOVE
 
 
+def open_window(server: AdminServer, title: str, **options):  # noqa: ANN003, ANN201
+    """建立視窗；Windows 上不顯示標題列，由頁面最上面那一列代替（D57）。"""
+    import webview
+
+    if sys.platform != "win32":
+        return webview.create_window(title, server.launch_url, **options)
+    window = webview.create_window(title, **options)
+
+    def before_show() -> None:
+        from fileatlas.app.frame import TitleBar, fit_to_screen
+
+        fit_to_screen(window.native.Handle.ToInt64())
+
+        def ready(sender, _args) -> None:  # noqa: ANN001
+            try:
+                sender.CoreWebView2.Settings.IsNonClientRegionSupportEnabled = True  # 最上面那一列才能拖曳視窗
+                server.app.state.window_action = TitleBar(window.native.Handle.ToInt64()).act
+            except Exception as exc:  # noqa: BLE001  # 例如舊版 WebView2 不支援拖曳：保留原本的標題列
+                print(f"保留 Windows 標題列：{exc}", file=sys.stderr)
+            # 上面的設定從下一次載入頁面才生效（微軟文件），所以設好才載入
+            sender.CoreWebView2.Navigate(server.launch_url)
+
+        window.native.webview.CoreWebView2InitializationCompleted += ready
+
+    window.events.before_show += before_show
+    return window
+
+
 def run_window(server: AdminServer, lang: str, shell: Shell) -> None:
     import webview
 
     webview.settings["ALLOW_DOWNLOADS"] = True  # 預設會默默取消下載，「匯出 CSV」就沒有反應
     state = {"quitting": False}
-    own_title_bar = sys.platform == "win32"  # 這時由 replace_title_bar 載入頁面
-    window = webview.create_window(text(lang, "app.title"), None if own_title_bar else server.launch_url,
-                                   width=1180, height=820, min_size=(720, 560))
+    window = open_window(server, text(lang, "app.title"), width=1180, height=820, min_size=(720, 560))
 
     def pick_folder() -> str | None:
         kind = webview.FileDialog.FOLDER if hasattr(webview, "FileDialog") else webview.FOLDER_DIALOG
@@ -254,23 +280,6 @@ def run_window(server: AdminServer, lang: str, shell: Shell) -> None:
         return False
 
     window.events.closing += on_closing
-
-    def replace_title_bar() -> None:
-        from fileatlas.app.frame import TitleBar
-
-        def ready(sender, _args) -> None:  # noqa: ANN001
-            try:
-                sender.CoreWebView2.Settings.IsNonClientRegionSupportEnabled = True  # 頂列才能拖曳視窗
-                server.app.state.window_action = TitleBar(window.native.Handle.ToInt64()).act
-            except Exception as exc:  # noqa: BLE001  # 例如舊版 WebView2 不支援拖曳：保留原本的標題列
-                print(f"保留 Windows 標題列：{exc}", file=sys.stderr)
-            # 上面的設定從下一次載入頁面才生效（微軟文件），所以設好才載入
-            sender.CoreWebView2.Navigate(server.launch_url)
-
-        window.native.webview.CoreWebView2InitializationCompleted += ready
-
-    if own_title_bar:
-        window.events.before_show += replace_title_bar
 
     def follow() -> None:
         while True:
@@ -299,8 +308,8 @@ def run_approvals(settings: Settings, config: Path, service_port: int) -> None:
     server = AdminServer(settings, config, service_port, approvals=True)
     server.start()
     try:
-        window = webview.create_window(text(saved_language(config), "app.approve.window"), server.launch_url,
-                                       width=860, height=760, min_size=(480, 480), on_top=True)
+        window = open_window(server, text(saved_language(config), "app.approve.window"),
+                             width=860, height=760, resizable=False, on_top=True)
         # 等回應送出後才關閉：在處理要求的執行緒裡直接關，網頁還在等回應
         server.app.state.close_window = lambda: threading.Timer(0.2, window.destroy).start()
         webview.start(icon=str(ICON))

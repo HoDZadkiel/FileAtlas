@@ -533,7 +533,8 @@
       "size": "Size"
     },
     "others": "One more Plan is waiting for your decision: | {n} more Plans are waiting for your decision:",
-    "later": "Not sure yet? Just close this window. No files will be changed.",
+    "rejectNote": "Rejecting closes this window. No files are changed.",
+    "closeNote": "Closing this window does not reject the plan. You can still approve it with the command.",
     "reject": "Reject",
     "approve": "Approve and run",
     "close": "Close",
