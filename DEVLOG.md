@@ -1847,3 +1847,12 @@
 - 沒有桌面的主機逐份核准計畫，做法待使用者決定 → TODO.md
 - 重新打包安裝後由使用者驗收 → TODO.md
 - macOS 實機測試確認視窗 → TODO.md
+
+### 修改內容（Changes）
+- `fileatlas plan watch`（`cli.py`）：在終端機等待計畫，逐份顯示 AI 的說明與清單，輸入 y／n 決定；給沒有桌面的主機使用。永久刪除仍要輸入 `DELETE <數量>`
+- `plan show`／`approve` 的「理由」改為「AI 的說明」，多行說明逐行顯示並加上「│」，不能偽裝成 FileAtlas 的訊息
+- 新增 `test_plan_watch.py`；`architecture.md`／`.html`、`usage.md`、`README.md`、`CLAUDE.md`、`todo.md` 同步（`architecture.drawio` 的部件與連線沒有改變，不用改）
+
+### 問題與解法（Problems & Solutions）
+- 終端機會保留計畫出現前打的字，可能直接變成 y：詢問前先清除輸入緩衝區（Linux、Windows 做法不同，都以真正的終端機測過）
+- Ctrl+C 沒有正常離開：這版 typer 的 `Abort` 和 click 的不是同一個類別，兩個都要處理

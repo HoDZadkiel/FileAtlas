@@ -151,6 +151,7 @@ agent 提出、由你決定：
 uv run fileatlas plan list --status suggested      # observe 模式的建議
 uv run fileatlas plan show <id>                    # 以真實路徑檢視，並與目前索引比對
 uv run fileatlas plan export <id> --format ps1     # 匯出腳本，檢查後自行執行（Linux / macOS 用 --format sh；--root 可替換根目錄）
+uv run fileatlas plan watch                        # 在終端機等待計畫，逐份顯示後輸入 y／n（Ctrl+C 離開）
 uv run fileatlas plan approve <id>                 # organize / full 模式：核准後由 worker 的 Executor 執行（移除量大時要輸入 REMOVE <數量>）
 uv run fileatlas plan execute <id>                 # 不等 worker，立即執行已核准的 Plan；沒有全部完成時結束碼為 1
 uv run fileatlas plan undo <id> [--op <序號>]      # 逆序還原（mkdir 建立的資料夾會保留）；--op 只還原單一步；有步驟沒還原成功時結束碼為 1
@@ -162,6 +163,8 @@ uv run fileatlas oplog [--target t] [--plan id]    # 依時間列出 Executor �
 核准畫面：紅色是永久刪除（無法復原），黃底是移入隔離區（可以還原），輸入處正上方列出受影響的檔案（最大的 10 個，資料夾會展開）。索引已與提出時不同的 Plan 會直接拒絕，不會先問。不想要顏色時設環境變數 `NO_COLOR=1`；輸出到檔案時自動不上色。標題、理由與檔名中的控制字元會顯示成 `<U+001B>` 這樣的代碼。
 
 **確認視窗**（Windows／macOS，D54）：服務執行中時，agent 提出需要核准的計畫後幾秒內會跳出視窗，列出會動到的檔案、數量與大小。按「同意執行」就會執行，不用輸入指令；按「拒絕」則不執行。還沒決定可以直接關閉視窗，檔案不會改動，下次啟動服務或有新的計畫時會再列出，也可以用上面的指令處理。執行完成後視窗會自動關閉；失敗時會留著，讓你看到原因。用鍵盤按「同意執行」時要先勾選「我看過了」，避免正在打字時誤按 Enter。含永久刪除的計畫只能用指令核准；Linux 與 Docker 沒有這個視窗。在聊天中回覆 agent「核准」沒有作用。
+
+**在終端機逐份核准**：Linux 主機、Docker 或用 SSH 連線時，開著 `fileatlas plan watch`（Docker 用 `docker exec -it <容器> fileatlas plan watch`）。AI 提出計畫後會顯示說明、檔案清單、數量與大小，輸入 `y` 執行、`n` 拒絕，完成後顯示結果與還原指令。直接按 Enter 不算回答；含永久刪除時還要輸入 `DELETE <數量>`。按 Ctrl+C 離開，還沒決定的計畫會維持待核准，下次再開會重新列出。
 
 **不想逐份核准**（D55）：在設定 App 的「設定」關閉「執行計畫前先問我」，或在 `fileatlas.yaml` 加上 `ask_before_run: false`（Linux、Docker 等沒有桌面的主機用這個；服務會自動套用，不用重新啟動）。之後資料夾與 API key 權限內的計畫，提出後就直接執行，包含移入隔離區；每份計畫仍有紀錄，可以用 `plan undo` 還原。永久刪除，以及使用假名的 AI 建立資料夾或改名，仍要你核准。關閉前請先確認每個資料夾與 key 的權限都是你要的範圍。
 

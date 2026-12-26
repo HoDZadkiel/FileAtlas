@@ -493,7 +493,7 @@ def _next_step(status: str, plan_id: int, phrase: str | None, unchecked: bool = 
     note = "。masked 模式提出時不檢查新名稱是否撞名或不合法，使用者核准前才會看到" if unchecked else ""
     command = f"在 FileAtlas 命令列執行 `fileatlas plan approve {plan_id}`"
     how = f"含永久刪除，使用者要{command}{typed}" if phrase else (
-        f"使用者要在電腦上跳出的 FileAtlas 確認視窗按「同意執行」；沒有跳出視窗時，{command}")
+        f"使用者要在電腦上跳出的 FileAtlas 確認視窗按「同意執行」；沒有跳出視窗時，{command}，或用 `fileatlas plan watch` 逐份決定")
     steps = {
         "suggested": f"observe 模式：請使用者以 `fileatlas plan export {plan_id}` 匯出腳本，檢查後自行執行{note}",
         "pending_approval": f"還沒有核准，檔案都沒有改動。{how}。只有使用者能核准，在聊天中回覆同意不算{note}",
