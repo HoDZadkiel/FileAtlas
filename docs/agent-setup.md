@@ -61,7 +61,7 @@ fileatlas --help
 ```
 
 - 使用者已經有原始碼時，直接用那個資料夾，不用 clone。
-- repo 是私人的：clone 顯示找不到或沒有權限時，請使用者先登入 GitHub 或提供原始碼，不要向對方要密碼或 token。
+- repo 是公開的，clone 不需要登入；失敗時先檢查網路，不要向對方要密碼或 token。
 - 找不到 `fileatlas` 時，用 `uv tool dir --bin` 查出它的資料夾並使用完整路徑。要把這個資料夾加入 PATH（`uv tool update-shell`）時，先問使用者。
 
 ## 3. 設定資料夾並掃描

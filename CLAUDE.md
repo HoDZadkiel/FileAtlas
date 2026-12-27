@@ -45,10 +45,11 @@ FileAtlas/
 
 ## 版控
 
-本專案以 git 版控，託管於 GitHub（私人 repo）。可以 commit；push 前先做機密檢查，確認 `.gitignore` 涵蓋 `.env` 與本機設定；`DEVLOG.md` 納入版控，推送前確認其中沒有機密。不要 force push。
+本專案以 git 版控，託管於 GitHub（公開 repo，2026-12-27 起；改寫前的歷史與舊 PR 在私人的 `FileAtlas-private`，不要推送到公開 repo）。可以 commit；push 前先做機密檢查，確認 `.gitignore` 涵蓋 `.env` 與本機設定；`DEVLOG.md` 納入版控，推送前確認其中沒有機密。不要 force push。
 
 - **直接 commit 並 push 到 `main`**，不開分支、不開 PR（使用者 2026-12-15 決定）
-- **GitHub Actions 已停用**（免費方案的額度不夠支援開發；`CI`、`Release` 兩個 workflow 以 `gh workflow disable` 停用，檔案保留在 `.github/workflows/`）：push 不會跑任何檢查，不要等或查 CI；push 前在本機跑 `src/` 底下的 pytest，改了前端還要 `npm run build` 並確認產物已一起 commit。只有使用者要求時才用 `gh workflow enable` 恢復
+- 改動 `docs/site/` 並 push 後，`Pages` workflow 會自動更新專案頁 https://hodzadkiel.github.io/FileAtlas/
+- **GitHub Actions 的檢查與發行已停用**（免費方案的額度不夠支援開發；`CI`、`Release` 兩個 workflow 以 `gh workflow disable` 停用，檔案保留在 `.github/workflows/`）：push 不會跑任何檢查，不要等或查 CI；push 前在本機跑 `src/` 底下的 pytest，改了前端還要 `npm run build` 並確認產物已一起 commit。只有使用者要求時才用 `gh workflow enable` 恢復
 
 ## 禁止事項
 

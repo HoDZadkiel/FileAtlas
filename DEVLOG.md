@@ -1986,3 +1986,9 @@
 ### 修改內容（Changes）
 - `docs/site/index.html` 的核准說明改為目前的做法（確認視窗或命令列，D54、D55）；桌機與手機寬度的畫面正常，沒有水平溢出
 - 以最新的 `main` 重跑歷史改寫（重寫了腳本，只動暫存副本）：檔案內容、父子關係與時間相同，信箱、舊名稱與工作階段連結殘留 0
+
+### 修改內容（Changes）
+- 公開 `HoDZadkiel/FileAtlas`：原 repo 改名為 `FileAtlas-private`（維持私人），改寫後的 205 個 commit 推送到新的公開 repo；本機已接到新歷史
+- 專案頁上線：https://hodzadkiel.github.io/FileAtlas/ ，頁面連結與圖片都能開啟；CI、Release 兩個 workflow 維持停用
+- 更新 CLAUDE、agent-setup、architecture、todo 中「私人 repo」的說明
+- 今天之前（含今天公開前）紀錄裡的 commit hash 屬於 `FileAtlas-private`，在公開 repo 查不到
