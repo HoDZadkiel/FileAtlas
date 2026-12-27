@@ -94,6 +94,7 @@
   },
   "tray": {
     "open": "Open settings",
+    "web": "Open web page",
     "quit": "Quit FileAtlas Settings"
   },
   "action": {

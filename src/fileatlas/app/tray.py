@@ -1,4 +1,4 @@
-"""系統匣圖示（M15b，D43）：獨立的小行程，選單點擊以一行文字寫到 stdout（show / quit）。
+"""系統匣圖示（M15b，D43）：獨立的小行程，選單點擊以一行文字寫到 stdout（show / web / quit）。
 
 pywebview 與 pystray 都要在主執行緒執行（macOS 一定要），所以系統匣放在另一個行程，
 由 launcher 讀它的 stdout。這個行程不碰資料庫、不開網路埠。
@@ -11,7 +11,7 @@ from pathlib import Path
 
 from fileatlas.i18n import text
 
-SHOW, QUIT = "show", "quit"
+SHOW, WEB, QUIT = "show", "web", "quit"
 
 
 def icon_image():  # noqa: ANN201 — PIL.Image
@@ -35,6 +35,7 @@ def main(lang: str) -> None:
 
     menu = pystray.Menu(
         pystray.MenuItem(text(lang, "app.tray.open"), lambda _i, _m: _emit(SHOW), default=True),
+        pystray.MenuItem(text(lang, "app.tray.web"), lambda _i, _m: _emit(WEB)),
         pystray.MenuItem(text(lang, "app.tray.quit"), quit_),
     )
     pystray.Icon("fileatlas", icon_image(), text(lang, "app.title"), menu).run()

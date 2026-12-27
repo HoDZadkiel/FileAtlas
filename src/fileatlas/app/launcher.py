@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import getpass
 import hashlib
 import os
 import queue
@@ -24,11 +25,12 @@ from collections.abc import Callable
 from pathlib import Path
 
 from fileatlas.app.control import Controller
-from fileatlas.app.server import create_admin_app, saved_language
+from fileatlas.app.server import create_admin_app, open_web_page, saved_language
 from fileatlas.app.update import clean_downloads
-from fileatlas.config import Settings
-from fileatlas.i18n import SOURCE, text
+from fileatlas.config import Settings, load_settings
+from fileatlas.i18n import SOURCE, localize, text
 from fileatlas.services.factory import build_sessions
+from fileatlas.store.models import AuditLog
 
 
 ICON = Path(__file__).with_name("fileatlas.ico")  # 不指定時用執行檔的圖示，從原始碼執行會變成 Python 的
@@ -130,11 +132,36 @@ class SingleInstance:
             self._k32.CloseHandle(self._mutex)
 
 
-class Shell:
-    """系統匣圖示，以及「顯示」「結束」的要求；設定視窗還沒載入時就能使用。"""
+def open_web_from_tray(config: Path, port: int | None) -> None:
+    """系統匣的「開啟網頁」（D60）：不必先開設定視窗。圖示可能放了好幾天，所以每次都重新讀設定檔。"""
+    t0, error = time.perf_counter(), None
+    try:
+        settings = load_settings(config)
+        sf = build_sessions(settings)
+        try:
+            open_web_page(sf, Controller(config, port or settings.port))
+        except Exception as exc:
+            error = str(exc)
+            raise
+        finally:
+            with sf() as s:
+                s.add(AuditLog(api_key_id=None, caller=getpass.getuser(), interface="app", tool="app.web.open",
+                               params={"from": "tray"}, duration_ms=int((time.perf_counter() - t0) * 1000),
+                               status="error" if error else "ok", error=error))
+                s.commit()
+            sf.kw["bind"].dispose()
+    except Exception as exc:  # noqa: BLE001 — 沒有視窗可以顯示錯誤，一定要讓使用者看到
+        message = str(localize(exc, saved_language(config)))
+        print(message, file=sys.stderr)
+        show_error(message)
 
-    def __init__(self, instance: SingleInstance, lang: str) -> None:
+
+class Shell:
+    """系統匣圖示，以及「顯示」「結束」的要求；設定視窗還沒載入時就能使用。「開啟網頁」直接在這裡處理。"""
+
+    def __init__(self, instance: SingleInstance, lang: str, open_web: Callable[[], None]) -> None:
         self._instance = instance
+        self._open_web = open_web
         self.signals: queue.Queue[str] = queue.Queue()  # show／quit；lost＝系統匣行程意外結束
         flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
         self._tray = subprocess.Popen(tray_command(lang), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -144,7 +171,10 @@ class Shell:
 
     def _read_tray(self) -> None:
         for line in self._tray.stdout:  # type: ignore[union-attr]
-            self.signals.put(line.strip())
+            if (word := line.strip()) == "web":  # 另開執行緒：錯誤訊息框還沒關時，圖示的其他選項照常能用
+                threading.Thread(target=self._open_web, name="fileatlas-tray-web", daemon=True).start()
+            else:
+                self.signals.put(word)
         self.signals.put("lost")
 
     def wait_open(self) -> bool:
@@ -160,14 +190,14 @@ class Shell:
         self._instance.close()
 
 
-def open_shell(config: Path, background: bool) -> Shell | None:
+def open_shell(config: Path, background: bool, port: int | None = None) -> Shell | None:
     """None＝不用再開視窗：已經有一個開著，或使用者從圖示選了「結束」。"""
     instance = SingleInstance(config)
     if not instance.first:
         if not background:
             instance.wake()
         return None
-    shell = Shell(instance, saved_language(config))
+    shell = Shell(instance, saved_language(config), lambda: open_web_from_tray(config, port))
     try:
         if not background or shell.wait_open():
             return shell

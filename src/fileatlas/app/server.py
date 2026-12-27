@@ -428,6 +428,17 @@ def _audit_view(r: AuditLog) -> dict:
             "error": r.error, "params": r.params}
 
 
+def open_web_page(sf: sessionmaker[Session], controller: Controller) -> dict:
+    """用一次性連結開啟唯讀網頁（D60）；「服務」頁與系統匣選單共用。"""
+    if controller.responding() is None:
+        raise ControlError(Message("server.web_not_running"))
+    with sf() as s:
+        ticket = webauth.create_ticket(s)
+    if not webbrowser.open(f"http://127.0.0.1:{controller.port}/ui/open?t={ticket}"):
+        raise ControlError(Message("server.browser_failed", url=f"http://127.0.0.1:{controller.port}/ui"))
+    return {"ok": True}
+
+
 def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: Controller, port: int,
                      token: str, clock: Callable[[], float] = time.perf_counter, approvals: bool = False) -> FastAPI:
     """port：這個管理端點自己的埠（用來檢查 Host 與 Origin）。token：一次性啟動 token。
@@ -807,16 +818,7 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
         """用預設瀏覽器開啟唯讀網頁並自動登入（D60）；連結只能用一次，不回傳給前端也不寫入紀錄。"""
         require(fa_app)
 
-        def run() -> dict:
-            if controller.responding() is None:
-                raise ControlError(Message("server.web_not_running"))
-            with sf() as s:
-                ticket = webauth.create_ticket(s)
-            if not webbrowser.open(f"http://127.0.0.1:{controller.port}/ui/open?t={ticket}"):
-                raise ControlError(Message("server.browser_failed", url=f"http://127.0.0.1:{controller.port}/ui"))
-            return {"ok": True}
-
-        return act("app.web.open", {}, run)
+        return act("app.web.open", {}, lambda: open_web_page(sf, controller))
 
     @app.post("/api/pick-folder")
     def pick_folder(fa_app: Sess = None) -> dict:

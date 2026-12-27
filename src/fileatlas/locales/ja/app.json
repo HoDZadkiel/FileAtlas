@@ -94,6 +94,7 @@
   },
   "tray": {
     "open": "設定を開く",
+    "web": "ウェブページを開く",
     "quit": "FileAtlas 設定を終了"
   },
   "action": {

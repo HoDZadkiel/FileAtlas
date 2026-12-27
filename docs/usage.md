@@ -227,7 +227,7 @@ fileatlas service uninstall          # 停止並移除
 ```
 
 - Windows：建立工作排程器的工作「FileAtlas」，登入時啟動、不限執行時間、改用電池也不停止、失敗時每分鐘重試（最多 3 次）。執行的是無視窗版（免安裝版的 `fileatlasw.exe`，或 `pythonw.exe -m fileatlas`），所以不會跳出主控台視窗；日誌寫到資料目錄的 `logs/fileatlas.log`（超過 10 MB 時舊的改名為 `.log.1`）。
-- Windows 另外建立工作「FileAtlas Icon」：登入時在右下角（系統匣）放圖示，按一下打開設定視窗；看不到時可能收在「^」裡。從圖示選「結束」只關閉設定 App，服務照常執行，下次登入會再出現。需要 `app` extra（安裝版與免安裝版已內建）
+- Windows 另外建立工作「FileAtlas Icon」：登入時在右下角（系統匣）放圖示，按一下打開設定視窗，按右鍵可以選「開啟網頁」；看不到時可能收在「^」裡。從圖示選「結束」只關閉設定 App，服務照常執行，下次登入會再出現。需要 `app` extra（安裝版與免安裝版已內建）
 - Linux：建立 systemd 使用者服務 `~/.config/systemd/user/fileatlas.service`（`Restart=on-failure`）；日誌用 `journalctl --user -u fileatlas.service`。要在登出後繼續執行，請執行一次 `loginctl enable-linger`。
 - macOS：建立 LaunchAgent `~/Library/LaunchAgents/com.github.hodzadkiel.fileatlas.plist`，登入時啟動，異常結束時重啟（至少間隔 10 秒）；日誌寫到資料目錄的 `logs/fileatlas.log`。`--no-start` 只寫入檔案，下次登入才載入。launchd 不讀 `~/.zshrc` 等 shell 設定檔，機密要用 `launchctl setenv FILEATLAS_DATABASE_URL …` 設定（重新開機後要再設一次）；掃描受保護的資料夾要先授權，見 [macOS 版](#macos-版)。
 - 設定檔以絕對路徑寫進排程（`--config` 或 `FILEATLAS_CONFIG` 指定的，否則為預設位置），改了設定檔位置要重新 install。機密（例如 `FILEATLAS_DATABASE_URL`）要設成**使用者層級**的環境變數，常駐的行程才讀得到。
@@ -460,7 +460,7 @@ uv run fileatlas app --browser        # 改用預設瀏覽器開啟（Linux 一�
 
 給人看的瀏覽介面，隨 api 提供在 `/ui`。
 
-最簡單的開法：設定 App 的「服務」頁按「開啟網頁」，瀏覽器會自動登入，不用建立帳號。連結只能用一次、一分鐘內有效；登入的是內建帳號 `local`，不想使用時執行 `fileatlas user disable local`。
+最簡單的開法：在右下角的 FileAtlas 圖示按右鍵選「開啟網頁」，或在設定 App 的「服務」頁按「開啟網頁」，瀏覽器會自動登入，不用建立帳號。在網頁登出後，也用同樣的方式再登入；`local` 沒有密碼，不能從登入頁登入。連結只能用一次、一分鐘內有效；登入的是內建帳號 `local`，不想使用時執行 `fileatlas user disable local`。
 
 要直接輸入網址，或讓不同的人看到不同範圍時，先建立帳號：
 

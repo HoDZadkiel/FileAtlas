@@ -1247,7 +1247,7 @@ def app_cmd(
 
     shell = None
     if not approvals and use_window(browser):
-        shell = open_shell(_config_path(ctx.obj), background)  # 在讀設定檔之前：圖示可能放了好幾天才被點開
+        shell = open_shell(_config_path(ctx.obj), background, port)  # 在讀設定檔之前：圖示可能放了好幾天才被點開
         if shell is None:
             return
     elif background:

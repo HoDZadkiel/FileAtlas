@@ -94,6 +94,7 @@
   },
   "tray": {
     "open": "打开设置",
+    "web": "打开网页",
     "quit": "退出 FileAtlas 设置"
   },
   "action": {

@@ -873,6 +873,30 @@ def test_the_icon_waits_until_the_user_opens_it(tmp_path, monkeypatch):
     again.close()
 
 
+def test_the_icon_opens_the_web_page_without_the_settings_window(app_env, tmp_path, monkeypatch):
+    """登入後只有圖示：選「開啟網頁」要直接開網頁，不能跳出設定視窗；失敗時沒有畫面，一定要另外顯示原因。"""
+    from fileatlas.app import launcher
+
+    atlas, _, _ = app_env
+    config = tmp_path / "tray.yaml"
+    config.write_text("port: 8791\n", encoding="utf-8")
+    monkeypatch.setattr(launcher, "load_settings", lambda _c: atlas.settings.model_copy(update={"port": 8791}))
+    opened, errors = queue.Queue(), queue.Queue()
+    monkeypatch.setattr("fileatlas.app.server.webbrowser.open", lambda url: opened.put(url) or True)
+    monkeypatch.setattr(launcher, "show_error", errors.put)
+    monkeypatch.setattr(launcher.Controller, "responding", lambda _self: None)
+    _tray_says(monkeypatch, "web", "quit")
+    assert launcher.open_shell(config, background=True) is None  # 「開啟網頁」不算要開設定視窗
+    assert "服務沒有執行" in errors.get(timeout=20) and opened.empty()
+
+    monkeypatch.setattr(launcher.Controller, "responding", lambda _self: "0.1.0")
+    launcher.open_web_from_tray(config, None)
+    ticket = opened.get(timeout=5).removeprefix("http://127.0.0.1:8791/ui/open?t=")
+    assert len(ticket) > 30 and errors.empty()
+    assert [(a.status, a.interface, ticket in f"{a.params}{a.error}") for a in audits(atlas, "app.web.open")] == [
+        ("error", "app", False), ("ok", "app", False)]
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="單一執行個體用 Windows 的具名物件")
 def test_opening_again_shows_the_existing_window_but_signing_in_does_not(tmp_path, monkeypatch):
     """登入時已經有圖示：從開始功能表再開要叫出原本的視窗，不能多一個圖示；背景啟動則不能自己跳出視窗。"""
