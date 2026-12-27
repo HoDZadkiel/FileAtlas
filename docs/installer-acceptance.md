@@ -48,7 +48,8 @@
 ## 4. 手動安裝與使用（fatest 帳號）
 
 - [ ] 模擬「從網路下載」，再雙擊 setup.exe
-  完成條件：出現「Windows 已保護您的電腦」，選「其他資訊 → 仍要執行」後可以開始安裝，沒有要求系統管理員密碼
+  完成條件：出現 Windows 的警告，選擇仍要執行後可以開始安裝，沒有要求系統管理員密碼
+  警告有兩種，看到哪一種都算通過：「Windows 已保護您的電腦」選「其他資訊 → 仍要執行」；「開啟檔案 - 安全性警告」按「執行」
   雙擊之前先在 PowerShell 執行：
   Set-Content C:\Users\Public\FileAtlas-test\setup.exe -Stream Zone.Identifier -Value '[ZoneTransfer]','ZoneId=3'
 - [ ] 走完安裝精靈，保留「讓終端機可以直接執行 fileatlas 指令」的勾選，自動啟動選「登入 Windows 時啟動」
