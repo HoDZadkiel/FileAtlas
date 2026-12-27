@@ -118,5 +118,14 @@
   "plan_not_found": "找不到計畫 {id}",
   "plan_permanent_cli": "這份計畫會永久刪除檔案，只能在命令列執行 {command} 核准",
   "plan_changed": "要移入隔離區的檔案數量有變動，請重新查看後再決定",
-  "plan_decided": "這份計畫已經處理過了"
+  "plan_decided": "這份計畫已經處理過了",
+  "update_check_failed": "無法檢查更新，請確認網路連線後再試一次：{error}",
+  "update_busy": "正在更新，請稍候",
+  "update_not_installed": "只有用 Windows 安裝程式安裝的版本可以直接升級",
+  "update_changed": "可用的版本已經改變，請重新檢查更新",
+  "update_bad_file": "下載的檔案不完整或與發行的檢查碼不符，已刪除，沒有安裝。請稍後再試一次",
+  "update_failed": "更新失敗，目前的版本沒有改變：{error}",
+  "update_setup_ended": "安裝程式沒有完成（代碼 {code}），目前的版本沒有改變。請再試一次，或到下載頁下載安裝檔",
+  "confirm_update": "更新會關閉 FileAtlas，請先確認",
+  "update_plan_running": "有計畫正在執行，完成後再更新"
 }

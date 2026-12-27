@@ -273,6 +273,7 @@
 - **表單**：`fieldset`＋`legend.label` 分組（全域已移除瀏覽器預設框線）；核取方塊用 `.check`；危險選項（永久移除）旁邊一律放 `alert-danger` 說明前提與 CLI 確認
 - **新增的共用項目**：`Icon` 的 `chevronDown`；`app.css` 的 `.scope-*`、`.check`、`.input-action`（輸入框＋按鈕）、`textarea.input`（一行一個的清單）、`.secret`、`fieldset`／`legend` 重設；`labels.ts` 的 `REMOVE_LEVEL`、`KEY_PRESET`、`DISPLAY_MODE`、`KEY_STATE`、`FOLDER_LEVEL`、`FOLDER_STATE`、`AUDIT_STATUS`、`AUDIT_INTERFACE`
 - **建置**：`npm run build` 同時建置 `/ui` 與設定 App（`vite.app.config.ts`）；兩份產物與原始碼放在同一個 commit
+- **版本與更新**（`components/UpdateCard.vue`，D58）：開啟頁面不連線，按「檢查更新」才連；升級前在卡片底部說明會中斷什麼、什麼會保留，再按「開始升級」。下載進度用原生 `progress.progress`；檢查失敗時不能顯示「已經是最新版本」。不是 Windows 安裝版時只給「開啟下載頁」
 - **驗收**：`src/tests/integration/test_app_admin.py`（本機限定、一次性 token、CSRF、audit、沒有核准等路由）；畫面以 `fileatlas app --browser` 在 1440px／390px、淺色／深色檢查
 
 ## 15. 計畫確認視窗（D54）

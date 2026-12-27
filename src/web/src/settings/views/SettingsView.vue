@@ -13,6 +13,7 @@ import { useLoader } from '@/composables/useLoader'
 import { api, type GeneralSettings, type PortInfo, type ServiceStatus } from '../api'
 import { changed } from '../options'
 import ToggleSwitch from '../components/ToggleSwitch.vue'
+import UpdateCard from '../components/UpdateCard.vue'
 
 const tick = ref(0)
 const { data, error, loading, reload } = useLoader(tick, () => api.get<PortInfo>('/config/port'))
@@ -149,6 +150,8 @@ async function run(change: () => Promise<string | null>): Promise<void> {
         <span class="help">{{ t('app.settings.languageHelp') }}</span>
       </div>
     </section>
+
+    <UpdateCard />
 
     <section class="card" aria-labelledby="autostart-title">
       <div class="card-head"><h2 id="autostart-title">{{ t('app.settings.autostart') }}</h2></div>

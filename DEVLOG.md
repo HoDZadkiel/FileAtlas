@@ -1924,3 +1924,16 @@
 
 ### 待辦事項（TODO）
 - 使用者確認發行說明的內容 → TODO.md
+
+### 修改內容（Changes）
+- D58 直接升級：設定 App 的「設定」頁新增「版本與更新」（`app/update.py`、`/api/update*`、`UpdateCard.vue`、四種語言）；按下按鈕才連線，比對檢查碼後裝到原本的位置並重新開啟
+- D58 安裝檔升級（`deploy/inno/`）：顯示目前與這次的版本、拒絕降版、安裝紀錄遺失時找回原位置、提醒這台電腦上的其他份、`/REOPEN`
+- 測試：新增 `test_update.py`、`UpdateCard.test.ts`、`test_installer.py` 兩項；用真的程式與安裝檔在隔離資料夾跑過全新安裝、按按鈕升級並重新開啟、降版、找回位置、其他份的詢問
+- 文件：architecture（md／html）、usage、ui-guidelines、CLAUDE、installer-acceptance、發行說明、todo
+
+### 問題與解法（Problems & Solutions）
+- 安裝程式提早結束時，畫面會一直停在「正在安裝」：改為等它的結束代碼，App 還活著就顯示失敗
+- 新版會繼承舊版的 PyInstaller 環境變數：啟動安裝程式前先移除
+
+### 待辦事項（TODO）
+- 以實際發行的新版本升級一次（要先公開 repo、發行，並提高版號）→ TODO.md

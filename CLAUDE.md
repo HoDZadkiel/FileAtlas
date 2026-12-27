@@ -15,7 +15,7 @@
 - 平台：Windows、Linux 必須支援，且**整個專案都要能不靠 Docker 原生執行**；macOS 原生執行已於 M14 實作（實機驗收未完成），寫程式時不要做出只能在 Windows/Linux 跑的假設
 - 部署矩陣（D32，最終版本）：NAS 共享由使用者自行掛載到個人電腦（權限由掛載用的 NAS 帳號決定；Docker CIFS 直連與 M11 已於 2026-12-13 取消）；Linux 本機用 Docker compose＋bind mount，或 x64 免安裝版（`src/scripts/build_linux.sh`，2026-12-24）；macOS 原生執行；Windows 安裝程式（Inno Setup，`deploy/inno/`）與免安裝 exe。不做程式碼簽章與 Apple 公證；SMB 帳密不寫進 `config/`
 - 跨平台套件選型與理由見 `docs/package-research.html`；Windows 上不擷取檔案擁有者（owner 欄位為 NULL）
-- **動手實作前必讀 `docs/architecture.md`**：它是架構、部件職責、設計決策（D1~D57；D37～D42 已於 M15a 實作，D43 已於 M15b 實作，D44 已於 M16 實作，D45 已於 M17 實作）與工作流程的正式依據。修改架構時，`architecture.md`、`architecture.html`、`architecture.drawio` 三者必須同步
+- **動手實作前必讀 `docs/architecture.md`**：它是架構、部件職責、設計決策（D1~D58；D37～D42 已於 M15a 實作，D43 已於 M15b 實作，D44 已於 M16 實作，D45 已於 M17 實作）與工作流程的正式依據。修改架構時，`architecture.md`、`architecture.html`、`architecture.drawio` 三者必須同步
 
 ## 資料夾用途
 
@@ -60,6 +60,7 @@ FileAtlas/
 - 本機設定 App（`fileatlas app`，D43）是唯一能改 API key 權限、白名單與服務模式的圖形介面：管理端點只能綁 127.0.0.1、檢查 Host 標頭、用一次性 token 換 cookie，REST／MCP／`/ui` 都不能呼叫它；不得加入 Plan 核准、purge、立即全量掃描、檔案內容；每個寫入都要寫 audit_log（`interface=app`）
   - 掃描設定（D45、M17，使用者 2026-12-24 同意）：App 可新增、修改、停用掃描資料夾，設定排程、顯示模式、權限上限與搬移改名的自動核准（生效前後端必須要求再次確認），以及「立即掃描」（增量，只排進佇列），以及修改服務使用的埠（使用者 2026-12-24 要求）；永久移除（`max_remove: permanent`、`allow_permanent_remove`）仍只能改設定檔，端點不得接受。YAML 仍是唯一來源，只能改到動過的值，不得整份重新輸出
   - 其他設定（D53，使用者 2026-12-26 決定）：可修改的項目固定列在 `app/server.py` 的 `SettingsIn` 與 `TargetOptions`（全量掃描只能設定排程）；資料庫、假名密鑰、`profile`、`run_mode`、`exec_root`、`quarantine_dir` 不得加入；內建敏感檔樣式不能從 App 移除；開啟文字摘要、減少敏感檔樣式、縮短紀錄保留天數，以及放寬保護（可取代的檔案、移除與大量刪除的門檻、`min_idle_minutes`、跟隨連結），後端必須要求再次確認
+  - 檢查更新與直接升級（D58，使用者 2026-12-27 要求）：只能由使用者按按鈕觸發，不得自動檢查或自動安裝；只能執行這個 repo 發行、且與 `SHA256SUMS.txt` 相符的安裝程式；後端必須要求確認，有計畫執行中時拒絕；REST、MCP、`/ui` 不得呼叫
   - 開放區域網路（D48，使用者 2026-12-25 決定）：App 可開關 `lan_access`，開啟前後端必須要求確認；其他電腦只能用 `/mcp`，不得放寬到 REST、`/ui`、`/metrics` 或區域網路以外的來源
 - 一般 `remove` 只能移入安全移除目錄（`.fileatlasdelete`，D41）；真正刪除只有兩條路徑，不得新增其他刪除方式：
   - 人工 `quarantine purge`

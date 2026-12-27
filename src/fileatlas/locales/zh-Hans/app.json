@@ -543,5 +543,26 @@
     "closeIn": "{n} 秒后自动关闭",
     "nextIn": "{n} 秒后显示下一份计划",
     "none": "没有等待确认的计划"
+  },
+  "update": {
+    "title": "版本与更新",
+    "current": "目前版本：{version}",
+    "note": "只有按下“检查更新”时才会连接到 GitHub，不会发送你的数据。",
+    "check": "检查更新",
+    "checking": "检查中…",
+    "none": "还没有可以下载的正式版本。",
+    "upToDate": "已经是最新版本。",
+    "newer": "有新版本：{version}",
+    "manual": "这一份不是用 Windows 安装程序安装的，请到下载页获取新版。",
+    "noFile": "这个版本没有可以直接安装的文件，请到下载页查看。",
+    "install": "下载并升级",
+    "page": "打开下载页",
+    "ask": "要升级到 {version} 吗？",
+    "risk": "会下载 {size}，在原来的位置换成新版。这个窗口和服务会关闭，完成后自动重新打开；进行中的扫描会中断，“临时”服务要自己再开启。设置、索引和 API key 都会保留。",
+    "agents": "由 agent 启动（stdio）的连接会中断，升级后要重新启动 agent。",
+    "confirm": "开始升级",
+    "cancel": "先不要",
+    "downloading": "下载中：{done}／{size}",
+    "installing": "正在安装，这个窗口会自动关闭再重新打开。"
   }
 }

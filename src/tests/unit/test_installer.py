@@ -77,7 +77,7 @@ def test_autostart_is_a_choice_that_defaults_to_off():
 
 def test_settings_open_after_setup_unless_unticked():
     """全新安裝與升級的完成頁都預設勾選開啟設定；安靜安裝不開視窗。"""
-    flags = re.findall(r'^Filename: "\{app\}\\fileatlasw\.exe"; Parameters: "app".*Flags: ([\w ]+);', ISS, re.MULTILINE)
+    flags = re.findall(r'^Filename: "\{app\}\\fileatlasw\.exe"; Parameters: "app"; Description.*Flags: ([\w ]+);', ISS, re.MULTILINE)
     assert flags == ["nowait postinstall skipifsilent"] * 2
 
 
@@ -220,3 +220,17 @@ def test_upgrade_shows_the_location_but_keeps_it():
     assert re.search(r"^DisableDirPage=no$", ISS, re.MULTILINE)
     lock = ISS[ISS.index("procedure InitializeWizard"):ISS.index("function NextButtonClick")]
     assert "PrevAppDir" in lock and "DirEdit.ReadOnly := True" in lock and "DirBrowseButton.Enabled := False" in lock
+
+
+def test_upgrade_checks_read_the_record_of_this_installer():
+    """讀錯項目的話，擋不下降版，也不會顯示目前的版本。"""
+    app_id = re.search(r"^AppId=\{(\{.+\})$", ISS, re.MULTILINE)[1]
+    assert re.search(r"UninstallKey = '(.+?)'", ISS)[1].endswith(f"\\{app_id}_is1")
+
+
+def test_direct_upgrade_reopens_the_settings_window():
+    """安靜安裝不會執行完成頁的項目：少了這一行，按下升級後 FileAtlas 就消失了。"""
+    assert re.search(r"^Filename: \"\{app\}\\fileatlasw\.exe\"; Parameters: \"app\"; Flags: nowait skipifnotsilent; "
+                     r"Check: HasParam\('/REOPEN'\)$", ISS, re.MULTILINE)
+    source = (INNO.parents[1] / "src" / "fileatlas" / "app" / "update.py").read_text(encoding="utf-8")
+    assert '"/REOPEN"' in source

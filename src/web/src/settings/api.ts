@@ -41,6 +41,19 @@ export const api = {
   post: <T>(path: string, params?: Params, body?: unknown) => request<T>('POST', path, params, body ?? {}),
 }
 
+/** 版本與更新（D58）。 */
+export interface UpdateState {
+  current: string
+  phase: 'idle' | 'checked' | 'downloading' | 'installing' | 'failed'
+  latest: string | null
+  newer: boolean
+  size: number
+  done: number
+  error: string | null
+  installed: boolean // 用 Windows 安裝程式安裝的，才能直接升級
+  available: boolean // 這個版本有安裝程式與檢查碼
+}
+
 export interface ServiceStatus {
   platform: string | null
   resident: string | null

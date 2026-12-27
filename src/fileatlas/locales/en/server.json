@@ -118,5 +118,14 @@
   "plan_not_found": "Plan {id} was not found",
   "plan_permanent_cli": "This Plan permanently deletes files, so it can only be approved on the command line with {command}",
   "plan_changed": "The number of files moving to quarantine has changed. Review the Plan again before deciding",
-  "plan_decided": "This Plan has already been handled"
+  "plan_decided": "This Plan has already been handled",
+  "update_check_failed": "Could not check for updates. Check your internet connection and try again: {error}",
+  "update_busy": "An update is already in progress",
+  "update_not_installed": "Only the version installed with the Windows installer can be upgraded from here",
+  "update_changed": "The available version has changed. Check for updates again",
+  "update_bad_file": "The downloaded file is incomplete or does not match the published checksum. It was deleted and nothing was installed. Try again later",
+  "update_failed": "The update failed and the current version was not changed: {error}",
+  "update_setup_ended": "The installer did not finish (code {code}) and the current version was not changed. Try again, or download the installer from the download page",
+  "confirm_update": "Updating closes FileAtlas. Please confirm first",
+  "update_plan_running": "A Plan is running. Update after it finishes"
 }

@@ -143,6 +143,12 @@ targets:
 
 FileAtlas 採用 Apache License 2.0。使用到的第三方軟體與授權原文在安裝資料夾或解壓資料夾的 `THIRD-PARTY-LICENSES.txt`。
 
+## 升級
+
+- Windows 安裝版：開啟「FileAtlas 設定」的「設定」頁，按「檢查更新」，有新版時可以直接升級。也可以下載新的安裝檔執行，會裝到原本的位置。
+- 免安裝版與 Linux：下載新版後覆蓋程式檔，步驟見[使用手冊](https://github.com/HoDZadkiel/FileAtlas/blob/v0.1.0/docs/usage.md)。
+- 設定、索引和 API key 都會保留。不能換回舊版。
+
 ## 移除
 
 - **Windows 安裝版**：從「設定 → 應用程式 → 已安裝的應用程式」移除，會詢問是否一併刪除設定與索引，預設保留。

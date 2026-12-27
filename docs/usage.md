@@ -250,7 +250,9 @@ fileatlas service uninstall          # 停止並移除
 - **第一次設定**：開啟「FileAtlas 設定」，在「資料夾」加入要掃描的位置並按「立即掃描」，在「服務」啟動服務，再到「API key」建立 key。其他設定在 `%LOCALAPPDATA%\fileatlas\fileatlas.yaml`（完整範例是安裝資料夾的 `fileatlas.example.yaml`），也可以從「資料夾」頁開啟
 - **命令列**：從開始功能表開啟「FileAtlas 命令列」，執行 `fileatlas scan <target>`；安裝程式不會改 PATH，其他終端機要寫完整路徑，例如 `& "$env:LOCALAPPDATA\Programs\FileAtlas\fileatlas.exe" scan <target>`。Claude Desktop 的 MCP 設定與下面免安裝版相同，`command` 換成這個路徑
 - **語言**：安裝時可選繁體中文、簡體中文、英文或日文。第一次安裝時，設定 App 使用同一種語言，之後可在「設定」頁更改
-- **升級**：直接執行新版的安裝程式。會先結束執行中的 FileAtlas（包含 MCP 連線），中途取消或失敗時還原舊版，設定與資料保留，資料庫自動升級，服務原本在執行就會再啟動
+- **直接升級**：設定 App 的「設定」→「版本與更新」→「檢查更新」，有新版時按「下載並升級」。下載後先比對檢查碼，再裝到原本的位置並重新開啟設定視窗。「臨時」服務要自己再開啟。只有按下按鈕時才會連線到 GitHub，不會自動檢查
+- **用安裝檔升級**：直接執行新版的安裝程式，會自動找到原本的位置，並顯示目前與這次的版本；不能換回舊版。這台電腦還有其他份 FileAtlas（例如免安裝版）時會列出來，不會更動它們；從未執行過的免安裝版找不到
+- **升級過程**：會先結束執行中的 FileAtlas（包含 MCP 連線），中途取消或失敗時還原舊版，設定與資料保留，資料庫自動升級，服務原本在執行就會再啟動
 - **移除**：「設定 → 應用程式 → 已安裝的應用程式 → FileAtlas」。安靜移除 `unins000.exe /VERYSILENT` 會保留資料，加上 `/DELETEDATA` 才刪除
 - **移除時不處理**：Claude Desktop 等程式的 MCP 設定、放在其他位置的資料庫（`database_url`）、被掃描資料夾裡的 `.fileatlasdelete`。曾把服務開放給其他電腦並允許防火牆時，以系統管理員執行 `netsh advfirewall firewall delete rule name=all program="%LOCALAPPDATA%\Programs\FileAtlas\fileatlasw.exe"`（命令提示字元；`fileatlas.exe` 也允許過的話再執行一次）
 - **建置安裝程式**：需要 Inno Setup 6：`uv run python src/scripts/build_exe.py --out <輸出資料夾> --installer`
@@ -339,7 +341,7 @@ agy 以 `-p` 非互動執行時會自動拒絕 MCP 工具；要用的工具得�
 
 攜帶模式下不需要 `FILEATLAS_CONFIG`：設定檔就在 exe 旁邊。
 
-**升級**：先 `.\fileatlas.exe service uninstall`（或結束常駐行程），並從右下角圖示選「結束 FileAtlas 設定」，用新版覆蓋 `fileatlas.exe`、`fileatlasw.exe` 與 `_internal\`（`fileatlas.yaml` 與 `data\` 保留），執行 `.\fileatlas.exe db migrate`，再 `service install`。
+**升級**：設定 App 可以檢查更新並開啟下載頁，但不會自動更換免安裝版。先 `.\fileatlas.exe service uninstall`（或結束常駐行程），並從右下角圖示選「結束 FileAtlas 設定」，用新版覆蓋 `fileatlas.exe`、`fileatlasw.exe` 與 `_internal\`（`fileatlas.yaml` 與 `data\` 保留），執行 `.\fileatlas.exe db migrate`，再 `service install`。
 
 **移除**：先執行 `.\fileatlas.exe service uninstall` 再刪除資料夾；直接刪資料夾會留下指向不存在程式的排程工作。
 

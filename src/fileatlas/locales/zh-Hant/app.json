@@ -543,5 +543,26 @@
     "closeIn": "{n} 秒後自動關閉",
     "nextIn": "{n} 秒後顯示下一份計畫",
     "none": "沒有等待確認的計畫"
+  },
+  "update": {
+    "title": "版本與更新",
+    "current": "目前版本：{version}",
+    "note": "只有按下「檢查更新」時才會連線到 GitHub，不會傳送你的資料。",
+    "check": "檢查更新",
+    "checking": "檢查中…",
+    "none": "還沒有可以下載的正式版本。",
+    "upToDate": "已經是最新版本。",
+    "newer": "有新版本：{version}",
+    "manual": "這一份不是用 Windows 安裝程式安裝的，請到下載頁取得新版。",
+    "noFile": "這個版本沒有可以直接安裝的檔案，請到下載頁查看。",
+    "install": "下載並升級",
+    "page": "開啟下載頁",
+    "ask": "要升級到 {version} 嗎？",
+    "risk": "會下載 {size}，在原本的位置換成新版。這個視窗和服務會關閉，完成後自動重新開啟；進行中的掃描會中斷，「臨時」服務要自己再開啟。設定、索引和 API key 都會保留。",
+    "agents": "由 agent 啟動（stdio）的連線會中斷，升級後要重新啟動 agent。",
+    "confirm": "開始升級",
+    "cancel": "先不要",
+    "downloading": "下載中：{done}／{size}",
+    "installing": "正在安裝，這個視窗會自動關閉再重新開啟。"
   }
 }

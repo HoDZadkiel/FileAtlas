@@ -543,5 +543,26 @@
     "closeIn": "Closes in {n} second | Closes in {n} seconds",
     "nextIn": "Next Plan in {n} second | Next Plan in {n} seconds",
     "none": "No Plans are waiting for approval"
+  },
+  "update": {
+    "title": "Version and updates",
+    "current": "Current version: {version}",
+    "note": "FileAtlas connects to GitHub only when you press “Check for updates”, and sends none of your data.",
+    "check": "Check for updates",
+    "checking": "Checking…",
+    "none": "No release is available for download yet.",
+    "upToDate": "You have the latest version.",
+    "newer": "New version available: {version}",
+    "manual": "This copy was not installed with the Windows installer. Get the new version from the download page.",
+    "noFile": "This version has no file that can be installed from here. See the download page.",
+    "install": "Download and upgrade",
+    "page": "Open download page",
+    "ask": "Upgrade to {version}?",
+    "risk": "This downloads {size} and replaces FileAtlas in its current location. This window and the service close and reopen when it is done. A running scan is interrupted, and the Temporary service must be turned on again. Settings, the index and API keys are kept.",
+    "agents": "Connections started by an agent (stdio) are closed. Restart the agent after the upgrade.",
+    "confirm": "Start upgrade",
+    "cancel": "Not now",
+    "downloading": "Downloading: {done} of {size}",
+    "installing": "Installing. This window will close and reopen by itself."
   }
 }

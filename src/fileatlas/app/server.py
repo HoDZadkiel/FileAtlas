@@ -9,6 +9,7 @@
   其他（永久移除、資料庫、假名密鑰等）仍只能改設定檔
 - 不提供：Plan 核准、purge、立即全量掃描（只能設定全量的排程）、檔案內容。
   例外是計畫確認視窗（D54）：approvals=True 時多了核准與拒絕的端點，只有 launcher.run_approvals 會這樣建立
+- 更新（D58）：使用者按下才連線到 GitHub，安裝前後端要求確認；見 app/update.py
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ import json
 import secrets
 import sys
 import time
+import webbrowser
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -47,6 +49,7 @@ from fileatlas.app.targets import (
     permission_changes,
     pick,
 )
+from fileatlas.app.update import PAGE, Updater
 from fileatlas.config import DEFAULT_SENSITIVE, FileMatch, Settings, TagRule, TargetConfig, default_config_path
 from fileatlas.i18n import LOCALES, Message, languages, localize, request_language, system_language, text
 from fileatlas.platform.service import mcp_command
@@ -63,7 +66,7 @@ from fileatlas.services.auth import (
 from fileatlas.services.errors import BadRequest, ServiceError
 from fileatlas.services.shaping import dt_to_iso, parse_iso
 from fileatlas.store.audit import key_name, list_audit
-from fileatlas.store.models import ApiKey, AuditLog, Entry, ScanRun, ScanTarget
+from fileatlas.store.models import ApiKey, AuditLog, Entry, Plan, ScanRun, ScanTarget
 from fileatlas.store.targets import sync_targets, target_config
 from fileatlas.surveyor.queue import enqueue
 from fileatlas.ui.app import IMMUTABLE, SECURITY_HEADERS
@@ -266,6 +269,13 @@ class LanguageIn(BaseModel):
     language: str
 
 
+class UpdateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: str  # 畫面上顯示、使用者同意的版本
+    confirm: bool = False
+
+
 class AskIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -426,6 +436,7 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
     origin = f"http://{allowed_host}"
     state = {"token": token, "session": None}
     app.state.pick_folder = None  # 有原生視窗時由 launcher 換成資料夾對話框；瀏覽器模式直接輸入路徑
+    app.state.updater = Updater()  # 測試時換成不連線的
     app.state.window_action = None  # 視窗沒有標題列時由 launcher 換成最小化／最大化／關閉（D57）
     targets_file = TargetsFile(controller.config)
     db = make_url(settings.database_url)
@@ -740,6 +751,46 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
             return {"ask": body.ask}
 
         return act("app.config.ask", {"ask": body.ask}, run)
+
+    # ---- 更新（D58）----------------------------------------------------------
+
+    def update_state(request: Request) -> dict:
+        s = app.state.updater.state()
+        return {**s, "error": localize(s["error"], lang_of(request)) if s["error"] else None}
+
+    @app.get("/api/update")
+    def update(request: Request, fa_app: Sess = None) -> dict:
+        """只回報目前狀態，不連線。"""
+        require(fa_app)
+        return update_state(request)
+
+    @app.post("/api/update/check")
+    def update_check(request: Request, fa_app: Sess = None) -> dict:
+        """使用者按下「檢查更新」才連線到 GitHub。"""
+        require(fa_app)
+        act("app.update.check", {}, app.state.updater.check)
+        return update_state(request)
+
+    @app.post("/api/update/install")
+    def update_install(body: UpdateIn, request: Request, fa_app: Sess = None) -> dict:
+        require(fa_app)
+
+        def run() -> dict:
+            if not body.confirm:
+                raise NeedsConfirm(Message("server.confirm_update"))
+            with sf() as s:  # 安裝程式會直接結束服務：搬移檔案途中被中斷要人工恢復
+                if s.scalar(select(func.count()).select_from(Plan).where(Plan.status == "executing")):
+                    raise ControlError(Message("server.update_plan_running"))
+            app.state.updater.install(body.version)
+            return {}
+
+        act("app.update.install", {"version": body.version}, run)
+        return update_state(request)
+
+    @app.post("/api/update/page")
+    def update_page(fa_app: Sess = None) -> dict:
+        require(fa_app)
+        return act("app.update.page", {}, lambda: {"ok": webbrowser.open(PAGE)})
 
     @app.post("/api/pick-folder")
     def pick_folder(fa_app: Sess = None) -> dict:

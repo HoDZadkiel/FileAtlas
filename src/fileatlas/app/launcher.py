@@ -25,6 +25,7 @@ from pathlib import Path
 
 from fileatlas.app.control import Controller
 from fileatlas.app.server import create_admin_app, saved_language
+from fileatlas.app.update import clean_downloads
 from fileatlas.config import Settings
 from fileatlas.i18n import SOURCE, text
 from fileatlas.services.factory import build_sessions
@@ -320,6 +321,7 @@ def run_approvals(settings: Settings, config: Path, service_port: int) -> None:
 def run_app(settings: Settings, config: Path, service_port: int, shell: Shell | None,
             echo: Callable[[str], None] = print) -> None:
     """shell 為 None 時用瀏覽器開啟。"""
+    clean_downloads()
     if shell is not None:
         check_not_blocked(config)
     server = AdminServer(settings, config, service_port)

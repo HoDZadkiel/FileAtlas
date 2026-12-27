@@ -11,7 +11,7 @@
 #define ProjectUrl "https://github.com/HoDZadkiel/FileAtlas"
 
 [Setup]
-; AppId 不能改：升級與移除都靠它找到既有安裝
+; AppId 不能改：升級與移除都靠它找到既有安裝；[Code] 的 UninstallKey 也要相同
 AppId={{6D0B5C0E-3E0A-4B7B-9C51-0F6A2B8D7E44}
 AppName=FileAtlas
 AppVersion={#AppVersion}
@@ -86,6 +86,8 @@ Name: "{userprograms}\{cm:CommandShortcut}"; Filename: "{cmd}"; Parameters: "/k 
 [Run]
 Filename: "{app}\fileatlasw.exe"; Parameters: "app"; Description: "{cm:OpenSettingsFirst}"; Flags: nowait postinstall skipifsilent; Check: IsFirstInstall
 Filename: "{app}\fileatlasw.exe"; Parameters: "app"; Description: "{cm:LaunchSettings}"; Flags: nowait postinstall skipifsilent; Check: not IsFirstInstall
+; 設定 App 直接升級時以安靜模式執行（D58）：完成後把視窗開回來
+Filename: "{app}\fileatlasw.exe"; Parameters: "app"; Flags: nowait skipifnotsilent; Check: HasParam('/REOPEN')
 
 #include "lang\shortcuts.iss"
 
@@ -94,6 +96,7 @@ const
   TaskName = 'FileAtlas';  // 與 fileatlas.platform.service.TASK_NAME 相同
   IconTaskName = 'FileAtlas Icon';  // 與 fileatlas.platform.service._icon_task() 相同
   NotifyKey = 'Control Panel\NotifyIconSettings';
+  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6D0B5C0E-3E0A-4B7B-9C51-0F6A2B8D7E44}_is1';
 
 var
   RestartTask: Boolean;
@@ -101,6 +104,16 @@ var
   BackupDir: String;
   FirstInstall: Boolean;
   HadDesktopShortcut: Boolean;
+
+function HasParam(const Name: String): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), Name) = 0 then
+      Result := True;
+end;
 
 function InstallDir: String;
 begin
@@ -382,6 +395,117 @@ begin
     Result := FmtMessage(CustomMessage('DirNoPermission'), [Dir]);
 end;
 
+// ---- 已經在這台電腦上的 FileAtlas（D58）：避免不知不覺裝出第二份 ----
+
+// 目前安裝的版本；沒有安裝紀錄時回傳空字串
+function InstalledVersion: String;
+begin
+  if not RegQueryStringValue(HKEY_CURRENT_USER, UninstallKey, 'DisplayVersion', Result) then
+    Result := '';
+end;
+
+function IsPortable(const Dir: String): Boolean;
+begin
+  Result := FileExists(AddBackslash(Dir) + 'portable');
+end;
+
+// Path 是某一份 FileAtlas 的執行檔時，把它的資料夾加進清單（不重複）
+procedure AddCopy(Dirs: TStringList; const Path: String);
+var
+  Exe, Dir: String;
+begin
+  Exe := RemoveQuotes(Path);
+  if (Pos('fileatlas', Lowercase(ExtractFileName(Exe))) = 1) and FileExists(Exe) then
+  begin
+    Dir := ExtractFileDir(Exe);
+    if IsFileAtlasDir(Dir) and (Dirs.IndexOf(Dir) < 0) then
+      Dirs.Add(Dir);
+  end;
+end;
+
+// 不搜尋整顆磁碟：從預設位置、排程工作、執行中的行程，以及 Windows 為系統匣圖示記下的路徑找。
+// 從來沒有開過設定視窗、現在也沒有執行的免安裝版找不到
+function FindCopies: TStringList;
+var
+  Wmi, Items, Item: Variant;
+  Keys: TArrayOfString;
+  Path: String;
+  I: Integer;
+begin
+  Result := TStringList.Create;
+  AddCopy(Result, ExpandConstant('{localappdata}\Programs\FileAtlas\fileatlas.exe'));
+  AddCopy(Result, TaskTarget);
+  try
+    Wmi := CreateOleObject('WbemScripting.SWbemLocator');
+    Wmi := Wmi.ConnectServer('.', 'root\cimv2');
+    Items := Wmi.ExecQuery('SELECT * FROM Win32_Process WHERE Name = ''fileatlas.exe'' OR Name = ''fileatlasw.exe''');
+    for I := 0 to Items.Count - 1 do
+    begin
+      Item := Items.ItemIndex(I);
+      if not VarIsNull(Item.ExecutablePath) then
+        AddCopy(Result, Item.ExecutablePath);
+    end;
+  except
+    Log('列舉行程失敗：' + GetExceptionMessage);
+  end;
+  if RegGetSubkeyNames(HKEY_CURRENT_USER, NotifyKey, Keys) then
+    for I := 0 to GetArrayLength(Keys) - 1 do
+      if RegQueryStringValue(HKEY_CURRENT_USER, NotifyKey + '\' + Keys[I], 'ExecutablePath', Path) then
+        AddCopy(Result, Path);
+end;
+
+// 安裝資料夾以外的，一行一份
+function OtherCopies(const Space: String): String;
+var
+  Dirs: TStringList;
+  I: Integer;
+begin
+  Result := '';
+  Dirs := FindCopies;
+  try
+    for I := 0 to Dirs.Count - 1 do
+      if CompareText(Dirs[I], RemoveBackslashUnlessRoot(ExpandFileName(InstallDir))) <> 0 then
+      begin
+        Result := Result + Space + Dirs[I];
+        if IsPortable(Dirs[I]) then
+          Result := Result + ' (' + CustomMessage('PortableCopy') + ')';
+        Result := Result + #13#10;
+      end;
+  finally
+    Dirs.Free;
+  end;
+end;
+
+// 安裝紀錄不見了（例如被清理工具刪掉），但程式還在：找回原本的位置
+function LostInstall: String;
+var
+  Dirs: TStringList;
+  I: Integer;
+begin
+  Result := '';
+  Dirs := FindCopies;
+  try
+    for I := 0 to Dirs.Count - 1 do
+      if (Result = '') and not IsPortable(Dirs[I]) and FileExists(AddBackslash(Dirs[I]) + 'unins000.exe') then
+        Result := Dirs[I];
+  finally
+    Dirs.Free;
+  end;
+end;
+
+// 舊版不認得新版資料庫的格式，裝了也不能用
+function InitializeSetup: Boolean;
+var
+  Old, New: Int64;
+begin
+  Result := True;
+  if StrToVersion(InstalledVersion, Old) and StrToVersion('{#NumericVersion}', New) and (ComparePackedVersion(Old, New) > 0) then
+  begin
+    Result := False;
+    SuppressibleMsgBox(FmtMessage(CustomMessage('Downgrade'), [InstalledVersion, '{#AppVersion}']), mbError, MB_OK, IDOK);
+  end;
+end;
+
 // ---- 精靈畫面 ----
 
 procedure OpenProjectPage(Sender: TObject);
@@ -410,12 +534,24 @@ end;
 
 // 升級裝回原本的位置：換位置會留下兩份程式。仍然顯示這一頁並說明原因，不要讓人以為沒有這個選項
 procedure InitializeWizard;
+var
+  Previous, Version: String;
 begin
   AddProjectButton;
-  if (WizardForm.PrevAppDir = '') or not IsFileAtlasDir(WizardForm.PrevAppDir)
-    or (CompareText(WizardForm.PrevAppDir, WizardDirValue) <> 0) then
+  Previous := RemoveBackslashUnlessRoot(WizardForm.PrevAppDir);
+  if ((Previous = '') or not IsFileAtlasDir(Previous)) and (ExpandConstant('{param:DIR|}') = '') then
+  begin
+    Previous := LostInstall;
+    if Previous <> '' then
+      WizardForm.DirEdit.Text := Previous;
+  end;
+  if (Previous = '') or not IsFileAtlasDir(Previous)
+    or (CompareText(Previous, RemoveBackslashUnlessRoot(WizardDirValue)) <> 0) then
     Exit;
-  WizardForm.SelectDirLabel.Caption := CustomMessage('UpgradeInPlace');
+  Version := InstalledVersion;
+  if Version = '' then
+    Version := '?';  // 安裝紀錄不見了，不知道是哪一版
+  WizardForm.SelectDirLabel.Caption := FmtMessage(CustomMessage('UpgradeInPlace'), [Version, '{#AppVersion}']);
   WizardForm.SelectDirBrowseLabel.Caption := CustomMessage('UpgradeCannotMove');
   WizardForm.DirEdit.ReadOnly := True;
   WizardForm.DirEdit.Color := clBtnFace;
@@ -434,7 +570,13 @@ begin
     Other := DirProblem;
     Result := Other = '';
     if not Result then
-      SuppressibleMsgBox(Other, mbError, MB_OK, IDOK);
+      SuppressibleMsgBox(Other, mbError, MB_OK, IDOK)
+    else if not WizardSilent and not IsFileAtlasDir(InstallDir) then
+    begin
+      Other := OtherCopies('');
+      if Other <> '' then
+        Result := MsgBox(FmtMessage(CustomMessage('OtherCopy'), [Other]), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+    end;
   end
   else if (CurPageID = wpSelectTasks) and WizardIsTaskSelected('resident') then
   begin
@@ -447,6 +589,8 @@ end;
 
 function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo,
   MemoGroupInfo, MemoTasksInfo: String): String;
+var
+  Others: String;
 begin
   Result := MemoDirInfo + NewLine + NewLine + CustomMessage('MemoData') + NewLine + Space + ExpandConstant('{#DataDir}');
   if MemoTasksInfo <> '' then
@@ -454,6 +598,9 @@ begin
   if FileExists(AddBackslash(InstallDir) + 'fileatlas.exe') then
     Result := Result + NewLine + NewLine + CustomMessage('MemoUpgrade') + NewLine + Space +
       CustomMessage('MemoUpgradeStop') + NewLine + Space + CustomMessage('MemoUpgradeKeep');
+  Others := OtherCopies(Space);
+  if Others <> '' then
+    Result := Result + NewLine + NewLine + CustomMessage('MemoOtherCopies') + NewLine + Others;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -540,24 +687,20 @@ end;
 
 // 升級中途取消或失敗：還原舊版，再把停掉的服務啟動回來
 procedure DeinitializeSetup;
+var
+  Restored: Boolean;
+  Code: Integer;
 begin
+  Restored := BackedUp;
   if BackedUp then
     RestoreOldVersion;
   if RestartTask then
     StartTask;
+  if Restored and HasParam('/REOPEN') then
+    Exec(AddBackslash(InstallDir) + 'fileatlasw.exe', 'app', InstallDir, SW_SHOWNORMAL, ewNoWait, Code);
 end;
 
 // ---- 移除 ----
-
-function HasParam(const Name: String): Boolean;
-var
-  I: Integer;
-begin
-  Result := False;
-  for I := 1 to ParamCount do
-    if CompareText(ParamStr(I), Name) = 0 then
-      Result := True;
-end;
 
 // 先移除排程工作再結束行程：工作設有失敗後重試，順序相反時可能又被啟動
 procedure RemoveTask;
