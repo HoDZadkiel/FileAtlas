@@ -1,0 +1,37 @@
+# 把 docs/site/（對外專案頁）部署到 GitHub Pages。只上傳這個資料夾，其他文件不會發布成網頁。
+# 使用前：repo 的 Settings → Pages → Source 選「GitHub Actions」；沒開啟時 deploy job 會失敗。
+name: Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/site/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# 部署中的那一次讓它跑完，避免網站停在一半
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: docs/site
+      - id: deployment
+        uses: actions/deploy-pages@v5

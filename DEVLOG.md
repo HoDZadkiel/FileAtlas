@@ -1797,6 +1797,17 @@
 - 修正 ↑ 2026-12-25：常駐可選開機時啟動 → 移除（使用者決定，原因見上），`service.py`、`cli.py`、`control.py`、`server.py`、語言檔都還原，程式只保留登入時啟動；實測結果記在 `architecture.md` D51
 - 保留：安裝程式的自動啟動改成二選一（不自動啟動／登入 Windows 時啟動，四種語言）；啟用常駐時「臨時」卡片不再顯示「啟動中」；`usage.md` 說明常駐不是 Windows 服務
 
+### 修改內容（Changes）
+- 新增對外專案頁 `docs/site/`：`index.html`、`site.css`、`site.js`、`tokens.css` 與 `components.css`（取自「共同基礎設計系統」）、`fonts/`（IBM Plex，附 `OFL.txt`）、`images/`；純靜態、不載入外部資源，可直接開啟；產品介面與程式未改
+- 頁面畫面與指令輸出來自另建的假資料（獨立資料庫與埠）；截圖中的資料夾路徑換成 `D:\sample`，其餘為實際畫面
+- 檢查：寬度 1160 與 390、深淺主題、三個安裝分頁都沒有水平溢出，文字對比最低 5.45；主題記憶、分頁方向鍵、Tab 焦點正常；連到 repo 文件的檔案都存在
+
+### 問題與解法（Problems & Solutions）
+- GitHub 沒有 release、repo 仍為私人：頁面寫「安裝檔尚未開放下載」，只列原始碼與交給 agent 安裝，不放下載連結
+
+### 待辦事項（TODO）
+- repo 公開後確認 `docs/site/` 的 GitHub 連結；發行 0.1.0 後補上下載檔與安裝步驟
+
 ## 2026-12-26
 
 ### 修改內容（Changes）
@@ -1814,6 +1825,34 @@
 ### 問題與解法（Problems & Solutions）
 - 使用者停用服務後 Codex 仍能查詢：stdio MCP 直接讀資料庫，不經過服務。使用者決定兩種連線都要受開關控制
 - 開關關閉時看不到圓鈕：用了不存在的顏色變數 `--text-3`，改用 `--muted`；型別檢查與測試抓不到，靠截圖發現
+
+### 修改內容（Changes）
+- 新增 `.github/workflows/pages.yml`：push 到 `main` 且 `docs/site/` 有變動時，只把 `docs/site/` 部署到 GitHub Pages（未 commit、未 push；要先在 Settings → Pages 選 GitHub Actions）
+- 公開前檢查：掃描全部 192 個 commit、2018 個檔案版本、21 個 PR 的 refs 與內文、未提交的檔案，沒有找到金鑰、token、私鑰或真實密碼
+
+### 問題與解法（Problems & Solutions）
+- 13 個 commit 的作者欄含個人信箱與姓名縮寫，公開後任何人都看得到；處理方式待決定
+- 31 處 commit 訊息附 claude.ai/code 的 session 連結；沒有逐一確認未登入者能否開啟
+
+### 待辦事項（TODO）
+- 決定作者信箱要保留，或改寫歷史後放到新的公開 repo（舊 repo 的 PR refs 會保留舊 commit）
+
+### 修改內容（Changes）
+- 決定移除歷史中的個人信箱。在暫存副本試改（原 repo 未動、未 push、未建新 repo）：以 `git fast-export`／`fast-import` 把 13 個 commit、19 個身分欄位換成 `HoDZadkiel` 的 noreply 信箱
+- 比對 192 個 commit：檔案內容、父子關係、時間、訊息全部相同，副本中不再出現該信箱與舊名稱
+
+### 問題與解法（Problems & Solutions）
+- 改寫後除第一個外的 commit hash 都會變，49 個簽章會消失；`DEVLOG.md`、`todo.md`、`docs/` 等處引用的舊 hash 與 7 則 commit 訊息會對不上
+
+### 待辦事項（TODO）
+- 正式公開前以當時最新的 `main` 重跑改寫，再放到新的公開 repo；試改之後新增的 commit 不在副本內
+
+### 修改內容（Changes）
+- 修正 ↑ 2026-12-26：Claude 工作階段連結未處理 → 正式改寫時與信箱一起移除（使用者決定）；31 處都是 commit 訊息最後的 `Claude-Session:` 行，整行刪除，`Co-Authored-By` 保留
+- 改寫腳本 `rewrite_history.py` 可重跑、含逐一比對，放在 repo 外；以 `e61636e` 試跑：193 個 commit 全部對應，13 個改身分、31 個改訊息，非預期差異 0，信箱與連結殘留 0；原 repo 未動、未建新 repo、未 push
+
+### 待辦事項（TODO）
+- 公開 repo 並上線專案頁 → TODO.md
 
 ### 修改內容（Changes）
 - `cli.py`：stdio MCP 不再因閒置自行結束，隨 agent 關閉（stdin 關閉）結束；`architecture.md` D37、`usage.md`、設定檔範例同步
@@ -1943,3 +1982,7 @@
 
 ### 問題與解法（Problems & Solutions）
 - 安裝流程的隔離測試誤裝到使用者的正式安裝位置，常駐服務因此停止：新的「找回原位置」（D58）在沒有 `/DIR` 時找到了正式安裝，較早寫的測試腳本沒有擋。程式檔被換成 `8ea7629` 版，設定與資料庫未改動；腳本已固定 `/DIR` 並只認暫存區的 FileAtlas
+
+### 修改內容（Changes）
+- `docs/site/index.html` 的核准說明改為目前的做法（確認視窗或命令列，D54、D55）；桌機與手機寬度的畫面正常，沒有水平溢出
+- 以最新的 `main` 重跑歷史改寫（重寫了腳本，只動暫存副本）：檔案內容、父子關係與時間相同，信箱、舊名稱與工作階段連結殘留 0

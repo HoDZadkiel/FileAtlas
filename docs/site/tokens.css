@@ -1,0 +1,22 @@
+:root,[data-theme="light"]{--bg:#f2f4f6;--surface:#ffffff;--surface-2:#f7f8fa;--surface-3:#e7ebef;--line:#dce1e6;--line-strong:#7d8894;--ink:#161c23;--ink-2:#4d5863;--ink-3:#616c77;--accent:#232c36;--on-accent:#ffffff;--focus:#0a66c2;--success:#1a6e42;--success-soft:#e3f3ea;--warning:#8a5200;--warning-soft:#fdf0d9;--danger:#b3261e;--danger-soft:#fce8e6;--info:#1f57b8;--info-soft:#e6eefb;--code-bg:#12181f;--code-ink:#dfe6ed;--code-muted:#93a1af;--glass:#ffffffd1;--scrim:#0e121666;--p-sheetlore:#173a5e;--p-fileatlas:#4f46e5;--p-gridgate:#116b60;--p-openpod:#0b7285;--p-plantplanet:#2d6a4f;--p-greenthumb:#284c3b;--p-stafflore:#8b2f6b;--shadow-float:0 1px 2px #161c2314, 0 12px 32px -8px #161c2333;}
+[data-theme="dark"]{--bg:#0e1216;--surface:#161b21;--surface-2:#1c2229;--surface-3:#262e37;--line:#2a323b;--line-strong:#6f7c8a;--ink:#e8ecf0;--ink-2:#a9b4bf;--ink-3:#8a96a2;--accent:#dbe2e9;--on-accent:#0e1216;--focus:#6cb2ff;--success:#5fcf95;--success-soft:#14301f;--warning:#f0b45a;--warning-soft:#35270f;--danger:#ff8a80;--danger-soft:#3a1a18;--info:#84b3ff;--info-soft:#17263f;--code-bg:#0a0d11;--code-ink:#dfe6ed;--code-muted:#93a1af;--glass:#161b21cc;--scrim:#000000a3;--p-sheetlore:#8fb9e6;--p-fileatlas:#8b8ff8;--p-gridgate:#83dbca;--p-openpod:#3fd5e6;--p-plantplanet:#7cc9a2;--p-greenthumb:#a3cbb0;--p-stafflore:#e79ac9;--shadow-float:0 0 0 1px #ffffff14, 0 16px 40px -8px #000000b3;}
+:root{--space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-5:24px;--space-6:32px;--space-7:48px;--space-8:80px;--radius-sm:4px;--radius-md:8px;--radius-lg:12px;--radius-full:999px;--control-sm:28px;--control-md:36px;--control-lg:44px;--header-h:56px;--nav-w:232px;--content-w:1120px;--prose-w:680px;--glass-blur:14px;--font-sans:"IBM Plex Sans", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;--font-mono:"IBM Plex Mono", "Cascadia Mono", Consolas, "Noto Sans TC", monospace}
+@font-face{font-display:swap;font-family:"IBM Plex Sans";font-weight:400;src:url("fonts/ibm-plex-sans-latin-400-normal.woff2")}
+@font-face{font-display:swap;font-family:"IBM Plex Mono";font-weight:400;src:url("fonts/ibm-plex-mono-latin-400-normal.woff2")}
+@font-face{font-display:swap;font-family:"IBM Plex Sans";font-weight:500;src:url("fonts/ibm-plex-sans-latin-500-normal.woff2")}
+@font-face{font-display:swap;font-family:"IBM Plex Mono";font-weight:500;src:url("fonts/ibm-plex-mono-latin-500-normal.woff2")}
+@font-face{font-display:swap;font-family:"IBM Plex Sans";font-weight:600;src:url("fonts/ibm-plex-sans-latin-600-normal.woff2")}
+@font-face{font-display:swap;font-family:"IBM Plex Mono";font-weight:600;src:url("fonts/ibm-plex-mono-latin-600-normal.woff2")}
+.display{font:600 48px/58px var(--font-sans);letter-spacing:-0.01em}
+.heading-1{font:600 32px/42px var(--font-sans);letter-spacing:0}
+.heading-2{font:600 24px/34px var(--font-sans);letter-spacing:0}
+.heading-3{font:600 18px/28px var(--font-sans);letter-spacing:0}
+.lead{font:400 18px/31px var(--font-sans);letter-spacing:0}
+.prose{font:400 16px/29px var(--font-sans);letter-spacing:0}
+.page-title{font:600 20px/28px var(--font-sans);letter-spacing:0}
+.section-title{font:600 15px/22px var(--font-sans);letter-spacing:0}
+.body{font:400 14px/22px var(--font-sans);letter-spacing:0}
+.label{font:500 13px/20px var(--font-sans);letter-spacing:0}
+.caption{font:400 12px/18px var(--font-sans);letter-spacing:0}
+.code{font:400 13px/21px var(--font-mono);letter-spacing:0}
+.tag{font:500 12px/18px var(--font-mono);letter-spacing:0}

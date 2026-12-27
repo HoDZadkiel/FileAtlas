@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="zh-Hant" data-theme="light" data-project="fileatlas">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FileAtlas：讓 AI agent 只查索引，不碰檔案</title>
+<meta name="description" content="FileAtlas 定時掃描指定資料夾，把目錄結構與檔案特徵存進資料庫。AI agent 查詢索引，檔案變更由你核准。">
+<link rel="icon" type="image/png" href="images/favicon.png">
+<script>
+(() => {
+  let t = null
+  try { t = localStorage.getItem('fileatlas-site-theme') } catch { /* 無法讀取時跟隨系統 */ }
+  document.documentElement.dataset.theme = t || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+})()
+</script>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<link rel="stylesheet" href="site.css">
+</head>
+<body class="cf">
+<a class="skip" href="#main">跳到主要內容</a>
+<header class="cf-header cf-glass">
+  <a class="cf-name" href="#main"><img src="images/logo.svg" width="28" height="28" alt="">FileAtlas</a>
+  <nav aria-label="主要"><a href="#plan">變更流程</a><a href="#features">功能</a><a href="#permissions">權限</a><a href="#install">安裝</a><a href="https://github.com/HoDZadkiel/FileAtlas/blob/main/docs/usage.md">使用手冊</a></nav>
+  <span class="cf-spacer"></span>
+  <button type="button" class="cf-btn icon quiet" id="theme" aria-label="切換成深色"><span class="on-light"><svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454l0 .008"/></svg></span><span class="on-dark"><svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"/><path d="M3 12h1m8 -9v1m8 8h1m-9 8v1m-6.4 -15.4l.7 .7m12.1 -.7l-.7 .7m0 11.4l.7 .7m-12.1 -.7l-.7 .7"/></svg></span></button>
+  <a class="cf-btn gh" href="https://github.com/HoDZadkiel/FileAtlas" aria-label="GitHub 原始碼"><svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-4.3 1.4 -4.3 -2.5 -6 -3m12 5v-3.5c0 -1 .1 -1.4 -.5 -2c2.8 -.3 5.5 -1.4 5.5 -6a4.6 4.6 0 0 0 -1.3 -3.2a4.2 4.2 0 0 0 -.1 -3.2s-1.1 -.3 -3.5 1.3a12.3 12.3 0 0 0 -6.2 0c-2.4 -1.6 -3.5 -1.3 -3.5 -1.3a4.2 4.2 0 0 0 -.1 3.2a4.6 4.6 0 0 0 -1.3 3.2c0 4.6 2.7 5.7 5.5 6c-.6 .6 -.6 1.2 -.5 2v3.5"/></svg><span>GitHub</span></a>
+</header>
+
+<main id="main">
+<section class="hero">
+  <div class="wrap">
+    <div class="top">
+      <h1><span>讓 agent 只查索引，</span><span>不碰檔案</span></h1>
+      <div>
+        <p class="lead">FileAtlas 定時掃描你指定的資料夾，把目錄結構與檔案特徵存進資料庫。AI agent 查詢索引、提出整理計畫，改不改由你決定。</p>
+        <div class="cf-row"><a class="cf-btn primary lg" href="#install" style="color:var(--on-accent)">安裝方式</a><a class="cf-btn lg" href="https://github.com/HoDZadkiel/FileAtlas" style="color:var(--ink)"><svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-4.3 1.4 -4.3 -2.5 -6 -3m12 5v-3.5c0 -1 .1 -1.4 -.5 -2c2.8 -.3 5.5 -1.4 5.5 -6a4.6 4.6 0 0 0 -1.3 -3.2a4.2 4.2 0 0 0 -.1 -3.2s-1.1 -.3 -3.5 1.3a12.3 12.3 0 0 0 -6.2 0c-2.4 -1.6 -3.5 -1.3 -3.5 -1.3a4.2 4.2 0 0 0 -.1 3.2a4.6 4.6 0 0 0 -1.3 3.2c0 4.6 2.7 5.7 5.5 6c-.6 .6 -.6 1.2 -.5 2v3.5"/></svg>查看原始碼</a></div>
+        <div class="cf-row"><span class="cf-tag">v0.1.0</span><span class="cf-tag">Apache-2.0</span><span class="cf-status warning">試用階段</span></div>
+      </div>
+    </div>
+    <div class="stage">
+      <div class="shot">
+        <img class="on-light" src="images/plan-light.webp" width="2000" height="1288" alt="FileAtlas 的唯讀網頁：一份待核准的計畫，列出一個新資料夾與三個搬移操作，並提示要在主機上執行的核准指令">
+        <img class="on-dark" src="images/plan-dark.webp" width="2000" height="1288" alt="FileAtlas 的唯讀網頁：一份待核准的計畫，列出一個新資料夾與三個搬移操作，並提示要在主機上執行的核准指令">
+      </div>
+      <div class="cf-code term"><div class="bar"><span>在你的電腦上核准</span><span class="cf-spacer"></span></div><pre tabindex="0" aria-label="在你的電腦上核准"><span class="m">$</span> <b>fileatlas plan approve 2</b>
+<span class="m">…</span>
+要核准 plan 2 嗎？核准後 Executor 會實際改動檔案 <span class="y">[y/N]</span>: y
+<span class="g">plan 2 已核准</span></pre></div>
+    </div>
+  </div>
+</section>
+
+<section id="plan">
+  <div class="wrap">
+    <h2><span class="nb">agent 提出計畫，</span><span class="nb">你決定要不要執行</span></h2>
+    <p class="intro">agent 沒有直接改動檔案的工具。它能做的是送出一份計畫，寫明每一步要動哪個檔案。</p>
+    <div class="route">
+      <ol>
+        <li><span class="no">1</span><h3>查詢並提出計畫<span class="cf-status who">agent</span></h3><p>agent 從索引找到要整理的檔案，附上理由送出計畫。</p></li>
+        <li class="you"><span class="no">2</span><h3>逐項檢視<span class="cf-status info who">你</span></h3><p>用 <code class="i">plan show</code> 看真實路徑，並與目前的索引比對。網頁也能看，但只能看。</p></li>
+        <li class="you"><span class="no">3</span><h3>核准或匯出<span class="cf-status info who">你</span></h3><p>電腦上會跳出確認視窗，按「同意執行」才會執行，也可以用命令列核准；也可以匯出成腳本，檢查後自己跑。</p></li>
+        <li class="you"><span class="no">4</span><h3>不滿意就還原<span class="cf-status info who">你</span></h3><p>執行過的步驟可以逆序還原，或只還原其中一步。還原後會留下當時新建的空資料夾。</p></li>
+      </ol>
+      <div class="cf-code term"><div class="bar"><span>示範資料的實際輸出（節錄）</span><span class="cf-spacer"></span></div><pre tabindex="0" aria-label="示範資料的實際輸出（節錄）"><span class="m">$</span> <b>fileatlas plan show 2</b>
+Plan 2　整理「未整理」的相機照片
+  狀態　<span class="y">待核准（pending_approval）</span>
+  提出　claude-code（full）
+  理由　檔名都是相機預設編號，依年份歸到 2025 底下比較好找。
+
+操作（4 個）
+  #1 建立資料夾 Photos/2025/相機匯入
+  #2 Photos/未整理/DSC00000.JPG → Photos/2025/相機匯入/DSC00000.JPG
+  #3 Photos/未整理/DSC00001.JPG → Photos/2025/相機匯入/DSC00001.JPG
+  #4 Photos/未整理/DSC00002.JPG → Photos/2025/相機匯入/DSC00002.JPG
+
+<span class="g">與目前索引一致</span>
+
+<span class="m">$</span> <b>fileatlas plan execute 2</b>
+plan 2：<span class="g">succeeded</span>
+  #1 mkdir  [done]
+  #2 move   [done]
+  #3 move   [done]
+  #4 move   [done]
+
+<span class="m">$</span> <b>fileatlas plan undo 2</b>
+確認還原 plan 2 已完成的操作？ <span class="y">[y/N]</span>: y
+plan 2：<span class="g">undone</span></pre></div>
+    </div>
+  </div>
+</section>
+
+<section id="features" class="band">
+  <div class="wrap">
+    <h2>掃描一次，之後都查索引</h2>
+    <p class="intro">掃描器以唯讀方式走訪目錄，之後依排程只處理有變動的部分。agent 不必反覆列目錄，也不會一次讀進整棵檔案樹。</p>
+    <div class="pair">
+      <article class="big"><div class="txt"><h3>看清楚空間用在哪裡</h3><p>每個資料夾的檔案數、容量與占比都算好了。還能查一段時間內新增、修改、搬移與刪除了什麼。</p></div><div class="crop">
+        <img class="on-light" src="images/browse-light.webp" width="2000" height="1288" alt="瀏覽頁：Photos 資料夾的檔案數、容量與各子資料夾占比" loading="lazy">
+        <img class="on-dark" src="images/browse-dark.webp" width="2000" height="1288" alt="瀏覽頁：Photos 資料夾的檔案數、容量與各子資料夾占比" loading="lazy">
+      </div></article>
+      <article class="big"><div class="txt"><h3>找出內容相同的檔案</h3><p>依內容雜湊值分組，檔名不同也找得到，浪費最多空間的排在最前面。</p></div><div class="crop">
+        <img class="on-light" src="images/dups-light.webp" width="2000" height="1288" alt="重複檔頁：四組重複檔案，每組列出路徑與可省下的空間" loading="lazy">
+        <img class="on-dark" src="images/dups-dark.webp" width="2000" height="1288" alt="重複檔頁：四組重複檔案，每組列出路徑與可省下的空間" loading="lazy">
+      </div></article>
+    </div>
+    <ul class="cf-features">
+      <li><h3><svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"/><path d="M21 21l-6 -6"/></svg>全文搜尋</h3><p>在設定中開啟後，可以搜尋 txt、md、PDF 與 Office 檔的內文。內文只留在索引裡，不會回傳給 agent。</p></li>
+      <li><h3><svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.785 6l8.215 8.215l-2.054 2.054a5.81 5.81 0 1 1 -8.215 -8.215l2.054 -2.054"/><path d="M4 20l3.5 -3.5"/><path d="M15 4l-3.5 3.5"/><path d="M20 9l-3.5 3.5"/></svg>接上你的 agent</h3><p>提供 MCP 與 REST，MCP 只有查詢和請求兩個工具，少占 agent 的上下文。</p></li>
+      <li><h3><svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6a8 3 0 1 0 16 0a8 3 0 1 0 -16 0"/><path d="M4 6v6a8 3 0 0 0 16 0v-6"/><path d="M4 12v6a8 3 0 0 0 16 0v-6"/></svg>資料在自己的電腦</h3><p>索引存在 SQLite 或 PostgreSQL，服務預設只有本機能連。</p></li>
+    </ul>
+  </div>
+</section>
+
+<section id="permissions">
+  <div class="wrap">
+    <h2><span class="nb">預設只能看，</span><span class="nb">其他權限逐項開啟</span></h2>
+    <p class="intro">每把 API key 各自設定能看哪些資料夾、能提出哪些操作。每次查詢都會留下紀錄。</p>
+    <div class="cf-card perm"><table class="cf-table">
+      <thead><tr><th scope="col">agent 想做的事</th><th scope="col">預設</th><th scope="col">條件</th></tr></thead>
+      <tbody>
+        <tr><td>查詢索引</td><td><span class="cf-status success">可以</span></td><td>需要 API key，只看得到允許的資料夾。可改成只給假名，不透露真實檔名與路徑。</td></tr>
+        <tr><td>提出整理建議</td><td><span class="cf-status success">可以</span></td><td>只是建議，不會執行。你可以匯出成腳本，檢查後自己跑。</td></tr>
+        <tr><td>改名與搬移</td><td><span class="cf-status">未開啟</span></td><td>開啟後，計畫預設要你在確認視窗或命令列同意才會執行。</td></tr>
+        <tr><td>移除檔案</td><td><span class="cf-status">未開啟</span></td><td>預設要你同意才會執行，而且只會移到 <code class="i">.fileatlasdelete</code>，可以還原。</td></tr>
+        <tr><td>永久刪除</td><td><span class="cf-status danger">關閉</span></td><td>無法復原。要另外在 key 與資料夾設定都開啟，每份計畫還要輸入 <code class="i">DELETE &lt;數量&gt;</code> 確認。</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="wrap">
+    <div class="warn">
+      <h2><svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4"/><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0"/><path d="M12 16h.01"/></svg><span class="nb">0.1.0 還在試用，</span><span class="nb">請從小資料夾開始</span></h2>
+      <dl>
+        <div><dt>先用不重要的小資料夾</dt><dd>不要指定整顆磁碟、使用者資料夾、系統資料夾或整個 NAS 共享。</dd></div>
+        <div><dt>先備份</dt><dd>重要檔案另外保留一份，不要只靠 FileAtlas 的還原功能。</dd></div>
+        <div><dt>維持預設權限</dt><dd>試用期間不要開啟永久移除。</dd></div>
+      </dl>
+      <p class="fine">本軟體依 Apache License 2.0 按「現狀」提供，不附任何保證。在法律允許的範圍內，作者不對使用本軟體造成的檔案遺失、損壞或其他損失負責。</p>
+    </div>
+  </div>
+</section>
+
+<section id="install" class="band">
+  <div class="wrap">
+    <h2>安裝</h2>
+    <p class="intro">安裝檔尚未開放下載，目前要從原始碼安裝。可以交給 agent 代勞，或自己照步驟執行。</p>
+    <div class="setup">
+      <div>
+        <div class="cf-tabs" role="tablist" aria-label="安裝方式">
+          <button type="button" role="tab" id="t1" aria-controls="p1" aria-selected="true">交給 agent 安裝</button>
+          <button type="button" role="tab" id="t2" aria-controls="p2" aria-selected="false" tabindex="-1">從原始碼安裝</button>
+          <button type="button" role="tab" id="t3" aria-controls="p3" aria-selected="false" tabindex="-1">連接 MCP</button>
+        </div>
+        <div role="tabpanel" id="p1" aria-labelledby="t1">
+          <p>把這段貼給能執行指令的 agent，例如 Claude Code 或 Codex。它會先問你要掃描哪個資料夾；免責說明、API key 與權限由你自己確認。</p>
+          <div class="cf-code term"><div class="bar"><span>貼給 agent</span><span class="cf-spacer"></span><button type="button" class="copy"><svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666"/><path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1"/></svg><span aria-live="polite">複製</span></button></div><pre tabindex="0" aria-label="貼給 agent" class="wrapped">請依照 https://github.com/HoDZadkiel/FileAtlas 的 docs/agent-setup.md，在這台電腦安裝並設定 FileAtlas。
+先完整讀完那份文件，照「必須遵守」與步驟順序執行；在我回答步驟 1 的問題之前，不要安裝或建立任何東西。
+讀不到網頁時，用 git clone 取得原始碼後再讀；仍然讀不到就告訴我，不要自行猜測步驟。</pre></div>
+        </div>
+        <div role="tabpanel" id="p2" aria-labelledby="t2" hidden>
+          <p>需要 Python 3.12 以上與 <a href="https://docs.astral.sh/uv/">uv</a>。先取得原始碼並安裝套件：</p>
+          <div class="cf-code term"><div class="bar"><span>PowerShell</span><span class="cf-spacer"></span><button type="button" class="copy"><svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666"/><path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1"/></svg><span aria-live="polite">複製</span></button></div><pre tabindex="0" aria-label="PowerShell">git clone https://github.com/HoDZadkiel/FileAtlas.git
+cd FileAtlas
+uv sync --python 3.12</pre></div>
+          <p>把 <code class="i">config/fileatlas.example.yaml</code> 複製成 <code class="i">fileatlas.yaml</code>，在 <code class="i">targets</code> 填入要掃描的資料夾，並以環境變數 <code class="i">FILEATLAS_CONFIG</code> 指定它的位置。接著建立資料庫並掃描，<code class="i">&lt;target&gt;</code> 換成你取的名稱：</p>
+          <div class="cf-code term"><div class="bar"><span>PowerShell：掃描</span><span class="cf-spacer"></span><button type="button" class="copy"><svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666"/><path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1"/></svg><span aria-live="polite">複製</span></button></div><pre tabindex="0" aria-label="PowerShell：掃描">uv run fileatlas db migrate
+uv run fileatlas targets sync
+uv run fileatlas scan &lt;target&gt;</pre></div>
+          <p>最後建立 API key 並啟動服務。key 只會顯示一次。</p>
+          <div class="cf-code term"><div class="bar"><span>PowerShell：啟動</span><span class="cf-spacer"></span><button type="button" class="copy"><svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666"/><path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1"/></svg><span aria-live="polite">複製</span></button></div><pre tabindex="0" aria-label="PowerShell：啟動">uv run fileatlas apikey create --name claude-desktop --targets &lt;target&gt; --display masked
+uv run fileatlas serve</pre></div>
+          <p>服務在 <code class="i">http://127.0.0.1:8765</code>，加上 <code class="i">/ui</code> 是網頁、<code class="i">/mcp</code> 是 MCP。專案放在 Nextcloud 或 OneDrive 等同步資料夾時，虛擬環境要放在外面，見<a href="https://github.com/HoDZadkiel/FileAtlas/blob/main/docs/usage.md">使用手冊</a>。</p>
+        </div>
+        <div role="tabpanel" id="p3" aria-labelledby="t3" hidden>
+          <p>服務啟動後，以 Claude Code 為例，把 <code class="i">&lt;key&gt;</code> 換成剛才建立的 API key：</p>
+          <div class="cf-code term"><div class="bar"><span>終端機</span><span class="cf-spacer"></span><button type="button" class="copy"><svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666"/><path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1"/></svg><span aria-live="polite">複製</span></button></div><pre tabindex="0" aria-label="終端機" class="wrapped">claude mcp add --transport http fileatlas http://127.0.0.1:8765/mcp -s user --header "Authorization: Bearer &lt;key&gt;"</pre></div>
+          <p>其他用戶端的設定方式見<a href="https://github.com/HoDZadkiel/FileAtlas/blob/main/docs/usage.md">使用手冊</a>。</p>
+        </div>
+      </div>
+      <aside class="plat" aria-label="支援的平台">
+        <h3>支援的平台</h3>
+        <dl>
+          <div><dt>Windows <span class="cf-tag">x64</span></dt><dd>可直接執行，不需要 Docker。</dd></div>
+          <div><dt>Linux <span class="cf-tag">x64</span></dt><dd>可直接執行，另有 Docker compose。</dd></div>
+          <div><dt>macOS <span class="cf-status warning">未完整驗收</span></dt><dd>只能從原始碼安裝，掃描受保護的位置前要先授權。</dd></div>
+        </dl>
+        <p>NAS 共享要先掛載到電腦，再指定為掃描的資料夾。見 <a href="https://github.com/HoDZadkiel/FileAtlas/blob/main/docs/nas-mount.md">NAS 掛載指南</a>。</p>
+      </aside>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="cf-footer"><div class="wrap"><a href="https://github.com/HoDZadkiel/FileAtlas/blob/main/LICENSE">Apache License 2.0</a><span class="cf-spacer"></span><a href="https://github.com/HoDZadkiel/FileAtlas/blob/main/docs/usage.md">使用手冊</a><a href="https://github.com/HoDZadkiel/FileAtlas/blob/main/docs/release-notes-0.1.0.md">0.1.0 發行說明</a><a href="https://github.com/HoDZadkiel/FileAtlas/blob/main/docs/architecture.md">架構文件</a><a href="https://github.com/HoDZadkiel/FileAtlas/issues">回報問題</a></div></footer>
+<script src="site.js"></script>
+</body>
+</html>
