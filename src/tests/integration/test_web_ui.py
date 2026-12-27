@@ -95,6 +95,8 @@ def test_built_assets_are_served_and_cacheable(web):
     assert c.get("/ui/assets/nope.js").headers["cache-control"] == "no-store"
     # 所有產物（含延遲載入的 chunk）都不引用外部網址
     static = Path(ui_app.__file__).parent / "static"
+    # repo 規定產物用 LF；混入 CRLF 時乾淨的副本會一直顯示已修改，release.py 就拒絕發行
+    assert b"\r" not in (static / "index.html").read_bytes()
     found = set()
     for f in list((static / "assets").iterdir()) + [static / "index.html"]:
         found |= set(re.findall(r"https?://[\w.-]+(?:/[\w./-]*)?", f.read_text(encoding="utf-8")))

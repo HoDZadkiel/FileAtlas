@@ -2,5 +2,7 @@
 src/fileatlas/ui/static/** linguist-generated=true text eol=lf
 src/fileatlas/ui/static/**/*.svg linguist-generated=true text eol=lf
 src/web/package-lock.json linguist-generated=true text eol=lf
+# 建置時會照抄範本的換行：範本是 CRLF 的話，產物就和上面的規定不同，乾淨的副本會一直顯示已修改
+src/web/*.html text eol=lf
 # 在 WSL／Linux 執行，CRLF 會讓 bash 失敗
 src/scripts/*.sh text eol=lf

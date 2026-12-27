@@ -1911,3 +1911,16 @@
 - 還原視窗每次多高一截：WinForms 會再加一次標題列高度，還原期間不接受它重設大小
 - 從圖示叫回視窗時卡死：pywebview 的 `on_top` 跨執行緒設定屬性時不放開 GIL，改用 `SetWindowPos`
 - 修正 ↑ 2026-12-26：上一版（`b39157c`）的 MCP 封裝檢查全部通過 → 實際會失敗（檢查腳本沒有帶必填的 `rationale`；程式沒有問題）
+
+### 修改內容（Changes）
+- 沒有改程式碼；以 `51c4d6f` 產出「下載」的 `fileatlas-0.1.0-release-51c4d6f`（setup.exe、zip、Linux tar.gz、檢查碼），沒有上傳；Windows 檔案與驗收資料夾相同，Linux 版在 Debian 11 容器的冒煙測試通過
+- `todo.md` 更新驗收進度，新增 D56、D57 的驗收與發行前工作；重新產生計畫網頁
+- `docs/release-notes-0.1.0.md` 改寫為目前的功能：以設定視窗完成第一次設定，加入確認視窗、網址連線、區域網路與四種語言
+- `.gitattributes` 固定 `src/web/*.html` 為 LF，`index.html` 產物清除多餘的 CR，`test_web_ui.py` 加上檢查
+- 修正 ↑ 2026-12-24「以 014c52b 重新產出 0.1.0 正式檔案」：驗收與發行用 `014c52b` → 改用 `51c4d6f`
+
+### 問題與解法（Problems & Solutions）
+- `release.py` 在乾淨副本回報「有還沒 commit 的變更」：`src/fileatlas/ui/static/index.html` 有一行 CRLF；打包時先直接呼叫腳本的打包與檢查碼步驟，之後修正範本與產物的換行（打包後才修正，正式發行前要重新打包）
+
+### 待辦事項（TODO）
+- 使用者確認發行說明的內容 → TODO.md
