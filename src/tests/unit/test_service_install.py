@@ -133,8 +133,15 @@ def test_windows_install_failure_is_reported_and_nothing_is_started(tmp_path, mo
     assert len(run.calls) == 1
 
 
+def test_windows_state_is_a_name_not_the_number_windows_uses():
+    """狀態直接顯示在設定 App 與 CLI，使用者看不懂「4」。"""
+    assert service.windows_state(FakeRun(stdout={"powershell": "4\n"})) == "Running"
+    assert service.windows_state(FakeRun(stdout={"powershell": "1\n"})) == "Disabled"
+    assert service.windows_state(FakeRun()) is None
+
+
 def test_windows_uninstall_does_nothing_when_not_installed():
-    run = FakeRun()  # Get-ScheduledTask 沒輸出 = 沒有這個工作
+    run = FakeRun()  # powershell 沒輸出 = 沒有這個工作
     assert service.windows_uninstall(run) is False
     assert all(c[0] == "powershell" for c in run.calls)
 

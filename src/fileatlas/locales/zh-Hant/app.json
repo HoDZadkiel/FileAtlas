@@ -478,6 +478,7 @@
     "noResponse": "服務沒有回應",
     "willUse": "啟動後會使用埠 {port}",
     "mode": {
+      "checking": "確認中",
       "starting": "啟動中",
       "resident": "常駐",
       "ephemeralStarting": "臨時（啟動中）",
@@ -491,6 +492,7 @@
     "resident": "常駐",
     "residentText": "登入後自動啟動並一直執行：排程掃描照常進行，agent 隨時可以連線。",
     "status": "狀態：{state}",
+    "statusChecking": "狀態：確認中",
     "statusNotInstalled": "狀態：沒有安裝",
     "statusRunning": "狀態：執行中（pid {pid}）",
     "statusBooting": "狀態：啟動中，還沒有回應（pid {pid}）",
@@ -507,6 +509,10 @@
     "connection": "連線資訊",
     "endpoint": "MCP 端點",
     "endpointLan": "區域網路的其他電腦（有多個時，連不上就換下一個）",
+    "web": "唯讀網頁",
+    "webOpen": "開啟網頁",
+    "webText": "用瀏覽器查看索引、變更歷史與計畫。從這裡開啟會自動登入，不用帳號密碼。",
+    "webNeedsService": "服務執行後才能開啟。",
     "changePort": "（[修改埠](port)）",
     "configFile": "設定檔",
     "user": "使用者"

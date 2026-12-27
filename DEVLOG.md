@@ -1992,3 +1992,32 @@
 - 專案頁上線：https://hodzadkiel.github.io/FileAtlas/ ，頁面連結與圖片都能開啟；CI、Release 兩個 workflow 維持停用
 - 更新 CLAUDE、agent-setup、architecture、todo 中「私人 repo」的說明
 - 今天之前（含今天公開前）紀錄裡的 commit hash 屬於 `FileAtlas-private`，在公開 repo 查不到
+
+### 修改內容（Changes）
+- 以 `10f7237` 產出 0.1.0 發行檔並建立 GitHub 草稿（未發行）；另外打包 VM 用的測試包（安裝檔、自動測試、步驟單）
+- VM 自動測試的安裝日誌：最後一次安裝成功，沒有錯誤；日誌每次安裝都會覆寫，不能單獨證明全部通過
+- 「服務」頁先顯示內容：新增 `/api/service`，狀態由 `/api/status` 在背景補上；系統工作與埠同時查詢；使用教學頁也不再等服務狀態
+- `windows_state` 改用 COM 查詢排程工作，約 850 ms → 300 ms
+- D59：安裝程式可把安裝資料夾加入使用者的 PATH（第一次安裝預設勾選，升級不勾），移除時去掉；`smoke_installer.py` 加上對應檢查
+- 文件：architecture（md／html）、usage、ui-guidelines、CLAUDE、installer-acceptance、發行說明、todo
+
+### 問題與解法（Problems & Solutions）
+- Inno 的 `Pos` 在字串含中文時以位元組計算，切 PATH 會切錯、重複加入：改為逐字切割，用測試機碼驗證六種 PATH 內容
+
+### 待辦事項（TODO）
+- 重新打包並在 VM 驗收「服務」頁與 fileatlas 指令 → TODO.md
+- 決定本機開啟 `/ui` 免帳密的做法 → TODO.md
+
+### 修改內容（Changes）
+- D60：設定 App「服務」頁新增「開啟網頁」，以一次性連結（`/ui/open`、migration 0020）自動登入內建帳號 `local`；不對 127.0.0.1 免登入，agent 不能藉此繞過 API key
+- 文件：architecture（md／html／drawio）、usage、ui-guidelines、CLAUDE、發行說明、todo
+
+### 問題與解法（Problems & Solutions）
+- 測試時設定檔寫了不存在的 `database` 欄位（正確是 `database_url`），程式沒有提示就改用預設位置，`db migrate` 與 `scan` 因此寫進使用者的正式資料庫：格式升到 0020、`test001` 被標成停用、多了測試用的 `demo`。索引、API key、設定檔沒有變；復原腳本已在副本驗證，等使用者同意後執行
+- 之後的測試一律用 `FILEATLAS_DATABASE_URL` 指定暫存資料庫，並在寫入前確認實際連到的位置
+
+### 待辦事項（TODO）
+- 設定檔有不認得的欄位時應該提示，不要安靜忽略 → TODO.md
+
+### 修改內容（Changes）
+- 使用者同意後復原正式資料庫：先備份，移除 `demo`、重新啟用 `test001`、格式退回 0019；與備份逐表比對，只有這些內容不同，服務持續有回應

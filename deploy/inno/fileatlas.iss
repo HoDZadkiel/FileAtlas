@@ -34,6 +34,8 @@ DisableProgramGroupPage=yes
 UsePreviousTasks=no
 ; 執行中的行程由下面的 [Code] 依路徑結束，不用 Restart Manager
 CloseApplications=no
+; [Code] 的 AddToPath／RemoveFromPath 改了使用者的 PATH，通知已開啟的程式（例如檔案總管）重新讀取
+ChangesEnvironment=yes
 UninstallDisplayName=FileAtlas
 UninstallDisplayIcon={app}\fileatlasw.exe
 WizardStyle=modern
@@ -57,6 +59,9 @@ Name: "ja"; MessagesFile: "compiler:Languages\Japanese.isl,lang\ja.isl"; License
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopIcon}"; Flags: unchecked
+; 第一次安裝預設勾選；升級時不勾選，否則從設定 App 安靜升級會改到使用者沒有選擇的 PATH
+Name: "addpath"; Description: "{cm:AddPathTask}"; Check: not IsUpgrade
+Name: "addpathlater"; Description: "{cm:AddPathTask}"; Flags: unchecked; Check: IsUpgrade and not InPath
 ; 二選一（exclusive），預設不自動啟動
 Name: "noautostart"; Description: "{cm:StartupNone}"; GroupDescription: "{cm:StartupGroup}"; Flags: exclusive; Check: ResidentNotInstalledHere
 Name: "resident"; Description: "{cm:ResidentTask}"; GroupDescription: "{cm:StartupGroup}"; Flags: exclusive unchecked; Check: ResidentNotInstalledHere
@@ -80,7 +85,7 @@ Type: files; Name: "{app}\fileatlasw.exe.old"
 Name: "{userprograms}\{cm:SettingsShortcut}"; Filename: "{app}\fileatlasw.exe"; Parameters: "app"; WorkingDir: "{app}"
 Name: "{userdesktop}\{cm:SettingsShortcut}"; Filename: "{app}\fileatlasw.exe"; Parameters: "app"; WorkingDir: "{app}"; Tasks: desktopicon
 Name: "{userdesktop}\{cm:SettingsShortcut}"; Filename: "{app}\fileatlasw.exe"; Parameters: "app"; WorkingDir: "{app}"; Check: KeepDesktopShortcut
-; 安裝程式不改 PATH：從這裡開啟的命令列可以直接執行 fileatlas，不必記安裝位置
+; 沒有加入 PATH 時，從這裡開啟的命令列也可以直接執行 fileatlas，不必記安裝位置
 Name: "{userprograms}\{cm:CommandShortcut}"; Filename: "{cmd}"; Parameters: "/k title FileAtlas"; WorkingDir: "{app}"; IconFilename: "{app}\fileatlasw.exe"
 
 [Run]
@@ -96,6 +101,7 @@ const
   TaskName = 'FileAtlas';  // 與 fileatlas.platform.service.TASK_NAME 相同
   IconTaskName = 'FileAtlas Icon';  // 與 fileatlas.platform.service._icon_task() 相同
   NotifyKey = 'Control Panel\NotifyIconSettings';
+  EnvironmentKey = 'Environment';
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6D0B5C0E-3E0A-4B7B-9C51-0F6A2B8D7E44}_is1';
 
 var
@@ -126,6 +132,79 @@ end;
 function InInstallDir(const Path: String): Boolean;
 begin
   Result := Pos(Lowercase(AddBackslash(InstallDir)), Lowercase(RemoveQuotes(Path))) = 1;
+end;
+
+// ---- 使用者的 PATH（D59）：只加入與移除安裝資料夾這一項，其他內容原樣保留 ----
+
+// 去掉 Dir 之後的 PATH；Found 是原本有沒有。
+// 不用 Pos 找分號：有中文時它算的是位元組，和 Copy 的字元位置對不上，會切壞使用者的 PATH
+function PathWithout(Path, Dir: String; var Found: Boolean): String;
+var
+  Item: String;
+  I: Integer;
+  First: Boolean;
+begin
+  Result := '';
+  Found := False;
+  First := True;
+  Item := '';
+  Path := Path + ';';
+  for I := 1 to Length(Path) do
+    if Path[I] <> ';' then
+      Item := Item + Path[I]
+    else
+    begin
+      if CompareText(RemoveBackslashUnlessRoot(RemoveQuotes(Item)), RemoveBackslashUnlessRoot(Dir)) = 0 then
+        Found := True
+      else
+      begin
+        if not First then
+          Result := Result + ';';
+        Result := Result + Item;
+        First := False;
+      end;
+      Item := '';
+    end;
+end;
+
+function InPath: Boolean;
+var
+  Path: String;
+begin
+  Result := False;
+  if RegQueryStringValue(HKEY_CURRENT_USER, EnvironmentKey, 'Path', Path) then
+    PathWithout(Path, InstallDir, Result);
+end;
+
+procedure AddToPath;
+var
+  Path: String;
+begin
+  // 有這個值卻讀不到：不能當成空的寫回去，會清掉使用者的 PATH
+  if not RegQueryStringValue(HKEY_CURRENT_USER, EnvironmentKey, 'Path', Path)
+    and RegValueExists(HKEY_CURRENT_USER, EnvironmentKey, 'Path') then
+  begin
+    SuppressibleMsgBox(FmtMessage(CustomMessage('AddPathFailed'), [InstallDir]), mbError, MB_OK, IDOK);
+    Exit;
+  end;
+  if InPath then
+    Exit;
+  if (Path <> '') and (Path[Length(Path)] <> ';') then
+    Path := Path + ';';
+  if not RegWriteExpandStringValue(HKEY_CURRENT_USER, EnvironmentKey, 'Path', Path + RemoveBackslashUnlessRoot(InstallDir)) then
+    SuppressibleMsgBox(FmtMessage(CustomMessage('AddPathFailed'), [InstallDir]), mbError, MB_OK, IDOK);
+end;
+
+procedure RemoveFromPath;
+var
+  Path: String;
+  Found: Boolean;
+begin
+  if not RegQueryStringValue(HKEY_CURRENT_USER, EnvironmentKey, 'Path', Path) then
+    Exit;
+  Path := PathWithout(Path, InstallDir, Found);
+  if Found and not RegWriteExpandStringValue(HKEY_CURRENT_USER, EnvironmentKey, 'Path', Path) then
+    Log('無法從 PATH 移除安裝資料夾');
 end;
 
 // ---- 排程工作（D36）。同一個使用者只有一個，可能屬於免安裝 zip：不是指向安裝資料夾的就不能動 ----
@@ -657,6 +736,12 @@ begin
       Log('寫入介面語言失敗：' + Path);
 end;
 
+// [Tasks] 用：選好的位置已經有 FileAtlas
+function IsUpgrade: Boolean;
+begin
+  Result := IsFileAtlasDir(InstallDir);
+end;
+
 function KeepDesktopShortcut: Boolean;
 begin
   Result := HadDesktopShortcut and not WizardIsTaskSelected('desktopicon');
@@ -670,6 +755,8 @@ begin
     Exit;
   DeleteBackup;  // 檔案都換好了，之後不會再取消
   SaveLanguage;
+  if WizardIsTaskSelected('addpath') or WizardIsTaskSelected('addpathlater') then
+    AddToPath;
   WizardForm.StatusLabel.Caption := CustomMessage('StatusMigrate');
   if RunCli('db migrate', 'MigrateFailed') and WizardIsTaskSelected('resident') then
   begin
@@ -765,6 +852,7 @@ begin
   else if CurUninstallStep = usPostUninstall then
   begin
     RemoveTrayIconSettings;
+    RemoveFromPath;
     RemoveData;
   end;
 end;

@@ -263,6 +263,7 @@ class WebSession(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ticket: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # 還沒用的一次性登入連結（D60），不能當 session
 
 
 class AuditLog(Base):

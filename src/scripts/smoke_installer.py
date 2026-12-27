@@ -129,6 +129,18 @@ def add_tray_setting(name: str, exe: Path) -> str:
     return path
 
 
+def user_path() -> str:
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
+            return winreg.QueryValueEx(k, "Path")[0]
+    except FileNotFoundError:
+        return ""
+
+
+def in_path(app: Path = APP) -> bool:
+    return str(app).lower() in user_path().lower().split(";")
+
+
 def check_removed() -> None:
     check(task_target() is None, "排程工作已刪除")
     check(task_target(ICON_TASK) is None, "圖示的排程工作已刪除")
@@ -156,9 +168,16 @@ def main() -> None:
     tray_ours = add_tray_setting("fileatlas-smoke-ours", APP / "fileatlasw.exe")
     tray_other = add_tray_setting("fileatlas-smoke-other", LOCAL / "Programs" / "FileAtlasOther" / "fileatlasw.exe")
 
+    path_before = user_path()
+
     try:
         step("全新安裝（不勾自動啟動）")
         install(setup)
+        check(in_path(), "已加入使用者的 PATH")
+        res = subprocess.run(["powershell", "-NoProfile", "-Command",
+                              "$env:Path = [Environment]::GetEnvironmentVariable('Path', 'User'); fileatlas --help"],
+                             capture_output=True, check=False)
+        check(res.returncode == 0, "終端機可以直接執行 fileatlas")
         check((APP / "fileatlas.exe").is_file() and (APP / "fileatlasw.exe").is_file(), "程式檔")
         check(not any((APP / n).exists() for n in ("portable", "data", "fileatlas.yaml")), "不是攜帶模式、沒有夾帶資料")
         check(SHORTCUT.is_file() and SHORTCUT_CLI.is_file() and key_exists(UNINSTALL_KEY), "捷徑與「應用程式與功能」的項目")
@@ -176,6 +195,7 @@ def main() -> None:
         install(setup, "/TASKS=resident")
         check(config.read_bytes() == edited, "設定檔沒有被覆蓋")
         check(not list(APP.glob("*.old")), "沒有留下舊版備份")
+        check(user_path().lower().count(str(APP).lower()) == 1, "升級不會重複加入 PATH")
         check(Path(task_target() or "") == APP / "fileatlasw.exe", "排程工作指向安裝資料夾")
         check(Path(task_target(ICON_TASK) or "") == APP / "fileatlasw.exe", "登入時會放系統匣圖示")
         wait_for(responding, "常駐服務有回應")
@@ -206,6 +226,7 @@ def main() -> None:
         uninstall()
         check_removed()
         check(not responding(), "服務已停止")
+        check(user_path().rstrip(";") == path_before.rstrip(";"), "PATH 恢復成安裝前的內容")
         check(config.read_bytes() == edited and db.is_file(), "設定與資料庫保留")
         check(not key_exists(tray_ours), "這個程式的系統匣設定已刪除")
         check(key_exists(tray_other), "其他程式的系統匣設定沒有動到")

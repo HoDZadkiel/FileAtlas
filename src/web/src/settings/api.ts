@@ -54,21 +54,26 @@ export interface UpdateState {
   available: boolean // 這個版本有安裝程式與檢查碼
 }
 
-export interface ServiceStatus {
+/** 不必查詢服務狀態就知道的部分，立即回應 */
+export interface ServiceInfo {
   platform: string | null
-  resident: string | null
-  resident_installed: boolean
-  ephemeral_running: boolean
-  ephemeral_pid: number | null
   port: number
-  responding: boolean
-  version: string | null
   config: string
   config_error: string | null
   run_mode: string
   idle_minutes: number
   user: string
   lan_urls: string[]
+}
+
+/** 加上目前狀態：要查系統工具與埠，可能要一秒以上 */
+export interface ServiceStatus extends ServiceInfo {
+  resident: string | null
+  resident_installed: boolean
+  ephemeral_running: boolean
+  ephemeral_pid: number | null
+  responding: boolean
+  version: string | null
 }
 
 export interface ConnectInfo {

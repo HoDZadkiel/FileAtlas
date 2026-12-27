@@ -20,6 +20,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -140,8 +141,15 @@ class Controller:
         except service.ServiceError:
             return None
 
+    def responding(self) -> str | None:
+        """服務的版本；沒有回應時為 None。"""
+        return self._probe(self.port)
+
     def status(self) -> Status:
-        return Status(service_platform(), self.resident_state(), self.child_pid(), self.port, self._probe(self.port))
+        with ThreadPoolExecutor(1) as pool:  # 兩個都可能要一秒左右，同時查
+            resident = pool.submit(self.resident_state)
+            responding = self._probe(self.port)
+            return Status(service_platform(), resident.result(), self.child_pid(), self.port, responding)
 
     def open_config(self) -> None:
         """用文字編輯器開啟設定檔（進階設定只能在那裡改）。"""

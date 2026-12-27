@@ -240,6 +240,7 @@ fileatlas service uninstall          # 停止並移除
 |------|------|------|
 | 程式檔 | 預設 `%LOCALAPPDATA%\Programs\FileAtlas`，第一次安裝可選其他位置 | 刪除 |
 | 「FileAtlas 設定」「FileAtlas 命令列」捷徑 | 使用者的開始功能表；勾選時桌面也有「FileAtlas 設定」 | 刪除 |
+| 使用者 PATH 裡的安裝資料夾（第一次安裝預設勾選；升級時要自己勾選） | `HKCU\Environment` | 只去掉這一項 |
 | 「應用程式與功能」的項目 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall` | 刪除 |
 | 排程工作「FileAtlas」（安裝時選擇「登入 Windows 時啟動」，或之後在設定 App 啟用常駐） | 工作排程器 | 停止並刪除 |
 | 排程工作「FileAtlas Icon」（和上一項一起建立） | 工作排程器 | 刪除 |
@@ -248,7 +249,7 @@ fileatlas service uninstall          # 停止並移除
 
 - **安裝位置**：不能選設定與資料庫的資料夾、免安裝版的資料夾、已有其他檔案的資料夾、沒有寫入權限的位置（例如 `C:\Program Files`）或網路磁碟。升級時會顯示原位置但不能修改；要換位置，先移除（選擇保留資料）再重新安裝
 - **第一次設定**：開啟「FileAtlas 設定」，在「資料夾」加入要掃描的位置並按「立即掃描」，在「服務」啟動服務，再到「API key」建立 key。其他設定在 `%LOCALAPPDATA%\fileatlas\fileatlas.yaml`（完整範例是安裝資料夾的 `fileatlas.example.yaml`），也可以從「資料夾」頁開啟
-- **命令列**：從開始功能表開啟「FileAtlas 命令列」，執行 `fileatlas scan <target>`；安裝程式不會改 PATH，其他終端機要寫完整路徑，例如 `& "$env:LOCALAPPDATA\Programs\FileAtlas\fileatlas.exe" scan <target>`。Claude Desktop 的 MCP 設定與下面免安裝版相同，`command` 換成這個路徑
+- **命令列**：安裝時保留「讓終端機可以直接執行 fileatlas 指令」的勾選，重新開啟終端機後就能執行 `fileatlas scan <target>`。沒有勾選時，從開始功能表開啟「FileAtlas 命令列」，或寫完整路徑，例如 `& "$env:LOCALAPPDATA\Programs\FileAtlas\fileatlas.exe" scan <target>`。Claude Desktop 的 MCP 設定與下面免安裝版相同，`command` 要寫完整路徑
 - **語言**：安裝時可選繁體中文、簡體中文、英文或日文。第一次安裝時，設定 App 使用同一種語言，之後可在「設定」頁更改
 - **直接升級**：設定 App 的「設定」→「版本與更新」→「檢查更新」，有新版時按「下載並升級」。下載後先比對檢查碼，再裝到原本的位置並重新開啟設定視窗。「臨時」服務要自己再開啟。只有按下按鈕時才會連線到 GitHub，不會自動檢查
 - **用安裝檔升級**：直接執行新版的安裝程式，會自動找到原本的位置，並顯示目前與這次的版本；不能換回舊版。這台電腦還有其他份 FileAtlas（例如免安裝版）時會列出來，不會更動它們；從未執行過的免安裝版找不到
@@ -457,7 +458,11 @@ uv run fileatlas app --browser        # 改用預設瀏覽器開啟（Linux 一�
 
 ## 唯讀網頁
 
-給人看的瀏覽介面，隨 api 提供在 `/ui`：
+給人看的瀏覽介面，隨 api 提供在 `/ui`。
+
+最簡單的開法：設定 App 的「服務」頁按「開啟網頁」，瀏覽器會自動登入，不用建立帳號。連結只能用一次、一分鐘內有效；登入的是內建帳號 `local`，不想使用時執行 `fileatlas user disable local`。
+
+要直接輸入網址，或讓不同的人看到不同範圍時，先建立帳號：
 
 ```powershell
 uv run fileatlas user add alice                   # 互動輸入密碼；--targets a,b 限定 target，--display masked 只看假名

@@ -106,6 +106,13 @@
     "once": "The settings page link works only once. Close this tab, then reopen settings from the FileAtlas app.",
     "command": "If you opened it with a command, press Ctrl+C in the terminal to stop it, then run {command} again."
   },
+  "web_link": {
+    "heading": "This link has expired",
+    "once": "This link works only once, within one minute. Go back to the Service page in FileAtlas Settings and select \"Open web page\" again."
+  },
+  "web_not_running": "The service isn't running, so the web page can't be opened. Turn on always-on or temporary first",
+  "web_local_disabled": "Account {name} is disabled, so automatic sign-in isn't possible. Run fileatlas user enable {name} on the command line first",
+  "browser_failed": "Couldn't open a browser. Go to {url} yourself",
   "warn_snippet": "AI will be able to see the start of your text files",
   "warn_sensitive_removed": "Files you removed from the sensitive list will have their content read in the next scan, and AI can propose changes to them",
   "warn_history_shorter": "Change history older than {days} days will be deleted and cannot be recovered",

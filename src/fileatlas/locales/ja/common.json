@@ -164,6 +164,7 @@
       "list_plans": "Plan の一覧表示",
       "whoami": "ログイン中のユーザーの確認",
       "web": {
+        "open": "設定アプリからの Web ログイン",
         "login": "Web へのログイン",
         "logout": "Web からのログアウト"
       },
@@ -203,6 +204,9 @@
         "unlock": "Web アカウントの一時停止の解除"
       },
       "app": {
+        "web": {
+          "open": "ウェブページを開く"
+        },
         "start": "設定アプリの起動",
         "apikey": {
           "create": "API key の作成",

@@ -49,6 +49,7 @@ from fileatlas.store.models import (
     ScanError,
     ScanRun,
     ScanTarget,
+    WebUser,
 )
 from fileatlas.store.paths import under
 from fileatlas.store import search
@@ -155,17 +156,24 @@ class AtlasService:
 
     def web_login(self, name: str, password: str) -> tuple[str, dict]:
         """帳密登入，回傳 (session token, 帳號資訊)。成功與失敗都寫 audit。"""
+        return self._web_login("web.login", name, lambda s: webauth.login(s, self.web, name, password))
+
+    def web_open(self, ticket: str) -> str:
+        """設定 App 的一次性連結登入（D60），回傳 session token。成功與失敗都寫 audit。"""
+        return self._web_login("web.open", webauth.LOCAL_USER, lambda s: webauth.redeem_ticket(s, ticket))[0]
+
+    def _web_login(self, tool: str, name: str, login: Callable[[Session], tuple[str, WebUser]]) -> tuple[str, dict]:
         t0 = time.perf_counter()
         status, error = "ok", None
         try:
             with self._sf() as s:
-                token, user = webauth.login(s, self.web, name, password)
+                token, user = login(s)
                 return token, {"user": user.name, "display": user.display_mode}
         except ServiceError as exc:
             status, error = exc.status, str(exc)
             raise
         finally:
-            self._audit("web.login", None, "web", {"user": name}, None, status, error, t0, caller=name or None)
+            self._audit(tool, None, "web", {"user": name}, None, status, error, t0, caller=name or None)
 
     def web_logout(self, token: str | None) -> None:
         t0 = time.perf_counter()

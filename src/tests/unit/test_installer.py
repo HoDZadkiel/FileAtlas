@@ -75,6 +75,17 @@ def test_autostart_is_a_choice_that_defaults_to_off():
     assert "UsePreviousTasks=no" in ISS
 
 
+def test_only_a_first_install_adds_to_path_by_default():
+    """升級預設不勾：從設定 App 直接升級是安靜安裝，不能改到使用者先前沒有同意的 PATH。"""
+    tasks = dict(re.findall(r'^Name: "(addpath|addpathlater)"; Description: "\{cm:AddPathTask\}"; (.+)$', ISS, re.MULTILINE))
+    assert tasks == {"addpath": "Check: not IsUpgrade", "addpathlater": "Flags: unchecked; Check: IsUpgrade and not InPath"}
+
+
+def test_uninstall_takes_the_folder_out_of_path():
+    uninstall = ISS[ISS.index("procedure CurUninstallStepChanged"):]
+    assert "RemoveFromPath;" in uninstall and "ChangesEnvironment=yes" in ISS
+
+
 def test_settings_open_after_setup_unless_unticked():
     """全新安裝與升級的完成頁都預設勾選開啟設定；安靜安裝不開視窗。"""
     flags = re.findall(r'^Filename: "\{app\}\\fileatlasw\.exe"; Parameters: "app"; Description.*Flags: ([\w ]+);', ISS, re.MULTILINE)

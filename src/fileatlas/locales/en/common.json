@@ -164,6 +164,7 @@
       "list_plans": "List Plans",
       "whoami": "Check identity",
       "web": {
+        "open": "Web sign-in from Settings app",
         "login": "Web sign-in",
         "logout": "Web sign-out"
       },
@@ -203,6 +204,9 @@
         "unlock": "Unlock web account"
       },
       "app": {
+        "web": {
+          "open": "Open web page"
+        },
         "start": "Open Settings app",
         "apikey": {
           "create": "Create API key",

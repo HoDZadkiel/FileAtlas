@@ -61,6 +61,37 @@ it('服務在畫面之外啟動或結束時，畫面會自己更新', async () =
   expect(modeText()).toContain('未執行')
 })
 
+it('服務狀態還沒查到時，先顯示不必等的內容，不顯示開關', async () => {
+  app.unmount()
+  let answer: (s: typeof running) => void = () => {}
+  const { platform, port, config, config_error, run_mode, idle_minutes, user, lan_urls } = running
+  get.mockImplementation((path: string) => path === '/service'
+    ? Promise.resolve({ platform, port, config, config_error, run_mode, idle_minutes, user, lan_urls })
+    : new Promise((r) => (answer = r)))
+  mount()
+  await wait(0)
+  expect(el.querySelector('.dl .cmd code')?.textContent).toBe('http://127.0.0.1:8765/mcp')
+  expect(modeText()).toContain('確認中')
+  expect(el.querySelector('[role="switch"]')).toBeNull() // 還不知道有沒有在執行：顯示「已關閉」是錯的，按了也可能重複啟動
+  answer(running)
+  await wait(0)
+  expect(modeText()).toContain('正在使用埠 8765')
+  expect(isOn('常駐')).toBe(true)
+  expect(toggle('常駐').disabled).toBe(false)
+})
+
+it('服務執行中才能開啟網頁；開啟失敗時顯示原因', async () => {
+  const button = () => [...el.querySelectorAll('button')].find((b) => b.textContent === '開啟網頁')!
+  expect(button().disabled).toBe(true)
+  get.mockResolvedValue(running)
+  await wait(10_000)
+  post.mockRejectedValueOnce(new Error('無法開啟瀏覽器'))
+  button().click()
+  await wait(0)
+  expect(post).toHaveBeenCalledWith('/open-web', {})
+  expect(el.querySelector('[role="alert"]')?.textContent).toContain('無法開啟瀏覽器')
+})
+
 it('離開頁面後不再查詢', async () => {
   app.unmount()
   const calls = get.mock.calls.length

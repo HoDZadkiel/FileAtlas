@@ -478,6 +478,7 @@
     "noResponse": "服务没有响应",
     "willUse": "启动后会使用端口 {port}",
     "mode": {
+      "checking": "确认中",
       "starting": "启动中",
       "resident": "常驻",
       "ephemeralStarting": "临时（启动中）",
@@ -491,6 +492,7 @@
     "resident": "常驻",
     "residentText": "登录后自动启动并一直运行：定时扫描照常进行，agent 随时可以连接。",
     "status": "状态：{state}",
+    "statusChecking": "状态：确认中",
     "statusNotInstalled": "状态：没有安装",
     "statusRunning": "状态：运行中（pid {pid}）",
     "statusBooting": "状态：启动中，还没有响应（pid {pid}）",
@@ -507,6 +509,10 @@
     "connection": "连接信息",
     "endpoint": "MCP 端点",
     "endpointLan": "局域网内的其他电脑（有多个时，连不上就换下一个）",
+    "web": "只读网页",
+    "webOpen": "打开网页",
+    "webText": "用浏览器查看索引、变更历史与计划。从这里打开会自动登录，不用账号密码。",
+    "webNeedsService": "服务运行后才能打开。",
     "changePort": "（[修改端口](port)）",
     "configFile": "配置文件",
     "user": "用户"

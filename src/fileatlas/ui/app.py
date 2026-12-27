@@ -2,6 +2,7 @@
 
 - 靜態頁面：Vue 3 + Vite 的建置產物（原始碼在 src/web/，產物 commit 在 static/，執行期不需要 Node、
   不載入外部資源）。`/ui/` 回傳 index.html，`/ui/assets/*` 檔名含 hash，可長期快取
+- /ui/open：設定 App 的一次性連結（D60），換成同樣的 cookie
 - /ui/api/*：帳密登入發 HttpOnly cookie；其餘全是 GET，一律轉給 AtlasService（interface="web"），
   所以和 REST / MCP 一樣經過驗證、masking 與 audit。service 端只允許唯讀 tool（WEB_TOOLS）
 - 不提供提出 Plan、核准、還原、purge，也不提供檔案內容、下載或預覽
@@ -12,14 +13,14 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import Cookie, FastAPI, Header, Request, Response
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import Cookie, FastAPI, Header, Query, Request, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from fileatlas.i18n import LOCALES, Message, localize, request_language
+from fileatlas.i18n import LOCALES, Message, localize, request_language, text
 from fileatlas.services.atlas import AtlasService
-from fileatlas.services.errors import Forbidden, ServiceError
+from fileatlas.services.errors import Forbidden, ServiceError, Unauthorized
 
 COOKIE = "fa_session"
 CSRF_HEADER = "x-fileatlas"  # POST 必須帶這個標頭：跨站表單送不出自訂標頭，跨站 fetch 會被 CORS 預檢擋下
@@ -36,6 +37,17 @@ SECURITY_HEADERS = {
     "Referrer-Policy": "no-referrer",
     "Cache-Control": "no-store",
 }
+
+LINK_EXPIRED = """<!DOCTYPE html>
+<html lang="{lang}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark"><title>FileAtlas</title></head>
+<body>
+<h1>{heading}</h1>
+<p>{once}</p>
+</body>
+</html>
+"""
 
 Session = Annotated[str | None, Cookie(alias=COOKIE)]
 
@@ -85,13 +97,28 @@ def create_ui(svc: AtlasService) -> FastAPI:
     def index() -> FileResponse:
         return FileResponse(STATIC / "index.html", media_type="text/html; charset=utf-8")
 
+    def set_session(request: Request, response: Response, token: str) -> None:
+        response.set_cookie(COOKIE, token, max_age=svc.web.max_session_hours * 3600, path="/ui",
+                            httponly=True, samesite="strict", secure=secure(request))
+
+    @app.get("/open", include_in_schema=False)
+    def open_link(request: Request, t: Annotated[str, Query(max_length=100)] = "") -> Response:
+        try:
+            token = svc.web_open(t)
+        except Unauthorized:
+            lang = request_language(request.headers.get("accept-language"))
+            return HTMLResponse(LINK_EXPIRED.format(lang=lang, **{k: text(lang, f"server.web_link.{k}") for k in ("heading", "once")}),
+                                status_code=401)
+        response = RedirectResponse("/ui/", status_code=303)
+        set_session(request, response, token)
+        return response
+
     @app.post("/api/login")
     def login(body: LoginIn, request: Request, response: Response,
               x_fileatlas: Annotated[str | None, Header()] = None) -> dict:
         check_csrf(x_fileatlas)
         token, info = svc.web_login(body.username, body.password)
-        response.set_cookie(COOKIE, token, max_age=svc.web.max_session_hours * 3600, path="/ui",
-                            httponly=True, samesite="strict", secure=secure(request))
+        set_session(request, response, token)
         return info
 
     @app.post("/api/logout")

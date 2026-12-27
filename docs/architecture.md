@@ -77,6 +77,8 @@
 | D56 | 登入時顯示系統匣圖示（已實作，只有 Windows） | 使用者 2026-12-26 決定。常駐的 `serve` 沒有介面，登入後右下角什麼都沒有，看起來像沒有啟動。啟用常駐時另外建立排程工作「FileAtlas Icon」，登入時執行 `fileatlasw.exe app --background`：只放圖示，點了才啟動管理端點並載入設定視窗。不由 `serve` 啟動，是因為結束排程工作時可能連同子行程一起結束，在設定視窗關閉常駐或改埠會關掉使用者正在用的視窗；停用常駐時也只刪除這個工作，不結束它。同一份設定檔只開一個設定 App（具名 mutex／event）：再開一次會叫出原本的視窗。從圖示選「結束」只關閉設定 App，服務照常，下次登入再出現。升級時安裝程式會為舊版開啟的常駐補上（`service install --icon-only`）。macOS 沒有實作 |
 | D57 | 設定視窗與計畫確認視窗不顯示 Windows 標題列（已實作，只有 Windows） | 使用者 2026-12-27 要求。設定視窗由頂列代替標題列：可以拖曳視窗，右側有最小化、最大化、關閉（`POST /api/window`，只影響視窗、不寫 audit）。不用 pywebview 的 frameless（會失去邊緣縮放、貼齊與陰影）：`app/frame.py` 保留原本的視窗框，只在 `WM_NCCALCSIZE` 去掉標題列；拖曳用 WebView2 的 `app-region`。舊版 WebView2 不支援時保留原本的標題列。因為視窗訊息由 Python 處理，其他執行緒不能用不放開 GIL 的方式操作視窗（例如 pywebview 的 `on_top`），否則會卡死。計畫確認視窗（D54）由最上面那一列拖曳，沒有視窗按鈕 |
 | D58 | 檢查更新與直接升級（已實作，只有 Windows 安裝版能直接升級） | 使用者 2026-12-27 要求。設定 App 的「設定」頁按「檢查更新」才連線到 GitHub Releases，**不自動檢查**，不傳送使用者的資料；確認後下載安裝程式，與發行的 `SHA256SUMS.txt` 相符才以安靜模式執行，安裝到目前的位置，完成後重新開啟設定視窗（`app/update.py`）。只接受這個 repo、同一個版本的檔案；有計畫正在執行時拒絕。沒有程式碼簽章，檢查碼與安裝程式放在同一個地方，只能擋下載損壞，擋不了 GitHub 帳號被盜用。免安裝版、Linux、macOS 只開啟下載頁。檢查、安裝與開啟下載頁都寫 audit；REST、MCP、`/ui` 不能呼叫。安裝檔本身也避免一台電腦出現多份，見 §14.2 |
+| D59 | 安裝時加入 `fileatlas` 指令（已實作） | 使用者 2026-12-27 要求，取代原本「安裝程式不改 PATH」。只改目前使用者的 PATH，不需要系統管理員；第一次安裝預設勾選。升級時已經在 PATH 就不顯示，否則顯示但不勾選，所以設定 App 的安靜升級（D58）不會改到使用者沒有選擇的 PATH。只加入與移除安裝資料夾這一項，其他內容原樣保留；讀不到原本的值就不寫入 |
+| D60 | 從設定 App 開啟網頁並自動登入（已實作） | 使用者 2026-12-27 決定。不對 127.0.0.1 免登入：同一台電腦上的 agent 也是從 127.0.0.1 連線，免登入等於不用 API key 就能看到全部索引，白名單與 masked 都失效。改由設定 App「服務」頁的「開啟網頁」建立一次性連結（`/ui/open?t=`）：隨機 token、只能用一次、60 秒內有效，資料庫只存 SHA-256（`web_sessions.ticket`，migration 0020），用過就換成一般的 session cookie。登入的是內建帳號 `local`：可看全部 target、真實名稱（target 的 `min_display` 照常生效）、沒有密碼所以不能從登入頁登入，可用 CLI `fileatlas user disable local` 關閉。連結不回傳給前端、不寫進 audit；開啟與登入都寫 audit（`app.web.open`、`web.open`）。REST、MCP、`/ui` 不能建立連結 |
 
 ## 3. 分層與部件職責
 
@@ -174,7 +176,7 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 | `quarantine_items` | 隔離區 | target_id, plan_id, plan_op_id, entry_id, kind, original_rel_path, quarantine_rel_path, size, removed_at, expires_at（依 target 的 `quarantine_days`，預設 30 天）, restored_at, purged_at, hash, hash_partial, reason(remove/replace/delete；delete＝永久移除，D42：刪除成功時 purged_at 已填，刪不掉時留待人工處理) |
 | `api_keys` | API key | name, key_prefix, key_hash, allowed_targets(JSON；NULL 代表全部), scope(JSON 目錄白名單，D39), op_mode, can_rename, remove_level(none/safe/permanent，D38), display_mode, can_trigger_scan, disabled_at, revoked_at |
 | `web_users` | 網頁帳號（M8） | name, password_hash(scrypt), allowed_targets(JSON；NULL 代表全部), display_mode, failed_logins, locked_until, last_login_at, disabled_at |
-| `web_sessions` | 網頁登入 session | token_hash(SHA-256), user_id, created_at, last_seen_at, revoked_at |
+| `web_sessions` | 網頁登入 session | token_hash(SHA-256), user_id, created_at, last_seen_at, revoked_at, ticket（還沒用的一次性連結，D60） |
 | `worker_lease` | 單一 worker 租約（只有一列） | holder（主機名:pid:行程代號.隨機碼.啟動時間:PID 命名空間）, started_at, heartbeat_at |
 | `audit_log` | 稽核 | ts, api_key_id, caller, interface(rest/mcp-*/cli/web/app/executor), tool, params(JSON), result_count, est_tokens, duration_ms, status, error |
 
@@ -328,7 +330,7 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
 1. `fileatlas user add <name> [--targets a,b] [--display clear|masked]`，互動輸入兩次密碼（腳本可用 `--password-stdin`）；密碼至少 8 字元。
 2. `user list` 查看狀態；`user passwd` 重設密碼、`user disable` 停用，兩者都會立即登出該帳號所有 session；`user enable`、`user unlock`（解除登入失敗造成的暫停）。
 3. 帳號一律唯讀（observe）、不能觸發掃描；不分角色。這些 CLI 動作都寫入 `audit_log`（interface=`cli`），密碼不會出現在 audit。
-4. 網頁登入、登出也寫 audit（`web.login`／`web.logout`，失敗也記）；登入失敗一律回同一個訊息，不透露帳號是否存在或是否被暫停。
+4. 網頁登入、登出也寫 audit（`web.login`／`web.open`／`web.logout`，失敗也記）；登入失敗一律回同一個訊息，不透露帳號是否存在或是否被暫停。
 
 ### 6.8 啟動流程（`fileatlas serve`）
 
@@ -781,7 +783,7 @@ FileAtlas 本身不寫登錄檔；設定 App 的 WebView2 用私密模式，資�
 - `PrivilegesRequired=lowest`，預設安裝到 `{localappdata}\Programs\FileAtlas`，第一次安裝可以選其他位置（使用者 2026-12-24 決定）；`AppId` 固定，升級沿用原位置：同樣顯示位置頁，但不能修改，並說明換位置要先移除。不接受：設定與資料庫的資料夾及其上下層（移除時可能一起刪掉）、免安裝版的資料夾、已有其他檔案的資料夾、沒有寫入權限的位置、網路磁碟。頁面與 `PrepareToInstall` 都檢查，`/DIR` 也繞不過
 - 第一頁是使用前須知與免責說明（`deploy/inno/disclaimer.txt`），要選同意才能繼續；安靜安裝不顯示
 - 每一頁的左下角有「GitHub 專案頁面」按鈕，以瀏覽器開啟專案首頁（網址是 `fileatlas.iss` 的 `ProjectUrl`）
-- 安裝內容：onedir 全部檔案（**不含** `portable` 標記，也排除在 onedir 試跑留下的 `fileatlas.yaml` 與 `data\`）；開始功能表「FileAtlas 設定」→ `fileatlasw.exe app`、「FileAtlas 命令列」→ 在安裝資料夾開啟 `cmd`（不改 PATH）；勾選時建立桌面捷徑；第一次安裝時建立 `%LOCALAPPDATA%\fileatlas\fileatlas.yaml`（已存在就不動，移除時也不當成程式檔刪除），完成頁可直接用記事本開啟
+- 安裝內容：onedir 全部檔案（**不含** `portable` 標記，也排除在 onedir 試跑留下的 `fileatlas.yaml` 與 `data\`）；開始功能表「FileAtlas 設定」→ `fileatlasw.exe app`、「FileAtlas 命令列」→ 在安裝資料夾開啟 `cmd`；勾選時把安裝資料夾加入使用者的 PATH，移除時去掉（D59）；勾選時建立桌面捷徑；第一次安裝時建立 `%LOCALAPPDATA%\fileatlas\fileatlas.yaml`（已存在就不動，移除時也不當成程式檔刪除），完成頁可直接用記事本開啟
   - 起始設定是 `deploy/inno/fileatlas.yaml`（`targets: []`），不是設定範例：範例帶有示範用的 target 與 cron，常駐時會一直掃不存在的路徑。完整範例留在安裝資料夾
 - 安裝後：`fileatlas.exe db migrate`（升級時同樣會跑）；選擇「登入 Windows 時啟動」時執行 `fileatlas.exe service install`（預設「不自動啟動」；之後也能在設定 App 切換）。失敗時顯示錯誤與可手動執行的指令，安裝照常完成
 - 升級：覆蓋檔案前停止排程工作、結束安裝資料夾裡的 FileAtlas 行程（設定 App、系統匣、服務、MCP），再把舊的 `_internal\` 與兩個執行檔改名為 `*.old`：檔案全部換好才刪除，中途取消或失敗就還原（Inno 復原時只刪新檔，不還原舊檔）。服務原本在執行的話，完成後（還原後也一樣）再啟動；原本沒在執行就不啟動。已經是常駐時不再顯示勾選框，`service install` 設定的埠不會被改掉

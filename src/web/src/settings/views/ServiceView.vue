@@ -10,11 +10,14 @@ import StatusChip from '@/components/StatusChip.vue'
 import { useLoader } from '@/composables/useLoader'
 import { t } from '@/i18n'
 import type { Label } from '@/utils/labels'
-import { api, type ServiceStatus } from '../api'
+import { api, type ServiceInfo, type ServiceStatus } from '../api'
 import ToggleSwitch from '../components/ToggleSwitch.vue'
 
 const tick = ref(0)
 const { data, error, loading, reload } = useLoader(tick, () => api.get<ServiceStatus>('/status'))
+const early = ref<ServiceInfo | null>(null)
+const info = computed(() => data.value ?? early.value) // 查狀態要一秒以上，先顯示不必等的部分
+api.get<ServiceInfo>('/service').then((r) => (early.value = r), () => {}) // 失敗時 /status 也會失敗，由它顯示原因
 const busy = ref(false)
 const starting = ref<'resident' | 'ephemeral' | null>(null)
 const actionError = ref<string | null>(null)
@@ -29,7 +32,7 @@ const portText = computed(() => {
 
 const mode = computed<Label>(() => {
   const s = data.value
-  if (!s) return { text: '—', tone: 'muted' }
+  if (!s) return { text: t('app.service.mode.checking'), tone: 'muted' }
   if (starting.value && !s.responding) return { text: t('app.service.mode.starting'), tone: 'info' }
   if (s.resident_installed) return { text: t('app.service.mode.resident'), tone: 'success' }
   if (s.ephemeral_running && !s.responding) return { text: t('app.service.mode.ephemeralStarting'), tone: 'info' }
@@ -38,7 +41,7 @@ const mode = computed<Label>(() => {
   return { text: t('app.service.mode.stopped'), tone: 'muted' }
 })
 
-const endpoint = computed(() => (data.value ? `http://127.0.0.1:${data.value.port}/mcp` : ''))
+const endpoint = computed(() => (info.value ? `http://127.0.0.1:${info.value.port}/mcp` : ''))
 
 const POLL_MS = 1000
 const POLL_LIMIT = 15 // 啟動要求結束後最多再等幾次
@@ -114,14 +117,14 @@ function toggleResident(on: boolean): void {
     </div>
   </div>
 
-  <LoadingBlock v-if="loading && !data" :rows="4" />
-  <ErrorState v-else-if="error" :message="error" @retry="reload" />
-  <template v-else-if="data">
+  <ErrorState v-if="error" :message="error" @retry="reload" />
+  <LoadingBlock v-else-if="!info" :rows="4" />
+  <template v-else>
     <div v-if="actionError" class="alert alert-danger" role="alert"><Icon name="alert" :size="16" /><span>{{ actionError }}</span></div>
 
-    <div v-if="data.config_error" class="alert alert-warning" role="alert"><Icon name="alert" :size="16" /><span>{{ t('app.service.configError', { error: data.config_error }) }}</span></div>
+    <div v-if="info.config_error" class="alert alert-warning" role="alert"><Icon name="alert" :size="16" /><span>{{ t('app.service.configError', { error: info.config_error }) }}</span></div>
 
-    <div class="kpis">
+    <div class="kpis" :aria-busy="!data">
       <div class="card kpi">
         <div class="kpi-top"><span class="kpi-icon"><Icon name="database" :size="16" /></span>{{ t('app.service.current') }}</div>
         <div class="kpi-value"><StatusChip :label="mode" size="lg" /></div>
@@ -131,25 +134,25 @@ function toggleResident(on: boolean): void {
 
     <div class="grid-2">
       <section class="card">
-        <div class="card-head"><h2>{{ t('app.service.resident') }}</h2><span class="meta">{{ data.platform ? t(`app.service.platform.${data.platform}`) : t('app.service.unsupported') }}</span></div>
+        <div class="card-head"><h2>{{ t('app.service.resident') }}</h2><span class="meta">{{ info.platform ? t(`app.service.platform.${info.platform}`) : t('app.service.unsupported') }}</span></div>
         <div class="card-body stack-sm">
           <p class="small">{{ t('app.service.residentText') }}</p>
-          <p class="small muted">{{ data.resident === null ? t('app.service.statusNotInstalled') : t('app.service.status', { state: data.resident }) }}</p>
-          <ToggleSwitch :on="data.resident_installed || starting === 'resident'" :label="t('app.service.resident')" :disabled="busy || (!data.resident_installed && (starting !== null || !data.platform || data.ephemeral_running || data.responding))" @toggle="toggleResident" />
-          <p v-if="data.ephemeral_running" class="small muted">{{ t('app.service.stopEphemeralFirst') }}</p>
-          <p v-else-if="!data.resident_installed && data.responding" class="small muted">{{ t('app.service.externalResident') }}</p>
-          <p v-else-if="data.resident_installed && !data.responding && !starting" class="small muted"><Msg k="app.service.residentSilent"><template #settings="{ text }"><RouterLink :to="{ name: 'settings' }">{{ text }}</RouterLink></template></Msg></p>
+          <p class="small muted">{{ !data ? t('app.service.statusChecking') : data.resident === null ? t('app.service.statusNotInstalled') : t('app.service.status', { state: data.resident }) }}</p>
+          <ToggleSwitch v-if="data" :on="data.resident_installed || starting === 'resident'" :label="t('app.service.resident')" :disabled="busy || (!data.resident_installed && (starting !== null || !data.platform || data.ephemeral_running || data.responding))" @toggle="toggleResident" />
+          <p v-if="data?.ephemeral_running" class="small muted">{{ t('app.service.stopEphemeralFirst') }}</p>
+          <p v-else-if="data && !data.resident_installed && data.responding" class="small muted">{{ t('app.service.externalResident') }}</p>
+          <p v-else-if="data?.resident_installed && !data.responding && !starting" class="small muted"><Msg k="app.service.residentSilent"><template #settings="{ text }"><RouterLink :to="{ name: 'settings' }">{{ text }}</RouterLink></template></Msg></p>
         </div>
       </section>
 
       <section class="card">
-        <div class="card-head"><h2>{{ t('app.service.ephemeral') }}</h2><span class="meta">{{ t('app.service.idleMeta', { count: data.idle_minutes }) }}</span></div>
+        <div class="card-head"><h2>{{ t('app.service.ephemeral') }}</h2><span class="meta">{{ t('app.service.idleMeta', { count: info.idle_minutes }) }}</span></div>
         <div class="card-body stack-sm">
-          <p class="small">{{ t('app.service.ephemeralText', { count: data.idle_minutes }) }}</p>
-          <p class="small muted">{{ data.ephemeral_running ? t(data.responding ? 'app.service.statusRunning' : 'app.service.statusBooting', { pid: data.ephemeral_pid }) : t(starting === 'ephemeral' ? 'app.service.statusStarting' : 'app.service.statusStopped') }}</p>
-          <ToggleSwitch :on="data.ephemeral_running || starting === 'ephemeral'" :label="t('app.service.ephemeral')" :disabled="busy || (!data.ephemeral_running && (starting !== null || data.resident_installed || data.responding))" @toggle="toggleEphemeral" />
-          <p v-if="data.resident_installed" class="small muted">{{ t('app.service.disableResidentFirst') }}</p>
-          <p v-else-if="data.responding && !data.ephemeral_running" class="small muted">{{ t('app.service.externalEphemeral') }}</p>
+          <p class="small">{{ t('app.service.ephemeralText', { count: info.idle_minutes }) }}</p>
+          <p class="small muted">{{ !data ? t('app.service.statusChecking') : data.ephemeral_running ? t(data.responding ? 'app.service.statusRunning' : 'app.service.statusBooting', { pid: data.ephemeral_pid }) : t(starting === 'ephemeral' ? 'app.service.statusStarting' : 'app.service.statusStopped') }}</p>
+          <ToggleSwitch v-if="data" :on="data.ephemeral_running || starting === 'ephemeral'" :label="t('app.service.ephemeral')" :disabled="busy || (!data.ephemeral_running && (starting !== null || data.resident_installed || data.responding))" @toggle="toggleEphemeral" />
+          <p v-if="data?.resident_installed" class="small muted">{{ t('app.service.disableResidentFirst') }}</p>
+          <p v-else-if="data?.responding && !data.ephemeral_running" class="small muted">{{ t('app.service.externalEphemeral') }}</p>
         </div>
       </section>
     </div>
@@ -159,16 +162,20 @@ function toggleResident(on: boolean): void {
       <div class="card-body">
         <dl class="dl">
           <dt>{{ t('app.service.endpoint') }}</dt><dd class="stack-sm">
-            <span v-if="data.lan_urls.length" class="muted">{{ t('app.connect.thisComputer') }}</span>
+            <span v-if="info.lan_urls.length" class="muted">{{ t('app.connect.thisComputer') }}</span>
             <CommandBox :command="endpoint" config />
-            <template v-if="data.lan_urls.length">
+            <template v-if="info.lan_urls.length">
               <span class="muted">{{ t('app.service.endpointLan') }}</span>
-              <CommandBox v-for="u in data.lan_urls" :key="u" :command="u" config />
+              <CommandBox v-for="u in info.lan_urls" :key="u" :command="u" config />
             </template>
             <span><Msg k="app.service.changePort"><template #port="{ text }"><RouterLink :to="{ name: 'settings' }">{{ text }}</RouterLink></template></Msg></span>
           </dd>
-          <dt>{{ t('app.service.configFile') }}</dt><dd><code class="path">{{ data.config }}</code></dd>
-          <dt>{{ t('app.service.user') }}</dt><dd>{{ data.user }}</dd>
+          <dt>{{ t('app.service.web') }}</dt><dd class="stack-sm">
+            <span class="muted">{{ t('app.service.webText') }}</span>
+            <div class="row"><button type="button" class="btn btn-secondary btn-sm" :disabled="busy || !data?.responding" @click="run('/open-web', {})">{{ t('app.service.webOpen') }}</button><span v-if="data && !data.responding" class="small muted">{{ t('app.service.webNeedsService') }}</span></div>
+          </dd>
+          <dt>{{ t('app.service.configFile') }}</dt><dd><code class="path">{{ info.config }}</code></dd>
+          <dt>{{ t('app.service.user') }}</dt><dd>{{ info.user }}</dd>
         </dl>
       </div>
     </section>

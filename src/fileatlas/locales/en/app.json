@@ -478,6 +478,7 @@
     "noResponse": "Service is not responding",
     "willUse": "Will use port {port} once started",
     "mode": {
+      "checking": "Checking",
       "starting": "Starting",
       "resident": "Always-on",
       "ephemeralStarting": "Temporary (starting)",
@@ -491,6 +492,7 @@
     "resident": "Always-on",
     "residentText": "Starts automatically after sign-in and keeps running. Scheduled scans run and agents can connect at any time.",
     "status": "Status: {state}",
+    "statusChecking": "Status: checking",
     "statusNotInstalled": "Status: not installed",
     "statusRunning": "Status: running (pid {pid})",
     "statusBooting": "Status: starting, no response yet (pid {pid})",
@@ -507,6 +509,10 @@
     "connection": "Connection info",
     "endpoint": "MCP endpoint",
     "endpointLan": "Other computers on the local network (if there are several, try the next one when one doesn't connect)",
+    "web": "Read-only web page",
+    "webOpen": "Open web page",
+    "webText": "View the index, change history, and Plans in your browser. Opening it here signs you in automatically, with no username or password.",
+    "webNeedsService": "Available once the service is running.",
     "changePort": " ([change port](port))",
     "configFile": "Config file",
     "user": "User"

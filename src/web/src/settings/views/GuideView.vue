@@ -15,21 +15,21 @@ import { keyPlaceholder } from '../connect'
 
 const tick = ref(0)
 const { data, error, loading, reload } = useLoader(tick, async () => {
-  const [folders, keys, calls, service] = await Promise.all([
+  const [folders, keys, calls] = await Promise.all([
     api.get<FolderList>('/config/targets'),
     api.get<{ items: ApiKeyInfo[] }>('/keys'),
     api.get<{ items: AuditItem[] }>('/audit', { status: 'ok', limit: 1 }),
-    api.get<ServiceStatus>('/status'),
   ])
   const active = folders.items.filter((f) => f.enabled)
   return {
     folder: active.length > 0,
-    service: service.responding,
     scan: active.some((f) => (f.files ?? 0) > 0),
     key: keys.items.some((k) => !k.revoked && !k.disabled),
     connect: calls.items.length > 0,
   }
 })
+
+const { data: service } = useLoader(tick, () => api.get<ServiceStatus>('/status')) // 比其他步驟慢，不讓它們一起等
 
 const STEPS = [
   { id: 'folder', title: 'app.guide.step.folder.title', text: 'app.guide.step.folder.text', to: 'folders', link: 'app.guide.step.folder.link' },
@@ -38,7 +38,11 @@ const STEPS = [
   { id: 'key', title: 'app.guide.step.key.title', text: 'app.guide.step.key.text', to: 'keys', link: 'app.guide.step.key.link' },
   { id: 'connect', title: 'app.guide.step.connect.title', text: 'app.guide.step.connect.text', to: null, link: '' },
 ] as const
-const state = computed(() => (id: keyof NonNullable<typeof data.value>) => (data.value ? label(SETUP_STEP, data.value[id] ? 'done' : 'todo') : null))
+const done = computed(() => ({ ...data.value, service: service.value?.responding }))
+const state = computed(() => (id: (typeof STEPS)[number]['id']) => {
+  const value = done.value[id]
+  return value === undefined ? null : label(SETUP_STEP, value ? 'done' : 'todo')
+})
 
 const folder = computed(() => `<${t('app.guide.folderPlaceholder')}>`)
 const restoreCommand = computed(() => `icacls "${folder.value}" /remove:d agent`)

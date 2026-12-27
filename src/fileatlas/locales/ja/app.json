@@ -478,6 +478,7 @@
     "noResponse": "サービスから応答がありません",
     "willUse": "起動するとポート {port} を使用します",
     "mode": {
+      "checking": "確認中",
       "starting": "起動中",
       "resident": "常駐",
       "ephemeralStarting": "一時（起動中）",
@@ -491,6 +492,7 @@
     "resident": "常駐",
     "residentText": "サインイン後に自動的に起動し、実行し続けます。スケジュールされたスキャンが行われ、agent はいつでも接続できます。",
     "status": "状態：{state}",
+    "statusChecking": "状態：確認中",
     "statusNotInstalled": "状態：インストールされていません",
     "statusRunning": "状態：実行中（pid {pid}）",
     "statusBooting": "状態：起動中、まだ応答がありません（pid {pid}）",
@@ -507,6 +509,10 @@
     "connection": "接続情報",
     "endpoint": "MCP エンドポイント",
     "endpointLan": "ローカルネットワークの他のコンピューター（複数ある場合、接続できなければ次をお試しください）",
+    "web": "読み取り専用ウェブページ",
+    "webOpen": "ウェブページを開く",
+    "webText": "ブラウザーでインデックス、変更履歴、計画を確認できます。ここから開くと自動的にログインされ、ユーザー名とパスワードは不要です。",
+    "webNeedsService": "サービスの実行中に開けます。",
     "changePort": "（[ポートを変更](port)）",
     "configFile": "設定ファイル",
     "user": "ユーザー"

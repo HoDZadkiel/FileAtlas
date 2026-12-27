@@ -297,6 +297,46 @@ def test_an_empty_target_list_is_not_treated_as_all_targets(app_env):
         assert s.scalar(select(ApiKey).where(ApiKey.name == "none")) is None
 
 
+def test_service_page_basics_do_not_wait_for_the_service_state(app_env, monkeypatch):
+    """查狀態要等系統工具與埠；「服務」頁靠這個端點先顯示，它一旦也去查，整頁又會空白好幾秒。"""
+    _, client, ctl = app_env
+    assert client.get("/api/service").status_code == 401
+    login(client)
+    full = client.get("/api/status").json()
+
+    def slow(*_a):  # noqa: ANN002, ANN202
+        raise AssertionError("不應該查詢服務狀態")
+
+    monkeypatch.setattr(ctl, "resident_state", slow)
+    monkeypatch.setattr(ctl, "_probe", slow)
+    basics = client.get("/api/service").json()
+    assert basics["port"] == 8765 and basics["config"] == str(ctl.config)
+    assert basics.items() <= full.items()  # 之後補上的狀態不會改掉已經顯示的內容
+
+
+def test_status_asks_the_system_and_the_port_at_the_same_time(tmp_path, monkeypatch):
+    both = threading.Barrier(2, timeout=5)  # 依序查的話，第一個永遠等不到第二個
+    ctl = Controller(tmp_path / "c.yaml", 9000, prober=lambda _p: both.wait() * 0 or "0.1.0")
+    monkeypatch.setattr(ctl, "resident_state", lambda: both.wait() * 0 or "Running")
+    assert ctl.status().resident == "Running"
+
+
+def test_open_web_page_needs_a_running_service_and_keeps_the_link_secret(app_env, monkeypatch):
+    atlas, client, ctl = app_env
+    opened = []
+    monkeypatch.setattr("fileatlas.app.server.webbrowser.open", lambda url: opened.append(url) or True)
+    assert client.post("/api/open-web", headers=POST).status_code == 401
+    login(client)
+    assert client.post("/api/open-web", headers=POST).status_code == 400 and not opened
+    monkeypatch.setattr(ctl, "_probe", lambda _p: "0.1.0")
+    r = client.post("/api/open-web", headers=POST)
+    assert r.json() == {"ok": True}
+    ticket = opened[0].removeprefix("http://127.0.0.1:8765/ui/open?t=")
+    assert len(ticket) > 30
+    # agent 讀得到紀錄，連結不能出現在裡面
+    assert [(a.status, ticket in f"{a.params}{a.error}") for a in audits(atlas, "app.web.open")] == [("error", False), ("ok", False)]
+
+
 def test_service_switches_are_audited(app_env):
     atlas, client, ctl = app_env
     login(client)

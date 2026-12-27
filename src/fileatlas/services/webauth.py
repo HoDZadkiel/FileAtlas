@@ -2,6 +2,7 @@
 
 - 帳號只能用 CLI `fileatlas user` 建立與管理；網頁上沒有註冊、改權限的功能
 - 密碼以 scrypt 雜湊（Python 內建，Windows / Linux 都可用）；連續失敗達上限就暫停登入一段時間
+- 設定 App 的「開啟網頁」用一次性連結登入 local 帳號（D60），不必輸入密碼；agent 拿不到連結，所以不能藉此繞過 API key
 - 登入後發一個隨機 token 放在 HttpOnly cookie；資料庫只存它的 SHA-256。閒置或超過最長時間就失效
 - 網頁帳號一律是 observe（唯讀）、不能觸發掃描；能看哪些 target、clear 或 masked 依帳號設定
 """
@@ -27,6 +28,9 @@ from fileatlas.store.models import WebSession, WebUser, utcnow
 MIN_PASSWORD_LEN = 8
 _SCRYPT = {"n": 2**14, "r": 8, "p": 1}
 TOUCH_EVERY = timedelta(seconds=60)  # last_seen_at 最多每分鐘更新一次，避免每個請求都寫資料庫
+LOCAL_USER = "local"  # 從設定 App 開啟網頁時用的帳號（D60）；沒有密碼，不能從登入頁登入
+NO_PASSWORD = "!"  # verify_password 一律不符合
+TICKET_MAX_AGE = timedelta(seconds=60)
 LOGIN_FAILED = Message("server.login_failed")
 
 
@@ -152,10 +156,45 @@ def login(s: Session, cfg: WebConfig, name: str, password: str) -> tuple[str, We
         WebSession.created_at < now - timedelta(hours=cfg.max_session_hours),
         WebSession.last_seen_at < now - timedelta(minutes=cfg.idle_minutes),
     )))
+    return _add_session(s, row, now), row
+
+
+def _add_session(s: Session, user: WebUser, now: datetime, ticket: bool = False) -> str:
     token = secrets.token_urlsafe(32)
-    s.add(WebSession(token_hash=_token_hash(token), user_id=row.id, created_at=now, last_seen_at=now))
+    s.add(WebSession(token_hash=_token_hash(token), user_id=user.id, created_at=now, last_seen_at=now, ticket=ticket))
     s.commit()
-    return token, row
+    return token
+
+
+def create_ticket(s: Session) -> str:
+    """一次性登入連結用的 token 明文，60 秒內有效。只給設定 App 呼叫。"""
+    now = utcnow()
+    row = s.scalar(select(WebUser).where(WebUser.name == LOCAL_USER))
+    if row is None:
+        row = WebUser(name=LOCAL_USER, password_hash=NO_PASSWORD, allowed_targets=None, display_mode="clear")
+        s.add(row)
+        s.flush()
+    if row.disabled_at is not None:
+        raise BadRequest(Message("server.web_local_disabled", name=LOCAL_USER))
+    s.execute(delete(WebSession).where(WebSession.ticket, WebSession.created_at < now - TICKET_MAX_AGE))
+    return _add_session(s, row, now, ticket=True)
+
+
+def redeem_ticket(s: Session, ticket: str) -> tuple[str, WebUser]:
+    """用一次性連結登入；用過、過期或帳號已停用時引發 Unauthorized。"""
+    now = utcnow()
+    row = s.scalar(select(WebSession).where(WebSession.ticket, WebSession.token_hash == _token_hash(ticket)))
+    if row is None:
+        raise Unauthorized(Message("server.web_link.once"))
+    created, user = _aware(row.created_at), s.get(WebUser, row.user_id)
+    # 以刪除的筆數判斷有沒有搶到：同一個連結同時開兩次，只有一次成功
+    if s.execute(delete(WebSession).where(WebSession.id == row.id)).rowcount != 1:
+        raise Unauthorized(Message("server.web_link.once"))
+    if created < now - TICKET_MAX_AGE or user is None or user.disabled_at is not None:
+        s.commit()
+        raise Unauthorized(Message("server.web_link.once"))
+    user.last_login_at = now
+    return _add_session(s, user, now), user
 
 
 def logout(s: Session, token: str | None) -> bool:
@@ -174,7 +213,7 @@ def authenticate_session(s: Session, cfg: WebConfig, token: str | None) -> AuthC
         raise Unauthorized(Message("server.not_logged_in"))
     sess = s.scalar(select(WebSession).where(WebSession.token_hash == _token_hash(token)))
     now = utcnow()
-    if (sess is None or sess.revoked_at is not None
+    if (sess is None or sess.ticket or sess.revoked_at is not None
             or _aware(sess.created_at) < now - timedelta(hours=cfg.max_session_hours)
             or _aware(sess.last_seen_at) < now - timedelta(minutes=cfg.idle_minutes)):
         raise Unauthorized(Message("server.session_expired"))

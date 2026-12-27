@@ -371,3 +371,62 @@ def test_only_language_files_are_served_without_login(web):
                  "/ui/locales/zh-Hant/%2e%2e/%2e%2e/i18n.py"):
         r = c.get(path)
         assert r.status_code == 404 and "def localize" not in r.text, path
+
+
+# ---- 從設定 App 開啟（D60）------------------------------------------------
+
+
+def _ticket(atlas) -> str:  # noqa: ANN001
+    with atlas.sf() as s:
+        return webauth.create_ticket(s)
+
+
+def _open(c: TestClient, ticket: str):  # noqa: ANN202
+    return c.get("/ui/open", params={"t": ticket}, follow_redirects=False)
+
+
+def test_link_from_the_settings_app_signs_in_without_a_password(web):
+    atlas, *_, client = web
+    c = client()
+    r = _open(c, _ticket(atlas))
+    assert (r.status_code, r.headers["location"]) == (303, "/ui/")
+    cookie = r.headers["set-cookie"].lower()
+    assert "httponly" in cookie and "samesite=strict" in cookie and "path=/ui" in cookie
+    assert [t["name"] for t in c.get("/ui/api/targets").json()["items"]]  # 看得到資料夾
+    assert [(a.tool, a.caller, a.status) for a in audits(atlas) if a.tool == "web.open"] == [("web.open", "local", "ok")]
+
+
+def test_link_works_once_and_only_for_a_minute(web):
+    """連結會留在瀏覽器紀錄與行程的命令列，同一台電腦上的 agent 看得到；用過或過期後就不能再登入。"""
+    atlas, *_, client = web
+    ticket = _ticket(atlas)
+    assert _open(client(), ticket).status_code == 303
+    late = _ticket(atlas)
+    with atlas.sf() as s:
+        s.execute(update(WebSession).where(WebSession.ticket).values(created_at=utcnow() - timedelta(seconds=61)))
+        s.commit()
+    for bad in (ticket, late, "x", ""):
+        c = client()
+        r = _open(c, bad)
+        assert r.status_code == 401 and "已經失效" in r.text and token_of(c) is None
+        assert c.get("/ui/api/me").status_code == 401
+
+
+def test_an_unused_link_is_not_a_session(web):
+    """直接拿連結的 token 當 cookie，會繞過「只能用一次、一分鐘內有效」。"""
+    atlas, *_, client = web
+    c = client()
+    c.cookies.set("fa_session", _ticket(atlas), path="/ui")
+    assert c.get("/ui/api/me").status_code == 401
+
+
+def test_local_account_has_no_password_and_can_be_turned_off(web):
+    atlas, *_, client = web
+    waiting = _ticket(atlas)
+    for pw in ("", "!", PW):
+        assert client().post("/ui/api/login", json={"username": "local", "password": pw}, headers=H).status_code == 401
+    with atlas.sf() as s:
+        webauth.set_disabled(s, "local", True)
+    assert _open(client(), waiting).status_code == 401
+    with pytest.raises(BadRequest):
+        _ticket(atlas)

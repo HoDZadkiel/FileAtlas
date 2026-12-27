@@ -209,12 +209,17 @@ def windows_uninstall(run: Runner = _run) -> bool:
     return True
 
 
+_TASK_STATES = {"0": "Unknown", "1": "Disabled", "2": "Queued", "3": "Ready", "4": "Running"}  # TASK_STATE
+
+
 def windows_state(run: Runner = _run) -> str | None:
     """排程工作的狀態（Ready／Running／Disabled 等，不受系統語言影響）；沒有安裝時回傳 None。"""
+    # 直接用 COM：Get-ScheduledTask 要先載入模組，慢約三倍，設定 App 的「服務」頁會等它
     res = run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
-               f"(Get-ScheduledTask -TaskName '{TASK_NAME}' -ErrorAction SilentlyContinue).State"])
+               "$s = New-Object -ComObject Schedule.Service; $s.Connect(); "
+               f"try {{ $s.GetFolder('\\').GetTask('{TASK_NAME}').State }} catch {{}}"])
     state = (res.stdout or "").strip()
-    return state or None
+    return _TASK_STATES.get(state, state) or None
 
 
 # ---- Linux：systemd 使用者服務 -------------------------------------------------

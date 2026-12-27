@@ -164,6 +164,7 @@
       "list_plans": "列出 Plan",
       "whoami": "确认登录身份",
       "web": {
+        "open": "从设置 App 登录网页",
         "login": "网页登录",
         "logout": "网页退出登录"
       },
@@ -203,6 +204,9 @@
         "unlock": "解除网页账号暂停"
       },
       "app": {
+        "web": {
+          "open": "打开网页"
+        },
         "start": "打开设置 App",
         "apikey": {
           "create": "创建 API key",

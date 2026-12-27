@@ -106,6 +106,13 @@
     "once": "設定頁的連結只能使用一次。請關閉這個分頁，再從 FileAtlas App 重新開啟設定。",
     "command": "如果是用指令開啟的，請在終端機按 Ctrl+C 結束，再執行一次 {command}。"
   },
+  "web_link": {
+    "heading": "這個連結已經失效",
+    "once": "開啟網頁的連結只能使用一次，而且一分鐘內有效。請回到「FileAtlas 設定」的「服務」頁，再按一次「開啟網頁」。"
+  },
+  "web_not_running": "服務沒有執行，無法開啟網頁；請先開啟常駐或臨時",
+  "web_local_disabled": "帳號 {name} 已停用，無法自動登入；請先在命令列執行 fileatlas user enable {name}",
+  "browser_failed": "無法開啟瀏覽器，請自行前往 {url}",
   "warn_snippet": "開啟後，AI 看得到文字檔開頭的內容",
   "warn_sensitive_removed": "從敏感檔清單拿掉的檔案，下次掃描會讀取內容，AI 也能提議變更",
   "warn_history_shorter": "超過 {days} 天的變更歷史會被清除，無法復原",

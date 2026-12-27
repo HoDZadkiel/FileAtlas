@@ -164,6 +164,7 @@
       "list_plans": "列出 Plan",
       "whoami": "確認登入身分",
       "web": {
+        "open": "從設定 App 登入網頁",
         "login": "網頁登入",
         "logout": "網頁登出"
       },
@@ -203,6 +204,9 @@
         "unlock": "解除網頁帳號暫停"
       },
       "app": {
+        "web": {
+          "open": "開啟網頁"
+        },
         "start": "開啟設定 App",
         "apikey": {
           "create": "建立 API key",

@@ -37,7 +37,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
 from fileatlas.app import approvals as plan_approvals
-from fileatlas.app.control import ControlError, Controller, lan_addresses
+from fileatlas.app.control import ControlError, Controller, lan_addresses, service_platform
 from fileatlas.app.targets import (
     NeedsConfirm,
     Snapshot,
@@ -53,6 +53,7 @@ from fileatlas.app.update import PAGE, Updater
 from fileatlas.config import DEFAULT_SENSITIVE, FileMatch, Settings, TagRule, TargetConfig, default_config_path
 from fileatlas.i18n import LOCALES, Message, languages, localize, request_language, system_language, text
 from fileatlas.platform.service import mcp_command
+from fileatlas.services import webauth
 from fileatlas.services.auth import (
     capped_targets,
     create_key,
@@ -533,13 +534,22 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
 
     # ---- 服務 -------------------------------------------------------------
 
+    def service_info(request: Request) -> dict:
+        snap = targets_file.snapshot()
+        return {"platform": service_platform(), "port": controller.port, "config": str(controller.config),
+                "config_error": localize(snap.reason, lang_of(request)) if snap.settings is None else None, "run_mode": settings.run_mode,
+                "idle_minutes": (snap.settings or settings).ephemeral_idle_minutes, "user": caller, "lan_urls": lan_urls(snap)}
+
+    @app.get("/api/service")
+    def service(request: Request, fa_app: Sess = None) -> dict:
+        """不必查詢服務狀態就知道的部分，讓「服務」頁先顯示；狀態要等系統工具與埠的回應，由 /api/status 補上。"""
+        require(fa_app)
+        return service_info(request)
+
     @app.get("/api/status")
     def status(request: Request, fa_app: Sess = None) -> dict:
         require(fa_app)
-        snap = targets_file.snapshot()
-        return {**controller.status().as_dict(), "config": str(controller.config),
-                "config_error": localize(snap.reason, lang_of(request)) if snap.settings is None else None, "run_mode": settings.run_mode,
-                "idle_minutes": (snap.settings or settings).ephemeral_idle_minutes, "user": caller, "lan_urls": lan_urls(snap)}
+        return {**service_info(request), **controller.status().as_dict()}
 
     def lan_enabled(snap: Snapshot) -> bool:
         return (snap.settings or settings).lan_access
@@ -791,6 +801,22 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
     def update_page(fa_app: Sess = None) -> dict:
         require(fa_app)
         return act("app.update.page", {}, lambda: {"ok": webbrowser.open(PAGE)})
+
+    @app.post("/api/open-web")
+    def open_web(fa_app: Sess = None) -> dict:
+        """用預設瀏覽器開啟唯讀網頁並自動登入（D60）；連結只能用一次，不回傳給前端也不寫入紀錄。"""
+        require(fa_app)
+
+        def run() -> dict:
+            if controller.responding() is None:
+                raise ControlError(Message("server.web_not_running"))
+            with sf() as s:
+                ticket = webauth.create_ticket(s)
+            if not webbrowser.open(f"http://127.0.0.1:{controller.port}/ui/open?t={ticket}"):
+                raise ControlError(Message("server.browser_failed", url=f"http://127.0.0.1:{controller.port}/ui"))
+            return {"ok": True}
+
+        return act("app.web.open", {}, run)
 
     @app.post("/api/pick-folder")
     def pick_folder(fa_app: Sess = None) -> dict:

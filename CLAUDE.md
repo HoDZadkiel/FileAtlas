@@ -15,7 +15,7 @@
 - 平台：Windows、Linux 必須支援，且**整個專案都要能不靠 Docker 原生執行**；macOS 原生執行已於 M14 實作（實機驗收未完成），寫程式時不要做出只能在 Windows/Linux 跑的假設
 - 部署矩陣（D32，最終版本）：NAS 共享由使用者自行掛載到個人電腦（權限由掛載用的 NAS 帳號決定；Docker CIFS 直連與 M11 已於 2026-12-13 取消）；Linux 本機用 Docker compose＋bind mount，或 x64 免安裝版（`src/scripts/build_linux.sh`，2026-12-24）；macOS 原生執行；Windows 安裝程式（Inno Setup，`deploy/inno/`）與免安裝 exe。不做程式碼簽章與 Apple 公證；SMB 帳密不寫進 `config/`
 - 跨平台套件選型與理由見 `docs/package-research.html`；Windows 上不擷取檔案擁有者（owner 欄位為 NULL）
-- **動手實作前必讀 `docs/architecture.md`**：它是架構、部件職責、設計決策（D1~D58；D37～D42 已於 M15a 實作，D43 已於 M15b 實作，D44 已於 M16 實作，D45 已於 M17 實作）與工作流程的正式依據。修改架構時，`architecture.md`、`architecture.html`、`architecture.drawio` 三者必須同步
+- **動手實作前必讀 `docs/architecture.md`**：它是架構、部件職責、設計決策（D1~D60；D37～D42 已於 M15a 實作，D43 已於 M15b 實作，D44 已於 M16 實作，D45 已於 M17 實作）與工作流程的正式依據。修改架構時，`architecture.md`、`architecture.html`、`architecture.drawio` 三者必須同步
 
 ## 資料夾用途
 
@@ -55,7 +55,8 @@ FileAtlas/
 
 - Surveyor / Extractor 只能唯讀開檔；**對被管理目錄的寫入只能由 Executor 執行**，且只能執行已通過模式檢查與核准的 Plan（見 `docs/architecture.md` D16~D19）
 - 不得新增任何讓 agent 繞過 Plan 直接改動檔案的路徑；不得新增讓 API key 核准 Plan 的端點（核准只能在 CLI 或計畫確認視窗，D54）
-- 網頁介面（`/ui`）只能唯讀：不得新增提出／核准／還原 Plan、觸發掃描、purge 或任何寫入功能；網頁帳號只能用 CLI 建立，網頁上不得有註冊或改權限的功能
+- 網頁介面（`/ui`）只能唯讀：不得新增提出／核准／還原 Plan、觸發掃描、purge 或任何寫入功能；網頁帳號只能用 CLI 建立（唯一例外是下一項的 `local`），網頁上不得有註冊或改權限的功能
+- 從設定 App 開啟網頁（D60，使用者 2026-12-27 決定）：只有設定 App 能建立一次性登入連結（只能用一次、60 秒內有效），登入內建的 `local` 帳號。不得改成對 127.0.0.1 免登入（agent 也在這台電腦上），連結不得寫進紀錄或由 REST、MCP、`/ui` 取得
 - 計畫確認視窗（D54，使用者 2026-12-26 決定）：`serve` 在 agent 提出計畫後跳出，由使用者按「同意執行」。核准端點只能存在於這個視窗（`create_admin_app(approvals=True)`），不得加到設定 App、REST、MCP、`/ui`；含永久移除的 Plan 不能在視窗核准；不得做成由 agent 轉達使用者同意；鍵盤觸發要先勾選，不能讓 Enter 直接核准。`plan watch`（終端機版）只接受終端機輸入，不得加入 `--yes` 之類略過詢問的選項；永久移除仍要輸入 `DELETE <數量>`
 - 執行前是否先詢問（D55，使用者 2026-12-26 決定）：`ask_before_run: false` 時權限內的 Plan 直接執行。預設必須是 `true`，只能由使用者在設定 App（後端要求確認）或 YAML 關閉，REST、MCP、`/ui` 不得修改；永久移除與 masked 的 mkdir／rename 不受影響，一律要核准
 - 本機設定 App（`fileatlas app`，D43）是唯一能改 API key 權限、白名單與服務模式的圖形介面：管理端點只能綁 127.0.0.1、檢查 Host 標頭、用一次性 token 換 cookie，REST／MCP／`/ui` 都不能呼叫它；不得加入 Plan 核准、purge、立即全量掃描、檔案內容；每個寫入都要寫 audit_log（`interface=app`）
