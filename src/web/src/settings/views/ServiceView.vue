@@ -30,6 +30,16 @@ const portText = computed(() => {
   return s.resident_installed ? t('app.service.noResponse') : t('app.service.willUse', { port: s.port })
 })
 
+// Windows 工作排程器、systemd、launchd 的狀態；沒列到的原樣顯示
+const RESIDENT: Record<string, string> = {
+  Running: 'running', active: 'running', running: 'running', Queued: 'starting', activating: 'starting',
+  Ready: 'idle', inactive: 'idle', waiting: 'idle', 'not loaded': 'idle', Disabled: 'disabled', failed: 'failed',
+}
+function residentStatus(raw: string): string {
+  const known = RESIDENT[raw]
+  return t('app.service.status', { state: known ? t(`app.service.residentState.${known}`) : raw })
+}
+
 const mode = computed<Label>(() => {
   const s = data.value
   if (!s) return { text: t('app.service.mode.checking'), tone: 'muted' }
@@ -139,7 +149,7 @@ function toggleResident(on: boolean): void {
         <div class="card-head"><h2>{{ t('app.service.resident') }}</h2><span class="meta">{{ info.platform ? t(`app.service.platform.${info.platform}`) : t('app.service.unsupported') }}</span></div>
         <div class="card-body stack-sm">
           <p class="small">{{ t('app.service.residentText') }}</p>
-          <p class="small muted">{{ !data ? t('app.service.statusChecking') : data.resident === null ? t('app.service.statusNotInstalled') : t('app.service.status', { state: data.resident }) }}</p>
+          <p class="small muted">{{ !data ? t('app.service.statusChecking') : data.resident === null ? t('app.service.statusOff') : residentStatus(data.resident) }}</p>
           <ToggleSwitch v-if="data" :on="data.resident_installed || starting === 'resident'" :label="t('app.service.resident')" :disabled="busy || (!data.resident_installed && (starting !== null || !data.platform || data.ephemeral_running || data.responding))" @toggle="toggleResident" />
           <p v-if="data?.ephemeral_running" class="small muted">{{ t('app.service.stopEphemeralFirst') }}</p>
           <p v-else-if="data && !data.resident_installed && data.responding" class="small muted">{{ t('app.service.externalResident') }}</p>

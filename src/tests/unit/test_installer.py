@@ -281,3 +281,14 @@ def test_direct_upgrade_reopens_the_settings_window():
                      r"Check: HasParam\('/REOPEN'\)$", ISS, re.MULTILINE)
     source = (INNO.parents[1] / "src" / "fileatlas" / "app" / "update.py").read_text(encoding="utf-8")
     assert '"/REOPEN"' in source
+
+
+def test_finishing_an_upgrade_does_not_repeat_the_first_steps():
+    """升級後設定都還在，完成頁再教「加入資料夾、建立 API key」會讓人以為資料不見了；試用版的提醒仍要保留。"""
+    assert re.search(r"if \(CurPageID = wpFinished\) and not FirstInstall then\s+"
+                     r"WizardForm\.FinishedLabel\.Caption := FmtMessage\(CustomMessage\('FinishedKept'\)", ISS)
+    for language in _languages():
+        first = _section(_product_isl(language), "Messages")
+        kept = _section(_product_isl(language), "CustomMessages")["FinishedKept"]
+        trial = first["FinishedLabelNoIcons"].split("%n%n", 1)[1]
+        assert kept.endswith(trial) and "yaml" not in kept

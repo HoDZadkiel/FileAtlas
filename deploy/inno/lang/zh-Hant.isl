@@ -36,6 +36,7 @@ MemoData=設定與索引資料庫：
 MemoUpgrade=升級：
 MemoUpgradeStop=會先結束執行中的 FileAtlas（設定視窗、服務、MCP 連線）。
 MemoUpgradeKeep=設定與索引資料庫會保留。
+FinishedKept=FileAtlas %1 已安裝完成。%n%n原本的設定、索引和 API key 都已保留，可以直接繼續使用。%n%n【試用版】請先用不重要的小資料夾試用，不要指定整顆磁碟（例如 D:\）或整個使用者資料夾；重要檔案請先備份。
 StopFailed=無法結束執行中的 FileAtlas，請手動結束後再試一次。
 ReplaceFailed=無法更換 %1 裡的檔案，請關閉正在使用這個資料夾的程式後再試一次。
 MigrateFailed=建立或升級資料庫失敗：%1%n%n排除問題後可在命令列執行：%n%2

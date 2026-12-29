@@ -15,6 +15,7 @@ const notice = ref<string | null>(state.loginMessage) // 已登出、逾時：�
 const error = ref<string | null>(null)
 const userInput = ref<HTMLInputElement | null>(null)
 
+document.title = `${t('ui.login.title')} · FileAtlas` // 登出後不能留著上一頁的標題
 onMounted(() => nextTick(() => userInput.value?.focus()))
 
 async function submit(): Promise<void> {

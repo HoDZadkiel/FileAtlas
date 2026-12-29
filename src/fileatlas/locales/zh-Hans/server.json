@@ -45,6 +45,7 @@
   "editor_failed": "无法打开编辑器，请自行打开：{path}",
   "resident_unsupported": "这个平台不支持后台常驻：{platform}",
   "shared_program": "这台电脑的其他账号可以改写“{path}”，也就能以你的身份执行程序。请把 FileAtlas 移到 %LOCALAPPDATA%\\Programs 下，或按使用手册“Windows 免安裝版”收紧权限",
+  "shared_parent": "这台电脑的其他账号可以改写“{path}”，也就能以你的身份执行程序。把 FileAtlas 移到别的位置没有帮助，要修改的是这个文件夹的权限：右键 → 属性 → 安全，移除不该能写入的账号；不确定时请先询问电脑的管理员",
   "stop_ephemeral_first": "临时服务正在运行；请先停止它，再改为常驻",
   "foreign_running": "端口 {port} 上已经有 FileAtlas 在运行（不是这个 App 启动的）；请先停止它，再启用常驻",
   "resident_installed": "已安装后台常驻；临时模式与常驻不能同时使用，请先停用常驻",

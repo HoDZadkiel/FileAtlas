@@ -495,7 +495,14 @@
     "residentText": "Starts automatically after sign-in and keeps running. Scheduled scans run and agents can connect at any time.",
     "status": "Status: {state}",
     "statusChecking": "Status: checking",
-    "statusNotInstalled": "Status: not installed",
+    "statusOff": "Status: off",
+    "residentState": {
+      "running": "running",
+      "starting": "starting",
+      "idle": "on, but not running",
+      "disabled": "disabled in the system",
+      "failed": "failed to start"
+    },
     "statusRunning": "Status: running (pid {pid})",
     "statusBooting": "Status: starting, no response yet (pid {pid})",
     "statusStarting": "Status: starting",

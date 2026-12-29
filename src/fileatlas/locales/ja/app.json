@@ -495,7 +495,14 @@
     "residentText": "サインイン後に自動的に起動し、実行し続けます。スケジュールされたスキャンが行われ、agent はいつでも接続できます。",
     "status": "状態：{state}",
     "statusChecking": "状態：確認中",
-    "statusNotInstalled": "状態：インストールされていません",
+    "statusOff": "状態：オフ",
+    "residentState": {
+      "running": "実行中",
+      "starting": "起動中",
+      "idle": "オンですが、実行されていません",
+      "disabled": "システムで無効になっています",
+      "failed": "起動に失敗しました"
+    },
     "statusRunning": "状態：実行中（pid {pid}）",
     "statusBooting": "状態：起動中、まだ応答がありません（pid {pid}）",
     "statusStarting": "状態：起動中",

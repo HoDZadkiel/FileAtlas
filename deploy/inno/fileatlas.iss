@@ -843,6 +843,14 @@ begin
   Result := HadDesktopShortcut and not WizardIsTaskSelected('desktopicon');
 end;
 
+// 原本就有設定時，完成頁不要再教第一次使用的步驟
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID = wpFinished) and not FirstInstall then
+    WizardForm.FinishedLabel.Caption := FmtMessage(CustomMessage('FinishedKept'), ['{#AppVersion}'])
+      + #13#10#13#10 + SetupMessage(msgClickFinish);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   OtherWasRunning: Boolean;

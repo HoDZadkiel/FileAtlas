@@ -1,6 +1,6 @@
 # FileAtlas 網頁介面設計準則
 
-> 最後更新：2026-12-29（agent 寫的文字與檔名、計畫確認視窗的順序、登出失敗）。對象：之後修改 `/ui` 與本機設定 App 的人與 AI agent。
+> 最後更新：2026-12-30（頂列底色、常駐狀態的文字、登入頁的分頁標題）。對象：之後修改 `/ui` 與本機設定 App 的人與 AI agent。
 > 修改網頁介面前先讀本檔；本檔與 `CLAUDE.md` 的禁止事項、`docs/architecture.md` D30／D31 衝突時，以後兩者為準。
 
 本檔記錄 M9 介面採用的規則，讓之後新增或修改畫面時有一致的依據。M15b 的本機設定 App 共用同一套 token、元件與詞彙，但功能範圍不同，見 §14。實作在 `src/web/`：設計 token 與元件樣式在 `src/web/src/styles/app.css`，狀態詞彙在 `src/web/src/utils/labels.ts`，共用元件在 `src/web/src/components/`。
@@ -59,7 +59,8 @@
 ```
 
 - **側邊欄**（`AppShell`，寬 256px）：品牌 → `TargetPicker`（target 下拉、檔案數／資料夾數／容量、最近掃描狀態、根目錄；masked 不顯示根目錄）→ 6 個功能入口（瀏覽、搜尋、重複檔、變更歷史、統計與掃描、Plan）→ 底部固定說明「網頁只能查看…核准只能在主機的 CLI 執行」。帳號沒有 target 時不顯示選單。
-- **頂列**：頁名、masked 標示（`badge-masked`）、唯讀標示（`badge-readonly`）、使用者與登出。頂列不放頁面專屬的操作。
+- **頂列**：頁名、masked 標示（`badge-masked`）、唯讀標示（`badge-readonly`）、使用者與登出。頂列不放頁面專屬的操作。底色用不透明的 `--bg`：半透明時，捲動的內容會透出來。
+- **分頁標題**：「頁名 · FileAtlas」；登入頁也要設定，登出後才不會留著上一頁的名稱。
 - **詳情頁**（檔案、Plan）歸屬於來源選單項目（瀏覽、Plan），選單維持高亮；頁首提供「返回」。
 - **切換 target**：回到瀏覽頁；所有功能頁都作用在目前 target。
 - **新增選單項目**屬於功能範圍變更，需先確認。
@@ -254,6 +255,7 @@
 - **功能範圍固定**：資料夾（新增、修改、停用、立即掃描；D45）、服務（常駐／臨時切換）、API key（建立、修改 rename／remove／顯示與白名單、重新產生、停用／啟用、撤銷）、agent 紀錄（每頁 50 筆，預設只看 REST 與 MCP；篩選、匯出 CSV）、使用教學（設定步驟與進度、各 agent 的連線設定（預設網址，可切換 stdio）、選用的 skill、計畫的核准指令；只有說明，不能在這裡核准）、設定（語言、登入時自動啟動、埠、區域網路、服務與紀錄；D53）。不得加入核准／拒絕／執行／還原 Plan、purge、立即全量掃描、檔案內容、開啟永久移除；新增頁面或功能要先和專案擁有者確認（`CLAUDE.md` 禁止事項）
 - **版型**：與 `AppShell` 相同的側邊欄＋頂列，但用自己的 `SettingsApp.vue`（6 個選單項目、頂列顯示「本機設定」），不共用 `/ui` 的 session、`TargetPicker` 或登入頁；側邊欄底部要說明核准在另外跳出的確認視窗
 - **視窗按鈕**（`components/WindowControls.vue`，D57）：Windows 的設定視窗沒有標題列，頂列（含側邊欄上方）用來拖曳，右側放最小化、最大化、關閉。用一般的 `btn btn-ghost btn-icon`，和商標、頂列標題在同一條中線；圖示右緣對齊內容右緣。頂列新增連結、按鈕以外的可操作元件時，要加 `app-region: no-drag`，否則點不到。瀏覽器模式不顯示；相關樣式都在 `.own-title-bar` 底下
+- **常駐狀態**：系統回報的狀態（`Running`、`active` 等）用 `ServiceView.vue` 的 `RESIDENT` 對應成介面文字；常駐關閉時顯示「未開啟」，不寫「沒有安裝」，以免誤會成 FileAtlas 沒裝好
 - **API**：只用 `src/settings/api.ts`（同源、POST 帶 `X-FileAtlas-App: 1`）；錯誤沿用 `HttpError`，直接顯示後端的 `detail`
 - **寫入按鈕**：主要動作用 `btn`（建立 key、儲存）；破壞性或可逆的動作用 `btn-secondary`／`btn-ghost`（修改、重新產生、停用、撤銷）。撤銷與重新產生要兩步：先按一次顯示後果，再出現「確定…」與「取消」；停用可以恢復，不用再問；不用瀏覽器的 `confirm()`
 - **key 明文**：只在建立與重新產生後以 `.secret` 區塊顯示一次，搭配 `alert-warning` 說明關掉後無法再看，並提供複製；不寫進網址、紀錄或 localStorage

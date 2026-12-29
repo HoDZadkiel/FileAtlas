@@ -495,7 +495,14 @@
     "residentText": "登录后自动启动并一直运行：定时扫描照常进行，agent 随时可以连接。",
     "status": "状态：{state}",
     "statusChecking": "状态：确认中",
-    "statusNotInstalled": "状态：没有安装",
+    "statusOff": "状态：未开启",
+    "residentState": {
+      "running": "运行中",
+      "starting": "启动中",
+      "idle": "已开启，但没有在运行",
+      "disabled": "已在系统中停用",
+      "failed": "启动失败"
+    },
     "statusRunning": "状态：运行中（pid {pid}）",
     "statusBooting": "状态：启动中，还没有响应（pid {pid}）",
     "statusStarting": "状态：启动中",

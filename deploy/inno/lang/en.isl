@@ -39,6 +39,7 @@ MemoData=Settings and index database:
 MemoUpgrade=Upgrade:
 MemoUpgradeStop=Any running FileAtlas (settings window, service, MCP connections) will be closed first.
 MemoUpgradeKeep=Settings and the index database will be kept.
+FinishedKept=FileAtlas %1 has been installed.%n%nYour settings, index and API keys were kept, so you can carry on where you left off.%n%n[Trial version] Try it first with a small folder of unimportant files. Do not select an entire drive (such as D:\) or your whole user folder. Back up important files first.
 StopFailed=Could not close the running FileAtlas. Please close it manually and try again.
 ReplaceFailed=Could not replace the files in %1. Please close any programs using this folder and try again.
 MigrateFailed=Creating or upgrading the database failed: %1%n%nAfter fixing the problem, you can run this from a command prompt:%n%2

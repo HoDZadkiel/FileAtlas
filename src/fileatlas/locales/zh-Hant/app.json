@@ -495,7 +495,14 @@
     "residentText": "登入後自動啟動並一直執行：排程掃描照常進行，agent 隨時可以連線。",
     "status": "狀態：{state}",
     "statusChecking": "狀態：確認中",
-    "statusNotInstalled": "狀態：沒有安裝",
+    "statusOff": "狀態：未開啟",
+    "residentState": {
+      "running": "執行中",
+      "starting": "啟動中",
+      "idle": "已開啟，但沒有在執行",
+      "disabled": "已在系統停用",
+      "failed": "啟動失敗"
+    },
     "statusRunning": "狀態：執行中（pid {pid}）",
     "statusBooting": "狀態：啟動中，還沒有回應（pid {pid}）",
     "statusStarting": "狀態：啟動中",

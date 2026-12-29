@@ -106,7 +106,7 @@
   Test-Path "$env:LOCALAPPDATA\Programs\FileAtlas"
   Test-Path "$env:LOCALAPPDATA\fileatlas\fileatlas.db"
 - [ ] 重新安裝，選「不自動啟動」
-  完成條件：開啟「FileAtlas 設定」，之前建立的 key 還在；「服務」頁顯示常駐沒有安裝
+  完成條件：開啟「FileAtlas 設定」，之前建立的 key 還在；「服務」頁的常駐是關閉的，狀態顯示「未開啟」
 - [ ] 再移除一次，這次選「是」
   完成條件：下面兩行依序為 False、True，也就是資料已刪除，被掃描的檔案沒有受影響
   Test-Path "$env:LOCALAPPDATA\fileatlas"

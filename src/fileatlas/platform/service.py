@@ -133,7 +133,14 @@ def shared_program_warning() -> Message | None:
     exe = Path(sys.executable)
     package = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
     folder = replaceable_by_others([exe.parent, exe, package])
-    return Message("server.shared_program", path=folder) if folder else None
+    if folder is None:
+        return None
+    local = os.environ.get("LOCALAPPDATA")
+    advised = Path(local) / "Programs" if local else None
+    # 已經在建議的位置底下，或連建議的位置都能被換掉：再搬也沒有用，要改的是那個資料夾的權限
+    if advised and (exe.is_relative_to(advised) or advised.is_relative_to(folder)):
+        return Message("server.shared_parent", path=folder)
+    return Message("server.shared_program", path=folder)
 
 
 # ---- Windows：工作排程器 --------------------------------------------------------

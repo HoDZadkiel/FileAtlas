@@ -210,3 +210,19 @@ def test_output_that_launchd_sends_to_the_log_is_limited_too(tmp_path, monkeypat
             print("x" * 99, file=sys.stderr)
         assert isinstance(sys.stderr, io.TextIOWrapper) and path.stat().st_size <= 1200
         sys.stderr.close()
+
+
+@WINDOWS
+@pytest.mark.parametrize(("program", "folder", "key"), [
+    (r"C:\Apps\fileatlas", r"C:\Apps", "server.shared_program"),
+    (r"C:\Users\u\AppData\Local\Programs\FileAtlas", r"C:\Users\u\AppData\Local", "server.shared_parent"),
+    (r"C:\Users\u\AppData\Local\Programs\FileAtlas", r"C:\Users\u\AppData\Local\Programs\FileAtlas", "server.shared_parent"),
+    (r"C:\Users\u\Desktop\fileatlas", r"C:\Users\u", "server.shared_parent"),
+])
+def test_the_warning_does_not_advise_a_move_that_would_not_help(monkeypatch, program, folder, key):
+    """已經裝在建議的位置，或建議的位置也在同一個不安全的資料夾裡：叫使用者搬過去，警告永遠不會消失。"""
+    monkeypatch.setenv("LOCALAPPDATA", r"C:\Users\u\AppData\Local")
+    monkeypatch.setattr(service.sys, "executable", program + r"\fileatlasw.exe")
+    monkeypatch.setattr("fileatlas.platform.acl.replaceable_by_others", lambda _paths: Path(folder))
+    warning = service.shared_program_warning()
+    assert warning is not None and warning.key == key and folder in str(warning)

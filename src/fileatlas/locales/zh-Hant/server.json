@@ -45,6 +45,7 @@
   "editor_failed": "無法開啟編輯器，請自行開啟：{path}",
   "resident_unsupported": "這個平台不支援背景常駐：{platform}",
   "shared_program": "這台電腦的其他帳號可以改寫「{path}」，也就能以你的身分執行程式。請把 FileAtlas 移到 %LOCALAPPDATA%\\Programs 底下，或依使用手冊「Windows 免安裝版」收緊權限",
+  "shared_parent": "這台電腦的其他帳號可以改寫「{path}」，也就能以你的身分執行程式。把 FileAtlas 移到別的位置沒有幫助，要修改的是這個資料夾的權限：按右鍵 → 內容 → 安全性，移除不該能寫入的帳號；不確定時請先詢問電腦的管理者",
   "stop_ephemeral_first": "臨時服務正在執行；請先停止它，再改為常駐",
   "foreign_running": "埠 {port} 上已經有 FileAtlas 在執行（不是這個 App 啟動的）；請先停止它，再啟用常駐",
   "resident_installed": "已安裝背景常駐；臨時模式與常駐不能同時使用，請先停用常駐",

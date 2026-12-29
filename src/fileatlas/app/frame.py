@@ -27,7 +27,8 @@ class _MonitorInfo(ctypes.Structure):
 
 
 def fit_to_screen(hwnd: int) -> None:
-    """視窗比螢幕的可用範圍大時縮小並置中：例如 1080p 縮放 150%，高 760 的視窗底部的按鈕會在螢幕外。"""
+    """視窗要完整落在螢幕的可用範圍（不含工作列）：太大就縮小並置中，例如 1080p 縮放 150% 時高 760 的視窗；
+    放得下但超出邊緣就移回來：Windows 依序排列新視窗的位置，不管底部會不會伸到工作列後面。"""
     u32 = ctypes.WinDLL("user32")
     u32.MonitorFromWindow.argtypes, u32.MonitorFromWindow.restype = [wintypes.HWND, wintypes.DWORD], wintypes.HANDLE
     u32.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_MonitorInfo)]
@@ -40,8 +41,12 @@ def fit_to_screen(hwnd: int) -> None:
     work, wide, high = info.work, rect.right - rect.left, rect.bottom - rect.top
     width, height = min(wide, work.right - work.left), min(high, work.bottom - work.top)
     if (width, height) != (wide, high):
-        u32.SetWindowPos(hwnd, None, (work.left + work.right - width) // 2, (work.top + work.bottom - height) // 2,
-                         width, height, 0x14)  # NOZORDER | NOACTIVATE
+        left, top = (work.left + work.right - width) // 2, (work.top + work.bottom - height) // 2
+    else:
+        left = max(work.left, min(rect.left, work.right - width))
+        top = max(work.top, min(rect.top, work.bottom - height))
+    if (left, top, width, height) != (rect.left, rect.top, wide, high):
+        u32.SetWindowPos(hwnd, None, left, top, width, height, 0x14)  # NOZORDER | NOACTIVATE
 
 
 class TitleBar:

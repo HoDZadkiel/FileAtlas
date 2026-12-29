@@ -721,6 +721,9 @@ def main():
     fits = [before > work.Height, tall.Width == 640, tall.Height <= work.Height, tall.Top >= work.Top]
     form = F.Form(); form.Width, form.Height = 640, 480; fit_to_screen(form.Handle.ToInt64())
     fits.append((form.Width, form.Height) == (640, 480))
+    low = F.Form(); low.StartPosition = F.FormStartPosition.Manual; low.Width, low.Height = 640, 480
+    low.Left, low.Top = work.Left + 50, work.Bottom - 200; fit_to_screen(low.Handle.ToInt64())
+    fits += [low.Bottom == work.Bottom, low.Left == work.Left + 50, (low.Width, low.Height) == (640, 480)]
     bar = TitleBar(form.Handle.ToInt64())
     u = ctypes.windll.user32; h = wintypes.HWND(form.Handle.ToInt64()); out = []
     def measure():
@@ -738,7 +741,7 @@ t = Thread(ThreadStart(main)); t.SetApartmentState(ApartmentState.STA); t.Start(
     res = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, check=False)
     assert res.returncode == 0, res.stderr
     fits, start, after_minimize, maximized, after_maximize = json.loads(res.stdout)
-    assert all(fits)  # 比螢幕高的視窗會縮小，底部的按鈕才按得到；放得下的不變
+    assert all(fits)  # 比螢幕高的視窗會縮小，底部的按鈕才按得到；放得下的不變；底部伸到工作列後面的移回來
     assert start[2] == 0  # 內容從視窗最上面開始：沒有標題列
     assert after_minimize == start and after_maximize == start
     assert maximized[2] > 0 and maximized[0] > start[0]
@@ -911,6 +914,21 @@ def test_the_icon_opens_the_web_page_without_the_settings_window(app_env, tmp_pa
     assert len(ticket) > 30 and errors.empty()
     assert [(a.status, a.interface, ticket in f"{a.params}{a.error}") for a in audits(atlas, "app.web.open")] == [
         ("error", "app", False), ("ok", "app", False)]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows 的前景限制")
+def test_the_browser_may_come_to_the_front_when_opened_from_the_icon(monkeypatch, capsys):
+    """點圖示的是系統匣行程，瀏覽器由另一個行程開啟；沒有先讓出權利，網頁會開在其他視窗後面，像是沒有反應。"""
+    import ctypes
+
+    from fileatlas.app import tray
+
+    printed_before = []
+    monkeypatch.setattr(ctypes.windll.user32, "AllowSetForegroundWindow",
+                        lambda who: printed_before.append((who, capsys.readouterr().out)))
+    tray._open_web()
+    assert printed_before == [(-1, "")]  # 要在通知另一個行程之前
+    assert capsys.readouterr().out == "web\n"
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="單一執行個體用 Windows 的具名物件")

@@ -45,6 +45,7 @@
   "editor_failed": "Couldn't open an editor. Open it yourself: {path}",
   "resident_unsupported": "This platform doesn't support an always-on background service: {platform}",
   "shared_program": "Other accounts on this computer can modify \"{path}\", so they could run programs as you. Move FileAtlas under %LOCALAPPDATA%\\Programs, or tighten the permissions as described in the user guide (portable version for Windows)",
+  "shared_parent": "Other accounts on this computer can modify \"{path}\", so they could run programs as you. Moving FileAtlas will not help; the permissions of this folder need to change: right-click it → Properties → Security, and remove the accounts that should not be able to write to it. If you are not sure, ask the administrator of this computer first",
   "stop_ephemeral_first": "The temporary service is running. Stop it before switching to always-on",
   "foreign_running": "FileAtlas is already running on port {port} (not started by this app). Stop it before enabling always-on",
   "resident_installed": "The always-on background service is installed. Temporary and always-on can't run together, so disable always-on first",
