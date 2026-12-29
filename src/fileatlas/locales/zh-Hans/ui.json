@@ -23,6 +23,7 @@
     "maskedMode": "masked 模式",
     "user": "用户：{user}",
     "logout": "退出登录",
+    "logoutFailed": "退出登录没有完成，这个浏览器仍然是登录状态。请再试一次，成功之前不要离开这台电脑。",
     "noTarget": "这个账号没有可浏览的 target",
     "noTargetHelp": "请管理员在主机上用 fileatlas user 命令设置可浏览的 target。"
   },
@@ -183,6 +184,7 @@
     "filters": "条件",
     "text": "正文包含",
     "textMasked": "masked 不支持",
+    "textOff": "这个文件夹没有开启",
     "textPlaceholder": "文档内的文字",
     "ext": "扩展名",
     "extPlaceholder": "例如 pdf",

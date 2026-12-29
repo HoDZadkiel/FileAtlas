@@ -11,6 +11,9 @@ import time
 from typing import BinaryIO
 
 
+CHECK_READ = 1024 * 1024  # 一次要讀這麼多以上，才核對檔案剩下多少
+
+
 class ReadLimitExceeded(Exception):
     """extractor 讀取量超過上限。"""
 
@@ -40,7 +43,7 @@ class BoundedReader(io.RawIOBase):
         super().__init__()
         self._f = f
         self.size = size
-        self._limit = limit
+        self.limit = limit
         self._throttle = throttle
         self.bytes_read = 0
         f.seek(0)
@@ -57,15 +60,21 @@ class BoundedReader(io.RawIOBase):
     def tell(self) -> int:
         return self._f.tell()
 
+    def read(self, n: int | None = -1) -> bytes:
+        # RawIOBase.read(n) 會先配置 n bytes；n 常是檔案內容宣告的長度，不能大於檔案剩下的部分
+        if n is not None and n > CHECK_READ:
+            n = max(1, min(n, self.size - self.tell()))
+        return super().read(n)
+
     def readinto(self, b) -> int:  # noqa: ANN001
         want = len(b)
-        allowed = self._limit - self.bytes_read
+        allowed = self.limit - self.bytes_read
         if want and allowed <= 0:
             # 剛好讀到上限時，若已到檔尾就正常回傳 EOF，不算超過
             if not self._f.read(1):
                 return 0
             self._f.seek(-1, io.SEEK_CUR)
-            raise ReadLimitExceeded(f"讀取量超過上限 {self._limit} bytes")
+            raise ReadLimitExceeded(f"讀取量超過上限 {self.limit} bytes")
         n = self._f.readinto(memoryview(b)[: min(want, allowed)])
         self.bytes_read += n or 0
         if self._throttle is not None:

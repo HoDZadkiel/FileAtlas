@@ -23,6 +23,7 @@
     "maskedMode": "masked mode",
     "user": "User: {user}",
     "logout": "Sign out",
+    "logoutFailed": "Sign-out did not finish, and this browser is still signed in. Try again, and don't leave this computer until it succeeds.",
     "noTarget": "This account has no target to browse",
     "noTargetHelp": "Ask an administrator to set which targets you can browse with the fileatlas user command on the host."
   },
@@ -183,6 +184,7 @@
     "filters": "Filters",
     "text": "Text contains",
     "textMasked": "Not supported in masked",
+    "textOff": "Off for this folder",
     "textPlaceholder": "Text inside documents",
     "ext": "Extension",
     "extPlaceholder": "e.g. pdf",

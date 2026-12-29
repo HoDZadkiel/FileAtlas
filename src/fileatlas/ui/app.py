@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from fileatlas.i18n import LOCALES, Message, localize, request_language, text
+from fileatlas.services import webauth
 from fileatlas.services.atlas import AtlasService
 from fileatlas.services.errors import Forbidden, ServiceError, Unauthorized
 
@@ -101,6 +102,12 @@ def create_ui(svc: AtlasService) -> FastAPI:
         response.set_cookie(COOKIE, token, max_age=svc.web.max_session_hours * 3600, path="/ui",
                             httponly=True, samesite="strict", secure=secure(request))
 
+    @app.get("/open/check", include_in_schema=False)
+    def open_check(request: Request, id: Annotated[int, Query(ge=1, le=2**63 - 1)],  # noqa: A002
+                   nonce: Annotated[str, Query(min_length=16, max_length=100)]) -> dict:
+        """設定 App 送出一次性連結前，先確認埠上的是本機的 FileAtlas（D60）。"""
+        return {"proof": svc.web_proof(id, nonce, request.scope["server"][1])}  # 實際監聽的埠，不是 Host 標頭
+
     @app.get("/open", include_in_schema=False)
     def open_link(request: Request, t: Annotated[str, Query(max_length=100)] = "") -> Response:
         try:
@@ -117,7 +124,8 @@ def create_ui(svc: AtlasService) -> FastAPI:
     def login(body: LoginIn, request: Request, response: Response,
               x_fileatlas: Annotated[str | None, Header()] = None) -> dict:
         check_csrf(x_fileatlas)
-        token, info = svc.web_login(body.username, body.password)
+        token, info = svc.web_login(body.username, body.password, webauth.login_source(
+            request.client.host if request.client else None, request.headers.get("x-forwarded-for")))
         set_session(request, response, token)
         return info
 

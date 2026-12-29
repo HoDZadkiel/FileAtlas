@@ -17,7 +17,7 @@ def _clean(v: object) -> str | None:
 
 class PdfExtractor:
     name = "pdf"
-    version = 1
+    version = 2  # 2：過長的標題與作者截短
     max_read = 64 * MIB
 
     def applies(self, meta: FileMeta) -> bool:

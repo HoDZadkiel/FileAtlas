@@ -12,13 +12,16 @@ mkdir -p "$out"
 out=$(cd "$out" && pwd)
 cd "$(dirname "$0")/../.."
 
+python=$(sed -n 's/^PYTHON = "\(.*\)".*/\1/p' src/scripts/build_exe.py)
+[ -n "$python" ] || { echo "讀不到 build_exe.py 的 PYTHON" >&2; exit 1; }
+
 # 只送需要的檔案進容器：不含 node_modules，也不在專案資料夾留下 root 擁有的檔案
 tar -c --exclude=__pycache__ pyproject.toml uv.lock README.md LICENSE config migrations deploy src/fileatlas src/scripts |
-  docker run --rm -i -v "$out:/out" -e OWNER="$(id -u):$(id -g)" python:3.12-bullseye bash -euo pipefail -c '
+  docker run --rm -i -v "$out:/out" -e OWNER="$(id -u):$(id -g)" -e PYTHON="$python" python:3.12-bullseye bash -euo pipefail -c '
     mkdir /b && cd /b && tar -x
     pip install -q --root-user-action=ignore --disable-pip-version-check uv
     export UV_PROJECT_ENVIRONMENT=/venv
-    uv sync -q --locked --managed-python --python 3.12 --no-dev --group build --extra pg
+    uv sync -q --locked --managed-python --python "$PYTHON" --no-dev --group build --extra pg
     /venv/bin/python src/scripts/build_exe.py --out /dist
     mkdir /t && tar -xzf /dist/*.tar.gz -C /t
     python src/scripts/smoke_exe.py /t/fileatlas

@@ -131,6 +131,7 @@ button, input, select { font: inherit; color: inherit; }
 .skip-link:focus { top: 12px; color: var(--on-accent); text-decoration: none; }
 
 .icon { flex: none; display: inline-block; vertical-align: middle; }
+.path, .name-link, .crumbs a { unicode-bidi: isolate; } /* 由右至左的檔名不能改變旁邊的文字與箭頭的順序 */
 .path { font-family: var(--font-mono); font-size: var(--fs-sm); overflow-wrap: anywhere; word-break: break-word; }
 .nowrap { white-space: nowrap; }
 .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -566,7 +567,7 @@ legend { padding: 0; margin-bottom: 4px; }
 
 /* 計畫確認視窗（D54）：清單在自己的框內捲動，按鈕固定在視窗底部 */
 /* 確認視窗沒有標題列、大小固定（D57）：最上面用來拖曳，和按鈕一樣固定；清單填滿中間，說明很長時才整頁捲動 */
-.page.approve-page { max-width: 960px; height: 100vh; padding: 0 28px; gap: 14px; overflow: hidden auto; }
+.page.approve-page { position: relative; max-width: 960px; height: 100vh; padding: 0 28px; gap: 14px; overflow: hidden auto; }
 .approve-page > * { flex-shrink: 0; }
 .approve-page h1:focus { outline: none; }
 .approve-head { position: sticky; top: 0; z-index: 5; margin: 0 -28px -6px; padding: 18px 28px 10px; background: var(--bg); app-region: drag; }
@@ -579,7 +580,8 @@ legend { padding: 0; margin-bottom: 4px; }
 .approve-bar .muted, .approve-check { margin-right: auto; }
 .approve-note { padding: 12px 16px; border-radius: var(--radius); background: var(--accent-soft); }
 .approve-note h2 { font-size: var(--fs-sm); color: var(--accent-ink); }
-.approve-note p { margin-top: 4px; font-size: var(--fs-lg); line-height: 1.6; overflow-wrap: anywhere; }
+.approve-note-text { margin-top: 4px; max-height: 6.4em; overflow: auto; font-size: var(--fs-md); line-height: 1.6; overflow-wrap: anywhere; }
+.approve-note-text.open { max-height: none; }
 
 /* 下載進度（D58） */
 .progress { width: 100%; height: 8px; accent-color: var(--accent); }

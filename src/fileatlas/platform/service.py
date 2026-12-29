@@ -9,7 +9,9 @@
 
 from __future__ import annotations
 
+import io
 import os
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
@@ -26,6 +28,9 @@ AGENT_LABEL = "com.github.hodzadkiel.fileatlas"
 LOG_NAME = "fileatlas.log"
 LOG_MAX_BYTES = 10 * 1024 * 1024
 
+# -P：不從目前資料夾匯入。少了它，在別人能寫入的資料夾裡啟動時，會執行那裡同名的 fileatlas 或其他套件
+RUN_MODULE = ("-P", "-m", "fileatlas")
+
 Runner = Callable[[Sequence[str]], subprocess.CompletedProcess]
 
 
@@ -33,7 +38,20 @@ class ServiceError(Exception):
     pass
 
 
+def system_tool(name: str) -> str:
+    """Windows 內建工具的完整路徑。只給名稱的話，Windows 會先找目前資料夾，那裡可能有別人放的同名程式。"""
+    import ctypes
+
+    buf = ctypes.create_unicode_buffer(260)
+    if not ctypes.windll.kernel32.GetSystemDirectoryW(buf, len(buf)):
+        raise ctypes.WinError()
+    folder = Path(buf.value)
+    return str((folder / "WindowsPowerShell" / "v1.0" if name == "powershell" else folder) / f"{name}.exe")
+
+
 def _run(cmd: Sequence[str]) -> subprocess.CompletedProcess:
+    if sys.platform == "win32":
+        cmd = [cmd[0] if Path(cmd[0]).is_absolute() else system_tool(cmd[0]), *cmd[1:]]
     # 設定 App 沒有主控台：不加這個旗標，Windows 會為 powershell、schtasks 另開一個黑窗
     # 系統工具用 OEM 字碼頁輸出（繁中為 cp950）；打包版是 UTF-8 模式，不指定會解碼失敗而看不到錯誤原因
     flags = ({"creationflags": subprocess.CREATE_NO_WINDOW, "encoding": "oem", "errors": "replace"}
@@ -57,7 +75,7 @@ def serve_command(config: Path, serve_args: Sequence[str] = ()) -> Command:
 
 
 def background_command(config: Path, *command: str) -> Command:
-    """不開主控台視窗、在背景執行 fileatlas 的一個指令。打包版：Windows 用同資料夾的無視窗版 fileatlasw.exe；其他情況用目前的 Python 執行 `-m fileatlas`
+    """不開主控台視窗、在背景執行 fileatlas 的一個指令。打包版：Windows 用同資料夾的無視窗版 fileatlasw.exe；其他情況用目前的 Python 執行 `-P -m fileatlas`
     （Windows 換成 pythonw.exe，登入時才不會跳出主控台視窗）。"""
     args = ("--config", str(config), *command)
     exe = Path(sys.executable)
@@ -72,9 +90,9 @@ def background_command(config: Path, *command: str) -> Command:
             packages = str(Path(sys.prefix) / "Lib" / "site-packages")
             code = (f"import runpy, site; site.addsitedir({packages!r}); "
                     "runpy.run_module('fileatlas', run_name='__main__', alter_sys=True)")
-            return Command(str(base), ("-c", code, *args))
+            return Command(str(base), ("-P", "-c", code, *args))
         exe = w if w.is_file() else exe
-    return Command(str(exe), ("-m", "fileatlas", *args))
+    return Command(str(exe), (*RUN_MODULE, *args))
 
 
 def icon_command(config: Path) -> Command | None:
@@ -104,7 +122,18 @@ def mcp_command() -> Command:
     if sys.platform == "win32":
         console = exe.with_name("fileatlas.exe" if frozen else "python.exe")
         exe = console if console.is_file() else exe
-    return Command(str(exe), ("mcp",) if frozen else ("-m", "fileatlas", "mcp"))
+    return Command(str(exe), ("mcp",) if frozen else (*RUN_MODULE, "mcp"))
+
+
+def shared_program_warning() -> Message | None:
+    """這份 FileAtlas 的程式能被這台電腦的其他帳號改寫時，要給使用者看的警告（只檢查 Windows）。
+    只警告、不拒絕：升級、改埠時都會重新安裝常駐，拒絕會讓原本能用的服務停掉。"""
+    from fileatlas.platform.acl import replaceable_by_others
+
+    exe = Path(sys.executable)
+    package = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
+    folder = replaceable_by_others([exe.parent, exe, package])
+    return Message("server.shared_program", path=folder) if folder else None
 
 
 # ---- Windows：工作排程器 --------------------------------------------------------
@@ -278,7 +307,7 @@ def systemd_state(run: Runner = _run) -> str | None:
 
 def launchd_plist(cmd: Command, log: Path) -> bytes:
     """登入時啟動（RunAtLoad）；非正常結束時重啟，間隔至少 10 秒。launchd 的行程沒有主控台，
-    輸出直接寫到日誌檔。"""
+    輸出直接寫到日誌檔（啟動後由 redirect_output_if_detached 接手，才會限制大小）。"""
     import plistlib
 
     return plistlib.dumps({
@@ -354,16 +383,57 @@ def log_path() -> Path:
     return data_dir() / "logs" / LOG_NAME
 
 
+class _CappedLog(io.FileIO):
+    """超過 LOG_MAX_BYTES 就把內容複製到 .1 再清空：常駐服務可能好幾個月不重開，只在啟動時檢查擋不住寫滿磁碟。
+    不改名：服務、系統匣與設定視窗同時開著同一個檔，Windows 不能改名其他行程開著的檔案。"""
+
+    def __init__(self, path: Path) -> None:
+        super().__init__(path, "a")
+        self._path = path
+        self.trim()
+
+    def trim(self) -> bool:
+        """回傳還能不能寫入。"""
+        try:
+            if os.fstat(self.fileno()).st_size > LOG_MAX_BYTES:
+                try:
+                    shutil.copyfile(self._path, self._path.with_suffix(".log.1"))
+                except OSError:
+                    pass  # 留不下舊的內容也要清空，大小才不會超過
+                self.truncate(0)
+        except OSError:
+            return False
+        return True
+
+    def write(self, data) -> int:  # noqa: ANN001
+        return super().write(data) if self.trim() else len(data)
+
+
+def _open_log(path: Path) -> io.TextIOBase:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        raw = _CappedLog(path)
+    except OSError:  # 沒有日誌也要能啟動，不能讓服務跟著停擺
+        return open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115
+    return io.TextIOWrapper(io.BufferedWriter(raw), encoding="utf-8", line_buffering=True)
+
+
+def _is_file(stream, path: Path) -> bool:  # noqa: ANN001
+    try:
+        return os.path.samestat(os.fstat(stream.fileno()), path.stat())
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def redirect_output_if_detached() -> Path | None:
     """fileatlasw.exe 與 pythonw.exe 沒有主控台，sys.stderr 是 None，日誌會寫不出去：改寫到資料目錄的
-    logs/fileatlas.log（超過 10 MB 時把舊的改名為 .1）。有主控台時不做任何事。"""
-    if sys.stderr is not None and sys.stdout is not None:
-        return None
+    logs/fileatlas.log，並限制大小。macOS 的 launchd 直接把輸出接到同一個檔案，也要換成會限制大小的。
+    有主控台、或輸出導向別處時不做任何事。"""
     path = log_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists() and path.stat().st_size > LOG_MAX_BYTES:
-        path.replace(path.with_suffix(".log.1"))
-    f = open(path, "a", encoding="utf-8", buffering=1)  # noqa: SIM115 — 整個行程期間都要用
-    sys.stdout = sys.stdout or f
-    sys.stderr = sys.stderr or f
+    replace = [n for n in ("stdout", "stderr") if getattr(sys, n) is None or _is_file(getattr(sys, n), path)]
+    if not replace:
+        return None
+    f = _open_log(path)
+    for name in replace:
+        setattr(sys, name, f)
     return path

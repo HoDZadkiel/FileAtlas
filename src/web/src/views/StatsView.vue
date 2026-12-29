@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { t } from '@/i18n'
+import { visible, visibleLines } from '@/utils/visible'
 import { computed } from 'vue'
 import { api, targetPath } from '@/api/client'
 import type { ScanStatusResponse, StatsResponse } from '@/api/types'
@@ -108,7 +109,7 @@ const runCols = computed<Column[]>(() => [
           <EmptyState v-if="!stats.by_type.length" icon="chart" :title="t('ui.stats.noFiles')" />
           <div v-else class="bars">
             <div v-for="x in stats.by_type" :key="x.ext" class="bar-row">
-              <span class="bar-label" :title="x.ext">{{ x.ext }}</span>
+              <span class="bar-label" :title="visible(x.ext)">{{ visible(x.ext) }}</span>
               <div class="bar-track" role="presentation"><div class="bar-fill" :style="{ width: `${Math.max(1, Math.round((x.size / maxType) * 100))}%` }"></div></div>
               <span class="bar-value">{{ formatBytes(x.size) }}<small>{{ t('common.files', { count: x.files }) }}</small></span>
             </div>
@@ -163,7 +164,7 @@ const runCols = computed<Column[]>(() => [
         <template #cell-id="{ row }"><span class="mono small">#{{ row.id }}</span></template>
         <template #cell-status="{ row }">
           <StatusChip :label="label(SCAN_STATUS, row.status)" />
-          <p v-if="row.notes" class="xs muted prewrap">{{ row.notes }}</p>
+          <p v-if="row.notes" class="xs muted prewrap">{{ visibleLines(row.notes) }}</p>
         </template>
         <template #cell-mode="{ row }">{{ label(SCAN_MODE, row.mode).text }}</template>
         <template #cell-trigger="{ row }">{{ label(SCAN_TRIGGER, row.trigger).text }}</template>
@@ -188,9 +189,9 @@ const runCols = computed<Column[]>(() => [
         <li v-for="(e, i) in scan.latest_errors" :key="i" class="stack-sm">
           <div class="row">
             <span class="chip tone-danger">{{ e.type }}</span>
-            <span class="path">{{ e.path || t('ui.stats.gone') }}</span>
+            <span class="path">{{ e.path ? visible(e.path) : t('ui.stats.gone') }}</span>
           </div>
-          <p v-if="e.message" class="xs muted">{{ e.message }}</p>
+          <p v-if="e.message" class="xs muted">{{ visible(e.message) }}</p>
         </li>
       </ul>
     </section>

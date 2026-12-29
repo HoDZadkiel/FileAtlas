@@ -1,17 +1,18 @@
 """masked 顯示模式：檔名 / 資料夾名換成穩定假名，並過濾可能洩漏內容的特徵。
 
 假名 = d_ / f_ + base32(HMAC-SHA256(mask_secret, "target_id:entry_id")) 前 8 碼 + 原副檔名。
+原副檔名只有像副檔名時才保留（visible_ext）。
 同一個檔案每次都是同一個假名，搬移後也不變（entry id 不變）；假名不存進資料庫。
 """
 
 from __future__ import annotations
 
 import base64
-import hashlib
 import hmac
 import os
+import re
 import secrets
-
+from datetime import datetime
 
 from fileatlas.config import data_dir
 
@@ -26,6 +27,15 @@ FEATURE_WHITELIST: dict[str, set[str]] = {
 }
 
 
+_EXT = re.compile(r"[a-z0-9]{1,8}")
+
+
+def visible_ext(ext: str) -> str:
+    """masked 可以顯示的副檔名；不像副檔名時回空字串。索引把最後一個點之後的文字都當成副檔名，
+    「2026.05 王小明 薪資」這類檔名的後半段會因此露出來。"""
+    return ext if _EXT.fullmatch(ext) else ""
+
+
 class Masker:
     def __init__(self, secret: bytes) -> None:
         if len(secret) < 16:
@@ -33,13 +43,23 @@ class Masker:
         self._secret = secret
 
     def token(self, target_id: int, entry_id: int) -> str:
-        mac = hmac.new(self._secret, f"{target_id}:{entry_id}".encode(), hashlib.sha256).digest()
+        mac = hmac.digest(self._secret, f"{target_id}:{entry_id}".encode(), "sha256")  # 比 hmac.new 快很多
         return base64.b32encode(mac).decode()[:8]
 
     def name(self, target_id: int, entry_id: int, kind: str, ext: str) -> str:
         prefix = "d_" if kind == "dir" else "f_"
-        suffix = f".{ext}" if kind == "file" and ext else ""
+        ext = visible_ext(ext) if kind == "file" else ""
+        suffix = f".{ext}" if ext else ""
         return f"{prefix}{self.token(target_id, entry_id)}{suffix}"
+
+
+def _is_date(value: object) -> bool:
+    """EXIF 日期由檔案決定，可以是任意文字；不是日期就不回傳。"""
+    try:
+        datetime.fromisoformat(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return False
+    return True
 
 
 def filter_features(features: dict[str, dict | None]) -> dict[str, dict]:
@@ -48,7 +68,7 @@ def filter_features(features: dict[str, dict | None]) -> dict[str, dict]:
         allowed = FEATURE_WHITELIST.get(extractor)
         if allowed is None or data is None:
             continue
-        out[extractor] = {k: v for k, v in data.items() if k in allowed}
+        out[extractor] = {k: v for k, v in data.items() if k in allowed and (k != "exif_datetime" or _is_date(v))}
     return out
 
 

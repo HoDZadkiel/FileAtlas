@@ -37,6 +37,7 @@ class Known:
     is_sensitive: bool
     is_placeholder: bool
     needs_recheck: bool
+    name_raw: bytes | None = None  # 磁碟上的原始名稱（與 name 不同時才有值）
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,17 +77,27 @@ def _meta_differs(k: Known, o: Observed) -> bool:
     )
 
 
+def _pick(same_name: list[Observed], known: Known | None) -> Observed:
+    """多個原始名稱正規化成同一個 NFC 名稱時選哪一個：索引中原本的那個優先，否則後來建立的項目會頂替它的紀錄；
+    新的則選本來就是 NFC 的，再依原始名稱排序。不看列舉順序，每次掃描的結果才會一樣。"""
+    if known is not None:
+        for o in same_name:
+            if o.fs.name_raw == known.name_raw:
+                return o
+    return min(same_name, key=lambda o: (o.fs.name_raw is not None, o.fs.name_raw or b""))
+
+
 def diff_dir(observed: Iterable[Observed], known: Mapping[str, Known]) -> DirDiff:
     diff = DirDiff()
-    seen: set[str] = set()
+    seen: dict[str, list[Observed]] = {}
     for o in observed:
-        name = o.fs.name
-        if name in seen:
-            # 兩個原始名稱正規化成同一個 NFC 名稱；保留第一個，其餘回報錯誤
-            diff.collisions.append(o)
-            continue
-        seen.add(name)
+        seen.setdefault(o.fs.name, []).append(o)
+    for name, same_name in seen.items():
         k = known.get(name)
+        o = same_name[0]
+        if len(same_name) > 1:
+            o = _pick(same_name, k)
+            diff.collisions += [x for x in same_name if x is not o]
         if k is None:
             diff.added.append(o)
         elif k.kind != o.fs.kind:

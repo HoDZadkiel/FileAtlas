@@ -270,10 +270,10 @@ def test_undo_of_a_replace_can_be_retried_after_the_old_file_failed_to_move(ws, 
     atlas, root, ex, pid = _replaced(ws)
     real = fsops.move
 
-    def locked(src, dst):  # noqa: ANN001, ANN202
+    def locked(src, *args):  # noqa: ANN001, ANN202
         if ".fileatlasdelete" in src:
             raise PermissionError(13, "locked")
-        real(src, dst)
+        real(src, *args)
 
     monkeypatch.setattr(fsops, "move", locked)
     ex.undo(pid)

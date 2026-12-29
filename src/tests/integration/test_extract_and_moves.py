@@ -368,14 +368,15 @@ def test_sqlite_finds_children_and_subtrees_by_index(tree, make_atlas):
         pytest.skip("檢查 SQLite 的查詢計畫")
     with atlas.sf() as s:
         queries = [
-            select(Entry.id).where(runner_mod._subtree_filter(s, 1, "docs")),
+            select(Entry.id).where(Entry.target_id == 1, Entry.parent_id.in_([1, 2])),
+            select(Entry.id).where(Entry.target_id == 1, Entry.rel_path.in_(["docs", "photos"])),
             update(Entry.__table__).where(Entry.__table__.c.parent_id == 1).values(parent_id=2),
             delete(Entry.__table__).where(Entry.__table__.c.parent_id == 1),
         ]
         for q in queries:
             sql = str(q.compile(atlas.engine, compile_kwargs={"literal_binds": True}))
             plan = [r[3] for r in s.connection().exec_driver_sql("EXPLAIN QUERY PLAN " + sql)]
-            assert "parent_id=?" in plan[0] or "rel_path>?" in plan[0], (sql, plan)
+            assert "parent_id=?" in plan[0] or "rel_path=?" in plan[0], (sql, plan)
 
 
 # ---- 資料夾搬走，裡面的檔案同時被刪，刪除還在等人工確認 -------------------

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { t } from '@/i18n'
+import { visible } from '@/utils/visible'
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, targetPath } from '@/api/client'
@@ -48,7 +49,7 @@ const features = computed(() => {
       <div class="page-head">
         <div class="row grow">
           <Icon :name="e.kind === 'dir' ? 'folder' : 'file'" :size="22" class="faint" />
-          <h1 class="entry-title">{{ e.name }}</h1>
+          <h1 class="entry-title">{{ visible(e.name) }}</h1>
           <span v-if="e.is_sensitive" class="chip chip-lg tone-danger"><Icon name="lock" :size="13" />{{ t('ui.file.sensitive') }}</span>
           <span v-if="e.is_placeholder" class="chip chip-lg tone-info"><Icon name="cloud" :size="13" />{{ t('ui.file.placeholder') }}</span>
           <span v-if="e.needs_recheck" class="chip chip-lg tone-warning"><Icon name="refresh" :size="13" />{{ t('ui.file.recheck') }}</span>
@@ -71,12 +72,12 @@ const features = computed(() => {
         <div class="card-head"><Icon name="info" :size="16" class="faint" /><h2 id="h-basic">{{ t('ui.file.basic') }}</h2></div>
         <div class="card-body">
           <dl class="dl">
-            <dt>{{ t('ui.col.path') }}</dt><dd class="path">{{ e.path }}</dd>
+            <dt>{{ t('ui.col.path') }}</dt><dd class="path">{{ visible(e.path) }}</dd>
             <dt>{{ t('ui.col.size') }}</dt><dd>{{ formatBytes(e.size) }} <span class="muted small">{{ t('ui.file.bytes', { count: e.size ?? 0 }) }}</span></dd>
             <dt>{{ t('ui.col.modified') }}</dt><dd class="mono small">{{ formatTime(e.modified) }}</dd>
             <template v-if="e.created"><dt>{{ t('ui.file.created') }}</dt><dd class="mono small">{{ formatTime(e.created) }}</dd></template>
             <template v-if="e.kind === 'file'"><dt>MIME</dt><dd class="mono small">{{ e.mime || '—' }}</dd></template>
-            <template v-if="e.owner"><dt>{{ t('ui.file.owner') }}</dt><dd>{{ e.owner }}</dd></template>
+            <template v-if="e.owner"><dt>{{ t('ui.file.owner') }}</dt><dd>{{ visible(e.owner) }}</dd></template>
             <template v-if="e.kind === 'file'">
               <dt>{{ t('ui.file.hash') }}</dt>
               <dd v-if="e.is_sensitive" class="muted">{{ t('ui.file.hashSkipped') }}</dd>
@@ -95,7 +96,7 @@ const features = computed(() => {
         <section class="card" aria-labelledby="h-tags">
           <div class="card-head"><Icon name="tag" :size="16" class="faint" /><h2 id="h-tags">{{ t('ui.file.tags') }}</h2></div>
           <div class="card-body">
-            <div v-if="e.tags?.length" class="row"><span v-for="tag in e.tags" :key="tag" class="tag">{{ tag }}</span></div>
+            <div v-if="e.tags?.length" class="row"><span v-for="tag in e.tags" :key="tag" class="tag">{{ visible(tag) }}</span></div>
             <p v-else class="small muted">{{ t('ui.file.noTags') }}</p>
             <p v-if="masked" class="xs muted">{{ t('ui.file.maskedTags') }}</p>
           </div>
@@ -108,7 +109,7 @@ const features = computed(() => {
               <li v-for="(c, i) in e.recent_changes" :key="i">
                 <StatusChip :label="changeLabel(c)" />
                 <span class="mono xs muted">{{ formatTime(c.at) }}</span>
-                <span v-if="c.change === 'moved' && c.from" class="path xs">{{ c.from }}<span class="arrow">→</span>{{ c.to }}</span>
+                <span v-if="c.change === 'moved' && c.from" class="path xs">{{ visible(c.from) }}<span class="arrow">→</span>{{ visible(c.to ?? '—') }}</span>
               </li>
             </ol>
             <p v-else class="small muted">{{ t('ui.file.noRecords') }}</p>

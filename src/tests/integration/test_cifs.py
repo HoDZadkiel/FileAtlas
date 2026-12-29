@@ -150,11 +150,11 @@ def test_disconnect_during_execution_waits_for_recovery(share, plans, monkeypatc
                 {"op": "move", "source": "inbox/b.txt", "dest_dir": ""}])
     real, calls = fsops.move, {"n": 0}
 
-    def drop_before_second(src, dst):
+    def drop_before_second(*args):
         calls["n"] += 1
         if calls["n"] == 2:
             share.down()
-        return real(src, dst)
+        return real(*args)
 
     monkeypatch.setattr(fsops, "move", drop_before_second)
     assert ex.execute(pid) == "executing"

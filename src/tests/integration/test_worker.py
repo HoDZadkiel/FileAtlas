@@ -195,7 +195,7 @@ def test_web_app_serves_rest_health_and_metrics(env):
     with TestClient(build_web_app(svc)) as c:
         assert c.get("/healthz").json()["status"] == "ok"
         assert c.get("/targets", headers={"Authorization": f"Bearer {k}"}).status_code == 200
-        metrics = c.get("/metrics").text
+        metrics = c.get("/metrics", headers={"Authorization": f"Bearer {k}"}).text
     assert 'fileatlas_target_files{target="t"} 11.0' in metrics
     assert 'fileatlas_tool_calls_total{interface="rest",status="ok",tool="list_targets"}' in metrics
 

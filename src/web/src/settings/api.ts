@@ -2,6 +2,24 @@
 // 安全限制（只接受 127.0.0.1、一次性 token、不提供 purge；核准只有計畫確認視窗有）由後端 app/server.py 保證。
 import { HttpError, send } from '@/api/client'
 
+// cookie 不分埠，本機其他埠上的程式也收得到，所以後端另外要求只有這個頁面有的 key：
+// 第一次載入時領取（只給一次），存在 sessionStorage（分埠），重新整理後仍可用。
+const KEY = 'fa_app_key'
+let claiming: Promise<string> | null = null
+
+async function claim(): Promise<string> {
+  const res = await send('api/session', { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json', 'X-FileAtlas-App': '1' } })
+  const data = (await res.json().catch(() => null)) as { key?: string; detail?: unknown } | null
+  if (!res.ok || !data?.key) throw new HttpError(res.status, typeof data?.detail === 'string' ? data.detail : `HTTP ${res.status}`)
+  sessionStorage.setItem(KEY, data.key)
+  return data.key
+}
+
+function sessionKey(): string | Promise<string> {
+  claiming ??= claim().finally(() => (claiming = null)) // 同時送出的要求共用一次領取
+  return claiming
+}
+
 type Params = Record<string, string | number | boolean | null | undefined>
 
 export function buildUrl(path: string, params?: Params): string {
@@ -14,7 +32,8 @@ export function buildUrl(path: string, params?: Params): string {
 }
 
 async function request<T>(method: 'GET' | 'POST', path: string, params?: Params, body?: unknown): Promise<T> {
-  const headers: Record<string, string> = { Accept: 'application/json' }
+  const saved = sessionStorage.getItem(KEY)
+  const headers: Record<string, string> = { Accept: 'application/json', 'X-FileAtlas-Key': saved ?? (await sessionKey()) }
   if (method === 'POST') headers['X-FileAtlas-App'] = '1'
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   const res = await send(buildUrl(path, params), {
@@ -28,6 +47,10 @@ async function request<T>(method: 'GET' | 'POST', path: string, params?: Params,
     data = await res.json()
   } catch {
     data = null
+  }
+  if (res.status === 401 && saved && sessionStorage.getItem(KEY) === saved) {
+    sessionStorage.removeItem(KEY) // 同一個分頁、同一個埠留下的舊 key：重新領取一次
+    return request(method, path, params, body)
   }
   if (!res.ok) {
     const detail = (data as { detail?: unknown } | null)?.detail
@@ -64,6 +87,7 @@ export interface ServiceInfo {
   idle_minutes: number
   user: string
   lan_urls: string[]
+  folder_warning: string | null // 程式能被這台電腦的其他帳號改寫
 }
 
 /** 加上目前狀態：要查系統工具與埠，可能要一秒以上 */
@@ -221,7 +245,9 @@ export interface PlanDetail extends PendingPlan {
   caller: string | null
   created: string | null
   root: string
-  removal: { files: number; bytes: number }
+  // unindexed：要移除的資料夾裡找到幾個沒有索引的檔案；unindexed_complete=false 表示沒有數完，至少這麼多
+  removal: { files: number; bytes: number; unindexed: number; unindexed_complete: boolean }
+  folder_removal: boolean // 會移除資料夾：其中沒有索引的內容也會一起移動
   permanent: boolean
   permanent_files: number
   problems: string[]

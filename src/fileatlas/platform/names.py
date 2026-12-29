@@ -23,6 +23,14 @@ def _has_surrogate(s: str) -> bool:
     return any(0xD800 <= ord(c) <= 0xDFFF for c in s)
 
 
+def storable(text: str, limit: int | None = None) -> str:
+    """讓不可信的文字（檔案內容、函式庫的錯誤訊息）能寫入資料庫：落單的 surrogate 兩種資料庫都拒收，
+    PostgreSQL 另外拒收 NUL。limit 是保留的字數。"""
+    if limit is not None and len(text) > limit:
+        text = text[:limit] + "…"
+    return text.replace("\x00", "").encode("utf-8", "replace").decode("utf-8")
+
+
 def normalize_name(original: str) -> NormalizedName:
     encoding_ok = not _has_surrogate(original)
     display = original if encoding_ok else original.encode("utf-8", "backslashreplace").decode("utf-8")
@@ -39,6 +47,7 @@ def restore_name(name: str, raw: bytes | None) -> str:
 def split_ext(name: str) -> str:
     """回傳小寫副檔名（不含點）；以點開頭的隱藏檔且無其他點時視為無副檔名。"""
     stem, dot, ext = name.rpartition(".")
+    ext = ext.lower()  # 先轉小寫再量長度：有些字元轉小寫後會變長
     if not dot or not stem or len(ext) > 32:
         return ""
-    return ext.lower()
+    return ext

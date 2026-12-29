@@ -36,9 +36,10 @@ log:
 web:
   idle_minutes: 30          # 閒置多久自動登出
   max_session_hours: 12     # 登入多久後一定要重新登入
-  max_failed_logins: 5      # 連續失敗幾次就暫停登入
-  lockout_minutes: 15
+  max_failed_logins: 5      # 同一個來源位址失敗幾次就封鎖；帳號累計 4 倍才暫停
+  lockout_minutes: 15       # 封鎖與暫停多久
   secure_cookie: auto       # auto = 依連線是否 HTTPS；放在 HTTPS 反向代理後面請設 true
+  allowed_hosts: []         # 反向代理使用的網域，例如 [atlas.example.com]；用 IP、localhost 或區域網路名稱連線不用設定
 
 # 【試用版】先用檔案不多、內容不重要的小資料夾試用，重要檔案請先備份。
 # 不要指定整顆磁碟或大範圍的資料夾：例如整個 C:/、D:/、使用者資料夾、系統資料夾或整個 NAS 共享。
@@ -55,20 +56,20 @@ targets:
     # exec_root: "/mnt/nas-rw/photos"  # 選用（D33）：Executor 只用這個可寫掛載，掃描只用 root（唯讀）
     builtin_exclude: true          # 預設：排除回收桶、快照、@eaDir、._*、.DS_Store、Thumbs.db、~$*、.git、node_modules、.venv 等
     exclude: []                    # 額外排除的樣式
-    max_depth: null                # null = 不限深度
+    max_depth: null                # null = 內建上限 256 層
     follow_symlinks: false
     inode_stable: true             # SMB 掛載若 inode 不穩定請設 false（Windows 上也省掉逐檔 lstat）
     # case_sensitive: false        # 省略 = 依 profile，否則掃描時實測
     delete_threshold: 0.30         # 單次刪除比例超過 30% 視為異常，需人工 runs approve
     # 網路檔案系統（掛載的 NAS 共享等）
     network_error_limit: 20        # 網路錯誤連續達此次數就中止掃描，不做刪除
-    list_timeout_seconds: 120      # 單一目錄列舉逾時就中止掃描；只在網路檔案系統上生效
+    list_timeout_seconds: 120      # 單一目錄列舉這麼久沒有進展就中止掃描；只在網路檔案系統上生效
     clock_skew_seconds: 0          # NAS 時鐘比本機慢時設定，避免把剛寫入的檔案當成穩定
     # read_limit_mib_s: 20         # 擷取特徵的讀取速度上限（MiB/s），避免占滿 NAS 頻寬；省略 = 不限
     hash_sha256: false             # 預設只算 xxh3-128
     partial_hash_threshold_mib: 256  # 超過此大小只 hash 頭 / 中 / 尾，重複檔結果會標 partial
     text_snippet: false            # 文字檔摘要預設關閉
-    content_index: true            # 擷取 txt / md / PDF / docx / xlsx / pptx 內文供全文搜尋；內文不會回傳給 agent
+    content_index: false           # true = 可依內文搜尋；agent 可能靠反覆搜尋推測內容。擷取 txt / md / PDF / docx / xlsx / pptx 內文供全文搜尋；內文不會回傳給 agent
     tag_rules:                     # 欄位之間為「且」、同欄位多值為「或」；含 glob 的標籤在 masked 模式不顯示
       - {tag: 照片, mime: ["image/*"]}
       - {tag: 影片, mime: ["video/*"]}
@@ -109,6 +110,21 @@ targets:
       - "*.kdbx"
       - "*.pfx"
       - "*.p12"
+      - "id_ecdsa*"
+      - "id_dsa*"
+      - "*.ppk"
+      - "*.jks"
+      - "*.keystore"
+      - ".netrc"
+      - "_netrc"
+      - ".pgpass"
+      - ".git-credentials"
+      - ".npmrc"
+      - ".pypirc"
+      - "credentials.json"
+      - "**/.aws/credentials"
+      - "**/.kube/config"
+      - "**/.docker/config.json"
       - "secrets/**"
     max_mode: observe
     min_display: masked

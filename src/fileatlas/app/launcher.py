@@ -11,7 +11,6 @@
 from __future__ import annotations
 
 import getpass
-import hashlib
 import os
 import queue
 import secrets
@@ -20,15 +19,16 @@ import subprocess
 import sys
 import threading
 import time
-import webbrowser
 from collections.abc import Callable
 from pathlib import Path
 
 from fileatlas.app.control import Controller
+from fileatlas.app.handoff import open_private
 from fileatlas.app.server import create_admin_app, open_web_page, saved_language
 from fileatlas.app.update import clean_downloads
 from fileatlas.config import Settings, load_settings
 from fileatlas.i18n import SOURCE, localize, text
+from fileatlas.platform.service import RUN_MODULE
 from fileatlas.services.factory import build_sessions
 from fileatlas.store.models import AuditLog
 
@@ -86,38 +86,63 @@ def tray_command(lang: str) -> list[str]:
     """啟動系統匣行程的指令：打包版用同一個執行檔，原始碼用目前的 Python。"""
     if getattr(sys, "frozen", False):
         return [sys.executable, "app", "--tray-helper", "--lang", lang]
-    return [sys.executable, "-m", "fileatlas", "app", "--tray-helper", "--lang", lang]
+    return [sys.executable, *RUN_MODULE, "app", "--tray-helper", "--lang", lang]
 
 
 class SingleInstance:
-    """同一份設定檔只開一個設定 App（Windows）：後來的叫出原本的視窗就結束，系統匣才不會有兩個圖示。"""
+    """同一份設定檔只開一個設定 App（Windows）：後來的叫出原本的視窗就結束，系統匣才不會有兩個圖示。
+
+    以設定檔旁邊的鎖定檔判斷，行程結束時由系統放開。不用固定名稱的具名物件：同一個工作階段裡的其他帳號
+    可以先建立，設定 App 就開不起來。喚醒用的事件每次名稱都不同，寫在鎖定檔裡，只有讀得到設定檔的帳號知道。"""
+
+    LOCK_AT = 4096  # 鎖住內容以外的位置：Windows 鎖住的範圍，其他行程讀不到
 
     def __init__(self, config: Path) -> None:
         self.first = True
         if sys.platform != "win32":
             return
         import ctypes
+        import msvcrt
         from ctypes import wintypes
 
         self._k32 = k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        k32.CreateMutexW.argtypes = (ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR)
         k32.CreateEventW.argtypes = (ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR)
-        k32.CreateMutexW.restype = k32.CreateEventW.restype = wintypes.HANDLE
+        k32.OpenEventW.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR)
+        k32.OpenEventW.restype = k32.CreateEventW.restype = wintypes.HANDLE
         k32.SetEvent.argtypes = k32.CloseHandle.argtypes = (wintypes.HANDLE,)
         k32.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
-        name = "Local\\FileAtlas-App-" + hashlib.sha256(os.path.normcase(config).encode()).hexdigest()[:16]
-        self._event = k32.CreateEventW(None, False, False, name + "-show")
-        self._mutex = k32.CreateMutexW(None, False, name)
-        self.first = ctypes.get_last_error() != 183  # ERROR_ALREADY_EXISTS
-        if not self._event or not self._mutex:
+        session = wintypes.DWORD()
+        k32.ProcessIdToSessionId(os.getpid(), ctypes.byref(session))  # 事件只在同一個工作階段內看得到，所以各開各的
+        config.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = os.open(config.with_name(f"{config.name}.app-{session.value}.lock"),
+                             os.O_RDWR | os.O_CREAT | os.O_BINARY, 0o600)
+        os.lseek(self._lock, self.LOCK_AT, os.SEEK_SET)
+        try:
+            msvcrt.locking(self._lock, msvcrt.LK_NBLCK, 1)
+        except OSError:
+            self.first = False
+            return
+        name = f"Local\\FileAtlas-App-{secrets.token_hex(16)}"
+        self._event = k32.CreateEventW(None, False, False, name)
+        if not self._event:
             raise OSError("無法建立設定 App 的單一執行個體標記")
+        os.lseek(self._lock, 0, os.SEEK_SET)
+        os.write(self._lock, name.encode())
 
     def wake(self) -> None:
         """請已經開著的那一個顯示視窗。"""
         import ctypes
 
         ctypes.windll.user32.AllowSetForegroundWindow(-1)  # 使用者剛啟動的是這個行程：把帶到最前面的權利讓出去
-        self._k32.SetEvent(self._event)
+        for _ in range(20):  # 原本的那一個可能剛啟動，還沒寫下這次的名稱
+            os.lseek(self._lock, 0, os.SEEK_SET)
+            event = self._k32.OpenEventW(0x2, False, os.read(self._lock, 200).decode("ascii", "replace"))  # EVENT_MODIFY_STATE
+            if event:
+                self._k32.SetEvent(event)
+                self._k32.CloseHandle(event)
+                return
+            time.sleep(0.1)
+        print("設定 App 已經開著，但無法叫出它的視窗", file=sys.stderr)
 
     def listen(self, signals: queue.Queue[str]) -> None:
         def wait() -> None:
@@ -129,7 +154,7 @@ class SingleInstance:
 
     def close(self) -> None:
         if sys.platform == "win32":
-            self._k32.CloseHandle(self._mutex)
+            os.close(self._lock)  # 同時放開鎖定
 
 
 def open_web_from_tray(config: Path, port: int | None) -> None:
@@ -196,6 +221,7 @@ def open_shell(config: Path, background: bool, port: int | None = None) -> Shell
     if not instance.first:
         if not background:
             instance.wake()
+        instance.close()
         return None
     shell = Shell(instance, saved_language(config), lambda: open_web_from_tray(config, port))
     try:
@@ -240,7 +266,7 @@ class AdminServer:
 
 
 def run_browser(server: AdminServer, echo: Callable[[str], None]) -> None:
-    webbrowser.open(server.launch_url)
+    open_private(server.launch_url)
     echo("已在瀏覽器開啟 FileAtlas 設定（只在這台電腦、這次啟動有效）。")
     echo(f"沒有自動開啟時，請在本機瀏覽器開這個網址（只能用一次）：{server.launch_url}")
     echo("按 Ctrl+C 結束。")

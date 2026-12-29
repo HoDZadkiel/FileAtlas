@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { t } from '@/i18n'
+import { visible } from '@/utils/visible'
 import { computed } from 'vue'
 import Icon from './Icon.vue'
 
@@ -18,7 +19,7 @@ const segs = computed(() => {
     </RouterLink>
     <template v-for="(s, i) in segs" :key="s.path">
       <span class="sep" aria-hidden="true"><Icon name="chevronRight" :size="14" /></span>
-      <RouterLink :to="{ name: 'browse', query: { path: s.path } }" :aria-current="i === segs.length - 1 ? 'page' : undefined">{{ s.name }}</RouterLink>
+      <RouterLink :to="{ name: 'browse', query: { path: s.path } }" :aria-current="i === segs.length - 1 ? 'page' : undefined">{{ visible(s.name) }}</RouterLink>
     </template>
   </nav>
 </template>

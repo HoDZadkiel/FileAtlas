@@ -1,4 +1,8 @@
-"""內容 hash：預設 xxh3-128；大檔只取頭 / 中 / 尾三段（標 hash_partial，重複檔判定時信心較低）。"""
+"""內容 hash：預設 xxh3-128；大檔只取頭 / 中 / 尾三段（標 hash_partial，重複檔判定時信心較低）。
+
+xxh3 速度快，但不是密碼學雜湊：一般檔案不會剛好相同，刻意製作的檔案則可能內容不同而 hash 相同。
+需要防範這種情況時，target 開啟 hash_sha256 並比對 SHA-256。
+"""
 
 from __future__ import annotations
 

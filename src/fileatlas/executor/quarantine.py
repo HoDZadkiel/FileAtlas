@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import stat
 from datetime import UTC
 
 from sqlalchemy import select
@@ -12,7 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from fileatlas.config import Settings
 from fileatlas.executor import fsops
 from fileatlas.executor.paths import folder_digest
-from fileatlas.executor.runner import ExecutorError, OpFailed, _Context, restore_item
+from fileatlas.executor.runner import ExecutorError, OpFailed, _Context, check_quarantined, restore_item
 from fileatlas.store.models import Plan, QuarantineItem, ScanTarget, utcnow
 
 
@@ -47,46 +46,41 @@ def restore(sf: sessionmaker[Session], settings: Settings, item_id: int) -> str:
         item = s.get(QuarantineItem, item_id)
         if item is None:
             raise OpFailed(f"找不到隔離項目 {item_id}")
-        restore_item(_ctx(s, settings, item), item)
-        s.commit()
+        ctx = _ctx(s, settings, item)
+        try:
+            restore_item(ctx, item)
+            s.commit()
+        except Exception as exc:  # 沒有記下已還原，檔案就要回到隔離區，否則之後找不到它
+            s.rollback()
+            if note := ctx.put_back():
+                raise OpFailed(f"還原失敗{note}") from exc
+            if isinstance(exc, fsops.FsOpError):
+                raise OpFailed(str(exc)) from exc
+            raise
         target = s.get(ScanTarget, item.target_id).name
     ScanRunner(sf, settings).run(target, trigger="executor")
     return target
 
 
 def verify(s: Session, settings: Settings, item: QuarantineItem) -> None:
-    """確認隔離區中的項目仍是當初移入的那一個：存在、類型相同；檔案的大小與 hash 也相同，
-    資料夾底下的項目（路徑、類型、大小、修改時間）也相同（D28）。"""
-    ctx = _ctx(s, settings, item)
-    path = ctx.path(item.quarantine_rel_path)
-    if not os.path.lexists(path):
-        raise OpFailed(f"隔離區中找不到 #{item.id}：{item.quarantine_rel_path}")
-    if item.kind == "dir":
-        if not os.path.isdir(path) or os.path.islink(path):
-            raise OpFailed(f"#{item.id} 已不是資料夾，拒絕刪除")
-        if item.hash and folder_digest(path) != item.hash:  # NULL：舊版移入的，沒有紀錄可以比對
-            raise OpFailed(f"#{item.id} 的內容與移入時不同（有檔案被新增、修改或刪除），拒絕刪除："
-                           f"{item.quarantine_rel_path}。請先把要保留的檔案移走，再手動刪除這個資料夾")
-        return
-    st = os.stat(path, follow_symlinks=False)
-    if not stat.S_ISREG(st.st_mode) or (item.size is not None and st.st_size != item.size):
-        raise OpFailed(f"#{item.id} 的大小與移入時不同，拒絕刪除：{item.quarantine_rel_path}")
-    if item.hash and ctx.file_hash(path, st.st_size, item.hash_partial) != item.hash:
-        raise OpFailed(f"#{item.id} 的內容與移入時不同（hash 不符），拒絕刪除：{item.quarantine_rel_path}")
+    check_quarantined(_ctx(s, settings, item), item, "刪除")
 
 
 def purge(s: Session, settings: Settings, item: QuarantineItem) -> None:
     if item.restored_at or item.purged_at:
         raise OpFailed(f"隔離項目 {item.id} 已還原或已清除")
-    verify(s, settings, item)
     ctx = _ctx(s, settings, item)
-    path = ctx.path(item.quarantine_rel_path)
+    path, root = ctx.path(item.quarantine_rel_path), ctx.path("")
     # 隔離區根目錄取自項目移入時的路徑（之後改過 quarantine_dir 的舊項目也能清除）
     root_rel = item.quarantine_rel_path.removesuffix(f"/{item.plan_id}/{item.original_rel_path}")
     if root_rel == item.quarantine_rel_path:
         raise OpFailed(f"#{item.id} 的隔離路徑格式不符，拒絕刪除：{item.quarantine_rel_path}")
     try:
-        fsops.purge_path(path, ctx.path(f"{root_rel}/{item.plan_id}"))
+        fsops.refuse_links(path, root)  # 比對內容之前先確認，不去讀連結另一端的檔案
+        verify(s, settings, item)
+        fsops.purge_path(path, ctx.path(f"{root_rel}/{item.plan_id}"), root)
+    except fsops.FsOpError as exc:
+        raise OpFailed(f"#{item.id} {exc}") from exc
     except OSError:
         if item.kind == "dir" and item.hash and os.path.isdir(path):  # 可能已刪除一部分：以剩下的為準，才能重試
             item.hash = folder_digest(path)

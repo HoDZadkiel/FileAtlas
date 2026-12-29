@@ -166,6 +166,67 @@ def test_repeated_failures_lock_the_account(web):
     assert c.post("/ui/api/login", json={"username": "alice", "password": PW}, headers=H).status_code == 200
 
 
+def _login_from(svc, host, name="alice", password=PW, **headers):  # noqa: ANN001, ANN202
+    c = TestClient(build_web_app(svc, rest=True, mcp=False), client=(host, 50000))
+    return c.post("/ui/api/login", json={"username": name, "password": password}, headers={**H, **headers}).status_code
+
+
+def test_an_address_with_too_many_failures_is_blocked_but_the_account_stays_usable(web, monkeypatch):
+    """只鎖帳號的話，任何人故意輸錯幾次就能讓本人不能登入。"""
+    atlas, svc, _, user, _ = web
+    user("alice")
+    assert [_login_from(svc, "192.0.2.7", n, "wrong-pw") for n in ("alice", "bob", "alice")] == [401] * 3  # 換帳號也算
+    hashed = []
+    monkeypatch.setattr(webauth, "verify_password", lambda *a, _real=webauth.verify_password: hashed.append(1) or _real(*a))
+    assert _login_from(svc, "192.0.2.7") == 429 and not hashed  # 密碼正確也不行，而且不再計算雜湊
+    assert _login_from(svc, "::ffff:192.0.2.7") == 429
+    assert _login_from(svc, "192.0.2.8") == 200  # 本人從別的位址照常登入
+    assert [a.params["source"] for a in audits(atlas) if a.tool == "web.login"] == ["192.0.2.7"] * 3 + ["192.0.2.8"]
+    now = webauth.time.monotonic()
+    monkeypatch.setattr(webauth.time, "monotonic", lambda: now + 15 * 60 + 1)
+    assert _login_from(svc, "192.0.2.7") == 200
+
+
+def test_signing_in_does_not_reset_the_count_of_an_address(web):
+    atlas, svc, _, user, _ = web
+    user("alice")
+    user("mallory")
+    for _ in range(3):
+        assert _login_from(svc, "192.0.2.7", "alice", "wrong-pw") == 401
+        assert _login_from(svc, "192.0.2.7", "mallory") in (200, 429)
+    assert _login_from(svc, "192.0.2.7", "alice", "wrong-pw") == 429
+
+
+def test_guessing_from_many_addresses_still_locks_the_account(web):
+    atlas, svc, _, user, _ = web
+    user("alice")
+    for i in range(3 * webauth.ACCOUNT_FACTOR):
+        assert _login_from(svc, f"192.0.2.{i}", password="wrong-pw") == 401
+    assert _login_from(svc, "192.0.2.200") == 401
+    with atlas.sf() as s:
+        assert webauth.is_locked(s.scalar(select(WebUser)))
+
+
+def test_visitors_behind_an_untrusted_proxy_are_not_blocked_together(web):
+    """不受信任的代理後面，所有人看起來都是代理的位址：封鎖它會擋住所有人，改用原本的帳號限制。"""
+    atlas, svc, _, user, _ = web
+    user("alice")
+    user("bob")
+    for _ in range(3):
+        assert _login_from(svc, "172.18.0.1", "alice", "wrong-pw", **{"X-Forwarded-For": "198.51.100.4"}) == 401
+    assert _login_from(svc, "172.18.0.1", "bob", **{"X-Forwarded-For": "198.51.100.5"}) == 200
+    assert _login_from(svc, "172.18.0.1", "alice", **{"X-Forwarded-For": "198.51.100.5"}) == 401
+
+
+@pytest.mark.parametrize(("host", "forwarded", "source"), [
+    ("192.0.2.7", None, "192.0.2.7"), ("192.0.2.7", "10.0.0.1, 192.0.2.7", "192.0.2.7"),  # 代理受信任：uvicorn 已換掉
+    ("2001:db8:1:2:3::4", None, "2001:db8:1:2::/64"), ("127.9.9.9", None, "127.0.0.1"), ("::1", None, "127.0.0.1"),
+    (None, None, None), ("unix", None, None),
+])
+def test_login_source(host, forwarded, source):
+    assert webauth.login_source(host, forwarded) == source
+
+
 def test_logout_invalidates_the_session(web):
     atlas, *_, user, client = web
     user("alice")

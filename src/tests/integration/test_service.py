@@ -103,8 +103,13 @@ def test_revoked_key_stops_working(env):
 
 def test_key_limited_to_other_target_cannot_see_this_one(env):
     atlas, svc, key = env
+    with atlas.sf() as s:
+        t = s.scalar(select(ScanTarget))
+        s.add(ScanTarget(**{c.name: getattr(t, c.name) for c in ScanTarget.__table__.columns
+                            if c.name not in ("id", "name")}, name="somewhere-else"))
+        s.commit()
     k = key("other-only", targets=["somewhere-else"])
-    assert call(svc, "list_targets", k)["items"] == []
+    assert [t["name"] for t in call(svc, "list_targets", k)["items"]] == ["somewhere-else"]
     # 不存在與無權限回同樣的錯誤，無法用來探測 target 名稱
     with pytest.raises(NotFound):
         call(svc, "get_tree", k, target="t")

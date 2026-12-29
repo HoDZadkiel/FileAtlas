@@ -19,6 +19,7 @@ export interface TargetItem {
   name: string
   op_mode: string
   display: DisplayMode
+  text_search: boolean
   files: number
   dirs: number
   size: number

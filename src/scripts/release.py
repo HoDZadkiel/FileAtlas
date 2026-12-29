@@ -24,6 +24,8 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+from build_exe import PYTHON
+
 ROOT = Path(__file__).resolve().parents[2]
 SUMS, COMMIT = "SHA256SUMS.txt", "commit.txt"
 # 改了這些，打包檔的內容就可能不同
@@ -81,7 +83,7 @@ def write_or_verify_sums(out: Path, names: list[str]) -> None:
 def build_windows(src: Path, work: Path) -> Path:
     env_dir, dist = work / "venv", work / "dist"
     env = {**os.environ, "UV_PROJECT_ENVIRONMENT": str(env_dir)}
-    subprocess.run(["uv", "sync", "-q", "--locked", "--python", "3.12", "--no-dev", "--group", "build",
+    subprocess.run(["uv", "sync", "-q", "--locked", "--managed-python", "--python", PYTHON, "--no-dev", "--group", "build",
                     "--extra", "pg", "--extra", "app"], cwd=src, env=env, check=True)
     subprocess.run([str(env_dir / "Scripts" / "python.exe"), "src/scripts/build_exe.py", "--out", str(dist),
                     "--installer"], cwd=src, check=True)

@@ -51,17 +51,17 @@ Windows 的兩個檔案都沒有程式碼簽章，會跳出警告。
 
 ### Windows 免安裝版
 
-1. 解壓到固定的位置，例如 `C:/Apps/fileatlas`。
+1. 把 zip 裡 `fileatlas` 資料夾的內容放到只有你能修改的位置，例如 `%LOCALAPPDATA%/Programs/FileAtlas-portable`。不要放在 `C:/` 或 `D:/` 底下新建的資料夾：Windows 預設讓這台電腦的其他帳號修改那裡的檔案。
 2. 在 PowerShell 解除封鎖。只在警告畫面選「仍要執行」不夠，設定視窗會無法開啟：
 
    ```powershell
-   Get-ChildItem C:/Apps/fileatlas -Recurse | Unblock-File
+   Get-ChildItem "$env:LOCALAPPDATA/Programs/FileAtlas-portable" -Recurse | Unblock-File
    ```
 
 3. 建立索引資料庫，再開啟設定視窗：
 
    ```powershell
-   cd C:/Apps/fileatlas
+   cd "$env:LOCALAPPDATA/Programs/FileAtlas-portable"
    ./fileatlas.exe db migrate
    ./fileatlasw.exe app
    ```

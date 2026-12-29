@@ -21,6 +21,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     false,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -142,7 +143,12 @@ class Entry(Base):
     last_changed_run_id: Mapped[int | None] = mapped_column(BigInteger)
 
     __table_args__ = (
-        UniqueConstraint("target_id", "rel_path", name="uq_entries_target_path"),
+        # 同一個 target 內路徑唯一。PG 的 btree 每列約 2.7 KB，放不下很長的路徑：改以 sha256 確保唯一，
+        # 另外用 hash 索引依路徑查詢（migration 0021）
+        UniqueConstraint("target_id", "rel_path", name="uq_entries_target_path").ddl_if(dialect="sqlite"),
+        Index("uq_entries_target_path_sha", "target_id",
+              text(r"sha256(replace(rel_path, '\', '\\')::bytea)"), unique=True).ddl_if(dialect="postgresql"),
+        Index("ix_entries_path_hash", "rel_path", postgresql_using="hash").ddl_if(dialect="postgresql"),
         Index("ix_entries_parent_target", "parent_id", "target_id"),  # parent_id 在前：外鍵檢查也用得到
         Index("ix_entries_hash_size", "hash_xx", "size"),
         Index("ix_entries_target_ext", "target_id", "ext"),
@@ -328,7 +334,7 @@ class PlanOp(Base):
     rename_template: Mapped[str | None] = mapped_column(String(255))
     expect_size: Mapped[int | None] = mapped_column(BigInteger)
     expect_mtime_ns: Mapped[int | None] = mapped_column(BigInteger)
-    expect_hash: Mapped[str | None] = mapped_column(String(64))  # 永久移除資料夾時是 tree_digest，其他資料夾為 NULL
+    expect_hash: Mapped[str | None] = mapped_column(String(64))  # 檔案的 hash；資料夾是內容指紋（store/tree.py）
     # 目的地取代（D25）：被取代的既有檔案與其前置條件；執行時先移入隔離區
     replace_entry_id: Mapped[int | None] = mapped_column(BigInteger)
     # D42：真正刪除（不經隔離區、不可 undo）；只有 remove 可以設定

@@ -133,7 +133,7 @@ def create_actions(svc: AtlasService) -> FastMCP:
     async def list_targets() -> dict:
         """列出你可以查詢的資料夾（target），以及每個資料夾的檔案數、總大小、最近一次掃描狀態，
         和你在該資料夾的權限（rename：可否 mkdir／move／rename；remove：none／safe／permanent；op_mode 是這兩項的
-        預設組合名稱 observe / organize / full，或 custom）與顯示模式（display：clear / masked）。
+        預設組合名稱 observe / organize / full，或 custom）與顯示模式（display：clear / masked）、能否依內文搜尋（text_search）。
         任何查詢前請先呼叫。"""
         return await run("list_targets")
 
@@ -146,7 +146,7 @@ def create_actions(svc: AtlasService) -> FastMCP:
         max_children: Annotated[int, Field(ge=1, le=200, description="每個資料夾最多列幾個子項，其餘彙總成 more")] = 30,
     ) -> dict:
         """取得某個資料夾的目錄樹。資料夾排在前面，各自依大小遞減；超過 max_children 的子項會折疊成
-        more（數量與總大小）。每個資料夾節點都附 files / dirs / size 彙總。
+        more（數量與總大小）。每個資料夾節點都附 files / dirs / size 彙總。truncated 為 true 表示總數太多沒有列完，請縮小範圍。
         用途：了解結構、找出佔空間的地方。要找特定檔案請改用 search_files。"""
         return await run("get_tree", target=target, path=path, depth=depth, dirs_only=dirs_only,
                          max_children=max_children)
@@ -169,7 +169,7 @@ def create_actions(svc: AtlasService) -> FastMCP:
         cursor: Cursor = None,
         tag: Annotated[str | None, Field(description="標籤（get_file_info 的 tags）；masked 模式只能用依副檔名或類型產生的標籤")] = None,
         text: Annotated[str | None, Field(description=(
-            "內文包含（不分大小寫），只搜尋 target 開啟內文索引的檔案；結果不含內文片段；masked 模式不可用"
+            "內文包含（不分大小寫）；只有 list_targets 的 text_search 為 true 的資料夾可用，其他資料夾會回錯誤；結果不含內文片段；masked 模式不可用；次數有上限"
         ))] = None,
     ) -> dict:
         """依條件搜尋檔案或資料夾，結果分頁並附 total（符合條件的總數）。
@@ -199,7 +199,9 @@ def create_actions(svc: AtlasService) -> FastMCP:
         cursor: Cursor = None,
     ) -> dict:
         """依內容 hash 找出重複檔案，依「可省下的空間」遞減排序。每組最多列 10 個檔案。
-        confidence 為 partial 的組別只比對了大檔的頭 / 中 / 尾，不能視為確定重複，建議提醒使用者確認。"""
+        confidence 為 partial 的組別只比對了大檔的頭 / 中 / 尾，不能視為確定重複，建議提醒使用者確認。
+        exact 是大小與完整內容的 xxh3-128 相同；xxh3 不是密碼學雜湊，刻意製作的檔案可能內容不同而 hash 相同，
+        移除來源不可信的重複檔前，先用 get_file_info 比對 sha256（有開啟時）或請使用者確認內容。"""
         return await run("find_duplicates", target=target, min_size=min_size, path=path, limit=limit,
                          cursor=cursor)
 

@@ -124,6 +124,8 @@ function toggleResident(on: boolean): void {
 
     <div v-if="info.config_error" class="alert alert-warning" role="alert"><Icon name="alert" :size="16" /><span>{{ t('app.service.configError', { error: info.config_error }) }}</span></div>
 
+    <div v-if="info.folder_warning" class="alert alert-warning" role="alert"><Icon name="alert" :size="16" /><span>{{ info.folder_warning }}</span></div>
+
     <div class="kpis" :aria-busy="!data">
       <div class="card kpi">
         <div class="kpi-top"><span class="kpi-icon"><Icon name="database" :size="16" /></span>{{ t('app.service.current') }}</div>

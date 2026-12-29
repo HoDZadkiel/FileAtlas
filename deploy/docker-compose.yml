@@ -45,6 +45,7 @@ services:
     restart: "no"
 
   # worker：排程 + 掃描 + Executor。只能有一個。
+  # /metrics 在 9108，只有同一個 Docker 網路連得到；要含各 target 的統計，請求須帶能看全部 target 的 API key（Bearer）
   worker:
     <<: *fileatlas
     command: ["serve", "--only", "worker", "--host", "0.0.0.0"]

@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import re
 import secrets
+import unicodedata
 from dataclasses import dataclass
+from functools import lru_cache
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -62,28 +65,51 @@ class TargetAccess:
     display_mode: str
     scope: Scope | None = None  # None＝整個 target
     location: re.Pattern[str] | None = None  # 要對呼叫者隱藏的實際位置（D46）；網頁帳號是使用者本人，不隱藏
+    content_index: bool = False
 
     @property
     def masked(self) -> bool:
         return self.display_mode == "masked"
 
     @property
+    def text_search(self) -> bool:
+        return self.content_index and not self.masked
+
+    @property
     def op_mode(self) -> str:
         return self.perms.label
 
     def public_text(self, text: str | None) -> str | None:
-        """系統錯誤訊息常帶完整路徑：回傳給 agent 前把 target 的實際位置換掉（D46）。"""
-        return self.location.sub("<資料夾>", text) if text and self.location else text
+        """系統錯誤訊息常帶完整路徑：回傳給 agent 前把 target 的實際位置換掉（D46），其餘的絕對路徑也不留。"""
+        return _ABSOLUTE.sub("<路徑>", self.location.sub("<資料夾>", text)) if text and self.location else text
 
 
+# 系統訊息裡的絕對路徑（磁碟代號、UNC、以 / 開頭），到引號或行尾為止
+_ABSOLUTE = re.compile(r"""(?<![A-Za-z0-9])[A-Za-z]:[\\/][^'"\r\n]*+"""
+                       r"""|(?<![^\s'"：:（(])(?:\\\\|/(?![\s/]))[^'"\r\n]*+""")
+
+
+def _char_pattern(c: str) -> str:
+    """路徑中的一個字元，也比對它在 repr、ascii 或 JSON 中的寫法（例如全形空白寫成 \\u3000）。"""
+    if c.isascii() and c.isprintable():
+        return r"\\*+" + c if c in "'\"" else re.escape(c)
+    escapes = {"".join(r"\\*+" + re.escape(x) for x in form[1:-1].split("\\")[1:])
+               for form in (ascii(c), json.dumps(c))}
+    return f"(?:{'|'.join([re.escape(c), *sorted(escapes)])})"
+
+
+@lru_cache(maxsize=256)
 def location_pattern(*roots: str) -> re.Pattern[str]:
-    """比對錯誤訊息裡的根目錄：分隔符號可能是 / 或 \\、被 repr 成兩個，也可能帶 \\\\?\\ 前綴，大小寫不拘。"""
-    alts = set()
-    for root in roots:
-        parts = [re.escape(x) for x in re.split(r"[\\/]+", root) if x]
-        lead = r"(?:[\\/]+\?[\\/]+)?" if re.match(r"[A-Za-z]:", root) else r"(?:[\\/]+\?[\\/]+UNC)?[\\/]+"
+    """比對錯誤訊息裡的根目錄：分隔符號可能是 / 或 \\、被 repr 成兩個，也可能帶 \\\\?\\ 前綴，大小寫不拘。
+
+    訊息可能含掃描到的檔案裡的文字，比對時間要和長度成正比：連續的分隔符號只從開頭比對一次，不回溯。"""
+    sep, alts = r"[\\/]++", set()
+    for root in {f for r in roots for f in (r, unicodedata.normalize("NFC", r), unicodedata.normalize("NFD", r))}:
+        parts = ["".join(map(_char_pattern, x)) for x in re.split(r"[\\/]+", root) if x]
+        lead = (rf"(?:(?<![\\/]){sep}\?{sep})?" if re.match(r"[A-Za-z]:", root)
+                else rf"(?<![\\/])(?:{sep}\?{sep}UNC)?{sep}")
         if parts:  # 根目錄是「/」時，路徑本來就等於相對路徑，沒有可隱藏的
-            alts.add(lead + r"[\\/]+".join(parts))
+            alts.add(lead + sep.join(parts))
     # 較長的先比對；後面接英數字時是另一個名稱（/data 與 /database）
     return re.compile(rf"(?:{'|'.join(sorted(alts, key=len, reverse=True)) or '(?!)'})(?![A-Za-z0-9_])", re.IGNORECASE)
 
@@ -98,7 +124,7 @@ def effective_access(ctx: AuthContext, t: ScanTarget) -> TargetAccess:
     display = max(ctx.display_mode, t.min_display, key=DISPLAY_ORDER.__getitem__)
     scope = Scope.build(ctx.scope[t.name], t.case_sensitive) if ctx.scope and t.name in ctx.scope else None
     location = None if ctx.interface == "web" else location_pattern(t.root_path, str(cfg.root), str(cfg.write_root))
-    return TargetAccess(t.id, t.name, t.root_path, perms, display, scope, location)
+    return TargetAccess(t.id, t.name, t.root_path, perms, display, scope, location, cfg.content_index)
 
 
 def parse_scope(entries: list[str], targets: list[str] | None) -> dict[str, list[str]] | None:
@@ -143,6 +169,14 @@ def capped_targets(s: Session, row: ApiKey) -> list[tuple[ScanTarget, Perms, str
     return out
 
 
+def _check_targets(s: Session, targets: list[str] | None, scope: dict[str, list[str]] | None) -> None:
+    """名稱打錯的白名單不會限制任何東西：建立與修改時就拒絕。停用中的 target 也算存在。"""
+    known = set(s.scalars(select(ScanTarget.name)))
+    for name in [*(targets or []), *(scope or {})]:
+        if name not in known:
+            raise BadRequest(Message("server.target_not_found", name=name))
+
+
 def create_key(
     s: Session, name: str, targets: list[str] | None, op_mode: str, display_mode: str, can_trigger_scan: bool,
     rename: bool | None = None, remove: str | None = None, scope: dict[str, list[str]] | None = None,
@@ -153,6 +187,7 @@ def create_key(
         raise BadRequest(Message("server.display_invalid", mode=display_mode))
     if s.scalar(select(ApiKey.id).where(ApiKey.name == name)) is not None:
         raise BadRequest(Message("server.key_name_exists", name=name))
+    _check_targets(s, targets, scope)
     plaintext = _new_plaintext()
     row = ApiKey(
         name=name, key_prefix=plaintext[:PREFIX_LEN], key_hash=_hash(plaintext),
@@ -196,6 +231,8 @@ def edit_key(s: Session, name: str, op_mode: str | None = None, rename: bool | N
     """修改 key 的權限（明文不變）。op_mode 先套用預設組合，再以 rename／remove 覆寫；
     scope 取代整份白名單，clear_scope 取消白名單。"""
     row = _usable_key(s, name)
+    if not clear_scope:
+        _check_targets(s, None, scope)
     perms = resolve_perms(op_mode, rename, remove) if op_mode else Perms(
         row.can_rename if rename is None else rename, row.remove_level if remove is None else remove)
     if perms.remove not in REMOVE_ORDER:
@@ -232,9 +269,13 @@ def authenticate(s: Session, plaintext: str | None, interface: str) -> AuthConte
                 exc = Unauthorized("API key 已撤銷" if row.revoked_at is not None else "API key 已停用，請使用者在 FileAtlas 重新啟用")
                 exc.key_id, exc.caller = row.id, row.name
                 raise exc
+            allowed = frozenset(row.allowed_targets) if row.allowed_targets else None
+            if row.scope and set(row.scope) - set(s.scalars(select(ScanTarget.name))):
+                # 白名單指向不存在的 target（舊版沒有檢查名稱）：不知道原本要限制哪一個，沒有列在白名單的一律不給
+                allowed = frozenset(row.scope) if allowed is None else allowed & frozenset(row.scope)
             return AuthContext(
                 key_id=row.id, caller=row.name, interface=interface,
-                allowed_targets=frozenset(row.allowed_targets) if row.allowed_targets else None,
+                allowed_targets=allowed,
                 perms=key_perms(row), display_mode=row.display_mode, can_trigger_scan=row.can_trigger_scan,
                 scope=row.scope or None,
             )

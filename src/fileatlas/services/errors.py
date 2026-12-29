@@ -28,3 +28,8 @@ class NotFound(ServiceError):
 class BadRequest(ServiceError):
     status = "bad_request"
     http_status = 400
+
+
+class TooManyRequests(ServiceError):
+    status = "rate_limited"
+    http_status = 429

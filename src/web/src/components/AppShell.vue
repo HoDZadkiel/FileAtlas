@@ -14,6 +14,7 @@ const route = useRoute()
 const router = useRouter()
 const { state, masked, logout, selectTarget } = useSession()
 const navOpen = ref(false)
+const logoutError = ref<string | null>(null)
 
 const NAV: { name: string; label: string; icon: IconName }[] = [
   { name: 'browse', label: 'ui.nav.browse', icon: 'folder' },
@@ -33,6 +34,16 @@ const menuBtn = ref<HTMLElement | null>(null)
 const mainEl = ref<HTMLElement | null>(null)
 const { close: closeNav } = useShellFocus(route, navOpen, { sidebar, menuBtn, main: mainEl })
 watch(title, (t) => (document.title = t ? `${t} · FileAtlas` : 'FileAtlas'), { immediate: true })
+
+async function onLogout(): Promise<void> {
+  logoutError.value = null
+  try {
+    await logout()
+  } catch (err) {
+    logoutError.value = err instanceof Error ? err.message : String(err)
+    window.scrollTo({ top: 0 }) // 訊息在頁面最上方，捲到下面時要看得到
+  }
+}
 
 function onTarget(name: string): void {
   // 換頁完成的同一刻才換 target：先換的話，還沒離開的詳情頁會拿舊編號去查新 target（404）
@@ -87,12 +98,13 @@ function onTarget(name: string): void {
           <span class="user" :title="t('ui.shell.user', { user: state.me?.user })">
             <span class="avatar" aria-hidden="true">{{ initial }}</span>
             <span class="user-name hide-mobile">{{ state.me?.user }}</span>
-            <button type="button" class="btn btn-ghost btn-sm" @click="logout"><Icon name="logout" :size="14" />{{ t('ui.shell.logout') }}</button>
+            <button type="button" class="btn btn-ghost btn-sm" @click="onLogout"><Icon name="logout" :size="14" />{{ t('ui.shell.logout') }}</button>
           </span>
         </div>
       </header>
 
       <main id="main" ref="mainEl" class="page" tabindex="-1">
+        <div v-if="logoutError" class="alert alert-danger" role="alert"><Icon name="alert" :size="16" /><span><strong>{{ t('ui.shell.logoutFailed') }}</strong>{{ ' ' }}{{ logoutError }}</span></div>
         <div v-if="!state.target" class="card">
           <EmptyState icon="database" :title="t('ui.shell.noTarget')" :text="t('ui.shell.noTargetHelp')" />
         </div>

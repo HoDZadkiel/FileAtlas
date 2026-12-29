@@ -15,11 +15,14 @@ from fastapi.testclient import TestClient
 from fastmcp import Client
 from fastmcp.client.transports import StdioTransport
 from fastmcp.exceptions import ToolError
+from sqlalchemy import func, select
 
 from fileatlas.api.app import create_app
 from fileatlas.mcp.server import Query, Request, create_mcp
 from fileatlas.services.shaping import estimate_tokens
+from fileatlas.store.models import AuditLog
 from fileatlas.surveyor import lease
+from fileatlas.web import build_web_app
 from tests.integration.test_service import SECRETS, audits, env  # noqa: F401 — env 是 fixture
 
 
@@ -245,3 +248,15 @@ def test_mcp_command_exits_when_the_agent_closes(env, tmp_path):
                        capture_output=True, timeout=60, check=False,
                        env={**os.environ, "PYTHONUTF8": "1", "FILEATLAS_API_KEY": key("codex")})
     assert p.returncode == 0, p.stderr
+
+
+def test_oversized_request_is_refused_before_it_is_parsed(env):
+    """不需要 key 就能送出請求：內容大小要在解析與寫入紀錄之前就擋下。"""
+    atlas, svc, _ = env
+    body = json.dumps({"title": "t", "ops": [{"op": "remove", "source": "x" * 5_000_000}]}).encode()
+    client = TestClient(build_web_app(svc))
+    assert client.post("/targets/t/plans", content=body).status_code == 413
+    assert client.post("/targets/t/plans", content=iter([body])).status_code == 413  # 沒有 Content-Length
+    assert client.post("/mcp", content=body).status_code == 413
+    with atlas.sf() as s:
+        assert s.scalar(select(func.count()).select_from(AuditLog)) == 0

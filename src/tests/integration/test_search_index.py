@@ -78,6 +78,20 @@ def test_content_index_is_opt_in_and_turning_it_off_removes_text(idx):
     assert texts(atlas) == {}
 
 
+def test_text_search_is_refused_as_soon_as_it_is_turned_off(idx):
+    """關閉後要等下次掃描才會清掉舊的內文：這段時間也不能搜尋。回 0 筆會讓 agent 以為真的沒有符合的檔案。"""
+    atlas, svc, key, search = idx
+    k, m = key(), key("masked")
+    listed = lambda plain: svc.invoke("list_targets", plain, "rest")["items"][0]["text_search"]  # noqa: E731
+    assert search(k, text="Acme")[0] and listed(k) and not listed(m)
+    atlas.reconfigure(tag_rules=TAG_RULES)
+    assert texts(atlas)  # 舊的內文還在
+    with pytest.raises(BadRequest, match="沒有開啟內文搜尋"):
+        search(k, text="Acme")
+    assert not listed(k)
+    assert search(k, name_contains="q1")[0]  # 其他條件照常
+
+
 def test_text_follows_file_changes_moves_and_deletes(idx):
     atlas, _, key, search = idx
     k = key()

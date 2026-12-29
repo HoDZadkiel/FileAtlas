@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { t } from '@/i18n'
+import { visible } from '@/utils/visible'
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, targetPath } from '@/api/client'
@@ -41,7 +42,7 @@ const columns = computed<Column[]>(() => [
   <div class="page-head">
     <div class="grow stack-sm">
       <Breadcrumb :root="target" :path="path" />
-      <h1 class="entry-title">{{ path.split('/').pop() || target }}</h1>
+      <h1 class="entry-title">{{ visible(path.split('/').pop() || target) }}</h1>
     </div>
   </div>
 
@@ -86,7 +87,7 @@ const columns = computed<Column[]>(() => [
         <template #cell-modified="{ row }"><span class="mono small">{{ formatTime(row.modified) }}</span></template>
         <template #cell-content="{ row }">
           <span v-if="row.kind === 'dir'" class="muted">{{ t('ui.browse.contents', { files: t('common.files', { count: row.files ?? 0 }), dirs: t('common.dirs', { count: row.dirs ?? 0 }) }) }}</span>
-          <span v-else class="tag">{{ row.ext || '—' }}</span>
+          <span v-else class="tag">{{ visible(row.ext || '—') }}</span>
         </template>
       </DataTable>
       <div v-if="node.more" class="card-foot row">

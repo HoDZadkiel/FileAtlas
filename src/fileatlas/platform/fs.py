@@ -9,6 +9,9 @@ import shutil
 import stat as st_mod
 import sys
 import threading
+import time
+import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import islice
 from typing import BinaryIO
@@ -26,10 +29,16 @@ WIN_PATH_TOO_LONG = 206
 
 
 def to_os_path(path: str) -> str:
-    """Windows 一律加上 \\\\?\\ 前綴以支援超過 260 字元的路徑；其他平台原樣回傳。"""
+    """Windows 一律加上 \\\\?\\ 前綴以支援超過 260 字元的路徑；其他平台原樣回傳。
+
+    名稱必須照磁碟上的原樣保留：os.path.abspath 會去掉結尾的空白與句點，"Reports " 就變成旁邊的另一個
+    資料夾 "Reports"。所以只用它取得目前所在的位置，其餘用不改動名稱的 normpath。"""
     if not IS_WINDOWS:
         return path
-    p = os.path.abspath(path)
+    drive, sep, _ = os.path.splitroot(path)
+    if not sep and not drive.startswith(("\\\\", "//")) or not drive:
+        path = os.path.join(os.path.abspath(drive + sep + "."), path[len(drive) + len(sep):])
+    p = os.path.normpath(path)
     if p.startswith("\\\\?\\"):
         return p
     if p.startswith("\\\\"):
@@ -102,12 +111,17 @@ class EntryError:
     message: str
 
 
+def clamp_ns(ns: int) -> int:
+    """把時間限制在有號 64 位元內（1677～2262 年）：檔案系統能存更遠的日期，資料庫欄位放不下。"""
+    return max(-(2**63), min(ns, 2**63 - 1))
+
+
 def _birthtime_ns(st: os.stat_result) -> int | None:
     ns = getattr(st, "st_birthtime_ns", None)
     if ns is not None:
-        return ns
+        return clamp_ns(ns)
     bt = getattr(st, "st_birthtime", None)
-    return int(bt * 1_000_000_000) if bt is not None else None
+    return clamp_ns(int(bt * 1_000_000_000)) if bt is not None else None
 
 
 def _kind(st: os.stat_result) -> str:
@@ -133,9 +147,9 @@ def _to_entry(os_name: str, st: os.stat_result, kind: str) -> FsEntry:
         name_encoding_ok=n.encoding_ok,
         kind=kind,
         size=st.st_size if kind == "file" else 0,
-        mtime_ns=st.st_mtime_ns,
+        mtime_ns=clamp_ns(st.st_mtime_ns),
         # Windows 的 st_ctime 是（已棄用的）建立時間，不當作 ctime
-        ctime_ns=None if IS_WINDOWS else st.st_ctime_ns,
+        ctime_ns=None if IS_WINDOWS else clamp_ns(st.st_ctime_ns),
         birthtime_ns=_birthtime_ns(st),
         inode=str(st.st_ino) if st.st_ino else None,
         device=str(st.st_dev) if st.st_dev else None,
@@ -160,40 +174,134 @@ def _kernel32():  # noqa: ANN202 — 只初始化一次；每次開檔都重建 
     ]
     k32.CreateFileW.restype = wintypes.HANDLE
     k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    k32.GetFinalPathNameByHandleW.argtypes = [wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD]
+    k32.GetFinalPathNameByHandleW.restype = wintypes.DWORD
     return k32
 
 
-def _open_readonly_windows(os_path: str) -> BinaryIO:
+_SHARE_READ_WRITE, _SHARE_DELETE = 0x1 | 0x2, 0x4
+ERROR_SHARING_VIOLATION = 32
+
+
+def _open_fd_windows(os_path: str, access: int, share: int, flags: int) -> int:
     import ctypes
     import msvcrt
 
     k32 = _kernel32()
-    generic_read = 0x80000000
-    share_all = 0x1 | 0x2 | 0x4  # READ | WRITE | DELETE：讀取期間不妨礙使用者改名、刪除
     open_existing = 3
-    flags = 0x80 | 0x08000000  # NORMAL | SEQUENTIAL_SCAN
-    handle = k32.CreateFileW(os_path, generic_read, share_all, None, open_existing, flags, None)
+    handle = k32.CreateFileW(os_path, access, share, None, open_existing, flags, None)
     if handle is None or handle == ctypes.c_void_p(-1).value:
-        raise ctypes.WinError(ctypes.get_last_error())
+        code = ctypes.get_last_error()
+        raise OSError(0, ctypes.FormatError(code), os_path, code)
     try:
-        fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+        return msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
     except OSError:
         k32.CloseHandle(handle)
         raise
-    return os.fdopen(fd, "rb")
 
 
-def _open_dir_long(os_path: str) -> int:
-    """POSIX 路徑超過 PATH_MAX 時，從根目錄逐層 openat 開啟資料夾，回傳唯讀的目錄 fd（呼叫端負責關閉）。
-    中間層和一般路徑解析一樣會跟隨 symlink（walker 只會走進 follow_symlinks 允許的資料夾）。"""
-    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
-    fd = os.open(os.sep if os.path.isabs(os_path) else os.curdir, flags)
+def _open_dir_windows(os_dir: str, share: int) -> int:
+    file_list_directory, backup_semantics = 0x1, 0x02000000
+    return _open_fd_windows(os_dir, file_list_directory, share, backup_semantics)
+
+
+# ---- 不經過連結（列舉之後、開啟之前，項目可能被換成連結）--------------------------
+
+
+def _parts_below(os_path: str, root: str) -> list[str]:
+    """os_path 在 root 以下的每一段；兩者必須是同一種寫法（都由 root 逐段接上原始名稱而來）。"""
+    if os_path == root:
+        return []
+    base = root.rstrip(os.sep) + os.sep
+    parts = os_path[len(base):].split(os.sep)
+    if not os_path.startswith(base) or any(p in ("", os.curdir, os.pardir) for p in parts):
+        raise OSError(errno.EINVAL, "路徑不在掃描的資料夾底下", os_path)
+    return parts
+
+
+def _final_path(fd: int) -> str | None:
+    """已開啟的檔案或資料夾實際所在的位置（途中的連結都已解開）；作業系統問不到時回傳 None。"""
     try:
-        for part in os_path.split(os.sep):
-            if part:
-                child = os.open(part, flags, dir_fd=fd)
-                os.close(fd)
-                fd = child
+        if IS_WINDOWS:
+            import ctypes
+            import msvcrt
+
+            # FILE_NAME_OPENED：不必逐層向 SMB 伺服器查詢；VOLUME_NAME_NT：沒有磁碟機代號的磁碟區也問得到
+            buf = ctypes.create_unicode_buffer(32768)
+            n = _kernel32().GetFinalPathNameByHandleW(msvcrt.get_osfhandle(fd), buf, len(buf), 0x8 | 0x2)
+            return buf.value if 0 < n < len(buf) else None
+        if sys.platform == "darwin":
+            import fcntl
+
+            f_getpath = 50
+            return os.fsdecode(fcntl.fcntl(fd, f_getpath, bytes(1024)).split(b"\0", 1)[0]) or None
+        return os.readlink(f"/proc/self/fd/{fd}")
+    except OSError:
+        return None
+
+
+@functools.lru_cache(maxsize=64)
+def _final_root(root: str) -> str | None:
+    """root 本身可以是連結或網路磁碟機，所以先問出它實際的位置。過期（例如磁碟機重新對應）只會讓
+    _refuse_links 改走逐層檢查，不影響結論。"""
+    try:
+        fd = (_open_dir_windows(root, _SHARE_READ_WRITE | _SHARE_DELETE) if IS_WINDOWS
+              else os.open(root, os.O_RDONLY | os.O_DIRECTORY))
+    except OSError:
+        return None
+    try:
+        return _final_path(fd)
+    finally:
+        os.close(fd)
+
+
+def _fold(path: str) -> str:
+    # Windows 與 macOS 問到的大小寫、正規化形式可能與列舉時不同
+    return unicodedata.normalize("NFC", path).casefold() if IS_WINDOWS or sys.platform == "darwin" else path
+
+
+def _is_link(st: os.stat_result) -> bool:
+    io_reparse_tag_mount_point = 0xA0000003  # junction；雲端佔位檔也是 reparse point，但不是連結
+    return st_mod.S_ISLNK(st.st_mode) or getattr(st, "st_reparse_tag", 0) == io_reparse_tag_mount_point
+
+
+def _refuse_links(fd: int, os_path: str, root: str) -> None:
+    """確認已開啟的 fd 就是 root 底下的 os_path，途中沒有經過連結（root 本身可以是）；否則拋出 OSError。
+    檢查的是開啟之後的實際位置，所以在檢查與開啟之間把項目換掉也沒有用。"""
+    parts = _parts_below(os_path, root)
+    if not parts:
+        return
+    base, actual = _final_root(root), _final_path(fd)
+    if base and actual and _fold(actual) == _fold(base.rstrip(os.sep) + os.sep + os.sep.join(parts)):
+        return
+    # 問不到，或寫法不同（例如 DFS）：逐層確認都不是連結，而且目前在這個路徑上的就是已開啟的那一個
+    cur = root
+    for part in parts:
+        cur = os.path.join(cur, part)
+        st = os.lstat(cur)
+        if _is_link(st):
+            raise OSError(errno.ELOOP, "路徑經過連結，不讀取", os_path)
+    if st.st_ino and not os.path.samestat(st, os.fstat(fd)):
+        raise OSError(errno.ELOOP, "開啟時項目已被更換，不讀取", os_path)
+    _final_root.cache_clear()
+
+
+def _open_dir_long(os_path: str, root: str | None = None) -> int:
+    """POSIX 路徑超過 PATH_MAX 時，逐層 openat 開啟資料夾，回傳唯讀的目錄 fd（呼叫端負責關閉）。
+    給定 root 時從 root 開始，以下各層都不跟隨連結；沒有給就和一般路徑解析一樣會跟隨 symlink。"""
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    if root is None:
+        start, parts = os.sep if os.path.isabs(os_path) else os.curdir, [p for p in os_path.split(os.sep) if p]
+    else:
+        start, parts = root, _parts_below(os_path, root)
+    fd = os.open(start, flags)
+    if root is not None:
+        flags |= os.O_NOFOLLOW
+    try:
+        for part in parts:
+            child = os.open(part, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
     except BaseException:
         os.close(fd)
         raise
@@ -204,33 +312,88 @@ def _too_long(exc: OSError) -> bool:
     return not IS_WINDOWS and exc.errno == errno.ENAMETOOLONG
 
 
-def open_readonly(os_path: str) -> BinaryIO:
-    """以唯讀方式開檔。Windows 允許他人同時改名 / 刪除；Linux 盡量不更新 atime、不跟隨 symlink。
-    POSIX 路徑超過 PATH_MAX 時改用上層資料夾的 fd 開啟。"""
+def _open_dir(os_dir: str, root: str | None) -> int:
+    """開啟要列舉的資料夾，回傳唯讀的 fd；給定 root 時，root 以下不得經過連結。"""
     if IS_WINDOWS:
-        return _open_readonly_windows(os_path)
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-    noatime = getattr(os, "O_NOATIME", 0)
+        try:
+            # 不分享 DELETE：列舉期間（列舉只能以路徑進行）這個資料夾不會被改名換成連結
+            fd = _open_dir_windows(os_dir, _SHARE_READ_WRITE)
+        except OSError as exc:
+            if exc.winerror != ERROR_SHARING_VIOLATION:
+                raise
+            fd = _open_dir_windows(os_dir, _SHARE_READ_WRITE | _SHARE_DELETE)
+    else:
+        try:
+            fd = os.open(os_dir, os.O_RDONLY | os.O_DIRECTORY)
+        except OSError as exc:
+            if not _too_long(exc):
+                raise
+            return _open_dir_long(os_dir, root)
+    try:
+        if root is not None:
+            _refuse_links(fd, os_dir, root)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
 
-    def _open(name: str, dir_fd: int | None) -> int:
+
+def open_readonly(os_path: str, root: str | None = None, follow_symlinks: bool = False) -> BinaryIO:
+    """以唯讀方式開啟一般檔案。Windows 允許他人同時改名 / 刪除；Linux 盡量不更新 atime。
+    POSIX 路徑超過 PATH_MAX 時改用上層資料夾的 fd 開啟。
+
+    root（被管理的目錄）以下不得經過連結；沒有給 root 時整條路徑都不行。follow_symlinks=True
+    （target 設定跟隨連結）時不檢查途中的資料夾。FIFO 之類不是一般檔案的項目一律拒絕，也不會卡在開啟。"""
+    if root is None:
+        os_path = os.path.normpath(os.path.join(os.getcwd(), os_path))
+        root = "".join(os.path.splitroot(os_path)[:2])
+    check = not follow_symlinks
+    if IS_WINDOWS:
+        generic_read = 0x80000000
+        flags = 0x80 | 0x08000000  # NORMAL | SEQUENTIAL_SCAN
+        # 分享 DELETE：讀取期間不妨礙使用者改名、刪除
+        fd = _open_fd_windows(os_path, generic_read, _SHARE_READ_WRITE | _SHARE_DELETE, flags)
+    else:
+        try:
+            fd = _open_file_posix(os_path, None)
+        except OSError as exc:
+            if not _too_long(exc):
+                raise
+            dir_fd = _open_dir_long(os.path.dirname(os_path), root if check else None)
+            check = False  # 已逐層以不跟隨連結的方式開啟
+            try:
+                fd = _open_file_posix(os.path.basename(os_path), dir_fd)
+            finally:
+                os.close(dir_fd)
+    try:
+        if not st_mod.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(errno.EINVAL, "不是一般檔案，不讀取", os_path)
+        if check:
+            _refuse_links(fd, os_path, root)
+        if not IS_WINDOWS:
+            os.set_blocking(fd, True)
+        return os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def _open_file_posix(name: str, dir_fd: int | None) -> int:
+    # O_NONBLOCK：列舉之後被換成 FIFO 時，唯讀開啟會一直等到有人寫入
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    noatime = getattr(os, "O_NOATIME", 0)
+    deadline = time.monotonic() + 5
+    while True:
         try:
             return os.open(name, flags | noatime, dir_fd=dir_fd)
         except PermissionError:
             if not noatime:
                 raise
-            return os.open(name, flags, dir_fd=dir_fd)  # O_NOATIME 只允許檔案擁有者使用
-
-    try:
-        fd = _open(os_path, None)
-    except OSError as exc:
-        if not _too_long(exc):
-            raise
-        dir_fd = _open_dir_long(os.path.dirname(os_path))
-        try:
-            fd = _open(os.path.basename(os_path), dir_fd)
-        finally:
-            os.close(dir_fd)
-    return os.fdopen(fd, "rb")
+            noatime = 0  # O_NOATIME 只允許檔案擁有者使用
+        except BlockingIOError:  # 別的程式（例如 Samba）持有檔案租約，正在交還
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.05)
 
 
 def stat_path(os_path: str) -> os.stat_result:
@@ -238,62 +401,53 @@ def stat_path(os_path: str) -> os.stat_result:
     return os.stat(os_path, follow_symlinks=False)
 
 
-def list_dir(os_dir: str, follow_symlinks: bool = False,
-             need_inode: bool = True) -> tuple[list[FsEntry], list[EntryError]]:
+def list_dir(os_dir: str, follow_symlinks: bool = False, need_inode: bool = True,
+             progress: Callable[[], object] | None = None,
+             root: str | None = None) -> tuple[list[FsEntry], list[EntryError]]:
     """列出單一目錄的子項。目錄本身無法列舉時直接拋出 OSError，由呼叫端標記 unknown 子樹。
 
     單一子項的錯誤（權限、途中消失等）收集在第二個回傳值，不中斷整個目錄。
     junction 與 symlink 預設以 kind=symlink 記錄且不展開；follow_symlinks=True 時改用目標的 metadata。
     need_inode=False 時，Windows 直接用列舉時取得的 metadata（沒有 inode），不逐檔 lstat；
     在 SMB 共享上每次 lstat 都是一次網路往返（D35）。其他平台不受影響。
+    progress：每處理一個子項呼叫一次（list_dir_timeout 用來分辨「很大」與「卡住」）。
+    root 是掃描的根目錄（預設就是 os_dir）：沒有要跟隨連結時，root 以下到 os_dir 途中有連結就拋出 OSError，
+    避免上層列舉之後才被換成連結的資料夾把掃描帶到範圍外。
     """
     per_entry_stat = IS_WINDOWS and need_inode
     entries: list[FsEntry] = []
     errors: list[EntryError] = []
-    dir_fd = None
-    try:
-        it = os.scandir(os_dir)
-    except OSError as exc:
-        if not _too_long(exc):
-            raise
-        # 路徑超過 PATH_MAX：逐層開啟資料夾，以 fd 列舉（子項的 stat 也相對於這個 fd）
-        dir_fd = _open_dir_long(os_dir)
-        try:
-            it = os.scandir(dir_fd)
-        except BaseException:
-            os.close(dir_fd)
-            raise
+    checked = None if follow_symlinks or root is None or os_dir == root else root
+    # POSIX 以 fd 列舉，子項的 stat 也相對於這個 fd；Windows 只能以路徑列舉，fd 用來固定資料夾
+    dir_fd = _open_dir(os_dir, checked) if checked is not None or not IS_WINDOWS else None
 
-    def lstat(de: os.DirEntry, follow: bool) -> os.stat_result:
-        nonlocal dir_fd
-        if dir_fd is not None:
+    def stat(de: os.DirEntry, follow: bool) -> os.stat_result:
+        if not IS_WINDOWS:
             return os.stat(de.name, dir_fd=dir_fd, follow_symlinks=follow)
-        try:
-            # Windows 的 DirEntry.stat() 不含 inode（建立時間與屬性有），需要 inode 時才逐檔 lstat
-            return os.stat(de.path, follow_symlinks=follow) if per_entry_stat or follow else de.stat(follow_symlinks=False)
-        except OSError as exc:
-            if not _too_long(exc):
-                raise
-            dir_fd = _open_dir_long(os_dir)  # 資料夾本身還在上限內，但子項的完整路徑超過
-            return os.stat(de.name, dir_fd=dir_fd, follow_symlinks=follow)
+        # Windows 的 DirEntry.stat() 不含 inode（建立時間與屬性有），需要 inode 時才逐檔 lstat
+        return os.stat(de.path, follow_symlinks=follow) if per_entry_stat or follow else de.stat(follow_symlinks=False)
 
     try:
-        with it:
+        with os.scandir(os_dir if IS_WINDOWS else dir_fd) as it:
             for de in it:
+                if progress is not None:
+                    progress()
                 try:
                     is_link = de.is_symlink() or (IS_WINDOWS and de.is_junction())
                     if is_link and follow_symlinks:
-                        st = lstat(de, follow=True)
+                        st = stat(de, follow=True)
                         kind = _kind(st)
                     elif is_link:
-                        st = lstat(de, follow=False)
+                        st = stat(de, follow=False)
                         kind = "symlink"
                     else:
-                        st = lstat(de, follow=False)
+                        st = stat(de, follow=False)
                         kind = _kind(st)
                     entries.append(_to_entry(de.name, st, kind))
                 except OSError as exc:
                     errors.append(EntryError(de.name, classify_os_error(exc), str(exc)))
+        if IS_WINDOWS and dir_fd is not None and _is_link(os.lstat(os_dir)):
+            raise OSError(errno.ELOOP, "列舉期間資料夾被換成連結", os_dir)  # 空資料夾可以原地變成 junction
     finally:
         if dir_fd is not None:
             os.close(dir_fd)  # scandir(fd) 不會替我們關閉
@@ -301,27 +455,36 @@ def list_dir(os_dir: str, follow_symlinks: bool = False,
 
 
 class ListTimeout(Exception):
-    """目錄列舉超過時限（D35）。卡住的列舉無法取消，呼叫端應中止整個 run。"""
+    """目錄列舉超過時限沒有進展（D35）。卡住的列舉無法取消，呼叫端應中止整個 run。"""
 
 
 def list_dir_timeout(os_dir: str, timeout: float, follow_symlinks: bool = False,
-                     need_inode: bool = True) -> tuple[list[FsEntry], list[EntryError]]:
-    """在背景執行緒執行 list_dir，超過 timeout 秒拋出 ListTimeout。
+                     need_inode: bool = True, root: str | None = None) -> tuple[list[FsEntry], list[EntryError]]:
+    """在背景執行緒執行 list_dir，連續 timeout 秒沒有進展就拋出 ListTimeout。
+    只是檔案很多、仍持續讀到子項的資料夾不算逾時：否則一個很大的資料夾會讓整個 target 都無法更新。
     用 daemon 執行緒：卡在網路 I/O 的執行緒收不回來，不能讓它擋住行程結束。"""
     done = threading.Event()
     box: list = []
+    seen = 0
+
+    def progress() -> None:
+        nonlocal seen
+        seen += 1
 
     def work() -> None:
         try:
-            box.append(list_dir(os_dir, follow_symlinks, need_inode))
+            box.append(list_dir(os_dir, follow_symlinks, need_inode, progress, root))
         except BaseException as exc:  # noqa: BLE001 — 交回呼叫端的執行緒再拋出
             box.append(exc)
         finally:
             done.set()
 
     threading.Thread(target=work, name="list-dir", daemon=True).start()
-    if not done.wait(timeout):
-        raise ListTimeout(f"目錄列舉超過 {timeout:g} 秒：{os_dir}")
+    before = 0
+    while not done.wait(timeout):
+        if seen == before:
+            raise ListTimeout(f"目錄列舉超過 {timeout:g} 秒沒有進展：{os_dir}")
+        before = seen
     if isinstance(box[0], BaseException):
         raise box[0]
     return box[0]
@@ -353,6 +516,10 @@ def probe_case_sensitive(os_dir: str, limit: int = 200) -> bool | None:
         try:
             os.stat(os.path.join(os_dir, swapped), follow_symlinks=False)
         except FileNotFoundError:
+            try:
+                os.stat(os.path.join(os_dir, name), follow_symlinks=False)
+            except OSError:
+                continue  # 原本的項目剛好被刪除或改名：兩種寫法當然都找不到，不能據此判斷
             return True
         except OSError:
             continue
@@ -368,7 +535,7 @@ NETWORK_FSTYPES = frozenset({
 
 
 def _existing_ancestor(path: str) -> str:
-    p = os.path.abspath(path)
+    p = to_os_path(path) if IS_WINDOWS else os.path.abspath(path)
     while not os.path.exists(p):
         parent = os.path.dirname(p)
         if parent == p:

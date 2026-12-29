@@ -298,9 +298,9 @@ def test_purge_refuses_paths_outside_quarantine(tmp_path):
     victim = tmp_path / "important.txt"
     victim.write_text("x")
     with pytest.raises(FsOpError):
-        purge_path(str(q / ".." / "important.txt"), str(q))
+        purge_path(str(q / ".." / "important.txt"), str(q), str(tmp_path))
     with pytest.raises(FsOpError):
-        purge_path(str(q), str(q))  # 也不能整個隔離區一起刪
+        purge_path(str(q), str(q), str(tmp_path))  # 也不能整個隔離區一起刪
     assert victim.exists()
 
 

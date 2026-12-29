@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import Msg from '@/components/Msg.vue'
 import { t } from '@/i18n'
+import { visible, visibleLines } from '@/utils/visible'
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, targetPath } from '@/api/client'
@@ -80,7 +81,7 @@ const rowClass = (o: PlanOpView) => (o.op === 'remove' ? 'op-remove' : undefined
       <div class="grow stack-sm">
         <RouterLink :to="{ name: 'plans' }" class="small"><Icon name="chevronLeft" :size="14" />{{ t('ui.plan.back') }}</RouterLink>
         <div class="row">
-          <h1><span class="mono muted">#{{ p.plan_id }}</span> <span :class="{ muted: masked }">{{ p.title }}</span></h1>
+          <h1><span class="mono muted">#{{ p.plan_id }}</span> <span :class="{ muted: masked }">{{ visible(p.title) }}</span></h1>
           <StatusChip :label="label(PLAN_STATUS, p.status)" size="lg" />
         </div>
       </div>
@@ -118,7 +119,7 @@ const rowClass = (o: PlanOpView) => (o.op === 'remove' ? 'op-remove' : undefined
             <dt>{{ t('ui.plan.rationale') }}</dt>
             <dd>
               <span v-if="masked" class="muted">{{ t('ui.plan.maskedRationale') }}</span>
-              <span v-else-if="p.rationale" class="prewrap">{{ p.rationale }}</span>
+              <span v-else-if="p.rationale" class="prewrap">{{ visibleLines(p.rationale) }}</span>
               <span v-else class="muted">—</span>
             </dd>
           </dl>
@@ -150,14 +151,14 @@ const rowClass = (o: PlanOpView) => (o.op === 'remove' ? 'op-remove' : undefined
           </span>
           <span v-if="row.replace" class="chip tone-warning"><Icon name="alert" :size="13" />{{ label(OPS, 'replace').text }}</span>
         </template>
-        <template #cell-source="{ row }"><span class="path">{{ row.source || '—' }}</span></template>
+        <template #cell-source="{ row }"><span class="path">{{ visible(row.source || '—') }}</span></template>
         <template #cell-dest="{ row }">
           <span v-if="row.op === 'remove'" class="small muted">{{ row.permanent ? t('ui.plan.destNone') : t('ui.plan.destQuarantine') }}</span>
-          <span v-else class="path">{{ row.dest || '—' }}</span>
+          <span v-else class="path">{{ visible(row.dest || '—') }}</span>
         </template>
         <template #cell-status="{ row }">
           <StatusChip :label="label(OP_STATUS, row.status)" />
-          <div v-if="row.error" class="err-text">{{ row.error }}</div>
+          <div v-if="row.error" class="err-text">{{ visible(row.error) }}</div>
         </template>
       </DataTable>
     </section>

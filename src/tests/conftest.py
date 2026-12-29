@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
@@ -22,6 +23,14 @@ def write_file(path: Path, content: str = "x", mtime_ns: int = OLD_NS) -> Path:
     path.write_text(content, encoding="utf-8")
     os.utime(path, ns=(mtime_ns, mtime_ns))
     return path
+
+
+def link_dir(link: Path, target: Path) -> None:
+    """建立指向資料夾的連結：Windows 用 junction（不需要特殊權限），其他平台用 symlink。"""
+    if os.name == "nt":
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True)
+    else:
+        link.symlink_to(target, target_is_directory=True)
 
 
 @pytest.fixture

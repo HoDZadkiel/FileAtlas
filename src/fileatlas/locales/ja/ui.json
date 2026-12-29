@@ -23,6 +23,7 @@
     "maskedMode": "masked モード",
     "user": "ユーザー：{user}",
     "logout": "ログアウト",
+    "logoutFailed": "ログアウトが完了していません。このブラウザーはまだログインしたままです。もう一度お試しください。完了するまで、このコンピューターから離れないでください。",
     "noTarget": "このアカウントで閲覧できる target はありません",
     "noTargetHelp": "管理者に、ホストで fileatlas user コマンドを使って閲覧可能な target を設定するよう依頼してください。"
   },
@@ -183,6 +184,7 @@
     "filters": "条件",
     "text": "本文に含む",
     "textMasked": "masked では非対応",
+    "textOff": "このフォルダーではオフ",
     "textPlaceholder": "文書内の文字列",
     "ext": "拡張子",
     "extPlaceholder": "例：pdf",

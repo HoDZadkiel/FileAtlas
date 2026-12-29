@@ -19,7 +19,7 @@ from fileatlas.services.errors import BadRequest, Forbidden
 from fileatlas.services.masking import Masker
 from fileatlas.store.audit import list_audit
 from fileatlas.store.models import Entry, EntryHistory, Plan, PlanOp, QuarantineItem
-from tests.conftest import OLD_NS, write_file
+from tests.conftest import OLD_NS, link_dir, write_file
 from tests.integration.test_executor import op_states
 from tests.integration.test_executor_m12 import ws  # noqa: F401 — ws 是 fixture
 
@@ -529,3 +529,15 @@ def test_failed_purge_is_not_reported_as_success(pws, cli):
     with atlas.sf() as s:
         row = list_audit(s, tool="quarantine.purge")[0]
     assert row.status == "error" and "1 個沒有刪除" in row.error
+
+
+def test_permanent_remove_stops_before_moving_when_the_plan_folder_is_a_link(pws):
+    # 連結指向 target 內的另一個資料夾：範圍檢查會通過，但刪除會發生在別的地方
+    atlas, root, propose, approve, ex = pws
+    pid = propose([{"op": "remove", "source": "inbox/a.txt", "permanent": True}])["plan_id"]
+    approve(pid, "DELETE 1")
+    (root / "elsewhere").mkdir()
+    (root / ".fileatlasdelete").mkdir()
+    link_dir(root / ".fileatlasdelete" / str(pid), root / "elsewhere")
+    assert ex.execute(pid) == "failed"
+    assert (root / "inbox" / "a.txt").exists()

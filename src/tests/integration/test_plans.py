@@ -485,8 +485,8 @@ def test_ps1_with_replaced_root_uses_windows_paths(messy):
     atlas, _, plan_id = messy
     with atlas.sf() as s:
         ps1 = export_script(s, plan_id, "ps1", "D:/nas/photos/").decode("utf-8-sig")
-    assert "'D:\\nas\\photos\\inbox\\photo.jpg'" in ps1
-    assert f"CreateDirectory('D:\\nas\\photos\\.fileatlasdelete\\{plan_id}\\inbox')" in ps1
+    assert "$FaRoot = '\\\\?\\D:\\nas\\photos'" in ps1 and "$src = 'inbox\\photo.jpg'" in ps1
+    assert f"$dst = '.fileatlasdelete\\{plan_id}\\inbox\\junk.tmp'" in ps1
     assert "根目錄已以 D:\\nas\\photos 取代" in ps1
 
 
@@ -514,7 +514,7 @@ def test_script_quotes_agent_text_safely(messy):
         plan = s.get(Plan, plan_id)
         plan.title = "整理\nRemove-Item -Recurse C:\\ ; rm -rf /"
         s.commit()
-        ps1 = export_script(s, plan_id, "ps1").decode("utf-8-sig")
+        ps1 = export_script(s, plan_id, "ps1", "D:\\photos").decode("utf-8-sig")
         sh = export_script(s, plan_id, "sh").decode("utf-8")
     # agent 提供的標題只能出現在單行註解中，換行被移除
     for text in (ps1, sh):

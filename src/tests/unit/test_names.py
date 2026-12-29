@@ -31,3 +31,9 @@ def test_split_ext():
     assert split_ext("archive.tar.gz") == "gz"
     assert split_ext(".env") == ""  # 隱藏檔不是副檔名
     assert split_ext("Makefile") == ""
+
+
+def test_extension_that_grows_when_lowercased_is_not_an_extension():
+    # 「İ」轉小寫後變成兩個字元；資料庫欄位只有 32 字元，PostgreSQL 會拒收
+    assert split_ext("a." + "İ" * 20) == ""
+    assert split_ext("a." + "X" * 32) == "x" * 32

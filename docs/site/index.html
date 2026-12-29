@@ -175,8 +175,9 @@ uv run fileatlas serve</pre></div>
           <p>服務在 <code class="i">http://127.0.0.1:8765</code>，加上 <code class="i">/ui</code> 是網頁、<code class="i">/mcp</code> 是 MCP。專案放在 Nextcloud 或 OneDrive 等同步資料夾時，虛擬環境要放在外面，見<a href="https://github.com/HoDZadkiel/FileAtlas/blob/main/docs/usage.md">使用手冊</a>。</p>
         </div>
         <div role="tabpanel" id="p3" aria-labelledby="t3" hidden>
-          <p>服務啟動後，以 Claude Code 為例，把 <code class="i">&lt;key&gt;</code> 換成剛才建立的 API key：</p>
-          <div class="cf-code term"><div class="bar"><span>終端機</span><span class="cf-spacer"></span><button type="button" class="copy"><svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666"/><path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1"/></svg><span aria-live="polite">複製</span></button></div><pre tabindex="0" aria-label="終端機" class="wrapped">claude mcp add --transport http fileatlas http://127.0.0.1:8765/mcp -s user --header "Authorization: Bearer &lt;key&gt;"</pre></div>
+          <p>服務啟動後，以 Claude Code 為例，照原樣執行：</p>
+          <div class="cf-code term"><div class="bar"><span>終端機</span><span class="cf-spacer"></span><button type="button" class="copy"><svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666"/><path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1"/></svg><span aria-live="polite">複製</span></button></div><pre tabindex="0" aria-label="終端機" class="wrapped">claude mcp add --transport http fileatlas http://127.0.0.1:8765/mcp -s user --header "Authorization: Bearer PASTE_KEY_HERE"</pre></div>
+          <p>再完全結束 Claude Code，用文字編輯器打開使用者資料夾裡的 <code class="i">.claude.json</code>，把 <code class="i">PASTE_KEY_HERE</code> 換成剛才建立的 API key。key 不要寫在指令裡：會留在歷史紀錄，執行時同一台電腦的其他帳號也可能看到。</p>
           <p>其他用戶端的設定方式見<a href="https://github.com/HoDZadkiel/FileAtlas/blob/main/docs/usage.md">使用手冊</a>。</p>
         </div>
       </div>

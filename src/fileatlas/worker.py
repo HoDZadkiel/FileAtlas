@@ -32,7 +32,7 @@ from fileatlas.store.models import Plan, ScanRun, ScanTarget, utcnow
 from fileatlas.store.notify import WorkListener, is_postgres
 from fileatlas.store.targets import sync_targets
 from fileatlas.surveyor import lease
-from fileatlas.surveyor.queue import decide_full, enqueue, last_full_finished
+from fileatlas.surveyor.queue import apply_full_policy, enqueue
 from fileatlas.surveyor.runner import ScanRunner
 
 log = logging.getLogger("fileatlas.worker")
@@ -121,25 +121,19 @@ class Worker:
                 cfg = cfgs.get(name)
                 if cfg is None:
                     continue  # tick 會把它標成 failed
-                decision, note = decide_full(cfg.full_policy, last_full_finished(s, run.target_id), now, now_local)
-                if decision == "run":
-                    run.status = "queued"
-                elif decision == "defer":
-                    run.status, run.notes = "deferred", note
-                else:
-                    other = s.scalar(select(ScanRun.id).where(
-                        ScanRun.target_id == run.target_id, ScanRun.status == "queued", ScanRun.id != run.id))
-                    if other is not None:  # 已有增量在排隊，這筆就不必再跑
-                        run.status, run.finished_at, run.notes = "skipped", now, note
-                    else:
-                        run.mode, run.status, run.notes = "incremental", "queued", note
+                apply_full_policy(s, run, cfg.full_policy, now, now_local)
             s.commit()
 
     def tick(self, now: datetime | None = None) -> dict:
         """處理所有排隊中的掃描，再處理所有已核准的 Plan。回傳處理數量。"""
         done = {"scans": 0, "plans": 0}
         self.reload_targets()
-        for report, target in self._executor.recover():  # 上次行程中斷而卡在 executing 的 Plan（D26）
+        try:
+            recovered = self._executor.recover()  # 上次行程中斷而卡在 executing 的 Plan（D26）
+        except Exception:  # noqa: BLE001 — 復原失敗不能讓掃描與其他 Plan 停擺，下次 tick 再試
+            log.exception("中斷復原失敗")
+            recovered = []
+        for report, target in recovered:
             log.warning("中斷復原：%s", report, extra={"target": target})
             if target is not None:
                 self.enqueue_scan(target, trigger="executor")
@@ -159,7 +153,7 @@ class Worker:
                 continue
             t0 = time.perf_counter()
             try:
-                self._scanner.run(name, trigger=trigger, queued_run_id=run_id)
+                self._scanner.run(name, trigger=trigger, queued_run_id=run_id, now=now, tz=self.tz)
             except Exception:  # noqa: BLE001 — 單一 target 出錯不能讓 worker 停擺
                 log.exception("掃描 %s（run %s）失敗", name, run_id, extra={"target": name, "run_id": run_id})
             SCAN_DURATION.labels(name).observe(time.perf_counter() - t0)
@@ -173,6 +167,9 @@ class Worker:
                 status = self._executor.execute(plan_id)
             except ExecutorError as exc:
                 log.info("plan %s 暫不執行：%s", plan_id, exc, extra={"plan_id": plan_id})  # 例如 target 正在掃描，下次 tick 再試
+                continue
+            except Exception:  # noqa: BLE001 — 單一 Plan 出錯不能讓其他 Plan 停擺；留在 executing 的由 recover() 處理
+                log.exception("執行 plan %s 失敗", plan_id, extra={"plan_id": plan_id})
                 continue
             PLAN_EXECUTIONS.labels(status).inc()
             done["plans"] += 1

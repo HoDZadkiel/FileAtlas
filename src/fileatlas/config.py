@@ -43,6 +43,13 @@ DEFAULT_SENSITIVE = [
     "*.pfx",
     "*.p12",
 ]
+# 後來新增的內建樣式（見 TargetConfig._with_new_defaults）
+_LATER_SENSITIVE = [
+    "id_ecdsa*", "id_dsa*", "*.ppk", "*.jks", "*.keystore",
+    ".netrc", "_netrc", ".pgpass", ".git-credentials", ".npmrc", ".pypirc", "credentials.json",
+    "**/.aws/credentials", "**/.kube/config", "**/.docker/config.json",
+]
+_FIRST_SENSITIVE, DEFAULT_SENSITIVE = DEFAULT_SENSITIVE, DEFAULT_SENSITIVE + _LATER_SENSITIVE
 
 # 內建排除（D34）：NAS 的回收桶、快照、縮圖，以及作業系統與 Office 產生的暫存檔。
 # 快照目錄若沒排除，同一批檔案會被索引好幾次。target 設 builtin_exclude: false 可關閉
@@ -172,14 +179,14 @@ class TargetConfig(BaseModel):
     builtin_exclude: bool = True  # 套用 BUILTIN_EXCLUDE（回收桶、快照、縮圖、暫存檔、開發工具產生的資料夾），再加上 exclude
     # 給定時取代預設清單；要沿用預設再加項目，請把預設值一併列出
     sensitive: list[str] = Field(default_factory=lambda: list(DEFAULT_SENSITIVE))
-    max_depth: int | None = Field(default=None, ge=0)
+    max_depth: int | None = Field(default=None, ge=0)  # None = 內建上限（surveyor/runner.py 的 DEFAULT_MAX_DEPTH）
     follow_symlinks: bool = False
     case_sensitive: bool | None = None  # None = 依 profile，否則掃描時實測，尚未實測前依平台推定
     inode_stable: bool = True
     delete_threshold: float = Field(default=0.30, gt=0, le=1)
     # 網路檔案系統（D35）
     network_error_limit: int = Field(default=20, ge=1)  # 網路錯誤連續達此次數就中止 run，不做刪除
-    list_timeout_seconds: float = Field(default=120, gt=0)  # 單一目錄列舉逾時；只在網路檔案系統上生效
+    list_timeout_seconds: float = Field(default=120, gt=0)  # 單一目錄列舉多久沒有進展就中止；只在網路檔案系統上生效
     clock_skew_seconds: float = Field(default=0, ge=0)  # 伺服器與本機的時鐘誤差，加進 needs_recheck 的時間窗口
     read_limit_mib_s: float | None = Field(default=None, gt=0)  # 擷取特徵的讀取速度上限；None = 不限
     # 最近 N 分鐘內被修改的項目不能成為 Plan 的操作對象（資料夾看整棵子樹），避免動到別人正在上傳或編輯的檔案；0 = 不檢查
@@ -229,6 +236,15 @@ class TargetConfig(BaseModel):
             raise ValueError("max_remove: permanent 需要同時設定 allow_permanent_remove: true（永久移除無法復原）")
         return self
 
+    @field_validator("sensitive")
+    @classmethod
+    def _with_new_defaults(cls, v: list[str]) -> list[str]:
+        """設定 App 加自訂樣式時，會把當時的內建清單一起寫進 YAML。清單含有原本全部的內建樣式、又沒有任何
+        後來新增的，就是沿用內建清單：補上新增的，否則升級後這些 target 不會受到保護。"""
+        if set(_FIRST_SENSITIVE) <= set(v) and not set(_LATER_SENSITIVE) & set(v):
+            return [*v, *_LATER_SENSITIVE]
+        return v
+
     @field_validator("quarantine_dir")
     @classmethod
     def _relative_dir(cls, v: str) -> str:
@@ -264,10 +280,12 @@ class WebConfig(BaseModel):
 
     idle_minutes: int = Field(default=30, ge=1)  # 閒置多久自動登出
     max_session_hours: int = Field(default=12, ge=1)  # 不論是否活動，登入多久後強制重新登入
-    max_failed_logins: int = Field(default=5, ge=1)  # 連續失敗幾次就暫停登入
+    max_failed_logins: int = Field(default=5, ge=1)  # 同一個來源失敗幾次就封鎖（見 webauth.SourceBlocker）
     lockout_minutes: int = Field(default=15, ge=1)
     # cookie 是否加 Secure（只走 HTTPS）。auto = 依請求是否為 HTTPS 決定；放在反向代理後面請設 true
     secure_cookie: Literal["auto"] | bool = "auto"
+    # 除了 IP、localhost 與區域網路名稱以外，還接受哪些 Host 名稱（反向代理的網域）；見 web.HostGuard
+    allowed_hosts: list[str] = Field(default_factory=list)
 
 
 class LogConfig(BaseModel):

@@ -80,7 +80,7 @@ _SECTOR = 512
 _FMTID_SUMMARY = bytes.fromhex("E0859FF2F94F6810AB9108002B27B3D9")
 
 
-def _summary_stream(title: str, author: str, pages: int, codepage: int) -> bytes:
+def _summary_stream(title: str, author: str, pages: int | str, codepage: int) -> bytes:
     def lpstr(s: str) -> bytes:
         raw = s.encode(f"cp{codepage}") + b"\x00"
         raw += b"\x00" * (-len(raw) % 4)
@@ -90,7 +90,7 @@ def _summary_stream(title: str, author: str, pages: int, codepage: int) -> bytes
         (1, struct.pack("<Ihh", 0x02, codepage, 0)),  # PIDSI_CODEPAGE，VT_I2
         (2, lpstr(title)),  # PIDSI_TITLE，VT_LPSTR
         (4, lpstr(author)),  # PIDSI_AUTHOR
-        (14, struct.pack("<Ii", 0x03, pages)),  # PIDSI_PAGECOUNT，VT_I4
+        (14, lpstr(pages) if isinstance(pages, str) else struct.pack("<Ii", 0x03, pages)),  # PIDSI_PAGECOUNT，應為 VT_I4
     ]
     head = 8 + 8 * len(props)
     offsets, body = [], b""
@@ -111,7 +111,7 @@ def _dir_entry(name: str, kind: int, child: int, start: int, size: int) -> bytes
             + b"\x00" * 16 + struct.pack("<I", 0) + b"\x00" * 16 + struct.pack("<IQ", start, size))
 
 
-def ole_doc(path: Path, title: str, author: str, pages: int, codepage: int = 950) -> Path:
+def ole_doc(path: Path, title: str, author: str, pages: int | str, codepage: int = 950) -> Path:
     """最小的 OLE 檔：只有 SummaryInformation（標題、作者、頁數、codepage）。預設 Big5（cp950）。"""
     stream = _summary_stream(title, author, pages, codepage)
     n = len(stream) // _SECTOR  # sector 0 = FAT、1 = 目錄、2.. = 資料流
@@ -125,4 +125,17 @@ def ole_doc(path: Path, title: str, author: str, pages: int, codepage: int = 950
               + struct.pack("<109I", 0, *([_FREE] * 108)))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(header + fat_sector + directory + stream)
+    return path
+
+
+def zip_bomb(path: Path, member: str, size: int, method: int) -> Path:
+    """OOXML 外殼，member 解壓後有 size 位元組，但目錄自報只有 100 位元組。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w", method) as z:
+        z.writestr("[Content_Types].xml", "<Types/>")
+        z.writestr(member, b"<a>" + b" " * size + b"</a>")
+    raw = bytearray(path.read_bytes())
+    at = raw.rindex(b"PK\x01\x02")  # 最後一筆中央目錄就是 member；位移 24 是解壓後大小
+    raw[at + 24:at + 28] = struct.pack("<I", 100)
+    path.write_bytes(bytes(raw))
     return path

@@ -8,19 +8,26 @@
 from __future__ import annotations
 
 import re
+import time
 import xml.etree.ElementTree as ET
-import zipfile
 
 from charset_normalizer import from_bytes
 from pypdf import PdfReader
 
 from fileatlas.extractors.base import MIB, ExtractOptions, ExtractResult, FileMeta
+from fileatlas.extractors.plugins.office import NoDoctype, open_part, open_zip
 from fileatlas.extractors.plugins.text import TEXT_EXTS, TEXT_MIMES
 from fileatlas.extractors.reader import BoundedReader
 
 MAX_CHARS = 64 * 1024  # 每檔最多保留的字數
 TEXT_READ = 256 * 1024  # 文字檔最多讀這麼多來解碼
 MAX_PART = 16 * MIB  # OOXML 單一 XML 部件上限（防 zip bomb）
+MAX_PARTS = 64 * MIB  # 每檔解壓的 XML 合計上限
+MAX_SLIDES = 2000
+MAX_PAGES = 5000  # PDF 最多看幾頁；沒有文字的頁也算
+MAX_DEPTH = 1000  # XML 巢狀層數；正常文件不到一百層
+MAX_CPU_S = 30  # 每檔的處理時間上限。算 CPU 時間：網路磁碟慢或限速讀取（D35）不算在內
+XML_CHUNK = 64 * 1024
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -46,63 +53,108 @@ def _kind(meta: FileMeta) -> str | None:
     return None
 
 
-def _plain(reader: BoundedReader) -> str | None:
+def _plain(reader: BoundedReader) -> tuple[str | None, bool]:
     best = from_bytes(reader.read(TEXT_READ)).best()
-    return str(best) if best is not None else None
+    return str(best) if best is not None else None, False
 
 
-def _pdf(reader: BoundedReader) -> str | None:
+TEXT_OPERATOR = re.compile(rb"T[jJ]|Do|['\"]")  # PDF 頁面內容中會輸出文字（或引用表單）的運算子
+
+
+class _Timeout(BaseException):
+    """pypdf 會吞掉表單內的 Exception，所以繼承 BaseException；只在 _pdf 內使用。"""
+
+
+def _pdf(reader: BoundedReader, deadline: float) -> tuple[str | None, bool]:
+    def check(*_: object) -> None:
+        if time.thread_time() > deadline:
+            raise _Timeout
+
     pdf = PdfReader(reader, strict=False)
     if pdf.is_encrypted:
         try:
             pdf.decrypt("")  # 只處理沒有使用者密碼的加密檔
         except Exception:  # noqa: BLE001
-            return None
+            return None, False
     parts, total = [], 0
-    for page in pdf.pages:
+    for i, page in enumerate(pdf.pages):
+        if i >= MAX_PAGES or total > MAX_CHARS:
+            return "\n".join(parts), True
         try:
-            t = page.extract_text() or ""
+            check()
+            content = page.get_contents()
+            if content is None or not TEXT_OPERATOR.search(content.get_data()):
+                continue  # 沒有文字的頁（掃描影像、向量圖）不必解析
+            t = page.extract_text(visitor_operand_before=check) or ""
+        except _Timeout:
+            return "\n".join(parts), True
         except Exception:  # noqa: BLE001, S112 — 單頁壞掉不影響其他頁
             continue
         parts.append(t)
         total += len(t)
-        if total > MAX_CHARS:
-            break
-    return "\n".join(parts)
+    return "\n".join(parts), False
 
 
-def _paragraphs(root: ET.Element, p_tag: str, t_tag: str) -> list[str]:
-    return ["".join(t.text or "" for t in p.iter(t_tag)) for p in root.iter(p_tag)]
+class _Lines(NoDoctype):
+    """XMLParser 的 target：只收集段落文字，每段一行，不建立整棵樹。巢狀段落（例如文字方塊）的文字只算一次。"""
+
+    def __init__(self, p_tag: str, t_tag: str) -> None:
+        self.p_tag, self.t_tag = p_tag, t_tag
+        self.pieces: list[str] = []
+        self.chars = 0
+        self.depth = 0
+        self.in_text = False
+
+    def start(self, tag: str, attrib: dict) -> None:
+        self.depth += 1
+        if self.depth > MAX_DEPTH:
+            raise ValueError("XML 巢狀層數過多")
+        if tag == self.t_tag:
+            self.in_text = True
+        elif tag == self.p_tag and self.pieces[-1:] != ["\n"]:
+            self.pieces.append("\n")
+
+    def end(self, tag: str) -> None:
+        self.depth -= 1
+        if tag == self.t_tag:
+            self.in_text = False
+        elif tag == self.p_tag and self.pieces[-2:] != ["\n", "\n"]:  # 連續的空段落只留一行空行
+            self.pieces.append("\n")
+
+    def data(self, text: str) -> None:
+        if self.in_text:
+            self.pieces.append(text)
+            self.chars += len(text)
 
 
-def _ooxml(reader: BoundedReader, kind: str) -> str:
-    with zipfile.ZipFile(reader) as z:
-        def xml(name: str) -> ET.Element | None:
-            try:
-                info = z.getinfo(name)
-            except KeyError:
-                return None
-            return ET.fromstring(z.read(info)) if info.file_size <= MAX_PART else None
-
-        lines: list[str] = []
+def _ooxml(reader: BoundedReader, kind: str, deadline: float) -> tuple[str, bool]:
+    with open_zip(reader) as z:
+        truncated = False
         if kind == "docx":
-            root = xml("word/document.xml")
-            if root is not None:
-                lines = _paragraphs(root, f"{W}p", f"{W}t")
+            names, lines = ["word/document.xml"], _Lines(f"{W}p", f"{W}t")
         elif kind == "xlsx":  # 只取共用字串（儲存格中的文字），不含數字
-            root = xml("xl/sharedStrings.xml")
-            if root is not None:
-                lines = _paragraphs(root, f"{S}si", f"{S}t")
+            names, lines = ["xl/sharedStrings.xml"], _Lines(f"{S}si", f"{S}t")
         else:
-            slides = sorted((n for n in z.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)),
-                            key=lambda n: int(re.search(r"\d+", n.rsplit("/", 1)[1]).group()))
-            for name in slides:
-                root = xml(name)
-                if root is not None:
-                    lines += _paragraphs(root, f"{A}p", f"{A}t")
-                if sum(len(x) for x in lines) > MAX_CHARS:
-                    break
-    return "\n".join(lines)
+            names = sorted((n for n in z.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)),
+                           key=lambda n: int(re.search(r"\d+", n.rsplit("/", 1)[1]).group()))
+            names, truncated = names[:MAX_SLIDES], len(names) > MAX_SLIDES
+            lines = _Lines(f"{A}p", f"{A}t")
+        total = 0
+        for name in names:
+            part = open_part(z, name)
+            if part is None:
+                continue
+            parser, size = ET.XMLParser(target=lines), 0
+            with part:
+                while chunk := part.read(XML_CHUNK):
+                    parser.feed(chunk)
+                    size += len(chunk)
+                    if (lines.chars > MAX_CHARS or size > MAX_PART or total + size > MAX_PARTS
+                            or time.thread_time() > deadline):
+                        return "".join(lines.pieces), True
+            parser.close()
+            total += size
+    return "".join(lines.pieces), truncated
 
 
 def _clean(text: str) -> str:
@@ -113,7 +165,7 @@ def _clean(text: str) -> str:
 
 class ContentExtractor:
     name = "content"
-    version = 1
+    version = 2  # 2：巢狀段落的文字不重複；過大的部件保留前面的內容
     max_read = 64 * MIB
     option = "content_index"  # 只在這個 ExtractOptions 欄位為真時啟用
 
@@ -122,15 +174,16 @@ class ContentExtractor:
 
     def extract(self, reader: BoundedReader, meta: FileMeta, opts: ExtractOptions) -> ExtractResult:
         kind = _kind(meta)
+        deadline = time.thread_time() + MAX_CPU_S
         if kind == "text":
-            raw = _plain(reader)
+            raw, truncated = _plain(reader)
         elif kind == "pdf":
-            raw = _pdf(reader)
+            raw, truncated = _pdf(reader, deadline)
         else:
-            raw = _ooxml(reader, kind)
+            raw, truncated = _ooxml(reader, kind, deadline)
         if raw is None:
             return ExtractResult(data={"format": kind, "chars": 0, "truncated": False, "unreadable": True})
         text = _clean(raw)
-        truncated = len(text) > MAX_CHARS
+        truncated = truncated or len(text) > MAX_CHARS
         text = text[:MAX_CHARS]
         return ExtractResult(data={"format": kind, "chars": len(text), "truncated": truncated}, text=text or None)

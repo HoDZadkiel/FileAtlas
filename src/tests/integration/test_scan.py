@@ -7,6 +7,7 @@ import shutil
 import time
 import unicodedata
 
+import pytest
 from sqlalchemy import select
 
 from fileatlas.platform.fs import to_os_path
@@ -276,3 +277,64 @@ def test_scanner_never_modifies_files(tree, make_atlas):
     assert before == after
     with atlas.sf() as s:
         assert s.scalar(select(Entry).where(Entry.rel_path == "node_modules")) is None
+
+
+# ---- 一個檔案不能讓整個 target 停止更新 ---------------------------------
+
+
+@pytest.mark.parametrize("ns", [2**63 + 10**18, -(2**63) - 10**17])  # 約 2293 年、1674 年
+def test_extreme_timestamps_do_not_stop_the_scan(make_atlas, tree, ns):
+    from fileatlas.services.shaping import ns_to_iso
+
+    bad = tree / "docs" / "a.txt"
+    os.utime(bad, ns=(ns, ns))
+    os.utime(tree, ns=(ns, ns))
+    atlas = make_atlas(tree)
+    assert atlas.scan().status == "succeeded"
+    assert {"docs/a.txt", "photos/p1.jpg", "readme.txt"} <= atlas.paths()
+    assert ns_to_iso(atlas.entry("docs/a.txt").mtime_ns)  # 查詢也要能顯示
+    run = atlas.scan()
+    assert (run.status, run.modified) == ("succeeded", 0)  # 夾到上下限後仍是同一個值，不能每次都算有變更
+
+
+def test_unreadable_entry_with_an_undecodable_name_is_recorded(make_atlas, tree, monkeypatch):
+    from fileatlas.platform.fs import EntryError
+    from fileatlas.surveyor import runner
+
+    real = runner.list_dir
+
+    def with_error(path, *args):
+        entries, errors = real(path, *args)
+        if path.endswith("docs"):
+            errors.append(EntryError("\udcff.txt", "permission", "denied: \udcff.txt"))
+        return entries, errors
+
+    monkeypatch.setattr(runner, "list_dir", with_error)
+    atlas = make_atlas(tree)
+    assert atlas.scan().status == "succeeded"
+    with atlas.sf() as s:
+        [e] = s.scalars(select(ScanError).where(ScanError.error_type == "permission"))
+    assert e.rel_path == "docs/\\udcff.txt"  # 與一般項目相同的顯示方式
+
+
+@pytest.mark.parametrize("result", ["data", "text", "error"])
+def test_one_file_with_unstorable_features_does_not_stop_the_scan(make_atlas, tree, monkeypatch, result):
+    from fileatlas.extractors.base import ExtractResult
+    from fileatlas.surveyor import runner
+
+    class Evil:
+        name, version, max_read = "evil", 1, None
+
+        def applies(self, meta):
+            return meta.name == "a.txt"
+
+        def extract(self, reader, meta, opts):
+            if result == "error":
+                raise ValueError("Unsupported filter /Foo\x00\ud800")
+            return ExtractResult(data={"pages": b"\x01"}) if result == "data" else ExtractResult(text="x\ud800")
+
+    real = runner.load_extractors
+    monkeypatch.setattr(runner, "load_extractors", lambda: [*real(), Evil()])
+    atlas = make_atlas(tree)
+    assert atlas.scan().status == "succeeded"
+    assert atlas.entry("readme.txt").hash_xx and atlas.entry("docs/a.txt").hash_xx

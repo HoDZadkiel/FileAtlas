@@ -258,11 +258,11 @@ def test_failed_move_after_displacement_puts_old_file_back(ws, monkeypatch):
     real = fsops.move
     calls = {"n": 0}
 
-    def flaky(src, dst):
+    def flaky(*args):
         calls["n"] += 1
         if calls["n"] == 2:
             raise OSError("disk error")
-        real(src, dst)
+        real(*args)
 
     monkeypatch.setattr(fsops, "move", flaky)
     assert ex.execute(pid) == "failed"

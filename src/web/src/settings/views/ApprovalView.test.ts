@@ -8,8 +8,8 @@ vi.mock('../api', () => ({ api: { get, post } }))
 import ApprovalView from './ApprovalView.vue'
 
 const base = {
-  id: 1, title: '移除重複圖片', target: 't', rationale: null, status: 'pending_approval', notes: null, caller: 'codex', created: null,
-  root: 'D:/t', removal: { files: 183, bytes: 1024 }, permanent: false, permanent_files: 0, problems: [] as string[], service_running: true,
+  id: 1, title: '移除重複圖片', target: 't', rationale: null as string | null, status: 'pending_approval', notes: null, caller: 'codex', created: null,
+  root: 'D:/t', removal: { files: 183, bytes: 1024, unindexed: 0, unindexed_complete: true }, folder_removal: false, permanent: false, permanent_files: 0, problems: [] as string[], service_running: true,
   ops: [{ seq: 1, op: 'remove', source: 'a.jpg', dest: null, size: 5, permanent: false, replace: false, status: 'pending', error: null }],
 }
 let app: App
@@ -142,4 +142,30 @@ it('執行失敗時不自動關閉，使用者才看得到原因', async () => {
   await mount({ ...base, status: 'failed' })
   await vi.advanceTimersByTimeAsync(20_000)
   expect(post).not.toHaveBeenCalled()
+})
+
+it('系統算的警告與摘要排在 agent 的文字前面：再長的說明也推不走', async () => {
+  await mount({ ...base, title: '建立資料夾', rationale: '不會移除檔案。' })
+  const text = el.textContent!
+  expect(text.indexOf('183 個檔案移入隔離區')).toBeGreaterThan(0)
+  expect(text.indexOf('183 個檔案移入隔離區')).toBeLessThan(text.indexOf('建立資料夾'))
+  expect(el.querySelector('.approve-summary')!.textContent).toContain('移除（入隔離區） 1')
+  expect(el.querySelector('.approve-note-text')!.textContent).toContain('建立資料夾') // 標題也是 agent 寫的，一起限制高度
+})
+
+it('移除資料夾時說明沒有索引的內容也會一起移動，只移除檔案時不說', async () => {
+  await mount({ ...base, folder_removal: true })
+  expect(el.textContent).toContain('沒有被索引')
+  app.unmount()
+  await mount(base)
+  expect(el.textContent).not.toContain('沒有被索引')
+})
+
+it('寫出找到幾個沒有索引的檔案；沒有數完時不能讓人以為是全部', async () => {
+  const removal = { ...base.removal, unindexed: 7 }
+  await mount({ ...base, folder_removal: true, removal })
+  expect(el.textContent).toContain('目前找到 7 個')
+  app.unmount()
+  await mount({ ...base, folder_removal: true, removal: { ...removal, unindexed_complete: false } })
+  expect(el.textContent).toContain('至少有 7 個')
 })

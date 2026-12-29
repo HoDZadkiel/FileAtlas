@@ -36,6 +36,8 @@ a = Analysis(  # noqa: F821
     excludes=["tkinter", "pytest", "playwright", "hypothesis"],
     noarchive=False,
 )
+# 從本機資料夾安裝時，direct_url.json 記著那個資料夾的完整路徑（含使用者的帳號名稱）；執行時用不到
+a.datas = [d for d in a.datas if Path(d[0]).name != "direct_url.json"]
 pyz = PYZ(a.pure)  # noqa: F821
 
 

@@ -70,7 +70,15 @@ def app_env(tmp_path, make_atlas):
 def login(client: TestClient) -> TestClient:
     r = client.get("/auth", params={"t": "one-time-token"}, follow_redirects=False)
     assert r.status_code == 303
+    client.headers["X-FileAtlas-Key"] = client.post("/api/session", headers=POST).json()["key"]
     return client
+
+
+def csv_rows(client: TestClient, **params: str) -> list[list[str]]:
+    ticket = client.post("/api/audit/ticket", headers=POST).json()["ticket"]
+    r = client.get("/api/audit.csv", params={**params, "ticket": ticket})
+    assert r.headers["content-type"].startswith("text/csv")
+    return list(csv.reader(io.StringIO(r.text.lstrip("\ufeff"))))
 
 
 def audits(atlas, tool_prefix: str) -> list[AuditLog]:
@@ -214,9 +222,7 @@ def test_audit_list_and_csv_export(app_env):
     client.post("/api/keys", headers=POST, json={"name": "k1"})
     items = client.get("/api/audit", params={"interface": "app"}).json()["items"]
     assert [i["tool"] for i in items] == ["app.apikey.create"]
-    r = client.get("/api/audit.csv", params={"interface": "app"})
-    assert r.headers["content-type"].startswith("text/csv")
-    rows = list(csv.reader(io.StringIO(r.text.lstrip("﻿"))))
+    rows = csv_rows(client, interface="app")
     assert rows[0][:5] == ["ts", "interface", "api_key", "caller", "tool"] and rows[1][4] == "app.apikey.create"
     assert client.get("/api/audit", params={"since": "not a date"}).status_code == 400
 
@@ -283,7 +289,7 @@ def test_csv_export_neutralizes_formulas_from_untrusted_text(app_env):
     svc = build_service(atlas.settings, atlas.sf)
     with pytest.raises(ServiceError):
         svc.web_login('=HYPERLINK("http://evil.example","x")', "wrong")
-    rows = list(csv.reader(io.StringIO(client.get("/api/audit.csv", params={"tool": "web.login"}).text.lstrip("\ufeff"))))
+    rows = csv_rows(client, tool="web.login")
     assert rows[1][3] == '\'=HYPERLINK("http://evil.example","x")'
 
 
@@ -324,17 +330,23 @@ def test_status_asks_the_system_and_the_port_at_the_same_time(tmp_path, monkeypa
 def test_open_web_page_needs_a_running_service_and_keeps_the_link_secret(app_env, monkeypatch):
     atlas, client, ctl = app_env
     opened = []
-    monkeypatch.setattr("fileatlas.app.server.webbrowser.open", lambda url: opened.append(url) or True)
+    monkeypatch.setattr("fileatlas.app.server.open_private", lambda url: opened.append(url) or True)
     assert client.post("/api/open-web", headers=POST).status_code == 401
     login(client)
     assert client.post("/api/open-web", headers=POST).status_code == 400 and not opened
     monkeypatch.setattr(ctl, "_probe", lambda _p: "0.1.0")
+    # /healthz 誰都能模仿：答不出資料庫裡的內容就不能把登入連結送過去
+    for fake in (None, "0" * 64):
+        monkeypatch.setattr(ctl, "_ask", lambda *_a, fake=fake: fake)
+        r = client.post("/api/open-web", headers=POST)
+        assert r.status_code == 400 and "無法證明" in r.json()["detail"] and not opened
+    monkeypatch.setattr(ctl, "_ask", lambda port, i, nonce: build_service(atlas.settings, atlas.sf).web_proof(i, nonce, port))
     r = client.post("/api/open-web", headers=POST)
     assert r.json() == {"ok": True}
     ticket = opened[0].removeprefix("http://127.0.0.1:8765/ui/open?t=")
     assert len(ticket) > 30
     # agent 讀得到紀錄，連結不能出現在裡面
-    assert [(a.status, ticket in f"{a.params}{a.error}") for a in audits(atlas, "app.web.open")] == [("error", False), ("ok", False)]
+    assert [(a.status, ticket in f"{a.params}{a.error}") for a in audits(atlas, "app.web.open")] == [("error", False)] * 3 + [("ok", False)]
 
 
 def test_service_switches_are_audited(app_env):
@@ -637,7 +649,10 @@ def test_launcher_serves_the_built_page_on_loopback_and_the_token_is_single_use(
             page = r.read().decode("utf-8")
             assert r.headers["Content-Security-Policy"].startswith("default-src 'self'")
         assert "<div id=\"app\"></div>" in page and "<script type=\"module\"" in page
-        with opener.open(f"http://127.0.0.1:{server.port}/api/keys", timeout=5) as r:
+        base = f"http://127.0.0.1:{server.port}"
+        with opener.open(urllib.request.Request(f"{base}/api/session", b"", POST), timeout=5) as r:
+            key = json.load(r)["key"]
+        with opener.open(urllib.request.Request(f"{base}/api/keys", headers={"X-FileAtlas-Key": key}), timeout=5) as r:
             assert r.status == 200
         with pytest.raises(urllib.error.HTTPError) as exc:
             urllib.request.urlopen(server.launch_url, timeout=5)
@@ -882,7 +897,8 @@ def test_the_icon_opens_the_web_page_without_the_settings_window(app_env, tmp_pa
     config.write_text("port: 8791\n", encoding="utf-8")
     monkeypatch.setattr(launcher, "load_settings", lambda _c: atlas.settings.model_copy(update={"port": 8791}))
     opened, errors = queue.Queue(), queue.Queue()
-    monkeypatch.setattr("fileatlas.app.server.webbrowser.open", lambda url: opened.put(url) or True)
+    monkeypatch.setattr("fileatlas.app.server.open_private", lambda url: opened.put(url) or True)
+    monkeypatch.setattr(launcher.Controller, "verify", lambda *_a: True)
     monkeypatch.setattr(launcher, "show_error", errors.put)
     monkeypatch.setattr(launcher.Controller, "responding", lambda _self: None)
     _tray_says(monkeypatch, "web", "quit")
@@ -1239,3 +1255,47 @@ def test_an_incomplete_rule_says_which_one(app_env, tmp_path):
         assert r.status_code == 400 and "第 2 條" in r.json()["detail"], bad
     assert edit_folder(client, "new", replaceable=[{}]).status_code == 400
     assert ctl.config.read_bytes() == before
+
+
+def test_the_cookie_alone_is_not_enough(app_env):
+    """cookie 不分埠：瀏覽器也會把它送給本機其他埠上的程式，拿到 cookie 不能等於拿到管理權限。"""
+    _, client, _ = app_env
+    login(client)
+    thief = TestClient(client.app, base_url=HOST, cookies=dict(client.cookies))
+    assert thief.get("/api/keys").status_code == 401
+    assert thief.post("/api/keys", json={"name": "x"}, headers=POST).status_code == 401
+    assert thief.post("/api/session", headers=POST).status_code == 401  # 頁面已經領走了，只給一次
+    assert thief.get("/api/audit.csv").status_code == 401
+    assert client.get("/api/audit.csv").status_code == 401  # 下載連結不帶標頭，要用 ticket
+    ticket = client.post("/api/audit/ticket", headers=POST).json()["ticket"]
+    link = {"ticket": ticket}
+    assert TestClient(client.app, base_url=HOST).get("/api/audit.csv", params=link).status_code == 401
+    ticket = client.post("/api/audit/ticket", headers=POST).json()["ticket"]
+    assert client.get("/api/audit.csv", params={"ticket": ticket}).status_code == 200
+    assert client.get("/api/audit.csv", params={"ticket": ticket}).status_code == 401  # 只能用一次
+
+
+def test_the_service_proves_it_is_the_same_fileatlas(app_env):
+    """真正的服務答得出來；換一個埠答案就不同，冒充的程式不能把問題轉給它。"""
+    from fileatlas.services import webauth
+    from fileatlas.web import build_web_app
+
+    atlas, _, ctl = app_env
+    web = build_web_app(build_service(atlas.settings, atlas.sf), mcp=False)
+
+    def ask(listening: int):  # noqa: ANN202
+        def _ask(_port: int, ticket_id: int, nonce: str) -> str | None:
+            with TestClient(web, base_url=f"http://127.0.0.1:{listening}") as c:
+                return c.get("/ui/open/check", params={"id": ticket_id, "nonce": nonce}).json()["proof"]
+        return _ask
+
+    with atlas.sf() as s:
+        ticket = webauth.create_ticket(s)
+    ctl._ask = ask(8765)
+    assert ctl.verify(atlas.sf, ticket)
+    ctl._ask = ask(9000)
+    assert not ctl.verify(atlas.sf, ticket)
+    with atlas.sf() as s:  # 登入後的 session 不能拿來問
+        token, _ = webauth.redeem_ticket(s, ticket)
+        sid, _ = webauth.ticket_challenge(s, token, "n" * 16, 8765)
+        assert webauth.prove_ticket(s, sid, "n" * 16, 8765) is None

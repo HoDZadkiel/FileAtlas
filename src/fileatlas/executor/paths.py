@@ -7,13 +7,20 @@ import hashlib
 import json
 import os
 import stat
+import sys
+import unicodedata
+from collections.abc import Callable, Iterator
+from pathlib import Path
 
 from sqlalchemy import select
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
+from fileatlas.config import Settings, config_dir, data_dir
 from fileatlas.platform.fs import IS_WINDOWS, to_os_path
 from fileatlas.platform.names import restore_name
 from fileatlas.store.models import Entry
+from fileatlas.surveyor.rules import Rules
 
 
 def components(s: Session, target_id: int, rel: str) -> list[str]:
@@ -97,28 +104,79 @@ def item_mismatch(a: str, b: str, compare_inode: bool) -> str | None:
 _OS_JUNK = ("thumbs.db", "desktop.ini", ".ds_store", "._*", "@eadir")
 
 
+def walk(top: str, onerror: Callable[[OSError], None] | None = None) -> Iterator[tuple[str, list[str], list[str]]]:
+    """同 os.walk，但不走進 junction（os.walk 只略過 symlink）：否則會走到資料夾以外，指回上層時還會走不完。
+    junction 仍列在 dirnames 中；呼叫端可以再從 dirnames 移除不想走進的資料夾。"""
+    for dirpath, dirnames, filenames in os.walk(top, onerror=onerror):
+        yield dirpath, dirnames, filenames
+        dirnames[:] = [n for n in dirnames if not os.path.isjunction(os.path.join(dirpath, n))]
+
+
+def sensitive_on_disk(rules: Rules, rel: str, path: str) -> str | None:
+    """資料夾底下第一個敏感檔（只看名稱）：上次掃描之後才出現的也要擋下。排除規則內的項目與掃描時一樣略過。"""
+    for dirpath, dirnames, filenames in walk(path):
+        base = rel + dirpath[len(path):].replace(os.sep, "/")  # 不用 relpath：Windows 上會去掉名稱結尾的空白與句點
+        for name in filenames:
+            child = unicodedata.normalize("NFC", f"{base}/{name}")
+            if rules.evaluate(child, "file").sensitive:
+                return child
+        dirnames[:] = [n for n in dirnames
+                       if not rules.evaluate(unicodedata.normalize("NFC", f"{base}/{n}"), "dir").excluded]
+    return None
+
+
 def folder_digest(path: str) -> str:
     """磁碟上資料夾內容的指紋：所有項目的路徑、類型，檔案與連結再加大小、修改時間（不讀內容）。只讀不寫。"""
     def fail(exc: OSError) -> None:
         raise exc  # os.walk 預設略過讀不到的資料夾，那樣指紋會漏掉內容
 
     items = []
-    for dirpath, dirnames, filenames in os.walk(path, onerror=fail):
+    for dirpath, dirnames, filenames in walk(path, onerror=fail):
         for names in (dirnames, filenames):
             names[:] = [n for n in names if not any(fnmatch.fnmatchcase(n.lower(), p) for p in _OS_JUNK)]
         for name in dirnames + filenames:
             full = os.path.join(dirpath, name)
             st = os.stat(full, follow_symlinks=False)
             detail = () if stat.S_ISDIR(st.st_mode) else (st.st_size, st.st_mtime_ns)
-            items.append([os.path.relpath(full, path).replace(os.sep, "/"), stat.S_IFMT(st.st_mode), *detail])
+            items.append([full[len(path):].strip(os.sep).replace(os.sep, "/"), stat.S_IFMT(st.st_mode), *detail])
     return hashlib.sha256(json.dumps(sorted(items)).encode()).hexdigest()
+
+
+def _resolved(path: str) -> str:
+    # 解析時要用和實際操作相同的長路徑形式：沒有前綴時，超過 260 字元的部分在 Windows 上不會被解析，連結就看不出來
+    return os.path.normcase(_plain(os.path.realpath(to_os_path(path))))
+
+
+def contains(folder: str, path: str) -> bool:
+    """path 是否就是 folder 或在它底下（兩者都已經過 _resolved）。"""
+    try:
+        return os.path.commonpath([folder, path]) == folder
+    except ValueError:  # 不同磁碟機
+        return False
 
 
 def is_within(root: str, path: str) -> bool:
     """path 解析 symlink / junction 後是否仍在 root 底下，防止經由連結把檔案搬出被管理的目錄。"""
-    r = os.path.normcase(_plain(os.path.realpath(_plain(root))))
-    p = os.path.normcase(_plain(os.path.realpath(_plain(path))))
-    try:
-        return os.path.commonpath([r, p]) == r
-    except ValueError:  # 不同磁碟機
-        return False
+    return contains(_resolved(root), _resolved(path))
+
+
+def own_paths(settings: Settings) -> list[str]:
+    """FileAtlas 自己的設定檔、資料庫與所在資料夾（已解析）。掃描範圍很大時（家目錄、整顆磁碟）它們也在
+    target 裡，但搬動它們等於改變 FileAtlas 自己的設定，不能由 Plan 操作。"""
+    out = [data_dir(), config_dir()]
+    if getattr(sys, "frozen", False):
+        out.append(Path(sys.executable).parent)
+    files = [settings.model_config.get("yaml_file")]
+    url = make_url(settings.database_url)
+    if url.drivername.startswith("sqlite"):
+        files.append(url.database)
+    for f in files:
+        if f and str(f) != ":memory:":
+            out += [Path(f"{f}{suffix}") for suffix in ("", ".bak", "-wal", "-shm")]
+    return [_resolved(str(p)) for p in out]
+
+
+def own_path_conflict(path: str, own: list[str]) -> bool:
+    """path 是否就是 own 之一、在其底下，或是其上層資料夾。"""
+    p = _resolved(path)
+    return any(contains(o, p) or contains(p, o) for o in own)

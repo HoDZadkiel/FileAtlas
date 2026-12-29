@@ -25,7 +25,21 @@ const { data, error, loading, reload } = useLoader(applied, async () => {
   list.reset(res)
   return res
 })
-const csvHref = computed(() => buildUrl('/audit.csv', applied.value))
+const csvError = ref('')
+
+/** 下載不能帶標頭，所以先拿一次性的 ticket。 */
+async function exportCsv(): Promise<void> {
+  csvError.value = ''
+  try {
+    const { ticket } = await api.post<{ ticket: string }>('/audit/ticket')
+    const link = document.createElement('a')
+    link.href = buildUrl('/audit.csv', { ...applied.value, ticket })
+    link.download = 'fileatlas-audit.csv'
+    link.click()
+  } catch (e) {
+    csvError.value = (e as Error).message
+  }
+}
 
 // 網頁帳號與本機操作沒有 API key，才需要「操作者」欄；預設只看 agent 的呼叫，不顯示
 const columns = computed<Column[]>(() => [
@@ -63,9 +77,10 @@ function clear(): void {
       <p class="sub">{{ t('app.audit.intro') }}</p>
     </div>
     <div class="page-head-actions">
-      <a class="btn btn-secondary btn-sm" :href="csvHref" download="fileatlas-audit.csv"><Icon name="file" :size="14" />{{ t('app.audit.exportCsv') }}</a>
+      <button type="button" class="btn btn-secondary btn-sm" @click="exportCsv"><Icon name="file" :size="14" />{{ t('app.audit.exportCsv') }}</button>
     </div>
   </div>
+  <div v-if="csvError" class="alert alert-danger" role="alert"><Icon name="alert" :size="16" /><span>{{ csvError }}</span></div>
 
   <form class="card" role="search" @submit.prevent="apply">
     <div class="card-body stack-sm">

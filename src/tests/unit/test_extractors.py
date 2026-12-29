@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import mimetypes
 import os
+import tracemalloc
 import zipfile
 from dataclasses import replace
 from pathlib import Path
@@ -16,8 +17,10 @@ from pypdf import PdfWriter
 
 from fileatlas.extractors.base import ExtractOptions, ExtractResult, FileMeta
 from fileatlas.extractors.pipeline import Job, run_job
+from fileatlas.extractors.plugins.content import ContentExtractor
 from fileatlas.extractors.plugins.hashing import HashExtractor
 from fileatlas.extractors.plugins.mime import guess_by_extension, identify
+from fileatlas.extractors.plugins.office import OfficeExtractor
 from fileatlas.extractors.plugins.text import TextExtractor
 from fileatlas.extractors.reader import BoundedReader, ReadLimitExceeded
 from fileatlas.extractors.registry import builtin_extractors, signature
@@ -439,3 +442,70 @@ def test_indexed_signature_lookup_gives_the_same_answer_as_puremagic(monkeypatch
             want, got = pm.magic_string(data, name), identify(data, name)
             assert sorted(map(repr, got)) == sorted(map(repr, want)), (name, data[:40])
             assert [h.confidence for h in got] == [h.confidence for h in want]
+
+
+# ---- 不可信的檔案內容 ------------------------------------------------
+
+
+@pytest.mark.parametrize("method", [zipfile.ZIP_DEFLATED, zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA])
+@pytest.mark.parametrize(("extractor", "member"), [(OfficeExtractor(), "docProps/core.xml"),
+                                                   (ContentExtractor(), "word/document.xml")])
+def test_office_part_that_lies_about_its_size_does_not_exhaust_memory(tmp_path, method, extractor, member):
+    """幾十 KB 的檔案可以解出好幾 GB；檔案自報的大小由寫檔的人決定，不能當作上限。"""
+    p = doc_samples.zip_bomb(tmp_path / "x.docx", member, 80 * 1024 * 1024, method)
+    tracemalloc.start()
+    try:
+        extract(p, ExtractOptions(content_index=True), [extractor])
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 40 * 1024 * 1024
+
+
+def test_ole_page_count_of_the_wrong_type_is_ignored(tmp_path):
+    p = doc_samples.ole_doc(tmp_path / "x.doc", "title", "author", "not a number", codepage=1252)
+    data = extract(p, extractors=[OfficeExtractor()])[0].features[0].data
+    assert (data["title"], data["pages"]) == ("title", None)
+
+
+class _Plugin:
+    name, version, max_read = "plugin", 1, None
+
+    def __init__(self, result):
+        self.result = result
+
+    def applies(self, meta):
+        return True
+
+    def extract(self, reader, meta, opts):
+        if isinstance(self.result, Exception):
+            raise self.result
+        return self.result
+
+
+def _storable(*values) -> bool:
+    return all("\x00" not in v and v.encode("utf-8") is not None for v in values)
+
+
+def test_plugin_output_is_made_storable(tmp_path):
+    """落單的 surrogate 兩種資料庫都拒收，NUL 則是 PostgreSQL 拒收：一個檔案就會讓整次掃描失敗。"""
+    p = tmp_path / "x.txt"
+    p.write_text("x")
+    r = extract(p, extractors=[_Plugin(ExtractResult(
+        data={"title": "a\ud800\x00b", "list": ["\udfff"], "ratio": float("nan")}, text="c\ud800\x00d"))])[0]
+    assert _storable(r.text, r.features[0].data["title"], r.features[0].data["list"][0])
+    assert r.features[0].data["ratio"] is None  # PostgreSQL 的 JSON 不接受 NaN
+
+
+def test_plugin_data_that_is_not_json_becomes_an_error_of_that_file(tmp_path):
+    p = tmp_path / "x.txt"
+    p.write_text("x")
+    [f] = extract(p, extractors=[_Plugin(ExtractResult(data={"pages": b"\x01"}))])[0].features
+    assert f.data is None and "TypeError" in f.error
+
+
+def test_extractor_error_text_is_cleaned_and_shortened(tmp_path):
+    p = tmp_path / "x.txt"
+    p.write_text("x")
+    [f] = extract(p, extractors=[_Plugin(ValueError("bad \x00\ud800 " + "x" * 100_000))])[0].features
+    assert _storable(f.error) and len(f.error) < 3000 and f.error.startswith("ValueError: bad")

@@ -22,6 +22,7 @@ def create_app(svc: AtlasService) -> FastAPI:
         title="FileAtlas",
         version=__version__,
         description="目錄索引查詢 API。agent 只能查詢索引，無法讀取檔案內容。",
+        docs_url=None, redoc_url=None,  # 這兩個頁面從 CDN 載入程式，和 /ui 同一個來源；規格仍在 /openapi.json
     )
 
     def run(tool: str, creds: HTTPAuthorizationCredentials | None, **params) -> dict:

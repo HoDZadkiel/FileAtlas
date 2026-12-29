@@ -23,6 +23,7 @@
     "maskedMode": "masked 模式",
     "user": "使用者：{user}",
     "logout": "登出",
+    "logoutFailed": "登出沒有完成，這個瀏覽器仍然是登入狀態。請再試一次，成功之前不要離開這台電腦。",
     "noTarget": "這個帳號沒有可瀏覽的 target",
     "noTargetHelp": "請管理員在主機上用 fileatlas user 指令設定可瀏覽的 target。"
   },
@@ -183,6 +184,7 @@
     "filters": "條件",
     "text": "內文包含",
     "textMasked": "masked 不支援",
+    "textOff": "這個資料夾沒有開啟",
     "textPlaceholder": "文件內的文字",
     "ext": "副檔名",
     "extPlaceholder": "例如 pdf",

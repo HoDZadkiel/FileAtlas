@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import functools
 import getpass
+import shutil
 import sys
 import time
 from dataclasses import dataclass
@@ -34,6 +35,7 @@ from fileatlas.services.auth import (
 from fileatlas.services.errors import ServiceError
 from fileatlas.services.factory import DatabaseNotReady, build_service
 from fileatlas.services.shaping import visible as _clean
+from fileatlas.services.shaping import cell_width, wrap_cells
 from fileatlas.store.history import count_prunable, prune_history
 from fileatlas.store.models import (
     ApiKey,
@@ -637,7 +639,7 @@ def plan_list(
             q = q.where(Plan.status == status)
         for p, name in s.execute(q):
             n = s.scalar(select(func.count()).select_from(PlanOp).where(PlanOp.plan_id == p.id))
-            typer.echo(f"plan {p.id} [{p.status}] {name}｜{n} 個操作｜{_clean(p.caller or '-')}｜{_clean(p.title)}")
+            _echo_rows(f"plan {p.id} ", f"[{p.status}] {name}｜{n} 個操作｜{_clean(p.caller or '-')}｜{_clean(p.title)}")
 
 
 @plan_app.command("show")
@@ -657,7 +659,7 @@ def plan_show(ctx: typer.Context, plan_id: int) -> None:
         if problems:
             typer.secho("與目前索引的差異：", fg="red", bold=True)
             for p in problems:
-                typer.echo(f"  ! {_clean(p)}")
+                _echo_rows("  ! ", _clean(p))
         else:
             typer.secho("與目前索引一致", fg="green")
 
@@ -671,6 +673,16 @@ PLAN_STATUS = {
 OPEN_STATUSES = ("suggested", "pending_approval", "approved")
 
 
+def _echo_rows(head: str, text: str, mark: str = "  │ ", **style) -> None:  # noqa: ANN003
+    """印出 head 與含有 agent 文字或檔名的 text；依終端機寬度折行，接續的每一行都以「│」開頭。
+    讓終端機自己折行的話，下一行從最左邊開始，可以排成 FileAtlas 自己的訊息或假的操作清單。"""
+    columns = max(shutil.get_terminal_size().columns - 1, 20)
+    first, *rest = wrap_cells(text, columns - cell_width(mark), first=columns - cell_width(head))
+    typer.echo(head + typer.style(first, **style))
+    for row in rest:
+        typer.echo(mark + typer.style(row, **style))
+
+
 def _echo_plan(plan: Plan, target: ScanTarget, ops: list[PlanOp], limit: int | None = None) -> None:
     """標題列、Plan 資訊與操作清單。limit：最多列幾個操作。"""
     typer.echo()
@@ -679,22 +691,23 @@ def _echo_plan(plan: Plan, target: ScanTarget, ops: list[PlanOp], limit: int | N
             typer.secho("【永久刪除｜無法復原】", fg="white", bg="red", bold=True)
         elif any(o.op == "remove" or o.replace_entry_id for o in ops):
             typer.secho("【移入隔離區｜可以還原】", fg="black", bg="yellow", bold=True)
-    typer.secho(f"Plan {plan.id}　{_clean(plan.title)}", bold=True)
+    _echo_rows("", f"Plan {plan.id}　{_clean(plan.title)}", bold=True)
     typer.echo(f"  狀態　{PLAN_STATUS.get(plan.status, plan.status)}（{plan.status}）")
     typer.echo(f"  位置　{target.name}｜{_clean(target.root_path)}")
-    typer.echo(f"  提出　{_clean(plan.caller or '-')}（{plan.mode_at_submit}）")
+    _echo_rows("  提出　", f"{_clean(plan.caller or '-')}（{plan.mode_at_submit}）")
     if plan.rationale:
         typer.echo("  AI 的說明")
         for line in plan.rationale.replace("\r\n", "\n").strip().split("\n"):  # 每行都有「│」：不能偽裝成 FileAtlas 的訊息
-            typer.echo(f"  │ {_clean(line)}")
+            _echo_rows("  │ ", _clean(line))
     _echo_plan_notes(plan)
     typer.echo()
     typer.secho(f"操作（{len(ops)} 個）", bold=True)
     for o in ops[:limit]:
         tpl = f"（樣板 {_clean(o.rename_template)}）" if o.rename_template else ""
         state = "" if o.status == "pending" and plan.status in OPEN_STATUSES else f"[{o.status}] "
-        typer.echo(f"  #{o.seq} {state}" + typer.style(_clean(_describe_op(o)), fg="red" if o.permanent else None) + tpl
-                   + (typer.style(f"｜{_clean(o.error)}", fg="red") if o.error else ""))
+        error = f"｜{_clean(o.error)}" if o.error else ""
+        _echo_rows(f"  #{o.seq} {state}", _clean(_describe_op(o)) + tpl + error,
+                   fg="red" if o.permanent or o.error else None)
     if limit is not None and len(ops) > limit:
         typer.echo(f"  …還有 {len(ops) - limit} 個，完整清單：fileatlas plan show {plan.id}")
     typer.echo()
@@ -703,7 +716,7 @@ def _echo_plan(plan: Plan, target: ScanTarget, ops: list[PlanOp], limit: int | N
 def _echo_plan_notes(plan: Plan) -> None:
     """Plan 層級的說明：沒有執行的原因、拒絕理由、中斷與還原的紀錄。"""
     if plan.notes:
-        typer.echo(f"說明：{_clean(plan.notes.lstrip('｜'))}")
+        _echo_rows("說明：", _clean(plan.notes.lstrip("｜")))
 
 
 def _echo_impact(s, ops: list[PlanOp]) -> None:  # noqa: ANN001
@@ -719,11 +732,16 @@ def _echo_impact(s, ops: list[PlanOp]) -> None:  # noqa: ANN001
         typer.secho(f"會永久刪除 {summary.files} 個檔案，共 {_size(summary.bytes)}", fg="red", bold=True)
         typer.secho("  不經過隔離區，刪除後無法復原，也不能 undo。", fg="red")
         _echo_files(plan_admin.removal_files(s, ops, permanent=True), summary.files)
+    unindexed, complete = plan_admin.unindexed_files(s, s.get(ScanTarget, s.get(Plan, ops[0].plan_id).target_id), ops)
+    if unindexed or not complete:
+        amount = f"{unindexed} 個" if complete else f"至少 {unindexed} 個（沒有數完）"
+        typer.secho(f"資料夾內另有 {amount}檔案不在索引中（被排除、讀不到或掃描後才出現），上面的數量沒有計入，"
+                    "會跟著資料夾一起移走", fg="yellow", bold=True)
 
 
 def _echo_files(files: list[tuple[str, int]], total: int) -> None:
     for rel, size in files:
-        typer.echo(f"  {_size(size):>10}  {_clean(rel)}")
+        _echo_rows(f"  {_size(size):>10}  ", _clean(rel))
     if total > len(files):
         typer.echo(f"  …還有 {total - len(files)} 個較小的檔案")
     typer.echo()
@@ -826,7 +844,7 @@ def _watch_one(ctx: typer.Context, sf, plan_id: int) -> None:  # noqa: ANN001
     if problems:
         typer.secho("檔案和提出時不同，不能執行：", fg="red", bold=True)
         for p in problems:
-            typer.echo(f"  ! {_clean(p)}")
+            _echo_rows("  ! ", _clean(p))
         if _ask_yn("拒絕這份計畫，讓 AI 重新提出？"):
             _watch_reject(ctx=ctx, plan_id=plan_id)
         else:
@@ -953,7 +971,12 @@ def plan_export(
     out = out or Path(f"plan-{plan_id}.{fmt}")
     with _sessions(ctx.obj)() as s:
         try:
-            data = export_script(s, plan_id, fmt, root)
+            plan, target, _ = plan_admin.get_plan(s, plan_id)
+            try:
+                cfg = ctx.obj.settings.target(target.name)  # 敏感檔規則以 YAML 為準（D4），不用 DB 中可能過時的副本
+            except KeyError:
+                cfg = None
+            data = export_script(s, plan_id, fmt, root, cfg)
         except plan_admin.PlanStateError as exc:
             raise _Refused(str(exc), plan=s.get(Plan, plan_id)) from exc
         if out.exists():
@@ -1295,7 +1318,7 @@ def serve(
     import threading
 
     from fileatlas.logs import configure_logging, uvicorn_kwargs
-    from fileatlas.metrics import REGISTRY, register_db_collector
+    from fileatlas.metrics import register_db_collector
     from fileatlas.services.factory import build_sessions
 
     configure_logging(ctx.obj.settings.log)
@@ -1394,10 +1417,15 @@ def serve(
                 watcher.start()
             server.run()
         else:
-            from prometheus_client import start_http_server
+            import uvicorn
+
+            from fileatlas.web import build_metrics_app
 
             host = host or "127.0.0.1"
-            start_http_server(metrics_port, addr=host, registry=REGISTRY)
+            http = uvicorn.Config(build_metrics_app(build_service(settings, sf)), host=host, port=metrics_port,
+                                  access_log=False, **uvicorn_kwargs(settings.log))
+            sock = http.bind_socket()  # 埠被佔用時在這裡就結束
+            threading.Thread(target=uvicorn.Server(http).run, args=([sock],), name="fileatlas-metrics", daemon=True).start()
             log.info("worker 執行中；metrics：http://%s:%s/metrics（Ctrl+C 結束）", host, metrics_port)
             if watcher is not None:
                 watcher.start()
@@ -1496,6 +1524,8 @@ def service_install(
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
     typer.echo(f"指令：{_join_argv(cmd.argv())}")
+    if warning := service.shared_program_warning():
+        typer.echo(f"警告：{warning}", err=True)
     if plat == "macos":
         typer.echo("提醒：launchd 不讀 shell 的設定檔；機密（如 FILEATLAS_DATABASE_URL）要用 launchctl setenv 設定，"
                    "重新開機後要再設一次")

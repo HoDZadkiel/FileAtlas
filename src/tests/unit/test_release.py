@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -22,6 +23,36 @@ def release(monkeypatch):
 def _git(root: Path, *args: str) -> None:
     subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", *args],
                    cwd=root, check=True, capture_output=True)
+
+
+def test_packages_carry_a_patched_python(release):
+    """發行的執行檔內含 Python 與 expat；用建置電腦上剛好有的舊版，就會把已知的漏洞一起發行。"""
+    import build_exe
+
+    with pytest.raises(SystemExit, match=re.escape(build_exe.PYTHON)):
+        build_exe.check_python((3, 12, 11))
+    build_exe.check_python(tuple(map(int, build_exe.PYTHON.split("."))))
+    assert release.PYTHON == build_exe.PYTHON
+    assert "src/scripts/build_exe.py" in (SCRIPTS / "build_linux.sh").read_text(encoding="utf-8")
+
+
+def test_packages_do_not_reveal_the_build_computer(release, tmp_path, monkeypatch):
+    """打包檔是公開的：路徑裡有建置者的帳號名稱。"""
+    import build_exe
+
+    monkeypatch.setattr(build_exe, "embedded_modules", lambda _exe: [("mod", br"C:\Users\somebody\x.py")])
+    app = tmp_path / "fileatlas"
+    app.mkdir()
+    (app / "a.dll").write_bytes(b"ok")
+    build_exe.check_no_private_paths(app, [r"C:\Users\somebody"])
+    (app / "b.dll").write_bytes(r"c:\users\SOMEBODY".encode("utf-16-le"))
+    (app / "direct_url.json").write_text("{}")
+    (app / "fileatlas.exe").touch()
+    with pytest.raises(SystemExit) as exc:
+        build_exe.check_no_private_paths(app, [r"C:\Users\somebody"])
+    assert all(n in str(exc.value) for n in ("b.dll", "direct_url.json", "mod")) and "a.dll" not in str(exc.value)
+    spec = (SCRIPTS.parents[1] / "deploy/pyinstaller/fileatlas.spec").read_text(encoding="utf-8")
+    assert "direct_url.json" in spec
 
 
 @pytest.fixture

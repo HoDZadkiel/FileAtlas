@@ -1,10 +1,12 @@
+import json
+import time
 from types import SimpleNamespace
 
 import pytest
 
 from fileatlas.config import TargetConfig
 from fileatlas.perms import PRESETS, Perms
-from fileatlas.services.auth import AuthContext, effective_access, location_pattern
+from fileatlas.services.auth import AuthContext, TargetAccess, effective_access, location_pattern
 from fileatlas.services.errors import BadRequest
 from fileatlas.services.masking import Masker, filter_features
 from fileatlas.services.shaping import decode_cursor, encode_cursor, estimate_tokens
@@ -99,3 +101,33 @@ def test_token_estimate_counts_cjk_heavier_than_ascii():
 def test_real_location_is_removed_from_system_messages(root, text, expected):
     """D46：系統錯誤訊息會帶完整路徑（還可能是 repr 或長路徑寫法），agent 拿到就能繞過 FileAtlas 直接開檔。"""
     assert location_pattern(root).sub("<資料夾>", text) == expected
+
+
+@pytest.mark.parametrize("root", ["C:\\Users\\王\u3000小明\\資料", "/home/a\u200bb/資料", "/srv/it's/資料", "/srv/\u3000x"])
+@pytest.mark.parametrize("form", [str, repr, ascii, lambda t: repr(repr(t)), json.dumps])
+def test_real_location_with_special_characters_is_removed(root, form):
+    """repr 會把全形空白等字元寫成 \\u3000：只比對原字串會漏掉整段位置。"""
+    text = location_pattern(root).sub("<資料夾>", form(root + "/a.txt"))
+    assert "<資料夾>" in text and "小明" not in text and "srv" not in text and "home" not in text
+
+
+def test_other_absolute_paths_are_removed_from_system_messages():
+    """錯誤訊息裡認不出是資料夾位置的絕對路徑（例如它的上層）也不給 agent。"""
+    acc = effective_access_for("D:\\報表")
+    for path in ("D:\\其他\\x", "\\\\nas\\share\\x", "/mnt/nas/x"):
+        assert acc.public_text(f"[Errno 13] 拒絕存取: {path!r}") == "[Errno 13] 拒絕存取: '<路徑>'", path
+    keep = "見 https://example.com/a，比例 1/2，docs/a.txt"
+    assert acc.public_text(keep) == keep
+
+
+@pytest.mark.parametrize("unit", ["\\", "/", "\\?", "D:", "D:\\", "'/", "D:\\報表"])
+def test_hiding_the_location_takes_linear_time(unit):
+    """訊息可能含掃描到的檔案裡的文字：比對時間不能隨長度平方增加，否則整個服務會停住。"""
+    acc = effective_access_for("D:\\報表")
+    t0 = time.perf_counter()
+    acc.public_text(unit * 100_000)
+    assert time.perf_counter() - t0 < 2
+
+
+def effective_access_for(root: str) -> TargetAccess:
+    return TargetAccess(1, "t", root, PRESETS["observe"], "clear", None, location_pattern(root))

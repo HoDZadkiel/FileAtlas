@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import subprocess
 import sys
 import threading
@@ -49,16 +50,24 @@ def _get(s: Session, plan_id: int) -> tuple[Plan, ScanTarget, list[PlanOp]]:
         raise ControlError(Message("server.plan_not_found", id=plan_id)) from exc
 
 
+def _lines(text: str) -> str:
+    """保留換行，但連續的空行只留一行：不能用空行把核准畫面的其他內容推走。"""
+    lines = "\n".join(visible(line) if line.strip() else "" for line in text.splitlines())
+    return re.sub(r"\n{3,}", "\n\n", lines).strip()
+
+
 def plan_detail(s: Session, plan_id: int) -> dict:
     """以真實路徑顯示（只給這台電腦的使用者看）；核准後也用它查詢執行結果。"""
     plan, target, ops = _get(s, plan_id)
     entries = {e.id: e for e in s.scalars(select(Entry).join(PlanOp, PlanOp.entry_id == Entry.id)
                                           .where(PlanOp.plan_id == plan_id))}
     pending = plan.status == "pending_approval"
+    # 資料夾內不在索引中的檔案會一起移走，但不在 files 的數量內；unindexed_complete=False 表示沒有數完，至少這麼多
+    unindexed, complete = plan_admin.unindexed_files(s, target, ops) if pending else (0, True)
     removal, permanent = plan_admin.removal_summary(s, ops), plan_admin.permanent_summary(s, ops)
 
-    def shown(path: str | None) -> str | None:
-        return None if path is None else visible(path)
+    def shown(text: str | None) -> str | None:
+        return None if text is None else visible(text)
 
     def size(o: PlanOp) -> int | None:
         e = entries.get(o.entry_id)
@@ -67,16 +76,19 @@ def plan_detail(s: Session, plan_id: int) -> dict:
 
     return {
         "id": plan.id, "title": visible(plan.title),
-        "rationale": "\n".join(map(visible, (plan.rationale or "").splitlines())).strip() or None, "status": plan.status, "notes": plan.notes,
+        "rationale": _lines(plan.rationale or "") or None, "status": plan.status, "notes": _lines(plan.notes or "") or None,
         "caller": plan.caller, "created": dt_to_iso(plan.created_at), "target": target.name, "root": target.root_path,
-        "removal": {"files": removal.files, "bytes": removal.bytes},
+        "removal": {"files": removal.files, "bytes": removal.bytes,
+                    "unindexed": unindexed, "unindexed_complete": complete},
+        "folder_removal": any(o.op == "remove" and not o.permanent and o.entry_id in entries
+                              and entries[o.entry_id].kind == "dir" for o in ops),
         "permanent_files": permanent.files, "permanent": any(o.permanent for o in ops),
-        "problems": plan_admin.check_preconditions(s, target, ops) if pending else [],
+        "problems": [visible(p) for p in plan_admin.check_preconditions(s, target, ops)] if pending else [],
         "service_running": worker_running(s),
         "ops": [{"seq": o.seq, "op": o.op, "source": shown(o.src_rel_path),
                  "dest": shown(o.dst_rel_path) if o.op != "remove" else None,
                  "size": size(o), "permanent": bool(o.permanent), "replace": o.replace_entry_id is not None,
-                 "status": o.status, "error": o.error} for o in ops],
+                 "status": o.status, "error": shown(o.error)} for o in ops],
     }
 
 

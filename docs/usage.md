@@ -65,8 +65,10 @@ uv run fileatlas mcp --transport http         # MCP over HTTP，預設 http://12
 **MCP 接入（網址，建議）**：連到執行中的 `fileatlas serve`（建議設為常駐；臨時模式閒置後會結束，結束後就連不上）。設定 App 的「使用教學」會產生各 agent 的設定，以 Claude Code 為例：
 
 ```powershell
-claude mcp add --transport http fileatlas http://127.0.0.1:8765/mcp -s user --header "Authorization: Bearer <key>"
+claude mcp add --transport http fileatlas http://127.0.0.1:8765/mcp -s user --header "Authorization: Bearer PASTE_KEY_HERE"
 ```
+
+指令照原樣執行，不要把 key 寫進去。執行後完全結束 Claude Code，用文字編輯器打開使用者資料夾裡的 `.claude.json`，把 `PASTE_KEY_HERE` 換成 key 並存檔，再重新開啟。寫在指令裡的 key 會留在終端機的歷史紀錄；在 Linux、macOS 上，指令執行時這台電腦的其他帳號也看得到。已經這樣做過、又有其他人使用這台電腦時，用 `apikey rotate` 換一把。
 
 Codex 在 `~/.codex/config.toml` 加上：
 
@@ -76,7 +78,7 @@ url = "http://127.0.0.1:8765/mcp"
 http_headers = { Authorization = "Bearer <key>" }
 ```
 
-**MCP 接入（stdio）**：Claude Desktop 不能連到本機網址，要用這個方式；其他 agent 也可以用。服務（常駐或臨時）執行中才能查詢；關閉服務後 agent 會收到「服務已關閉」，重新開啟就能繼續，不用重新啟動 agent。以 `uv tool install` 安裝後，`fileatlas` 會在 PATH 上：
+**MCP 接入（stdio）**：Claude Desktop 不能連到本機網址，要用這個方式；其他 agent 也可以用。服務（常駐或臨時）執行中才能查詢；關閉服務後 agent 會收到「服務已關閉」，重新開啟就能繼續，不用重新啟動 agent。從原始碼安裝時，先切換到原始碼資料夾再執行 `uv tool install --python 3.12 ".[app]"`（FileAtlas 沒有發行到 PyPI：只寫名稱會去那裡找，可能裝到別人的同名套件），之後 `fileatlas` 會在 PATH 上：
 
 ```json
 {
@@ -120,7 +122,7 @@ uv run fileatlas apikey edit sorter --scope "projects:inbox"   # 以新的白名
 1. 在「設定」→「帳戶」→「其他使用者」新增一個標準帳號，例如 `agent`。不要設成系統管理員。
 2. 每個資料夾執行一次 `icacls "<資料夾位置>" /deny "agent:(OI)(CI)F"`。要恢復時執行 `icacls "<資料夾位置>" /remove:d agent`。
 3. 執行 `runas /user:agent powershell`，在開啟的視窗裡安裝並執行 agent。
-4. FileAtlas 服務設為常駐，agent 用網址連線。以 Claude Code 為例：`claude mcp add --transport http fileatlas http://127.0.0.1:8765/mcp -s user --header "Authorization: Bearer <key>"`
+4. FileAtlas 服務設為常駐，agent 用網址連線。做法見上面的「MCP 接入（網址，建議）」
 5. 在 agent 的視窗執行 `Get-ChildItem "<資料夾位置>"`，應該顯示拒絕存取。
 
 安裝版的設定檔與索引在你的 `%LOCALAPPDATA%\fileatlas`，其他標準帳號預設讀不到；免安裝版或把資料庫放在別處時，那個資料夾也要做第 2 步。有些 agent 的沙箱會自行加上讀取權限（例如 Codex 的 `CodexSandboxUsers`），可用 `icacls "$env:LOCALAPPDATA\fileatlas"` 查看。Linux、macOS 的做法相同：另開帳號，並以檔案權限不讓它讀寫。
@@ -141,7 +143,7 @@ MCP 只提供兩個工具，避免沒用到時佔用 agent 的上下文：
 
 ## 標籤與全文搜尋
 
-在 target 設定 `tag_rules`（依副檔名、mime 或路徑產生標籤）與 `content_index: true`（擷取 txt／md／PDF／docx／xlsx／pptx 的內文）後，agent 可用 `search_files` 的 `tag`、`text` 參數搜尋。內文只存在索引中，任何 API／MCP 都不會回傳內文；masked 模式不能依內文搜尋，也只看得到依副檔名或 mime 產生的標籤。改了 `tag_rules` 想立即套用，執行 `fileatlas index rebuild`。
+在 target 設定 `tag_rules`（依副檔名、mime 或路徑產生標籤）與 `content_index: true`（擷取 txt／md／PDF／docx／xlsx／pptx 的內文）後，agent 可用 `search_files` 的 `tag`、`text` 參數搜尋。內文只存在索引中，任何 API／MCP 都不會回傳內文；masked 模式不能依內文搜尋，也只看得到依副檔名或 mime 產生的標籤。agent 可以靠反覆搜尋推測內文，所以每把 key 限 10 分鐘 30 次、一天 300 次內文搜尋；`content_index` 預設關閉，也可以在設定 App 的資料夾選項切換；關閉時依內文搜尋會回錯誤，關閉後立即生效。內容不能讓 agent 推知時，請不要開啟。改了 `tag_rules` 想立即套用，執行 `fileatlas index rebuild`。
 
 ## 變更計畫（Plan）
 
@@ -160,7 +162,7 @@ uv run fileatlas plan reject <id> --reason "..."
 uv run fileatlas oplog [--target t] [--plan id]    # 依時間列出 Executor 執行過的每一步（含失敗與已還原）
 ```
 
-核准畫面：紅色是永久刪除（無法復原），黃底是移入隔離區（可以還原），輸入處正上方列出受影響的檔案（最大的 10 個，資料夾會展開）。索引已與提出時不同的 Plan 會直接拒絕，不會先問。不想要顏色時設環境變數 `NO_COLOR=1`；輸出到檔案時自動不上色。標題、理由與檔名中的控制字元會顯示成 `<U+001B>` 這樣的代碼。
+核准畫面：紅色是永久刪除（無法復原），黃底是移入隔離區（可以還原），輸入處正上方列出受影響的檔案（最大的 10 個，資料夾會展開）。索引已與提出時不同的 Plan 會直接拒絕，不會先問。不想要顏色時設環境變數 `NO_COLOR=1`；輸出到檔案時自動不上色。標題、理由與檔名中的控制字元與看不見的字元會顯示成 `<U+001B>` 這樣的代碼。
 
 **確認視窗**（Windows／macOS，D54）：服務執行中時，agent 提出需要核准的計畫後幾秒內會跳出視窗，列出會動到的檔案、數量與大小。按「同意執行」就會執行，不用輸入指令；按「拒絕」則不執行並關閉視窗（還有別份計畫時換下一份）。視窗大小固定，Windows 上沒有標題列，拖曳最上面那一列可以移動。還沒決定時按 Alt+F4 關閉，計畫會保留，下次啟動服務或有新的計畫時會再列出，也可以用上面的指令處理。執行完成後視窗會自動關閉；失敗時會留著，讓你看到原因。用鍵盤按「同意執行」時要先勾選「我看過了」，避免正在打字時誤按 Enter。含永久刪除的計畫只能用指令核准，所以另外有「關閉」按鈕，關閉不等於拒絕；Linux 與 Docker 沒有這個視窗。在聊天中回覆 agent「核准」沒有作用。
 
@@ -200,7 +202,15 @@ uv run fileatlas quarantine restore <id>          # 搬回原路徑並重新掃�
 uv run fileatlas quarantine purge --expired       # 真正刪除，無法復原；須輸入項目數，檔案刪除前比對 hash
 ```
 
+在隔離區被改過的項目不能用 undo 或 restore 還原，請自行搬回。Linux、macOS 新建的隔離資料夾只有執行 FileAtlas 的帳號能進入。
+
 真正刪除檔案的只有 `quarantine purge` 與[永久移除](#永久移除)。purge 前會比對內容，與移入隔離區時不同就拒絕：檔案重算 hash；資料夾比對底下所有項目的路徑、大小與修改時間（不重算 hash，並略過 `Thumbs.db`、`.DS_Store` 這類系統自動產生的檔案）。資料夾被拒絕時，請先把要保留的檔案移走，再手動刪除。舊版移入的資料夾沒有紀錄可以比對，確認畫面會註明，執行前請先看過。
+
+**Prometheus**：`/metrics` 要帶 API key（`Authorization: Bearer …`，不限 target 與目錄的 key）才會列出各 target 的統計；沒帶 key 只有整體數字。
+
+**反向代理與公開網域**：以自己的網域連線時，把網域加進設定檔的 `web.allowed_hosts`，否則沒帶 key 的請求（例如監控 `/healthz`）會回 403。IP、`localhost`、電腦名稱與 `.local`、`.lan` 等區域網路網域不用設定。
+
+**登入失敗的封鎖**：同一個來源位址登入失敗 5 次（`web.max_failed_logins`）就封鎖 15 分鐘（`web.lockout_minutes`），不論試的是哪個帳號；重新啟動服務會清除。同一個帳號累計失敗 20 次（4 倍）才暫停，可用 `fileatlas user unlock` 解除。反向代理不在同一台電腦（包括 Docker 容器）時，把代理的位址設在環境變數 `FORWARDED_ALLOW_IPS`，並讓代理送出 `X-Forwarded-For`，否則分不出來源，只會限制帳號（5 次）。
 
 ## 常駐服務
 
@@ -226,10 +236,11 @@ fileatlas service status             # 狀態；沒有安裝時結束代碼為 3
 fileatlas service uninstall          # 停止並移除
 ```
 
-- Windows：建立工作排程器的工作「FileAtlas」，登入時啟動、不限執行時間、改用電池也不停止、失敗時每分鐘重試（最多 3 次）。執行的是無視窗版（免安裝版的 `fileatlasw.exe`，或 `pythonw.exe -m fileatlas`），所以不會跳出主控台視窗；日誌寫到資料目錄的 `logs/fileatlas.log`（超過 10 MB 時舊的改名為 `.log.1`）。
+- Windows：建立工作排程器的工作「FileAtlas」，登入時啟動、不限執行時間、改用電池也不停止、失敗時每分鐘重試（最多 3 次）。執行的是無視窗版（免安裝版的 `fileatlasw.exe`，或 `pythonw.exe -P -m fileatlas`），所以不會跳出主控台視窗；日誌寫到資料目錄的 `logs/fileatlas.log`（超過 10 MB 時，內容移到 `.log.1` 再重新開始，執行中也一樣；最多約 20 MB）。
 - Windows 另外建立工作「FileAtlas Icon」：登入時在右下角（系統匣）放圖示，按一下打開設定視窗，按右鍵可以選「開啟網頁」；看不到時可能收在「^」裡。從圖示選「結束」只關閉設定 App，服務照常執行，下次登入會再出現。需要 `app` extra（安裝版與免安裝版已內建）
 - Linux：建立 systemd 使用者服務 `~/.config/systemd/user/fileatlas.service`（`Restart=on-failure`）；日誌用 `journalctl --user -u fileatlas.service`。要在登出後繼續執行，請執行一次 `loginctl enable-linger`。
-- macOS：建立 LaunchAgent `~/Library/LaunchAgents/com.github.hodzadkiel.fileatlas.plist`，登入時啟動，異常結束時重啟（至少間隔 10 秒）；日誌寫到資料目錄的 `logs/fileatlas.log`。`--no-start` 只寫入檔案，下次登入才載入。launchd 不讀 `~/.zshrc` 等 shell 設定檔，機密要用 `launchctl setenv FILEATLAS_DATABASE_URL …` 設定（重新開機後要再設一次）；掃描受保護的資料夾要先授權，見 [macOS 版](#macos-版)。
+- macOS：建立 LaunchAgent `~/Library/LaunchAgents/com.github.hodzadkiel.fileatlas.plist`，登入時啟動，異常結束時重啟（至少間隔 10 秒）；日誌寫到資料目錄的 `logs/fileatlas.log`，大小限制與 Windows 相同。`--no-start` 只寫入檔案，下次登入才載入。launchd 不讀 `~/.zshrc` 等 shell 設定檔，機密要用 `launchctl setenv FILEATLAS_DATABASE_URL …` 設定（重新開機後要再設一次）；掃描受保護的資料夾要先授權，見 [macOS 版](#macos-版)。
+- Windows 會檢查程式所在的資料夾與上層資料夾：這台電腦的其他帳號可以修改時，`service install` 與設定 App 的「服務」頁會顯示警告（不會擋下），因為對方換掉程式後，就會在你登入時以你的身分執行。處理方式見[免安裝版的位置](#windows-免安裝版)
 - 設定檔以絕對路徑寫進排程（`--config` 或 `FILEATLAS_CONFIG` 指定的，否則為預設位置），改了設定檔位置要重新 install。機密（例如 `FILEATLAS_DATABASE_URL`）要設成**使用者層級**的環境變數，常駐的行程才讀得到。
 
 ## Windows 安裝版
@@ -247,7 +258,7 @@ fileatlas service uninstall          # 停止並移除
 | 系統匣圖示的顯示設定（Windows 自己記的） | `HKCU\Control Panel\NotifyIconSettings` | 刪除 |
 | 設定檔、索引資料庫、`mask_secret`、日誌 | `%LOCALAPPDATA%\fileatlas` | **詢問，預設保留** |
 
-- **安裝位置**：不能選設定與資料庫的資料夾、免安裝版的資料夾、已有其他檔案的資料夾、沒有寫入權限的位置（例如 `C:\Program Files`）或網路磁碟。升級時會顯示原位置但不能修改；要換位置，先移除（選擇保留資料）再重新安裝
+- **安裝位置**：不能選設定與資料庫的資料夾、免安裝版的資料夾、已有其他檔案的資料夾、沒有寫入權限的位置（例如 `C:\Program Files`）、屬於其他帳號的資料夾或網路磁碟。選在使用者資料夾以外時，安裝程式會收緊那個資料夾（以及這次一起建立的上層資料夾）的權限：只有你與系統管理員可以修改，其他帳號只能讀取；升級時還沒收緊的也會補上。原本就存在的上層資料夾不會更動，其他帳號可以修改它時，「服務」頁會顯示警告。升級時會顯示原位置但不能修改；要換位置，先移除（選擇保留資料）再重新安裝
 - **第一次設定**：開啟「FileAtlas 設定」，在「資料夾」加入要掃描的位置並按「立即掃描」，在「服務」啟動服務，再到「API key」建立 key。其他設定在 `%LOCALAPPDATA%\fileatlas\fileatlas.yaml`（完整範例是安裝資料夾的 `fileatlas.example.yaml`），也可以從「資料夾」頁開啟
 - **命令列**：安裝時保留「讓終端機可以直接執行 fileatlas 指令」的勾選，重新開啟終端機後就能執行 `fileatlas scan <target>`。沒有勾選時，從開始功能表開啟「FileAtlas 命令列」，或寫完整路徑，例如 `& "$env:LOCALAPPDATA\Programs\FileAtlas\fileatlas.exe" scan <target>`。Claude Desktop 的 MCP 設定與下面免安裝版相同，`command` 要寫完整路徑
 - **語言**：安裝時可選繁體中文、簡體中文、英文或日文。第一次安裝時，設定 App 使用同一種語言，之後可在「設定」頁更改
@@ -260,7 +271,15 @@ fileatlas service uninstall          # 停止並移除
 
 ## Windows 免安裝版
 
-取得 `fileatlas-<版本>-windows-x64.zip`，解壓到任何資料夾，例如 `C:\Apps\fileatlas`。資料夾內容：
+取得 `fileatlas-<版本>-windows-x64.zip`，把裡面 `fileatlas` 資料夾的內容放到只有你能修改的位置，建議 `%LOCALAPPDATA%\Programs\FileAtlas-portable`（以下都以它為例）。
+
+不要直接放在 `C:\`、`D:\` 底下新建的資料夾（例如 `C:\Apps`）：Windows 預設讓這台電腦的所有帳號修改那裡的檔案，其他人可以換掉程式，或讀取索引與 `mask_secret`。一定要放在那裡時，在 PowerShell 收緊整個上層資料夾的權限（裡面有其他人要用的東西時不要這樣做）：
+
+```powershell
+icacls C:\Apps /inheritance:r /grant:r "${env:USERDOMAIN}\${env:USERNAME}:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"
+```
+
+資料夾內容：
 
 | 檔案 | 用途 |
 |------|------|
@@ -271,12 +290,12 @@ fileatlas service uninstall          # 停止並移除
 | `LICENSE`、`THIRD-PARTY-LICENSES.txt` | FileAtlas 與第三方軟體的授權 |
 | `_internal\` | 程式庫，不要更動 |
 
-**取得 zip**：從 [GitHub Releases](https://github.com/HoDZadkiel/FileAtlas/releases) 下載。要自行建置時，在 Windows 上執行 `uv run python src/scripts/build_exe.py --out <輸出資料夾>`（macOS 打包版相同，在 Mac 上執行）。
+**取得 zip**：從 [GitHub Releases](https://github.com/HoDZadkiel/FileAtlas/releases) 下載。要自行建置時，在 Windows 上執行 `uv run python src/scripts/build_exe.py --out <輸出資料夾>`（macOS 打包版相同，在 Mac 上執行）。打包要用 `src/scripts/build_exe.py` 的 `PYTHON` 指定的 Python 以上，較舊時會中止：先 `uv self update`，再 `uv python install <版本>`；完成後會檢查打包檔沒有這台電腦的路徑與帳號名稱。
 
 **解除封鎖**：執行檔沒有程式碼簽章，Windows 會標記為「從網際網路下載」。在 PowerShell 執行一次：
 
 ```powershell
-Get-ChildItem C:\Apps\fileatlas -Recurse | Unblock-File
+Get-ChildItem "$env:LOCALAPPDATA\Programs\FileAtlas-portable" -Recurse | Unblock-File
 ```
 
 只在 SmartScreen 畫面選「其他資訊 → 仍要執行」不夠：命令列可以用，但其他檔案仍帶著標記，設定視窗（`fileatlas app`）無法開啟，會提示要執行的指令。公司電腦若有應用程式控制原則（AppLocker、WDAC）擋下，需要由管理者放行。
@@ -284,7 +303,7 @@ Get-ChildItem C:\Apps\fileatlas -Recurse | Unblock-File
 **第一次設定**：
 
 ```powershell
-cd C:\Apps\fileatlas
+cd "$env:LOCALAPPDATA\Programs\FileAtlas-portable"
 copy fileatlas.example.yaml fileatlas.yaml     # 編輯 targets
 .\fileatlas.exe db migrate
 .\fileatlas.exe scan <target>
@@ -298,7 +317,7 @@ copy fileatlas.example.yaml fileatlas.yaml     # 編輯 targets
 {
   "mcpServers": {
     "fileatlas": {
-      "command": "C:\\Apps\\fileatlas\\fileatlas.exe",
+      "command": "C:\\Users\\<你>\\AppData\\Local\\Programs\\FileAtlas-portable\\fileatlas.exe",
       "args": ["mcp"],
       "env": { "FILEATLAS_API_KEY": "fa_..." }
     }
@@ -308,13 +327,13 @@ copy fileatlas.example.yaml fileatlas.yaml     # 編輯 targets
 
 在 Claude Desktop 開啟「設定」→「開發人員」→「編輯設定」，用文字編輯器打開 `claude_desktop_config.json`。檔案是空的就貼上整段；已經有 `mcpServers` 時，只加入 `fileatlas` 那一段。存檔後完全結束 Claude Desktop（包含系統匣圖示），再重新開啟。
 
-**Claude Code**（`<key>` 換成明文，會存進 Claude Code 的使用者設定，所有專案都能用）：
+**Claude Code**（存進 Claude Code 的使用者設定，所有專案都能用）：
 
 ```powershell
-claude mcp add fileatlas -e "FILEATLAS_API_KEY=<key>" -s user -- C:/Apps/fileatlas/fileatlas.exe mcp
+claude mcp add fileatlas -e "FILEATLAS_API_KEY=PASTE_KEY_HERE" -s user -- "$env:LOCALAPPDATA/Programs/FileAtlas-portable/fileatlas.exe" mcp
 ```
 
-重新開啟 Claude Code，輸入 `/mcp` 確認 `fileatlas` 已連線。以 `claude -p` 非互動執行時，要用的工具得先允許，例如 `--allowedTools "mcp__fileatlas__fileatlas_query"`（只允許查詢）。不再使用時執行 `claude mcp remove fileatlas -s user`。
+照原樣執行，再完全結束 Claude Code，把使用者資料夾裡 `.claude.json` 的 `PASTE_KEY_HERE` 換成 key 並存檔（key 不要寫在指令裡，會留在歷史紀錄）。重新開啟 Claude Code，輸入 `/mcp` 確認 `fileatlas` 已連線。以 `claude -p` 非互動執行時，要用的工具得先允許，例如 `--allowedTools "mcp__fileatlas__fileatlas_query"`（只允許查詢）。不再使用時執行 `claude mcp remove fileatlas -s user`。
 
 以上路徑是免安裝版的例子；用安裝程式安裝時，從設定 App 的「使用教學」複製已填好實際路徑的設定。
 
@@ -322,21 +341,23 @@ claude mcp add fileatlas -e "FILEATLAS_API_KEY=<key>" -s user -- C:/Apps/fileatl
 
 ```toml
 [mcp_servers.fileatlas]
-command = "C:/Apps/fileatlas/fileatlas.exe"
+command = "C:/Users/<你>/AppData/Local/Programs/FileAtlas-portable/fileatlas.exe"
 args = ["mcp"]
 env_vars = ["FILEATLAS_API_KEY"]
 # default_tools_approval_mode = "approve"   # 用 codex exec 時需要，見下方
 ```
 
-啟動 Codex 前，先在同一個終端機把環境變數 `FILEATLAS_API_KEY` 設成 `apikey create` 顯示的明文。
+啟動 Codex 前，先在同一個終端機把環境變數 `FILEATLAS_API_KEY` 設成 `apikey create` 顯示的明文。用輸入的方式，key 才不會留在歷史紀錄：PowerShell 執行 `$env:FILEATLAS_API_KEY = Read-Host`，Linux、macOS 的 bash 執行 `read -rs FILEATLAS_API_KEY; export FILEATLAS_API_KEY`，再貼上 key 按 Enter。
 
 以 `codex exec` 非互動執行時沒有人能回答確認，不加最後一行，agent 會看不到任何 FileAtlas 工具。加上後呼叫工具不再逐次詢問；FileAtlas 的變更仍要你在確認視窗或 CLI 核准，或自行匯出執行，不受影響。
 
-**agy CLI**（`<key>` 換成明文，會存進 agy 的設定檔）：
+**agy CLI**：
 
 ```powershell
-agy mcp add --env "FILEATLAS_API_KEY=<key>" fileatlas C:/Apps/fileatlas/fileatlas.exe mcp
+agy mcp add --env "FILEATLAS_API_KEY=PASTE_KEY_HERE" fileatlas "$env:LOCALAPPDATA/Programs/FileAtlas-portable/fileatlas.exe" mcp
 ```
+
+照原樣執行，再把使用者資料夾裡 `.gemini/config/mcp_config.json` 的 `PASTE_KEY_HERE` 換成 key 並存檔。
 
 agy 以 `-p` 非互動執行時會自動拒絕 MCP 工具；要用的工具得先允許，例如在 `--settings` 的 JSON 檔寫 `{"permissions":{"allow":["mcp(fileatlas/fileatlas_query)"]}}`。
 
@@ -375,7 +396,7 @@ loginctl enable-linger                         # 選用：登出後仍繼續執�
 
 macOS 一律原生執行（D32：Docker 看不到 iCloud 佔位檔等 macOS metadata）。兩種裝法：
 
-- `uv tool install`（Intel 與 Apple Silicon 都可以）：之後用 `fileatlas service install` 常駐。
+- 從原始碼安裝（Intel 與 Apple Silicon 都可以）：切換到原始碼資料夾，執行 `uv tool install --python 3.12 ".[app]"`，之後用 `fileatlas service install` 常駐。
 - 打包版（只有 Apple Silicon）：取得 `fileatlas-<版本>-macos-arm64.tar.gz`，解壓到例如 `~/Apps/fileatlas`。內容與 Windows 版相同，但只有一個執行檔 `fileatlas`（launchd 本來就沒有視窗，不需要無視窗版）；有 `portable` 標記，設定與 `data/` 都在這個資料夾。
 
 **放行未簽章的程式**：執行檔沒有程式碼簽章與 Apple 公證（D36），Gatekeeper 會擋下並顯示「無法打開」。解壓後在終端機執行一次：
@@ -442,7 +463,7 @@ uv run fileatlas app --browser        # 改用預設瀏覽器開啟（Linux 一�
 - **使用教學**：第一次設定的五個步驟與目前進度，以及 Claude Desktop、Claude Code、Codex、agy、opencode 的連線設定；程式位置會自動填好，可直接複製。也說明如何用另一個 Windows 帳號擋住 agent 直接存取資料夾。剛建立 key 的畫面也有同一份設定，並已帶入 key。連線方式預設用網址，也可以改成由 agent 啟動（stdio）；Claude Desktop 只能用後者。Claude Code 與 Codex 另有一份選用的 skill，加入後 agent 遇到檔案問題時會先想到 FileAtlas
 - **不能在 App 做的事**：核准 Plan（在另外跳出的確認視窗或 CLI）、purge、立即全量掃描、看檔案內容；永久移除（`max_remove: permanent`、`allow_permanent_remove`）與畫面上沒有的設定只能改設定檔
 - **改設定檔後不用重新啟動服務**：執行中的 worker 在下一次檢查（預設 10 秒）與每次執行 Plan 前套用新的 `targets`，在 App 改或自己編輯都一樣；檔案有錯誤時沿用先前的設定並記在日誌。資料庫、網頁登入、日誌等其他設定仍要重新啟動
-- 安全：App 自己的管理頁只聽 `127.0.0.1` 的隨機埠，網址帶一次性 token，第一次開啟後就失效；agent 的 REST／MCP 與網頁 `/ui` 都不能呼叫它。在 App 做的每個變更都記在 agent 紀錄（來源「設定 App」）
+- 安全：App 自己的管理頁只聽 `127.0.0.1` 的隨機埠，網址帶一次性 token，第一次開啟後就失效；用瀏覽器開啟時只有那一個分頁能用，要換分頁請重新執行 `fileatlas app`。Linux 開啟瀏覽器時，會在家目錄暫時建立只有你能讀的 `fileatlas-*` 資料夾，一分鐘後刪除；agent 的 REST／MCP 與網頁 `/ui` 都不能呼叫它。在 App 做的每個變更都記在 agent 紀錄（來源「設定 App」）
 - 視窗與系統匣需要 `app` extra：`uv sync --extra app`（免安裝版已內建）。沒有安裝時自動改用瀏覽器。Windows 的視窗用系統內建的 WebView2；關閉視窗只是隱藏，要結束請在系統匣圖示選「結束 FileAtlas 設定」。Windows 上已經開著時再開一次，會叫出原本的視窗
 
 ## 從區域網路的其他電腦連線

@@ -4,6 +4,9 @@ import type { ConnectInfo } from './api'
 
 /** 只能由它自行啟動 FileAtlas（stdio）的 agent */
 export const STDIO_ONLY = 'claude-desktop'
+/** 指令裡只放這個字，不放真正的 key：指令會留在歷史紀錄，執行時同一台電腦的其他帳號也可能看到（Linux、macOS）。
+ *  使用者再到 agent 的設定檔換成 key。 */
+export const PASTE_KEY = 'PASTE_KEY_HERE'
 export const keyPlaceholder = (): string => `<${t('app.connect.keyPlaceholder')}>`
 
 export interface ConnectStep { text: string; code?: string }
@@ -17,14 +20,15 @@ const quote = (s: string): string => (/^[\w./:=\\-]+$/.test(s) ? s : `"${s}"`)
 export function agentGuides(info: ConnectInfo, key: string = keyPlaceholder(), mode: ConnectMode = 'http'): AgentGuide[] {
   const env: Record<string, string> = { FILEATLAS_API_KEY: key }
   if (info.config) env.FILEATLAS_CONFIG = info.config
-  const pairs = Object.entries(env).map(([k, v]) => quote(`${k}=${v}`))
+  const pairs = Object.entries({ ...env, FILEATLAS_API_KEY: PASTE_KEY }).map(([k, v]) => quote(`${k}=${v}`))
   const flags = (flag: string): string => pairs.map((p) => `${flag} ${p}`).join(' ')
   const run = [info.command, ...info.args].map(quote).join(' ')
   const terminal = t(info.windows ? 'app.connect.powershell' : 'app.connect.terminal')
   const server = { command: info.command, args: info.args, env }
   const http = mode === 'http'
   const bearer = `Bearer ${key}`
-  const header = `"Authorization: ${bearer}"`
+  const header = `"Authorization: Bearer ${PASTE_KEY}"`
+  const pasteKey = (file: string): ConnectStep => ({ text: t('app.connect.pasteKey', { file, word: PASTE_KEY }), code: key })
 
   return [
     {
@@ -35,27 +39,28 @@ export function agentGuides(info: ConnectInfo, key: string = keyPlaceholder(), m
             ? `claude mcp add --transport http fileatlas ${info.url} -s user --header ${header}`
             : `claude mcp add fileatlas ${flags('-e')} -s user -- ${run}`,
         },
+        pasteKey('.claude.json'),
         { text: t('app.connect.removeOld'), code: 'claude mcp remove fileatlas -s user' },
         { text: t('app.connect.claudeCodeDone') },
       ],
     },
     {
       id: 'codex', name: 'Codex', steps: [
-        ...(http
-          ? [
-              { text: t('app.connect.codexOpen') },
-              {
-                text: t('app.connect.codexPaste'),
-                code: `[mcp_servers.fileatlas]\nurl = "${info.url}"\nhttp_headers = { Authorization = "${bearer}" }`,
-              },
-            ]
-          : [{ text: terminal, code: `codex mcp add fileatlas ${flags('--env')} -- ${run}` }]),
+        { text: t('app.connect.codexOpen') },
+        {
+          text: t('app.connect.codexPaste'),
+          code: http
+            ? `[mcp_servers.fileatlas]\nurl = "${info.url}"\nhttp_headers = { Authorization = "${bearer}" }`
+            : `[mcp_servers.fileatlas]\ncommand = ${JSON.stringify(info.command)}\nargs = ${JSON.stringify(info.args)}\n`
+              + `env = { ${Object.entries(env).map(([k, v]) => `${k} = ${JSON.stringify(v)}`).join(', ')} }`,
+        },
         { text: t('app.connect.codexDone') },
       ],
     },
     {
       id: 'agy', name: 'agy', steps: [
         { text: terminal, code: http ? `agy mcp add --header ${header} fileatlas ${info.url}` : `agy mcp add ${flags('--env')} fileatlas -- ${run}` },
+        pasteKey('.gemini/config/mcp_config.json'),
         { text: t('app.connect.agyDone') },
       ],
     },

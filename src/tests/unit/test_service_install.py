@@ -61,7 +61,7 @@ def test_installed_package_runs_through_pythonw_on_windows(tmp_path, monkeypatch
     monkeypatch.setattr(sys, "platform", "win32")
     cmd = service.serve_command(tmp_path / "c.yaml")
     assert cmd.program == str(tmp_path / "pythonw.exe")
-    assert cmd.args[:2] == ("-m", "fileatlas")
+    assert cmd.args[:3] == ("-P", "-m", "fileatlas")
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows 的執行檔格式")
@@ -83,7 +83,7 @@ def test_linux_uses_the_current_interpreter(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "platform", "linux")
     cmd = service.serve_command(tmp_path / "c.yaml")
     assert Path(cmd.program) == Path("/home/u/.venv/bin/python")  # 在 Windows 上跑這個測試時分隔符號會不同
-    assert cmd.args[:2] == ("-m", "fileatlas")
+    assert cmd.args[:3] == ("-P", "-m", "fileatlas")
 
 
 # ---- Windows 工作排程器 -----------------------------------------------------------

@@ -110,6 +110,39 @@ def test_agent_text_cannot_disguise_the_window(ws):
     assert seen["rationale"] == "第一行\n第二行<U+001B>[2J"
 
 
+def test_blank_lines_cannot_push_the_rest_of_the_window_away(ws):
+    """理由最多 2000 字：全部用來換行的話，警告與清單會被推到畫面外，只剩一句無害的說明和核准按鈕。"""
+    _, _, propose, client, _ = ws
+    pid = propose(rationale="建立資料夾。" + "\n \u3000" * 600 + "\n。")["plan_id"]
+    assert client().get(f"/api/approvals/{pid}").json()["rationale"] == "建立資料夾。\n\n。"
+
+
+def test_names_in_problems_are_neutralised_too(ws):
+    atlas, root, propose, client, _ = ws
+    write_file(root / "a\u202egpj.exe", "1")
+    atlas.scan()
+    pid = propose([{"op": "remove", "source": "a\u202egpj.exe"}])["plan_id"]
+    write_file(root / "a\u202egpj.exe", "changed")
+    atlas.scan()
+    problems = client().get(f"/api/approvals/{pid}").json()["problems"]
+    assert len(problems) == 1 and "a<U+202E>gpj.exe" in problems[0]
+
+
+def test_removing_a_folder_is_flagged_because_unindexed_content_moves_too(ws):
+    """數量只算索引中的檔案；移動資料夾時，被排除或還沒掃描到的內容也會跟著走，使用者要先知道。"""
+    atlas, root, propose, client, _ = ws
+    write_file(root / "clients" / "a.txt", "1")
+    atlas.scan()
+    c = client()
+
+    def flagged(ops):
+        return c.get(f"/api/approvals/{propose(ops)['plan_id']}").json()["folder_removal"]
+
+    assert flagged([{"op": "remove", "source": "clients"}])
+    assert not flagged([{"op": "remove", "source": "000.txt"}])
+    assert not flagged([{"op": "remove", "source": "clients", "permanent": True}])  # 有沒索引的內容就不會執行
+
+
 def ask_before_run(atlas, on: bool) -> None:
     atlas.settings.ask_before_run = on
     with atlas.sf() as s:

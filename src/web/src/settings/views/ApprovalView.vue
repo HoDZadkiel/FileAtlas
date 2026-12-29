@@ -10,7 +10,7 @@ import Icon from '@/components/Icon.vue'
 import LoadingBlock from '@/components/LoadingBlock.vue'
 import StatusChip from '@/components/StatusChip.vue'
 import { t } from '@/i18n'
-import { formatBytes } from '@/utils/format'
+import { formatBytes, formatNumber } from '@/utils/format'
 import { label, opKey, OPS, PLAN_STATUS } from '@/utils/labels'
 import { api, type PendingPlan, type PlanDetail } from '../api'
 
@@ -29,11 +29,20 @@ const checkbox = ref<HTMLInputElement | null>(null)
 const closing = ref<number | null>(null) // 幾秒後自動關閉
 const loaded = ref(false)
 const heading = ref<HTMLElement | null>(null)
+const note = ref<HTMLElement | null>(null)
+const noteLong = ref(false) // 說明超出限制的高度：要讓使用者知道還有內容
+const noteOpen = ref(false)
 
 const waiting = computed(() => plan.value?.status === 'pending_approval')
 const others = computed(() => pending.value.filter((p) => p.id !== plan.value?.id))
 const running = computed(() => ['approved', 'executing'].includes(plan.value?.status ?? ''))
 const failedOps = computed(() => plan.value?.ops.filter((o) => o.error) ?? [])
+/** 由系統計算的操作摘要，放在 agent 的說明之前。 */
+const summary = computed(() => {
+  const out: Record<string, number> = {}
+  for (const o of plan.value?.ops ?? []) for (const k of o.replace ? [opKey(o), 'replace'] : [opKey(o)]) out[k] = (out[k] ?? 0) + 1
+  return Object.entries(out)
+})
 const columns = computed<Column[]>(() => [
   { key: 'op', label: t('app.approve.col.op') },
   { key: 'source', label: t('app.approve.col.file'), primary: true },
@@ -47,9 +56,12 @@ const message = (err: unknown): string => (err instanceof Error ? err.message : 
 // 焦點不放在按鈕：正在打字時跳出視窗，按到 Enter 也不會核准
 watch(() => loaded.value && plan.value?.id, () => {
   heading.value?.focus()
-  ready.value = keyboard.value = checked.value = false
+  ready.value = keyboard.value = checked.value = noteOpen.value = false
   clearTimeout(readyTimer)
   readyTimer = setTimeout(() => (ready.value = true), READY_MS)
+  void nextTick(() => { // 先收合，再量高度
+    noteLong.value = !!note.value && note.value.scrollHeight > note.value.clientHeight
+  })
 }, { flush: 'post' })
 
 // 執行完成、或在別處（例如 CLI）拒絕後自動關閉；失敗時留著，讓使用者看到原因
@@ -158,17 +170,15 @@ onBeforeUnmount(() => {
         <StatusChip :label="label(PLAN_STATUS, plan.status)" size="lg" />
       </div>
       <div class="stack-sm">
-        <p><strong><span class="mono muted">#{{ plan.id }}</span> {{ plan.title }}</strong></p>
-        <section class="approve-note" aria-labelledby="h-note">
-          <h2 id="h-note">{{ t('app.approve.note') }}</h2>
-          <p class="prewrap">{{ plan.rationale ?? plan.title }}</p>
-        </section>
+        <div class="row approve-summary">
+          <span v-for="[op, n] in summary" :key="op" class="chip chip-lg" :class="`tone-${label(OPS, op).tone}`">{{ label(OPS, op).text }} {{ formatNumber(n) }}</span>
+        </div>
         <p class="small muted">{{ t('app.approve.from', { caller: plan.caller ?? '—', target: plan.target }) }} <span class="path">{{ plan.root }}</span></p>
       </div>
 
       <template v-if="waiting">
         <div v-if="plan.permanent" class="alert alert-danger" role="note"><Icon name="alert" :size="16" /><span>{{ t('app.approve.permanent', { count: plan.permanent_files }) }}</span></div>
-        <div v-if="plan.removal.files" class="alert alert-warning" role="note"><Icon name="alert" :size="16" /><span><strong>{{ t('app.approve.removal', { count: plan.removal.files, size: formatBytes(plan.removal.bytes) }) }}</strong>{{ ' ' }}{{ t('app.approve.removalNote') }}</span></div>
+        <div v-if="plan.removal.files || plan.folder_removal" class="alert alert-warning" role="note"><Icon name="alert" :size="16" /><span><strong>{{ t('app.approve.removal', { count: plan.removal.files, size: formatBytes(plan.removal.bytes) }) }}</strong>{{ ' ' }}{{ t('app.approve.removalNote') }}{{ plan.folder_removal ? ` ${t('app.approve.unindexed')}` : '' }}{{ plan.removal.unindexed || !plan.removal.unindexed_complete ? ` ${t(plan.removal.unindexed_complete ? 'app.approve.unindexedFound' : 'app.approve.unindexedAtLeast', { count: plan.removal.unindexed })}` : '' }}</span></div>
         <div v-if="plan.problems.length" class="alert alert-danger" role="alert">
           <Icon name="alert" :size="16" />
           <div class="stack-sm"><span>{{ t('app.approve.problems') }}</span><span v-for="p in plan.problems.slice(0, 5)" :key="p" class="path">{{ p }}</span></div>
@@ -183,6 +193,16 @@ onBeforeUnmount(() => {
         <div class="stack-sm"><span>{{ t('app.approve.failed') }}</span><span v-if="plan.notes">{{ plan.notes }}</span><span v-for="o in failedOps.slice(0, 5)" :key="o.seq" class="path">#{{ o.seq }} {{ o.error }}</span></div>
       </div>
       <div v-if="actionError || loadError" class="alert alert-danger" role="alert"><Icon name="alert" :size="16" /><span>{{ actionError ?? loadError }}</span></div>
+
+      <!-- 標題與說明都是 agent 寫的：高度有限制，不能把上面的警告與下面的清單推到畫面外 -->
+      <section class="approve-note" aria-labelledby="h-note">
+        <h2 id="h-note">{{ t('app.approve.note') }}</h2>
+        <div id="note-text" ref="note" class="approve-note-text" :class="{ open: noteOpen }" tabindex="0" role="region" aria-labelledby="h-note">
+          <p><strong><span class="mono">#{{ plan.id }}</span> {{ plan.title }}</strong></p>
+          <p v-if="plan.rationale" class="prewrap">{{ plan.rationale }}</p>
+        </div>
+        <button v-if="noteLong" type="button" class="btn btn-ghost btn-sm" aria-controls="note-text" :aria-expanded="noteOpen" @click="noteOpen = !noteOpen">{{ t(noteOpen ? 'app.approve.noteLess' : 'app.approve.noteMore') }}</button>
+      </section>
 
       <section class="card approve-list" aria-labelledby="h-ops">
         <div class="card-head"><h2 id="h-ops">{{ t('app.approve.ops') }}</h2><span class="meta">{{ t('app.approve.items', { count: plan.ops.length }) }}</span></div>
@@ -203,7 +223,7 @@ onBeforeUnmount(() => {
 
       <section v-if="others.length" class="stack-sm">
         <p class="small muted">{{ t('app.approve.others', { count: others.length }) }}</p>
-        <div class="row"><button v-for="o in others" :key="o.id" type="button" class="btn btn-ghost btn-sm" :disabled="busy" @click="show(o.id)">#{{ o.id }} {{ o.title }}</button></div>
+        <div class="row"><button v-for="o in others" :key="o.id" type="button" class="btn btn-ghost btn-sm" :disabled="busy" @click="show(o.id)">#{{ o.id }} <span class="clip">{{ o.title }}</span></button></div>
       </section>
 
       <div class="approve-bar">

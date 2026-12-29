@@ -66,6 +66,10 @@ Name: "addpathlater"; Description: "{cm:AddPathTask}"; Flags: unchecked; Check: 
 Name: "noautostart"; Description: "{cm:StartupNone}"; GroupDescription: "{cm:StartupGroup}"; Flags: exclusive; Check: ResidentNotInstalledHere
 Name: "resident"; Description: "{cm:ResidentTask}"; GroupDescription: "{cm:StartupGroup}"; Flags: exclusive unchecked; Check: ResidentNotInstalledHere
 
+[Dirs]
+; 在複製任何檔案之前收緊權限（見 [Code] 的 ProtectInstallDir）
+Name: "{app}"; AfterInstall: ProtectInstallDir
+
 [Files]
 ; portable 標記、以及在 onedir 裡試跑留下的設定與資料都不能帶進安裝版
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "\portable,\fileatlas.yaml,\data"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -110,6 +114,7 @@ var
   BackupDir: String;
   FirstInstall: Boolean;
   HadDesktopShortcut: Boolean;
+  NewParentDir: String;
 
 function HasParam(const Name: String): Boolean;
 var
@@ -456,10 +461,91 @@ begin
     RemoveDir(Probe);
 end;
 
+// ---- 這台電腦的其他帳號：能改寫程式就能以使用者的身分執行，所以不使用別人的資料夾，也不讓別人寫入 ----
+
+// 檔案或資料夾擁有者的 SID；查不到時回傳空字串
+function OwnerOf(Path: String): String;
+var
+  Wmi, Items, Item: Variant;
+begin
+  Result := '';
+  StringChangeEx(Path, '\', '\\', True);
+  StringChangeEx(Path, '''', '\''', True);
+  try
+    Wmi := CreateOleObject('WbemScripting.SWbemLocator');
+    Wmi := Wmi.ConnectServer('.', 'root\cimv2');
+    Items := Wmi.ExecQuery('ASSOCIATORS OF {Win32_LogicalFileSecuritySetting.Path=''' + Path +
+      '''} WHERE AssocClass=Win32_LogicalFileOwner ResultRole=Owner');
+    if Items.Count = 1 then
+    begin
+      Item := Items.ItemIndex(0);
+      Result := Item.SID;
+    end;
+  except
+    Log('查不到擁有者：' + Path + '：' + GetExceptionMessage);
+  end;
+end;
+
+// 自己（暫存資料夾是剛才由這個帳號建立的）、Administrators 或 SYSTEM
+function IsOurs(const Owner: String): Boolean;
+begin
+  Result := (Owner <> '') and
+    ((Owner = 'S-1-5-32-544') or (Owner = 'S-1-5-18') or (Owner = OwnerOf(ExpandConstant('{tmp}'))));
+end;
+
+// 只留使用者、SYSTEM、Administrators 可以寫入，其他帳號只能讀取。已經沒有繼承權限的不再更動，保留使用者自己的設定
+procedure RestrictDir(const Dir: String);
+var
+  Code, I: Integer;
+  Output: TExecOutput;
+  Inherited_: Boolean;
+begin
+  Inherited_ := False;
+  Code := -1;
+  try
+    if ExecAndCaptureOutput(ExpandConstant('{sys}\icacls.exe'), '"' + Dir + '"', '', SW_HIDE, ewWaitUntilTerminated, Code, Output) then
+      for I := 0 to GetArrayLength(Output.StdOut) - 1 do
+        if Pos('(I)', Output.StdOut[I]) > 0 then
+          Inherited_ := True;
+    if (Code = 0) and not Inherited_ then
+      Exit;
+    if not Exec(ExpandConstant('{sys}\icacls.exe'), '"' + Dir + '" /inheritance:r /grant:r "' + GetEnv('USERDOMAIN') + '\' +
+      GetEnv('USERNAME') + ':(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-32-545:(OI)(CI)RX"',
+      '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+      Log('無法收緊權限：' + Dir + '（' + IntToStr(Code) + '）');  // 不中止：設定 App 的「服務」頁會顯示警告
+  except
+    Log('無法收緊權限：' + Dir + '：' + GetExceptionMessage);
+  end;
+end;
+
+// 使用者資料夾底下（預設位置）本來就只有自己能寫入；其他位置，例如 C:\ 底下新建的資料夾，預設所有帳號都能修改
+procedure ProtectInstallDir;
+var
+  Dir: String;
+begin
+  Dir := RemoveBackslashUnlessRoot(ExpandFileName(InstallDir));
+  if SameOrInside(Dir, GetEnv('USERPROFILE')) then
+    Exit;
+  if (NewParentDir <> '') and (CompareText(NewParentDir, Dir) <> 0) then
+    RestrictDir(NewParentDir);  // 這次一起建立的上層資料夾：能改名的話，整個資料夾仍可以被換掉
+  RestrictDir(Dir);
+end;
+
+// 還不存在的最上層資料夾；都存在時為空字串
+function MissingTop(Dir: String): String;
+begin
+  Result := '';
+  while not DirExists(Dir) and (ExtractFileDir(Dir) <> Dir) do
+  begin
+    Result := Dir;
+    Dir := ExtractFileDir(Dir);
+  end;
+end;
+
 // 不能安裝在這裡的原因；可以時回傳空字串
 function DirProblem: String;
 var
-  Dir, Data: String;
+  Dir, Data, Owner: String;
 begin
   Result := '';
   Dir := RemoveBackslashUnlessRoot(ExpandFileName(InstallDir));
@@ -471,7 +557,13 @@ begin
   else if not IsEmptyOrMissing(Dir) and not IsFileAtlasDir(Dir) then
     Result := FmtMessage(CustomMessage('DirNotEmpty'), [Dir])
   else if not CanCreateIn(Dir) then
-    Result := FmtMessage(CustomMessage('DirNoPermission'), [Dir]);
+    Result := FmtMessage(CustomMessage('DirNoPermission'), [Dir])
+  else if DirExists(Dir) and not IsFileAtlasDir(Dir) then
+  begin
+    Owner := OwnerOf(Dir);  // 擁有者隨時可以改回權限；查不到時不擋
+    if (Owner <> '') and not IsOurs(Owner) then
+      Result := FmtMessage(CustomMessage('DirOtherOwner'), [Dir]);
+  end;
 end;
 
 // ---- 已經在這台電腦上的 FileAtlas（D58）：避免不知不覺裝出第二份 ----
@@ -555,7 +647,8 @@ begin
   end;
 end;
 
-// 安裝紀錄不見了（例如被清理工具刪掉），但程式還在：找回原本的位置
+// 安裝紀錄不見了（例如被清理工具刪掉），但程式還在：找回原本的位置。
+// 排程工作與行程可能是其他帳號的，指向他準備好的資料夾，所以資料夾與執行檔都要是自己的
 function LostInstall: String;
 var
   Dirs: TStringList;
@@ -565,7 +658,9 @@ begin
   Dirs := FindCopies;
   try
     for I := 0 to Dirs.Count - 1 do
-      if (Result = '') and not IsPortable(Dirs[I]) and FileExists(AddBackslash(Dirs[I]) + 'unins000.exe') then
+      if (Result = '') and not IsPortable(Dirs[I]) and FileExists(AddBackslash(Dirs[I]) + 'unins000.exe')
+        and IsOurs(OwnerOf(Dirs[I])) and IsOurs(OwnerOf(AddBackslash(Dirs[I]) + 'unins000.exe'))
+        and IsOurs(OwnerOf(AddBackslash(Dirs[I]) + 'fileatlas.exe')) then
         Result := Dirs[I];
   finally
     Dirs.Free;
@@ -687,6 +782,7 @@ begin
   Result := DirProblem;  // 不論有沒有經過選擇位置的頁面，安裝前都再檢查一次
   if Result <> '' then
     Exit;
+  NewParentDir := MissingTop(RemoveBackslashUnlessRoot(ExpandFileName(InstallDir)));
   FirstInstall := not FileExists(ExpandConstant('{#DataDir}\fileatlas.yaml'));
   HadDesktopShortcut := AnyDesktopShortcut;  // 要在 [InstallDelete] 之前記下
   if InInstallDir(TaskTarget) and TaskRunning then

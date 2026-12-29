@@ -24,6 +24,7 @@ import subprocess
 import sys
 import tarfile
 import zipfile
+from collections.abc import Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -34,6 +35,53 @@ LICENSES_NAME = "THIRD-PARTY-LICENSES.txt"
 LICENSE_FILE = re.compile(r"(licen[sc]e|copying|notice)", re.IGNORECASE)
 ISS = ROOT / "deploy" / "inno" / "fileatlas.iss"
 PORTABLE_MARKER = "portable"  # 與 fileatlas.config.PORTABLE_MARKER 相同
+
+
+# 執行檔會帶入建置用的 Python，連同它內含的 expat（解析 Office 檔）等程式庫：太舊的話，發行的就是有已知漏洞的版本。
+# 新的 3.12.x 出來時更新這裡；release.py 與 build_linux.sh 用同一個值
+PYTHON = "3.12.16"
+
+
+def check_python(current: tuple[int, ...] = sys.version_info[:3]) -> None:
+    if current < tuple(map(int, PYTHON.split("."))):
+        raise SystemExit(f"打包要用 Python {PYTHON} 以上，目前是 {'.'.join(map(str, current))}："
+                         f"先執行 uv self update，再執行 uv python install {PYTHON}")
+
+
+def private_strings() -> list[str]:
+    """不能出現在打包檔裡的本機路徑。容器裡的 /root、/b 這類一層的路徑不含個人資訊，而且會誤判。"""
+    paths = [p for p in (Path.home(), ROOT, Path(sys.prefix)) if len(p.parts) > 2]
+    return sorted({form for p in paths for form in (str(p), p.as_posix(), str(p).replace("\\", "\\\\"))})
+
+
+def check_no_private_paths(app: Path, words: list[str]) -> None:
+    """打包檔會公開：不能帶有 direct_url.json，或這台電腦的路徑與帳號名稱。壓縮在執行檔裡的 Python 模組也要看。"""
+    needles = [w.lower().encode(enc) for w in words for enc in ("utf-8", "utf-16-le")]
+
+    def leaks(data: bytes) -> bool:
+        data = data.lower()
+        return any(n in data for n in needles)
+
+    bad = [str(f.relative_to(app)) for f in sorted(app.rglob("*")) if f.is_file()
+           and (f.name == "direct_url.json" or leaks(f.read_bytes()))]
+    exe = next((p for p in (app / "fileatlas.exe", app / "fileatlas") if p.is_file()), None)
+    bad += [f"{exe.name}：{name}" for name, data in embedded_modules(exe) if leaks(data)] if exe else []
+    if bad:
+        raise SystemExit("打包檔含有本機的路徑或帳號名稱：\n" + "\n".join(bad))
+
+
+def embedded_modules(exe: Path) -> Iterator[tuple[str, bytes]]:
+    import marshal
+
+    from PyInstaller.archive.readers import CArchiveReader
+
+    archive = CArchiveReader(str(exe))
+    for name, entry in archive.toc.items():
+        if entry[4] == "z":
+            pyz = archive.open_embedded_archive(name)
+            yield from ((n, marshal.dumps(code)) for n in pyz.toc if (code := pyz.extract(n)) is not None)
+        else:
+            yield name, archive.extract(name)
 
 
 def platform_tag() -> str:
@@ -89,6 +137,7 @@ def third_party_licenses() -> str:
 
 
 def build(out: Path) -> Path:
+    check_python()
     out = out.resolve()
     app = out / "fileatlas"
     if app.exists():
@@ -101,6 +150,7 @@ def build(out: Path) -> Path:
     shutil.copy2(ROOT / "config" / "fileatlas.example.yaml", app / "fileatlas.example.yaml")
     shutil.copy2(ROOT / "LICENSE", app / "LICENSE")
     (app / LICENSES_NAME).write_text(third_party_licenses(), encoding="utf-8")
+    check_no_private_paths(app, private_strings())
     stem = out / f"fileatlas-{version()}-{platform_tag()}"
     if sys.platform == "win32":
         path = stem.with_name(stem.name + ".zip")

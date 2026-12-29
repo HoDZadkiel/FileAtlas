@@ -73,5 +73,13 @@ def register_db_collector(sf: sessionmaker[Session]) -> None:
         _registered.add(id(sf))
 
 
-def render() -> bytes:
-    return generate_latest(REGISTRY)
+class _WithoutTargets:
+    """不含 target 名稱的部分。"""
+
+    def collect(self):  # noqa: ANN201
+        return (m for m in REGISTRY.collect() if not any("target" in x.labels for x in m.samples))
+
+
+def render(targets: bool) -> bytes:
+    """targets：是否包含每個 target 的名稱與統計（只給能看全部 target 的呼叫者）。"""
+    return generate_latest(REGISTRY if targets else _WithoutTargets())

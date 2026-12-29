@@ -1,11 +1,10 @@
-from fileatlas.surveyor.safety import drop_unknown, is_suspicious, under_prefix
+from fileatlas.surveyor.safety import drop_unknown, is_suspicious
 
 
 def test_prefix_matching_respects_path_boundaries():
-    assert under_prefix("a/b", "a")
-    assert under_prefix("a", "a")
-    assert not under_prefix("ab/c", "a")  # 名稱前綴相同但不是子目錄
-    assert under_prefix("anything", "")
+    # ab/c：名稱前綴相同但不是子目錄
+    assert drop_unknown(["a/b", "a", "ab/c"], ["a"]) == ["ab/c"]
+    assert drop_unknown(["anything"], [""]) == []
 
 
 def test_candidates_under_unreadable_subtree_are_not_deleted():

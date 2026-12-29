@@ -226,6 +226,42 @@ def test_install_location_is_checked_on_every_path():
     assert "DirProblem" in prepare and "DirProblem" in page
 
 
+def test_the_program_folder_is_restricted_before_any_file_is_copied():
+    """C:\\ 或資料磁碟底下新建的資料夾，預設所有帳號都能修改；先複製再收緊，中間仍可能被放進別的程式庫。"""
+    assert re.search(r'^Name: "\{app\}"; AfterInstall: ProtectInstallDir$', ISS, re.MULTILINE)
+    assert ISS.index("[Dirs]") < ISS.index("[Files]")  # Inno 也是先處理 [Dirs]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows 的權限")
+def test_the_restricted_folder_is_writable_only_by_this_user(tmp_path):
+    """以安裝程式實際使用的 icacls 參數，套用在所有登入的帳號都能修改的資料夾。"""
+    import subprocess
+
+    from fileatlas.platform.acl import replaceable_by_others
+
+    icacls = service.system_tool("icacls")
+    folder = tmp_path / "FileAtlas"
+    folder.mkdir()
+    subprocess.run([icacls, str(tmp_path), "/grant", "*S-1-5-11:(OI)(CI)M"], check=True, capture_output=True)
+    assert replaceable_by_others([folder]) == folder
+    code = ISS[ISS.index("procedure RestrictDir"):ISS.index("procedure ProtectInstallDir")]
+    user = f"{os.environ['USERDOMAIN']}\\{os.environ['USERNAME']}"
+    grants = [user + ":(OI)(CI)F", *re.findall(r'"(\*S-[^"]+)"', code)]
+    assert len(grants) == 4 and "':(OI)(CI)F\"" in code.replace(" ", "")
+    listed = subprocess.run([icacls, str(folder)], check=True, capture_output=True, encoding="oem").stdout
+    assert "(I)" in listed  # 安裝程式靠這個判斷還沒收緊
+    subprocess.run([icacls, str(folder), "/inheritance:r", "/grant:r", *grants], check=True, capture_output=True)
+    (folder / "a.dll").touch()
+    assert replaceable_by_others([folder, folder / "a.dll"]) not in (folder, folder / "a.dll")
+    assert "(I)" not in subprocess.run([icacls, str(folder)], check=True, capture_output=True, encoding="oem").stdout
+
+
+def test_a_guessed_location_must_belong_to_this_user():
+    """排程工作與執行中的行程可能是其他帳號的：照單全收的話，會裝進他準備好的資料夾。"""
+    lost = ISS[ISS.index("function LostInstall"):ISS.index("function InitializeSetup")]
+    assert lost.count("IsOurs(OwnerOf(") == 3  # 資料夾、unins000.exe、fileatlas.exe
+
+
 def test_upgrade_shows_the_location_but_keeps_it():
     """整頁略過會讓人以為不能選位置；能改的話，升級後會留下兩份程式。"""
     assert re.search(r"^DisableDirPage=no$", ISS, re.MULTILINE)

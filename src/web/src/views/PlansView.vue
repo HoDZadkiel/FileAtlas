@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import Msg from '@/components/Msg.vue'
 import { t } from '@/i18n'
+import { visible } from '@/utils/visible'
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, targetPath } from '@/api/client'
@@ -79,7 +80,7 @@ const columns = computed<Column[]>(() => [
     <DataTable v-else :columns="columns" :rows="data.items" :row-key="(p) => p.plan_id" :caption="t('ui.plans.caption')">
       <template #cell-id="{ row }"><RouterLink :to="{ name: 'plan', query: { id: String(row.plan_id) } }" class="mono">#{{ row.plan_id }}</RouterLink></template>
       <template #cell-title="{ row }">
-        <RouterLink :to="{ name: 'plan', query: { id: String(row.plan_id) } }" class="strong" :class="{ muted: masked }">{{ row.title }}</RouterLink>
+        <RouterLink :to="{ name: 'plan', query: { id: String(row.plan_id) } }" class="strong" :class="{ muted: masked }">{{ visible(row.title) }}</RouterLink>
       </template>
       <template #cell-ops="{ row }">
         <span class="row">

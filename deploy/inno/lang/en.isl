@@ -27,6 +27,7 @@ DirOverlap=%1 overlaps the folder for settings and the index database (%2), so u
 DirPortable=%1 is the folder of a portable copy (portable mode). Please choose another location.
 DirNotEmpty=%1 already contains other files. Please choose an empty or new folder.
 DirNoPermission=You do not have permission to write to %1. Setup does not use administrator rights, so please choose a location you can write to.
+DirOtherOwner=%1 belongs to another account on this computer, which could replace the program. Please choose another folder.
 UpgradeInPlace=FileAtlas %1 is already installed on this computer and will be replaced with %2 in its current location:
 Downgrade=A newer FileAtlas %1 is already installed. This installer is for %2.%n%nAn older version cannot read the newer index database, so going back is not possible. Download the latest version from the GitHub project page.
 OtherCopy=There is another copy of FileAtlas on this computer:%n%n%1%nEach copy has its own settings, index and API keys, and only one can start automatically at sign-in. To keep a single copy, choose No and deal with the existing one first.%n%nInstall another copy anyway?

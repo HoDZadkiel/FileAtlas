@@ -64,8 +64,9 @@ async function login(username: string, password: string): Promise<void> {
 async function logout(): Promise<void> {
   try {
     await api.logout()
-  } catch {
-    /* 已失效也沒關係 */
+  } catch (err) {
+    // 只有 401（登入早已失效）等於已登出；其他失敗時 cookie 仍然有效，不能顯示已登出
+    if (!(err instanceof HttpError && err.status === 401)) throw err
   }
   toLogin(t('ui.loggedOut'))
 }

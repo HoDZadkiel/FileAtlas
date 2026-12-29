@@ -8,10 +8,12 @@ worker 來不及釋放租約，2 分鐘內就無法再啟動 worker，執行中�
 
 from __future__ import annotations
 
+import hmac
 import http.client
 import json
 import os
 import re
+import secrets
 import socket
 import subprocess
 import sys
@@ -24,8 +26,11 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
+from sqlalchemy.orm import Session, sessionmaker
+
 from fileatlas.i18n import Message
 from fileatlas.platform import service
+from fileatlas.services import webauth
 from fileatlas.web import is_lan
 
 STOP_LINE = "stop"  # 與 serve --stop-on-stdin 相同
@@ -58,6 +63,17 @@ def probe(port: int, timeout: float = 1.0) -> str | None:
     except (OSError, ValueError, urllib.error.URLError, http.client.HTTPException):
         return None
     return data.get("version") if isinstance(data, dict) and data.get("status") == "ok" else None
+
+
+def ask_proof(port: int, ticket_id: int, nonce: str, timeout: float = 5.0) -> str | None:
+    """請埠上的服務證明它讀得到同一個資料庫（webauth.ticket_proof）；答不出來時為 None。"""
+    try:
+        with _DIRECT.open(f"http://127.0.0.1:{port}/ui/open/check?id={ticket_id}&nonce={nonce}", timeout=timeout) as r:
+            data = json.loads(r.read(4096).decode("utf-8"))
+    except (OSError, ValueError, http.client.HTTPException):
+        return None
+    proof = data.get("proof") if isinstance(data, dict) else None
+    return proof if isinstance(proof, str) and proof.isascii() else None
 
 
 @dataclass
@@ -111,10 +127,11 @@ class Controller:
     def __init__(self, config: Path, port: int = 8765, run: service.Runner | None = None,
                  popen: Callable[..., subprocess.Popen] = subprocess.Popen,
                  prober: Callable[[int], str | None] = probe, start_timeout: float = 30,
-                 stop_timeout: float = 30, sleep: Callable[[float], None] = time.sleep) -> None:
+                 stop_timeout: float = 30, sleep: Callable[[float], None] = time.sleep,
+                 asker: Callable[[int, int, str], str | None] = ask_proof) -> None:
         self.config, self.port = config, port
         self._run = run
-        self._popen, self._probe, self._sleep = popen, prober, sleep
+        self._popen, self._probe, self._sleep, self._ask = popen, prober, sleep, asker
         self._start_timeout, self._stop_timeout = start_timeout, stop_timeout
         self._child: subprocess.Popen | None = None
         self._log = None  # 臨時行程的 stderr（暫存檔），啟動失敗時取最後一行當原因
@@ -145,6 +162,14 @@ class Controller:
         """服務的版本；沒有回應時為 None。"""
         return self._probe(self.port)
 
+    def verify(self, sf: sessionmaker[Session], ticket: str) -> bool:
+        """埠上的真的是這台電腦的 FileAtlas 嗎？/healthz 任何程式都能模仿，所以要它用資料庫裡的內容回答。"""
+        nonce = secrets.token_urlsafe(24)
+        with sf() as s:
+            ticket_id, expected = webauth.ticket_challenge(s, ticket, nonce, self.port)
+        answer = self._ask(self.port, ticket_id, nonce)
+        return answer is not None and hmac.compare_digest(answer, expected)
+
     def status(self) -> Status:
         with ThreadPoolExecutor(1) as pool:  # 兩個都可能要一秒左右，同時查
             resident = pool.submit(self.resident_state)
@@ -155,7 +180,10 @@ class Controller:
         """用文字編輯器開啟設定檔（進階設定只能在那裡改）。"""
         if not self.config.is_file():
             raise ControlError(Message("server.config_not_found", path=self.config))
-        cmd = {"win32": ["notepad.exe"], "darwin": ["open", "-t"]}.get(sys.platform, ["xdg-open"])
+        if sys.platform == "win32":
+            cmd = [service.system_tool("notepad")]
+        else:
+            cmd = ["open", "-t"] if sys.platform == "darwin" else ["xdg-open"]
         try:
             self._popen([*cmd, str(self.config)])
         except OSError as exc:

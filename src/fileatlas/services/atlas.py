@@ -10,21 +10,23 @@ import inspect
 import json
 import time
 import unicodedata
+from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 from pydantic import ValidationError
-from sqlalchemy import BigInteger, Integer, and_, cast, desc, func, not_, or_, select, true
+from sqlalchemy import Integer, Numeric, and_, case, cast, desc, false, func, not_, or_, select, true
 from sqlalchemy.orm import Session, sessionmaker
 
 from fileatlas.config import FullScanPolicy, WebConfig
 from fileatlas.i18n import Message
 from fileatlas.metrics import TOOL_CALLS
+from fileatlas.platform.names import storable
 from fileatlas.services import plans
 from fileatlas.services.auth import AuthContext, TargetAccess, authenticate, effective_access
-from fileatlas.services.errors import BadRequest, Forbidden, NotFound, ServiceError, Unauthorized
-from fileatlas.services.masking import Masker, filter_features
+from fileatlas.services.errors import BadRequest, Forbidden, NotFound, ServiceError, TooManyRequests, Unauthorized
+from fileatlas.services.masking import Masker, filter_features, visible_ext
 from fileatlas.services.plans import PlanOpIn
 from fileatlas.services import webauth
 from fileatlas.services.shaping import (
@@ -52,10 +54,16 @@ from fileatlas.store.models import (
     WebUser,
 )
 from fileatlas.store.paths import under
+from fileatlas.store.tree import bounded_sum
 from fileatlas.store import search
 from fileatlas.surveyor.queue import describe, enqueue
 
-AUDIT_PARAM_MAX = 2000  # audit 中單一參數值的最大長度
+AUDIT_PARAM_MAX = 2000  # audit 中單一文字的最大長度
+AUDIT_TOTAL_MAX = 20_000  # audit 中一次呼叫的所有參數合計約保留多少字（計畫的完整內容另存在 plan_ops）
+MAX_QUERY_CHARS = 255  # 搜尋條件的長度上限（檔名最長也是 255）；查詢成本隨長度增加
+MAX_TREE_NODES = 2000  # get_tree 一次最多回傳幾個節點
+# 每把 key 的內文搜尋次數上限。搜尋只回答「有沒有這段文字」，但不限次數就能一個字一個字試出整份內容
+TEXT_SEARCH_LIMITS = ((timedelta(minutes=10), 30), (timedelta(days=1), 300))
 # 網頁介面（D30）只能呼叫這些唯讀 tool；提出 Plan、觸發掃描一律拒絕
 WEB_TOOLS = frozenset({
     "whoami", "list_targets", "get_tree", "search_files", "get_file_info", "find_duplicates", "get_changes",
@@ -69,15 +77,40 @@ def _renamed(h: EntryHistory) -> bool:
             and h.old_rel_path.rpartition("/")[0] == h.new_rel_path.rpartition("/")[0])
 
 
-def _sum(expr):
-    # PG 的 SUM(bigint) 回傳 numeric（Python 端是 Decimal，無法 JSON 序列化）；轉回 bigint 讓兩個後端一致
-    return cast(func.sum(expr), BigInteger)
-
-
 @dataclass(slots=True)
 class _Call:
     s: Session
     ctx: AuthContext
+    # masked 的路徑解析：(資料夾 id, 種類, 副檔名) → {假名: entry id}。一次呼叫可能有上千個路徑指向同一個資料夾
+    pseudonyms: dict[tuple[int, str, str], dict[str, int]] = field(default_factory=dict)
+
+
+def _audit_params(v: object, left: list[int]) -> object:
+    """要寫進 audit 的參數：文字與整體大小都有上限，超過的部分以「…」表示。left[0] 是剩餘的字數。"""
+    if hasattr(v, "model_dump"):
+        v = v.model_dump(exclude_none=True)
+    left[0] -= 1
+    if isinstance(v, dict):
+        out = {}
+        for k, x in v.items():
+            if left[0] <= 0:
+                out["…"] = f"其餘 {len(v) - len(out)} 項省略"
+                break
+            out[_audit_params(k, left)] = _audit_params(x, left)
+        return out
+    if isinstance(v, (list, tuple)):
+        items = []
+        for x in v:
+            if left[0] <= 0:
+                items.append(f"…其餘 {len(v) - len(items)} 項省略")
+                break
+            items.append(_audit_params(x, left))
+        return items
+    if v is None or isinstance(v, (bool, int, float)):
+        return v
+    text = storable(str(v), AUDIT_PARAM_MAX)
+    left[0] -= len(text)
+    return text
 
 
 class AtlasService:
@@ -85,6 +118,7 @@ class AtlasService:
         self._sf = sf
         self._masker = masker
         self.web = web or WebConfig()
+        self._sources = webauth.SourceBlocker()
         self.on_activity: Callable[[], None] | None = None  # 臨時模式（D37）：每次通過驗證的 REST／MCP 呼叫
         # 由 agent 自己啟動的 MCP（D52）：服務沒有執行時拒絕查詢；None 表示本身就是服務，不用檢查
         self.service_running: Callable[[Session], bool] | None = None
@@ -149,20 +183,36 @@ class AtlasService:
             status, error = "error", f"{type(exc).__name__}: {exc}"
             raise
         finally:
+            if revoked is not None and revoked.key_id is None:  # 沒有 key 的人也能寫入：不留他送來的內容
+                params = {k: v for k, v in params.items() if k == "target"}
             self._audit(tool, ctx, interface, params, result, status, error, t0,
                         caller=revoked.caller if revoked else None, key_id=revoked.key_id if revoked else None)
 
     # ---- 網頁登入（D30）-------------------------------------------------
 
-    def web_login(self, name: str, password: str) -> tuple[str, dict]:
-        """帳密登入，回傳 (session token, 帳號資訊)。成功與失敗都寫 audit。"""
-        return self._web_login("web.login", name, lambda s: webauth.login(s, self.web, name, password))
+    def web_login(self, name: str, password: str, source: str | None = None) -> tuple[str, dict]:
+        """帳密登入，回傳 (session token, 帳號資訊)。成功與失敗都寫 audit；來源被封鎖（見 webauth.login_source）
+        或超過同時處理的數量時不處理也不記。"""
+        self._sources.check(self.web, source)
+        limit = self.web.max_failed_logins * (webauth.ACCOUNT_FACTOR if source else 1)
+        with webauth.login_slot():
+            try:
+                return self._web_login("web.login", name, lambda s: webauth.login(s, self.web, name, password, limit), source)
+            except Unauthorized:
+                self._sources.failed(self.web, source)
+                raise
 
     def web_open(self, ticket: str) -> str:
         """設定 App 的一次性連結登入（D60），回傳 session token。成功與失敗都寫 audit。"""
         return self._web_login("web.open", webauth.LOCAL_USER, lambda s: webauth.redeem_ticket(s, ticket))[0]
 
-    def _web_login(self, tool: str, name: str, login: Callable[[Session], tuple[str, WebUser]]) -> tuple[str, dict]:
+    def web_proof(self, ticket_id: int, nonce: str, port: int) -> str | None:
+        """讓設定 App 確認這個埠上的是本機的 FileAtlas（D60）；不回傳任何索引內容，不寫 audit。"""
+        with self._sf() as s:
+            return webauth.prove_ticket(s, ticket_id, nonce, port)
+
+    def _web_login(self, tool: str, name: str, login: Callable[[Session], tuple[str, WebUser]],
+                   source: str | None = None) -> tuple[str, dict]:
         t0 = time.perf_counter()
         status, error = "ok", None
         try:
@@ -173,7 +223,7 @@ class AtlasService:
             status, error = exc.status, str(exc)
             raise
         finally:
-            self._audit(tool, None, "web", {"user": name}, None, status, error, t0, caller=name or None)
+            self._audit(tool, None, "web", {"user": name} | ({"source": source} if source else {}), None, status, error, t0, caller=name or None)
 
     def web_logout(self, token: str | None) -> None:
         t0 = time.perf_counter()
@@ -185,22 +235,27 @@ class AtlasService:
             webauth.logout(s, token)
         self._audit("web.logout", None, "web", {}, None, "ok", None, t0, caller=caller)
 
+    def can_read_all_metrics(self, api_key: str | None) -> bool:
+        """/metrics 含每個 target 的名稱與大小：只給能看全部 target 的 key。"""
+        with self._sf() as s:
+            try:
+                ctx = authenticate(s, api_key, "rest")
+            except Unauthorized:
+                return False
+        return ctx.allowed_targets is None and ctx.scope is None
+
     def _audit(self, tool, ctx, interface, params, result, status, error, t0, caller=None,  # noqa: ANN001
                key_id=None) -> None:  # noqa: ANN001
-        def jsonable(v):  # noqa: ANN001, ANN202
-            return v.model_dump(exclude_none=True) if hasattr(v, "model_dump") else str(v)
-
-        clean = json.loads(json.dumps(params, default=jsonable, ensure_ascii=False))
-        clean = {k: (v if not isinstance(v, str) or len(v) <= AUDIT_PARAM_MAX else v[:AUDIT_PARAM_MAX] + "…")
-                 for k, v in clean.items()}
+        clean = _audit_params(params, [AUDIT_TOTAL_MAX])
         TOOL_CALLS.labels(tool, interface, status).inc()
         with self._sf() as s:
             s.add(AuditLog(
-                api_key_id=ctx.key_id if ctx else key_id, caller=ctx.caller if ctx else caller,
+                api_key_id=ctx.key_id if ctx else key_id, caller=ctx.caller if ctx else caller and storable(caller[:100]),
                 interface=interface, tool=tool, params=clean,
                 result_count=result.get("count") if result else None,
                 est_tokens=result.get("estimated_tokens") if result else None,
-                duration_ms=int((time.perf_counter() - t0) * 1000), status=status, error=error,
+                duration_ms=int((time.perf_counter() - t0) * 1000), status=status,
+                error=error and storable(error, AUDIT_PARAM_MAX),
             ))
             s.commit()
 
@@ -239,15 +294,26 @@ class AtlasService:
         if e is None:  # 還沒掃描過
             raise NotFound(Message("server.path_not_found", path=path or '/'))
         for seg in segments:
-            match = None
-            for child in c.s.scalars(select(Entry).where(Entry.parent_id == e.id)):
-                if self._masker.name(acc.target_id, child.id, child.kind, child.ext) == seg:
-                    match = child
-                    break
+            match = self._children_by_pseudonym(c, acc, e.id, seg).get(seg)
             if match is None:
                 raise NotFound(Message("server.path_not_found", path=path))
-            e = match
+            e = c.s.get(Entry, match)
         return e
+
+    def _children_by_pseudonym(self, c: _Call, acc: TargetAccess, parent_id: int, seg: str) -> dict[str, int]:
+        """parent 底下與 seg 同種類、同副檔名（假名看得出來的部分）的子項：假名 → id。"""
+        stem, _, ext = seg.partition(".")
+        key = (parent_id, stem[:2], ext)
+        if key not in c.pseudonyms:
+            q = select(Entry.id, Entry.kind, Entry.ext).where(
+                Entry.parent_id == parent_id, Entry.kind == "dir" if stem[:2] == "d_" else Entry.kind != "dir")
+            if ext:
+                q = q.where(Entry.ext == ext)
+            found: dict[str, int] = {}
+            for eid, kind, e in c.s.execute(q.order_by(Entry.id)):
+                found.setdefault(self._masker.name(acc.target_id, eid, kind, e), eid)
+            c.pseudonyms[key] = found
+        return c.pseudonyms[key]
 
     def _display_paths(self, c: _Call, acc: TargetAccess, entries: list[Entry]) -> dict[int, str]:
         """entry id → 對外顯示的路徑（masked 時每一層都換成假名）。"""
@@ -286,8 +352,8 @@ class AtlasService:
             return 0, 0, 0
         col = Entry.rel_path if sc.case_sensitive else func.lower(Entry.rel_path)
         size, files, dirs, n = c.s.execute(
-            select(func.coalesce(_sum(Entry.subtree_size), 0), func.coalesce(_sum(Entry.subtree_files), 0),
-                   func.coalesce(_sum(Entry.subtree_dirs), 0), func.count())
+            select(func.coalesce(bounded_sum(Entry.subtree_size), 0), func.coalesce(bounded_sum(Entry.subtree_files), 0),
+                   func.coalesce(bounded_sum(Entry.subtree_dirs), 0), func.count())
             .where(Entry.target_id == acc.target_id, Entry.kind == "dir", col.in_(roots))
         ).one()
         return int(size), int(files), int(dirs) + int(n)
@@ -299,14 +365,19 @@ class AtlasService:
             "path": path,
             "kind": e.kind,
             "size": e.size,
-            "modified": ns_to_iso(e.mtime_ns),
+            # 白名單的上層資料夾只供瀏覽（D39）：它的時間會透露白名單外有沒有變更
+            "modified": None if self._navigation_only(acc, e) else ns_to_iso(e.mtime_ns),
         }
         if e.kind == "file":
-            v.update(ext=e.ext, mime=e.mime)
+            v.update(ext=visible_ext(e.ext) if acc.masked else e.ext, mime=e.mime)
         else:
             v["size"], files, dirs = self._totals(c, acc, e)
             v.update(files=files, dirs=dirs)
         return v
+
+    @staticmethod
+    def _navigation_only(acc: TargetAccess, e: Entry) -> bool:
+        return acc.scope is not None and acc.scope.is_ancestor(e.rel_path)
 
     @staticmethod
     def _scoped(acc: TargetAccess):  # noqa: ANN205
@@ -364,6 +435,7 @@ class AtlasService:
                 "rename": acc.perms.rename,
                 "remove": acc.perms.remove,
                 "display": acc.display_mode,
+                "text_search": acc.text_search,
                 "files": files,
                 "dirs": dirs,
                 "size": size,
@@ -387,35 +459,64 @@ class AtlasService:
         if base.kind != "dir":
             raise BadRequest(Message("server.tree_needs_dir"))
         base_path = self._display_paths(c, acc, [base])[base.id]
-        count = 0
-
-        def node(e: Entry, display_path: str, level: int) -> dict:
-            nonlocal count
-            count += 1
-            n = self._view(c, acc, e, display_path)
+        tree = self._view(c, acc, base, base_path)
+        count, truncated = 1, False
+        queue = deque([(base, base_path, tree, 0)])
+        while queue:  # 逐層展開：到達總數上限時，每一層都先列到，而不是只有第一個資料夾
+            e, display_path, n, level = queue.popleft()
             if e.kind != "dir" or level >= depth:
-                return n
-            kids = list(c.s.scalars(select(Entry).where(Entry.parent_id == e.id)))
-            if acc.scope is not None:
-                kids = [k for k in kids if acc.scope.visible(k.rel_path)]
-            if dirs_only:
-                kids = [k for k in kids if k.kind == "dir"]
-            # 資料夾在前，各自依大小遞減：對 agent 最有資訊量的先出現
-            size = {k.id: (self._totals(c, acc, k)[0] if k.kind == "dir" else k.size or 0) for k in kids}
-            kids.sort(key=lambda k: (k.kind != "dir", -size[k.id]))
-            shown, hidden = kids[:max_children], kids[max_children:]
-            n["children"] = [
-                node(k, f"{display_path}/{self._name(acc, k)}" if display_path else self._name(acc, k), level + 1)
-                for k in shown
-            ]
-            if hidden:
-                n["more"] = {
-                    "count": len(hidden),
-                    "size": sum(size[k.id] for k in hidden),
-                }
-            return n
+                continue
+            room = min(max_children, MAX_TREE_NODES - count)
+            kids, more = self._largest_children(c, acc, e, dirs_only, room)
+            n["children"] = []
+            for k in kids:
+                name = self._name(acc, k)
+                path_k = f"{display_path}/{name}" if display_path else name
+                n["children"].append(self._view(c, acc, k, path_k))
+                queue.append((k, path_k, n["children"][-1], level + 1))
+            count += len(kids)
+            if more:
+                n["more"] = more
+                truncated = truncated or room < max_children
+        out = {"access": self._access_info(acc), "tree": tree, "count": count}
+        if truncated:  # 有資料夾因為總數上限沒有列完（數量在各自的 more）
+            out["truncated"] = True
+        return out
 
-        return {"access": self._access_info(acc), "tree": node(base, base_path, 0), "count": count}
+    def _largest_children(self, c: _Call, acc: TargetAccess, e: Entry, dirs_only: bool,
+                          limit: int) -> tuple[list[Entry], dict | None]:
+        """前 limit 個子項與其餘的彙總。資料夾在前，各自依大小遞減：對 agent 最有資訊量的先出現。"""
+        conds = [Entry.parent_id == e.id]
+        if dirs_only:
+            conds.append(Entry.kind == "dir")
+        if self._navigation_only(acc, e):  # 子項的大小只算白名單內的部分，不能由資料庫排序；數量不多
+            kids = list(c.s.scalars(select(Entry).where(*conds, acc.scope.sql_visible(Entry.rel_path))))
+            sizes = {k.id: (self._totals(c, acc, k)[0] if k.kind == "dir" else k.size or 0) for k in kids}
+            kids.sort(key=lambda k: (k.kind != "dir", -sizes[k.id]))
+            hidden = kids[limit:]
+            return kids[:limit], ({"count": len(hidden), "size": sum(sizes[k.id] for k in hidden)} if hidden else None)
+        size = case((Entry.kind == "dir", func.coalesce(Entry.subtree_size, 0)), else_=func.coalesce(Entry.size, 0))
+        kids = list(c.s.scalars(select(Entry).where(*conds).order_by(
+            case((Entry.kind == "dir", 0), else_=1), size.desc(), Entry.id).limit(limit + 1)))
+        if len(kids) <= limit:
+            return kids, None
+        kids = kids[:limit]
+        n, total = c.s.execute(select(func.count(), func.coalesce(bounded_sum(size), 0)).where(*conds)).one()
+        shown = sum((k.subtree_size if k.kind == "dir" else k.size) or 0 for k in kids)
+        return kids, {"count": n - limit, "size": total - shown}
+
+    @staticmethod
+    def _limit_text_searches(c: _Call) -> None:
+        """依 audit_log 計算，所以 REST、MCP 與 stdio 的行程合併計算。"""
+        now = datetime.now(UTC)
+        for period, limit in TEXT_SEARCH_LIMITS:
+            n = c.s.scalar(select(func.count()).select_from(AuditLog).where(
+                AuditLog.ts >= now - period, AuditLog.api_key_id == c.ctx.key_id, AuditLog.tool == "search_files",
+                AuditLog.status == "ok", AuditLog.params["text"].as_string().is_not(None)))
+            if n >= limit:
+                raise TooManyRequests("這把 API key 的內文搜尋次數已達上限（"
+                                      + "、".join(f"{p.total_seconds() / 60:g} 分鐘 {m} 次" for p, m in TEXT_SEARCH_LIMITS)
+                                      + "），請稍後再試，或改用檔名、標籤、類型等條件")
 
     _SORTS = {"name": Entry.name, "size": Entry.size, "modified": Entry.mtime_ns, "path": Entry.rel_path}
 
@@ -426,10 +527,16 @@ class AtlasService:
                       limit: int = 50, cursor: str | None = None, tag: str | None = None,
                       text: str | None = None) -> dict:
         acc = self._target(c, target)
+        if any(len(v) > MAX_QUERY_CHARS for v in (name_contains, ext, mime_prefix, tag, text) if v):
+            raise BadRequest(Message("server.query_too_long", max=MAX_QUERY_CHARS))
         if acc.masked and name_contains:
             raise BadRequest(Message("server.masked_no_name_search"))
         if acc.masked and text:
             raise BadRequest(Message("server.masked_no_text_search"))
+        if text and not acc.text_search:  # 回 0 筆會讓人以為沒有符合的檔案；剛關閉時索引裡也還有舊的內文
+            raise BadRequest(Message("server.text_search_off", name=target))
+        if text and c.ctx.web_user_id is None:  # 網頁帳號是使用者本人
+            self._limit_text_searches(c)
         if acc.masked and sort in ("name", "path"):
             sort = "id"  # 依真實名稱排序會洩漏名稱的相對順序
         if kind not in ("file", "dir", "any"):
@@ -455,7 +562,9 @@ class AtlasService:
             conds.append(Entry.id.in_(select(EntryTag.entry_id).where(
                 EntryTag.tag == tag, EntryTag.source.in_(self._tag_sources(acc)))))
         if ext:
-            conds.append(Entry.ext == ext.lower().lstrip("."))
+            ext = ext.lower().lstrip(".")
+            # masked 看不到的副檔名是真名的一部分，也不能用來篩選
+            conds.append(Entry.ext == ext if not acc.masked or visible_ext(ext) else false())
         if mime_prefix:
             conds.append(Entry.mime.startswith(mime_prefix, autoescape=True))
         if min_size is not None:
@@ -506,7 +615,7 @@ class AtlasService:
         e = self._resolve(c, acc, path, id)
         info = self._view(c, acc, e, self._display_paths(c, acc, [e])[e.id])
         info.update(
-            created=ns_to_iso(e.birthtime_ns),
+            created=None if self._navigation_only(acc, e) else ns_to_iso(e.birthtime_ns),
             is_sensitive=e.is_sensitive,
             is_placeholder=e.is_placeholder,
             needs_recheck=e.needs_recheck,
@@ -520,7 +629,8 @@ class AtlasService:
         if not acc.masked:
             info["owner"] = e.owner
         hist = c.s.scalars(
-            select(EntryHistory).where(EntryHistory.entry_id == e.id, self._scoped_history(acc))
+            select(EntryHistory).where(EntryHistory.target_id == acc.target_id, EntryHistory.entry_id == e.id,
+                                       self._scoped_history(acc))
             .order_by(EntryHistory.id.desc()).limit(5)
         )
         info["recent_changes"] = [
@@ -547,10 +657,10 @@ class AtlasService:
         )
         sub = groups_q.subquery()
         total_groups, total_wasted = c.s.execute(
-            select(func.count(), func.coalesce(_sum(sub.c.size * (sub.c.n - 1)), 0))
+            select(func.count(), func.coalesce(bounded_sum(cast(sub.c.size, Numeric) * (sub.c.n - 1)), 0))
         ).one()
         groups = c.s.execute(
-            groups_q.order_by(desc(Entry.size * (func.count() - 1)), Entry.hash_xx).offset(offset).limit(limit)
+            groups_q.order_by(desc(cast(Entry.size, Numeric) * (func.count() - 1)), Entry.hash_xx).offset(offset).limit(limit)
         ).all()
         items = []
         for size, h, count, partial in groups:
@@ -603,7 +713,9 @@ class AtlasService:
         has_more = len(rows) > limit
         rows = rows[:limit]
 
-        live = {e.id: e for e in c.s.scalars(select(Entry).where(Entry.id.in_({h.entry_id for h in rows})))
+        # 刪除後的 id 可能由別的 target 重用（SQLite），要限定 target
+        live = {e.id: e for e in c.s.scalars(select(Entry).where(
+                    Entry.target_id == acc.target_id, Entry.id.in_({h.entry_id for h in rows})))
                 if acc.scope is None or acc.scope.visible(e.rel_path)}  # 之後被移出白名單的，只顯示自己的假名
         paths = self._display_paths(c, acc, list(live.values()))
         items = []
@@ -643,17 +755,21 @@ class AtlasService:
         if base.kind != "dir":
             raise BadRequest(Message("server.stats_needs_dir"))
         files = and_(self._under(acc, base), Entry.kind == "file")
-        by_type = [
-            {"ext": ext or Message("server.no_extension"), "files": n, "size": size or 0}
-            for ext, n, size in c.s.execute(
-                select(Entry.ext, func.count(), _sum(Entry.size)).where(files)
-                .group_by(Entry.ext).order_by(desc(func.sum(Entry.size))).limit(15)
-            )
-        ]
+        types = select(Entry.ext, func.count(), bounded_sum(Entry.size)).where(files).group_by(Entry.ext).order_by(
+            desc(bounded_sum(Entry.size)))
+        if acc.masked:  # 看不到的副檔名併入「沒有副檔名」
+            merged: dict[str, tuple[int, int]] = {}
+            for ext, n, size in c.s.execute(types):
+                files_n, total = merged.get(visible_ext(ext), (0, 0))
+                merged[visible_ext(ext)] = files_n + n, total + int(size or 0)
+            rows = sorted(((ext, *v) for ext, v in merged.items()), key=lambda r: -r[2])[:15]
+        else:
+            rows = c.s.execute(types.limit(15))
+        by_type = [{"ext": ext or Message("server.no_extension"), "files": n, "size": size or 0} for ext, n, size in rows]
         largest = list(c.s.scalars(select(Entry).where(files).order_by(Entry.size.desc(), Entry.id).limit(top)))
         cutoff = int((datetime.now(UTC) - timedelta(days=stale_days)).timestamp() * 1e9)
         stale = and_(files, Entry.mtime_ns < cutoff)
-        stale_n, stale_size = c.s.execute(select(func.count(), func.coalesce(_sum(Entry.size), 0)).where(stale)).one()
+        stale_n, stale_size = c.s.execute(select(func.count(), func.coalesce(bounded_sum(Entry.size), 0)).where(stale)).one()
         stale_top = list(c.s.scalars(select(Entry).where(stale).order_by(Entry.size.desc(), Entry.id).limit(top)))
         return {
             "access": self._access_info(acc),

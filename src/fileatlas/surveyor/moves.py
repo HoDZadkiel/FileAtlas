@@ -80,29 +80,41 @@ def match_moves(deleted: list[Rec], added: list[Rec], use_inode: bool) -> list[M
             continue
         old_names = Counter(o.name for o in olds)
         new_names = Counter(n.name for n in news)
+        old_by_name = {o.name: o for o in olds}  # 相同內容的檔案可能有幾十萬個，不能逐一尋找
         for n in news:
             if old_names[n.name] == 1 and new_names[n.name] == 1:
-                take(next(o for o in olds if o.name == n.name), n, "hash")
+                take(old_by_name[n.name], n, "hash")
 
-    # 3. 資料夾：依底下已配對檔案投票（每個檔案對自己的每一層祖先投一票，O(檔案數 × 深度)）
+    # 3. 資料夾：依底下已配對檔案投票。檔案只投給所在的資料夾，再由深到淺把整個資料夾的票併入上一層；
+    #    每個檔案各自走訪所有上層的話，深層資料夾裡放很多檔案就會讓掃描收不了尾
     old_dirs = {r.rel_path: r for r in deleted if r.kind == "dir"}
     new_dirs = {r.rel_path: r for r in added if r.kind == "dir"}
     files_under: Counter[str] = Counter()
     votes: dict[str, Counter[str]] = defaultdict(Counter)
+
+    def vote(new_dir: str, new_name: str, old_path: str, count: int) -> None:
+        # 名稱相同，兩邊的上層才對應得起來；舊的在根目錄底下就沒有上層資料夾可投
+        old_dir, _, old_name = old_path.rpartition("/")
+        if old_dir and old_name == new_name:
+            votes[new_dir][old_dir] += count
+
     for n in added:
         # 沒有 hash 又沒配到的檔案（敏感檔、雲端檔）無從投票，也不計入分母
         if n.kind != "file" or (not n.hash_xx and n.id not in pairs):
             continue
-        o = pairs[n.id][0] if n.id in pairs else None
-        new_parts, old_parts = n.rel_path.split("/"), o.rel_path.split("/") if o else []
-        for depth in range(1, len(new_parts)):
-            ancestor = "/".join(new_parts[:depth])
-            if ancestor not in new_dirs:
-                continue
-            files_under[ancestor] += 1
-            suffix = new_parts[depth:]
-            if o is not None and len(old_parts) > len(suffix) and old_parts[-len(suffix):] == suffix:
-                votes[ancestor]["/".join(old_parts[: -len(suffix)])] += 1
+        parent, _, name = n.rel_path.rpartition("/")
+        if parent not in new_dirs:
+            continue
+        files_under[parent] += 1
+        if n.id in pairs:
+            vote(parent, name, pairs[n.id][0].rel_path, 1)
+    for path in sorted(new_dirs, key=lambda p: p.count("/"), reverse=True):
+        parent, _, name = path.rpartition("/")
+        if parent not in new_dirs or not files_under[path]:
+            continue
+        files_under[parent] += files_under[path]
+        for old_path, count in votes.get(path, {}).items():
+            vote(parent, name, old_path, count)
     for path in sorted(votes, key=lambda p: p.count("/")):
         old_path, count = votes[path].most_common(1)[0]
         cand = old_dirs.get(old_path)

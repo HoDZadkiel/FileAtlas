@@ -188,13 +188,13 @@ def _drop_share_on_move(monkeypatch, after_calls: int = 0, moved: bool = False) 
     """第 after_calls 次之後的搬移遇到斷線；moved=True 表示伺服器其實已完成搬移、只是回應沒送回來。"""
     real, calls = fsops.move, {"n": 0}
 
-    def fake(src, dst):
+    def fake(src, *args):
         calls["n"] += 1
         if calls["n"] > after_calls:
             if moved:
-                real(src, dst)
+                real(src, *args)
             raise OSError(errno.ETIMEDOUT, "Connection timed out", src)
-        return real(src, dst)
+        return real(src, *args)
 
     monkeypatch.setattr(fsops, "move", fake)
 

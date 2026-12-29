@@ -3,6 +3,9 @@
 安全：
 - 只綁 127.0.0.1（由 launcher 決定），而且檢查 Host 標頭只能是 `127.0.0.1:<埠>`（擋 DNS rebinding）
 - 啟動時產生一次性 token：視窗開 `/auth?t=<token>`，換成 HttpOnly、SameSite=Strict 的 cookie 後 token 立即失效
+- cookie 不分埠，瀏覽器也會送給 127.0.0.1 其他埠上的程式，所以只有 cookie 不夠：頁面載入時用
+  `POST /api/session` 領取一次性的 key，存在 sessionStorage（分埠），之後每個 API 都要帶 `X-FileAtlas-Key`。
+  下載 CSV 的連結不能帶標頭，改用一次性的 ticket
 - POST 必須帶 `X-FileAtlas-App: 1`（跨站表單送不出自訂標頭）；有 Origin 時必須是自己
 - 每個寫入操作寫 audit_log（interface=app，caller=作業系統使用者）
 - 掃描資料夾（D45）：新增、修改、停用與立即掃描（增量，只排進佇列）；可修改的設定列在 `TargetOptions`、`SettingsIn`（D53），
@@ -18,6 +21,7 @@ import csv
 import getpass
 import io
 import json
+import re
 import secrets
 import sys
 import time
@@ -38,6 +42,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from fileatlas.app import approvals as plan_approvals
 from fileatlas.app.control import ControlError, Controller, lan_addresses, service_platform
+from fileatlas.app.handoff import open_private
 from fileatlas.app.targets import (
     NeedsConfirm,
     Snapshot,
@@ -52,7 +57,7 @@ from fileatlas.app.targets import (
 from fileatlas.app.update import PAGE, Updater
 from fileatlas.config import DEFAULT_SENSITIVE, FileMatch, Settings, TagRule, TargetConfig, default_config_path
 from fileatlas.i18n import LOCALES, Message, languages, localize, request_language, system_language, text
-from fileatlas.platform.service import mcp_command
+from fileatlas.platform.service import mcp_command, shared_program_warning
 from fileatlas.services import webauth
 from fileatlas.services.auth import (
     capped_targets,
@@ -74,6 +79,7 @@ from fileatlas.ui.app import IMMUTABLE, SECURITY_HEADERS
 
 COOKIE = "fa_app"
 APP_HEADER = "x-fileatlas-app"
+KEY_HEADER = "x-fileatlas-key"
 CONFIRM_HEADER = "X-FileAtlas-Confirm"  # 428 時說明要確認什麼：auto／options／location
 STATIC = Path(__file__).parent / "static"
 MAX_AUDIT = 10000
@@ -402,11 +408,13 @@ def _scope_map(scope: dict[str, list[str]] | None, targets: list[str] | None) ->
 
 
 def _cell(v: object) -> object:
-    """CSV 儲存格：以 = + - @ 或定位字元開頭的文字加上 '，避免 Excel 當成公式執行。
+    """CSV 儲存格：以 = + - @（含全形）、定位字元或換行開頭的文字加上 '，避免 Excel 當成公式執行。
+    儲存格中間的分號、定位字元與換行之後也一樣：清單分隔符號不是逗號的地區，Excel 會從那裡拆成新的一格。
     紀錄中有外部可控的文字（例如 /ui 登入失敗時輸入的帳號）。"""
-    if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r"):
-        return "'" + v
-    return v
+    if not isinstance(v, str):
+        return v
+    v = re.sub(r"""([;\t\r\n][\s"]*)(?=[=+\-@＝＋－＠])""", r"\1'", v)
+    return "'" + v if re.match(r"""[\t\r\n]|[\s"]*[=+\-@＝＋－＠]""", v) else v
 
 
 def _key_view(s: Session, k: ApiKey) -> dict:
@@ -434,7 +442,9 @@ def open_web_page(sf: sessionmaker[Session], controller: Controller) -> dict:
         raise ControlError(Message("server.web_not_running"))
     with sf() as s:
         ticket = webauth.create_ticket(s)
-    if not webbrowser.open(f"http://127.0.0.1:{controller.port}/ui/open?t={ticket}"):
+    if not controller.verify(sf, ticket):
+        raise ControlError(Message("server.web_not_verified", port=controller.port))
+    if not open_private(f"http://127.0.0.1:{controller.port}/ui/open?t={ticket}"):
         raise ControlError(Message("server.browser_failed", url=f"http://127.0.0.1:{controller.port}/ui"))
     return {"ok": True}
 
@@ -446,7 +456,7 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
     app = FastAPI(title="FileAtlas App", docs_url=None, redoc_url=None, openapi_url=None)
     allowed_host = f"127.0.0.1:{port}"
     origin = f"http://{allowed_host}"
-    state = {"token": token, "session": None}
+    state = {"token": token, "session": None, "key": None, "claimed": False, "download": None}
     app.state.pick_folder = None  # 有原生視窗時由 launcher 換成資料夾對話框；瀏覽器模式直接輸入路徑
     app.state.updater = Updater()  # 測試時換成不連線的
     app.state.window_action = None  # 視窗沒有標題列時由 launcher 換成最小化／最大化／關閉（D57）
@@ -460,6 +470,17 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
 
     def refuse(request: Request, reason: Message) -> JSONResponse:
         return JSONResponse({"detail": localize(reason, lang_of(request))}, status_code=403)
+
+    def same(given: str | None, expected: str | None) -> bool:
+        return bool(given and expected) and secrets.compare_digest(given.encode(), expected.encode())
+
+    def has_key(request: Request) -> bool:
+        if request.url.path == "/api/audit.csv":
+            if not same(request.query_params.get("ticket"), state["download"]):
+                return False
+            state["download"] = None  # 一次性
+            return True
+        return same(request.headers.get(KEY_HEADER), state["key"])
 
     @app.exception_handler(HTTPException)
     async def _http_error(request: Request, exc: HTTPException) -> JSONResponse:
@@ -475,6 +496,9 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
                 return refuse(request, Message("server.missing_header", header="X-FileAtlas-App"))
             if request.headers.get("origin") not in (None, origin):
                 return refuse(request, Message("server.other_origin"))
+        path = request.url.path
+        if path.startswith("/api/") and path != "/api/session" and not has_key(request):
+            return JSONResponse({"detail": localize(Message("server.reopen_app"), lang_of(request))}, status_code=401)
         response = await call_next(request)
         for k, v in SECURITY_HEADERS.items():
             response.headers.setdefault(k, v)
@@ -514,10 +538,19 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
                                                                for k in ("title", "heading", "once")},
                 command=text(lang, "server.link_used.command", command="<code>fileatlas app</code>")), status_code=401)
         state["token"] = None  # 一次性
-        state["session"] = secrets.token_urlsafe(32)
+        state["session"], state["key"] = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         r = RedirectResponse("/#/approve" if approvals else "/", status_code=303)
         r.set_cookie(COOKIE, state["session"], httponly=True, samesite="strict", path="/")
         return r
+
+    @app.post("/api/session")
+    def claim(fa_app: Sess = None) -> dict:
+        """頁面載入時領取 key。只給一次：之後才拿到 cookie 的程式領不到。"""
+        require(fa_app)
+        if state["claimed"]:
+            raise HTTPException(401, detail=Message("server.reopen_app"))
+        state["claimed"] = True
+        return {"key": state["key"]}
 
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
@@ -549,7 +582,8 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
         snap = targets_file.snapshot()
         return {"platform": service_platform(), "port": controller.port, "config": str(controller.config),
                 "config_error": localize(snap.reason, lang_of(request)) if snap.settings is None else None, "run_mode": settings.run_mode,
-                "idle_minutes": (snap.settings or settings).ephemeral_idle_minutes, "user": caller, "lan_urls": lan_urls(snap)}
+                "idle_minutes": (snap.settings or settings).ephemeral_idle_minutes, "user": caller, "lan_urls": lan_urls(snap),
+                "folder_warning": localize(shared_program_warning(), lang_of(request))}
 
     @app.get("/api/service")
     def service(request: Request, fa_app: Sess = None) -> dict:
@@ -977,6 +1011,13 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
         rows = query_audit(since, until, key, tool, status, interface, limit + 1, cursor)  # 多取一筆：還有沒有下一頁
         items = [_audit_view(r) for r in rows[:limit]]
         return {"items": items, "count": len(items), "next_cursor": str(items[-1]["id"]) if len(rows) > limit else None}
+
+    @app.post("/api/audit/ticket")
+    def audit_ticket(fa_app: Sess = None) -> dict:
+        """下載 CSV 用的一次性 ticket。"""
+        require(fa_app)
+        state["download"] = secrets.token_urlsafe(32)
+        return {"ticket": state["download"]}
 
     @app.get("/api/audit.csv")
     def audit_csv(fa_app: Sess = None, since: str | None = None, until: str | None = None, key: str | None = None,

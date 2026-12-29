@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { t } from '@/i18n'
+import { visible } from '@/utils/visible'
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, targetPath } from '@/api/client'
@@ -19,6 +20,7 @@ const route = useRoute()
 const router = useRouter()
 const { state, masked } = useSession()
 const target = state.target as string
+const textSearch = computed(() => state.targets.find((x) => x.name === target)?.text_search ?? false)
 
 const UNITS = [
   { v: 1, t: 'B' },
@@ -67,7 +69,7 @@ function toBytes(s: { n: string; unit: number }): string | undefined {
 function submit(): void {
   const query: Record<string, string> = { run: '1', sort: sort.value, order: order.value }
   for (const k of TEXT_KEYS) {
-    if (masked.value && (k === 'name_contains' || k === 'text')) continue
+    if ((masked.value && k === 'name_contains') || (!textSearch.value && k === 'text')) continue
     if (form[k]) query[k] = form[k]
   }
   const mn = toBytes(minSize)
@@ -157,7 +159,7 @@ const columns = computed<Column[]>(() => [
         <div class="form-grid">
           <div class="field">
             <label for="q-text">{{ t('ui.search.text') }}</label>
-            <input id="q-text" v-model="form.text" class="input" type="text" :disabled="masked" :placeholder="masked ? t('ui.search.textMasked') : t('ui.search.textPlaceholder')" />
+            <input id="q-text" v-model="form.text" class="input" type="text" :disabled="!textSearch" :placeholder="masked ? t('ui.search.textMasked') : textSearch ? t('ui.search.textPlaceholder') : t('ui.search.textOff')" />
           </div>
           <div class="field">
             <label for="q-ext">{{ t('ui.search.ext') }}</label>
@@ -233,7 +235,7 @@ const columns = computed<Column[]>(() => [
           <template #cell-path="{ row }"><EntryLink :entry="row" /></template>
           <template #cell-size="{ row }">{{ formatBytes(row.size) }}</template>
           <template #cell-modified="{ row }"><span class="mono small">{{ formatTime(row.modified) }}</span></template>
-          <template #cell-type="{ row }"><span class="mono xs muted clip" :title="row.mime || undefined">{{ row.mime || row.ext || '—' }}</span></template>
+          <template #cell-type="{ row }"><span class="mono xs muted clip" :title="row.mime ? visible(row.mime) : undefined">{{ visible(row.mime || row.ext || '—') }}</span></template>
         </DataTable>
       </div>
       <p v-if="list.moreError.value" class="alert alert-danger" role="alert">{{ list.moreError.value }}</p>

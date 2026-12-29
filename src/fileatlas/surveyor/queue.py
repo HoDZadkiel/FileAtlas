@@ -4,6 +4,8 @@
 - 距上次成功的全量未滿 min_interval_hours：改做增量（索引仍會更新，只是不重讀所有內容）
 - 不在 window 時段內：狀態改為 deferred，時段開始後才執行；期間增量掃描照常進行
 人工以 `fileatlas scan --full` 立即執行的全量不受策略限制。
+策略在每次輪詢與掃描真正開始時各判斷一次；開始時的判斷與狀態變更在同一個交易內（lock_target），
+排隊期間才升級成全量的也不會略過。
 """
 
 from __future__ import annotations
@@ -11,11 +13,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from fileatlas.config import FullScanPolicy
-from fileatlas.store.models import ScanRun, utcnow
+from fileatlas.store.models import ScanRun, ScanTarget, utcnow
 from fileatlas.store.notify import notify_work
 from fileatlas.surveyor.lease import release_interrupted_scans
 
@@ -28,17 +30,27 @@ class Enqueued:
     already_pending: bool
 
 
+def lock_target(s: Session, target_id: int) -> None:
+    """到 commit 之前，同一個 target 的排程只有一個交易能讀取並變更。不改變內容的 UPDATE：SQLite 因此先取得寫入鎖，
+    PostgreSQL 只鎖住這一列，而且不擋掃描寫入 entries 時的外鍵檢查（SELECT FOR UPDATE 會）。"""
+    s.execute(update(ScanTarget).where(ScanTarget.id == target_id).values(enabled=ScanTarget.enabled)
+              .execution_options(synchronize_session=False))
+
+
 def enqueue(s: Session, target_id: int, trigger: str, full: bool = False) -> Enqueued:
     """排入一次掃描並 commit；已有可涵蓋這次請求的排程就直接回傳那筆。全量涵蓋增量，反之不然。"""
     release_interrupted_scans(s, target_id)  # 已中斷的 running 不能算「已有排程」
+    lock_target(s, target_id)  # 查詢與新增之間不能有別的請求也看到「沒有排程」而重複排入
     pending = s.scalars(
         select(ScanRun).where(ScanRun.target_id == target_id, ScanRun.status.in_(PENDING)).order_by(ScanRun.id)
+        .execution_options(populate_existing=True)
     ).all()
     queued = next((r for r in pending if r.status == "queued"), None)
     running = next((r for r in pending if r.status == "running"), None)
     if full:
         existing = next((r for r in pending if r.mode == "full"), None)
         if existing is not None:
+            s.commit()
             return Enqueued(existing, True)
         if queued is not None:  # 排隊中的增量直接升級
             queued.mode = "full"
@@ -48,6 +60,7 @@ def enqueue(s: Session, target_id: int, trigger: str, full: bool = False) -> Enq
     else:
         existing = queued or running  # 延後中的全量不涵蓋增量：增量照常排
         if existing is not None:
+            s.commit()
             return Enqueued(existing, True)
     run = ScanRun(target_id=target_id, trigger=trigger, mode="full" if full else "incremental",
                   status="queued", queued_at=utcnow())
@@ -93,6 +106,22 @@ def decide_full(policy: FullScanPolicy, last_full: datetime | None, now: datetim
     if not in_window(policy.window, now_local):
         return "defer", f"全量掃描延後到允許時段 {policy.window} 執行"
     return "run", None
+
+
+def apply_full_policy(s: Session, run: ScanRun, policy: FullScanPolicy, now: datetime, now_local: datetime) -> None:
+    """依策略更新一筆排隊中或延後中的全量掃描：執行、延後或改做增量（不 commit）。"""
+    decision, note = decide_full(policy, last_full_finished(s, run.target_id), now, now_local)
+    if decision == "run":
+        run.status = "queued"
+    elif decision == "defer":
+        run.status, run.notes = "deferred", note
+    else:
+        other = s.scalar(select(ScanRun.id).where(
+            ScanRun.target_id == run.target_id, ScanRun.status == "queued", ScanRun.id != run.id))
+        if other is not None:  # 已有增量在排隊，這筆就不必再跑
+            run.status, run.finished_at, run.notes = "skipped", now, note
+        else:
+            run.mode, run.status, run.notes = "incremental", "queued", note
 
 
 def describe(policy: FullScanPolicy) -> str:
