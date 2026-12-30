@@ -1,5 +1,7 @@
 # FileAtlas
 
+**繁體中文** | [简体中文](README.zh-Hans.md) | [English](README.en.md) | [日本語](README.ja.md)
+
 > 目錄測繪與索引系統：定時掃描指定資料夾，把目錄結構與檔案特徵存入資料庫，讓 AI agent 只透過查詢索引理解與管理檔案
 
 ![type](https://img.shields.io/badge/type-software-blue) [![version](https://img.shields.io/badge/version-0.1.1-green)](https://github.com/HoDZadkiel/FileAtlas/releases) ![license](https://img.shields.io/badge/license-Apache--2.0-lightgrey)
@@ -141,7 +143,7 @@ FileAtlas/
 | [docs/agent-setup.md](docs/agent-setup.md) | 給 AI agent 執行的部署步驟 |
 | [docs/nas-mount.md](docs/nas-mount.md) | NAS 共享掛載指南與實機驗收清單 |
 | [docs/architecture.html](docs/architecture.html) | 架構與工作流程（含圖，給人看） |
-| [docs/architecture.md](docs/architecture.md) | 架構、設計決策 D1~D51（正式依據） |
+| [docs/architecture.md](docs/architecture.md) | 架構、設計決策 D1~D60（正式依據） |
 | [docs/ui-guidelines.md](docs/ui-guidelines.md) | 網頁介面設計規範 |
 | [docs/package-research.html](docs/package-research.html) | 套件調研與跨平台選型 |
 | [CLAUDE.md](CLAUDE.md) | 給 AI agent 的專案級指示 |

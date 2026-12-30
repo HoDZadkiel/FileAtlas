@@ -152,8 +152,9 @@ def test_file_older_than_granularity_is_stable_without_skew(tree, make_atlas):
 
 def test_clock_skew_widens_the_recheck_window(tree, make_atlas):
     # 伺服器時鐘比本機慢時，剛寫入的檔案 mtime 看起來比實際舊；加上誤差後仍要標記為需要重新確認
-    write_file(tree / "fresh.txt", "x", mtime_ns=time.time_ns() - 5 * 10**9)
-    atlas = make_atlas(tree, clock_skew_seconds=10)
+    # 誤差遠大於檔案的時間：電腦忙碌時，建立資料庫與掃描可能要好幾秒
+    write_file(tree / "fresh.txt", "x", mtime_ns=time.time_ns() - 60 * 10**9)
+    atlas = make_atlas(tree, clock_skew_seconds=3600)
     atlas.scan()
     assert atlas.entry("fresh.txt").needs_recheck
 

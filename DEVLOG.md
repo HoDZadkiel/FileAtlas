@@ -2289,3 +2289,14 @@
 
 ### 待辦事項（TODO）
 - 下一版以安裝版確認關閉常駐與刪除安裝檔 → TODO.md
+
+### 修改內容（Changes）— README 四種語言與 Linux 測試
+- 新增 `README.en.md`、`README.ja.md`、`README.zh-Hans.md`，四份互相連結；註明連結的文件與 CLI 輸出目前只有繁體中文，內容不一致時以繁中版為準
+- 給 agent 的安裝提示也翻譯，並要求 agent 用使用者的語言溝通
+- `README.md` 加上語言連結，設計決策的範圍更正為 D1~D60
+- 新增 `test_readme_translations.py`：版本、下載檔名、連結、指令或標題層級和繁中版不同時失敗
+- 驗證（`c951604`，Linux SQLite＋臨時 PostgreSQL 16）：2056 項通過、1 項失敗；修正測試後在 Linux 以兩種資料庫重跑該檔案，24 項通過，沒有再跑一次完整測試；README 的 7 項測試在 Windows、Linux 都通過
+- 未驗證：英文、日文、簡體中文沒有母語人士校對
+
+### 問題與解法（Problems & Solutions）
+- `test_clock_skew_widens_the_recheck_window` 在電腦忙碌時失敗：檔案只設成 5 秒前，建立資料庫與掃描超過約 7 秒就不成立；單獨重跑 12 次都通過。改用較大的時間差，並確認拿掉程式的誤差計算時測試仍會失敗
