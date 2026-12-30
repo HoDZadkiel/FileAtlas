@@ -10,7 +10,6 @@
 ## 新增
 
 - **README 四種語言**：除了繁體中文，新增[英文](https://github.com/HoDZadkiel/FileAtlas/blob/v0.1.2/README.en.md)、[日文](https://github.com/HoDZadkiel/FileAtlas/blob/v0.1.2/README.ja.md)與[簡體中文](https://github.com/HoDZadkiel/FileAtlas/blob/v0.1.2/README.zh-Hans.md)版。
-
 - **交給 AI agent 安裝更自動**：你同意免責說明並選好資料夾後，agent 會完成下載、安裝、掃描與連線，並加入 FileAtlas 的 skill，讓它之後優先用 FileAtlas 查詢檔案。
 - **`fileatlas apikey connect`**：建立只能查詢與提建議的 API key，並直接寫進 Claude Code（只限 Windows）或 Codex 的設定，不會顯示 key。
 
@@ -37,4 +36,4 @@
 | `fileatlas-0.1.2-linux-x64.tar.gz` | Linux（x64、glibc 2.28 以上），解壓後即可執行 |
 | `SHA256SUMS.txt` | 選用。上面三個檔案的 SHA-256 檢查碼 |
 
-第一次安裝的步驟、連接 agent 的方式與已知限制和 0.1.0 相同，見 [0.1.0 發行說明](https://github.com/HoDZadkiel/FileAtlas/blob/v0.1.2/docs/release-notes-0.1.0.md)（檔名中的版本換成 0.1.2）。Windows 的檔案沒有程式碼簽章，會跳出警告。
+想讓 AI agent 代為安裝，見 [README](https://github.com/HoDZadkiel/FileAtlas/blob/v0.1.2/README.md)。自己安裝的步驟、手動連接 agent 的方式與已知限制和 0.1.0 相同，見 [0.1.0 發行說明](https://github.com/HoDZadkiel/FileAtlas/blob/v0.1.2/docs/release-notes-0.1.0.md)（檔名中的版本換成 0.1.2）。Windows 的檔案沒有程式碼簽章，會跳出警告。

@@ -4,12 +4,12 @@
 
 > ディレクトリの測量・インデックスシステム：指定したフォルダーを定期的にスキャンし、ディレクトリ構造とファイルの特徴をデータベースに保存します。AI agent はインデックスの検索だけでファイルを把握・管理します
 
-![type](https://img.shields.io/badge/type-software-blue) [![version](https://img.shields.io/badge/version-0.1.1-green)](https://github.com/HoDZadkiel/FileAtlas/releases) ![license](https://img.shields.io/badge/license-Apache--2.0-lightgrey)
+![type](https://img.shields.io/badge/type-software-blue) [![version](https://img.shields.io/badge/version-0.1.2-green)](https://github.com/HoDZadkiel/FileAtlas/releases) ![license](https://img.shields.io/badge/license-Apache--2.0-lightgrey)
 
 ![システム構成（図中の文字は繁体字中国語）](docs/images/architecture.svg)
 
 > [!WARNING]
-> **0.1.1 はまだ試用段階であり、未発見の問題がある可能性があります。**
+> **0.1.2 はまだ試用段階であり、未発見の問題がある可能性があります。**
 >
 > - **まず小さなフォルダーで試す**：ファイルが少なく、重要でない内容のフォルダーを選んでください。
 > - **ドライブ全体や広い範囲のフォルダーは指定しない**：たとえば `C:/` や `D:/` の全体、ユーザーフォルダー、システムフォルダー、NAS の共有全体などです。
@@ -48,11 +48,11 @@ flowchart LR
 
 | ファイル | 対象 |
 |------|------|
-| `fileatlas-0.1.1-windows-x64-setup.exe` | 一般的な Windows 利用者向け。現在のユーザーにインストールします |
-| `fileatlas-0.1.1-windows-x64.zip` | Windows ポータブル版 |
-| `fileatlas-0.1.1-linux-x64.tar.gz` | Linux ポータブル版（x64、glibc 2.28 以降） |
+| `fileatlas-0.1.2-windows-x64-setup.exe` | 一般的な Windows 利用者向け。現在のユーザーにインストールします |
+| `fileatlas-0.1.2-windows-x64.zip` | Windows ポータブル版 |
+| `fileatlas-0.1.2-linux-x64.tar.gz` | Linux ポータブル版（x64、glibc 2.28 以降） |
 
-同じページの `SHA256SUMS.txt` に、各ファイルの SHA-256 チェックサムがあります。このバージョンの変更点とアップグレード方法は [0.1.1 リリースノート](docs/release-notes-0.1.1.md)、初回インストールの手順は [0.1.0 リリースノート](docs/release-notes-0.1.0.md) をご覧ください。
+同じページの `SHA256SUMS.txt` に、各ファイルの SHA-256 チェックサムがあります。このバージョンの変更点とアップグレード方法は [0.1.2 リリースノート](docs/release-notes-0.1.2.md)、初回インストールの手順は [0.1.0 リリースノート](docs/release-notes-0.1.0.md) をご覧ください。
 
 インストーラー、設定アプリ、Web 画面は日本語に対応しています。リンク先の文書、CLI の出力、agent に返すメッセージは、現在は繁体字中国語のみです。
 
@@ -120,7 +120,7 @@ FileAtlas/
 
 ## Roadmap
 
-0.1.1 には M1～M17 の機能が含まれます（M6b、M6c は保留、M11 は中止）。一部のプラットフォームと NAS の実機検証は継続中です。未完了の項目は [todo.md](todo.md) をご覧ください。
+0.1.2 には M1～M17 の機能が含まれます（M6b、M6c は保留、M11 は中止）。一部のプラットフォームと NAS の実機検証は継続中です。未完了の項目は [todo.md](todo.md) をご覧ください。
 
 - [x] M1–M5：基盤、Extractor、REST／MCP、Plan、Executor と隔離領域、serve／metrics／デプロイ用ファイル
 - [x] M6a：タグと全文検索
