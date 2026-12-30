@@ -2195,3 +2195,6 @@
 - `src/web/src/settings/views/AuditView.vue`、四種語言的 `app.json`：紀錄帶有計畫編號時，「說明」欄先顯示「Plan #編號」
 - 新增 `GuideView.test.ts`、`AuditView.test.ts`；重新建置前端；更新 `docs/ui-guidelines.md`
 - 還沒重新打包，公開的 0.1.0 不受影響，下一版才會生效
+
+### 修改內容（Changes）— 0.1.0 發行說明
+- `docs/release-notes-0.1.0.md` 與 GitHub 的 0.1.0 頁面：說明 `SHA256SUMS.txt` 的用途與核對指令、統一 Windows 路徑寫法、已知限制加上「使用教學」的完成狀態；下載檔與標籤沒有變動

@@ -8,7 +8,7 @@
 > 0.1.0 還在試用階段，可能有尚未發現的問題。
 >
 > - **先用小資料夾試用**：選一個檔案不多、內容不重要的資料夾。
-> - **不要指定整顆磁碟或大範圍的資料夾**：例如整個 `C:/`、`D:/`、使用者資料夾、系統資料夾或整個 NAS 共享。
+> - **不要指定整顆磁碟或大範圍的資料夾**：例如整個 `C:\`、`D:\`、使用者資料夾、系統資料夾或整個 NAS 共享。
 > - **先備份**：重要的檔案要另外保留一份備份，不要只依賴 FileAtlas 的還原功能。
 > - **維持預設權限**：預設只能查詢與提出建議，不會更動檔案。試用期間不要開啟永久移除。
 >
@@ -34,6 +34,15 @@
 | `fileatlas-0.1.0-windows-x64-setup.exe` | Windows 一般使用。安裝給目前的使用者，不需要系統管理員 |
 | `fileatlas-0.1.0-windows-x64.zip` | Windows，不想安裝。程式、設定與資料都放在同一個資料夾 |
 | `fileatlas-0.1.0-linux-x64.tar.gz` | Linux，解壓後即可執行，不需要 Docker 或 Python |
+| `SHA256SUMS.txt` | 選用。上面三個檔案的 SHA-256 檢查碼，用來確認下載的檔案完整、沒有被改過 |
+
+要核對時，在下載的資料夾開啟 PowerShell 執行下面的指令，結果要和 `SHA256SUMS.txt` 裡同一個檔名的那一行相同（不分大小寫）：
+
+```powershell
+(Get-FileHash .\fileatlas-0.1.0-windows-x64-setup.exe).Hash
+```
+
+Linux 可以執行 `sha256sum --ignore-missing -c SHA256SUMS.txt`，顯示 `OK` 就是相符。
 
 - Windows：需要 64 位元，已在 Windows 11 測試。
 - Linux：需要 x64 與 glibc 2.28 以上（Debian 10、Ubuntu 20.04、RHEL 8 之後），不支援 Alpine 與 ARM。
@@ -51,19 +60,19 @@ Windows 的兩個檔案都沒有程式碼簽章，會跳出警告。
 
 ### Windows 免安裝版
 
-1. 把 zip 裡 `fileatlas` 資料夾的內容放到只有你能修改的位置，例如 `%LOCALAPPDATA%/Programs/FileAtlas-portable`。不要放在 `C:/` 或 `D:/` 底下新建的資料夾：Windows 預設讓這台電腦的其他帳號修改那裡的檔案。
+1. 把 zip 裡 `fileatlas` 資料夾的內容放到只有你能修改的位置，例如 `%LOCALAPPDATA%\Programs\FileAtlas-portable`。不要放在 `C:\` 或 `D:\` 底下新建的資料夾：Windows 預設讓這台電腦的其他帳號修改那裡的檔案。
 2. 在 PowerShell 解除封鎖。只在警告畫面選「仍要執行」不夠，設定視窗會無法開啟：
 
    ```powershell
-   Get-ChildItem "$env:LOCALAPPDATA/Programs/FileAtlas-portable" -Recurse | Unblock-File
+   Get-ChildItem "$env:LOCALAPPDATA\Programs\FileAtlas-portable" -Recurse | Unblock-File
    ```
 
 3. 建立索引資料庫，再開啟設定視窗：
 
    ```powershell
-   cd "$env:LOCALAPPDATA/Programs/FileAtlas-portable"
-   ./fileatlas.exe db migrate
-   ./fileatlasw.exe app
+   cd "$env:LOCALAPPDATA\Programs\FileAtlas-portable"
+   .\fileatlas.exe db migrate
+   .\fileatlasw.exe app
    ```
 
 4. 照下面「第一次設定」的步驟做。
@@ -139,6 +148,7 @@ targets:
 - **區域網路連線沒有加密**：只在家裡或辦公室等信任的網路開放。
 - **不是防護牆**：能在同一台電腦執行指令的 agent，仍可能自己找到檔案。要擋住它，請用另一個 Windows 帳號執行，步驟在設定視窗的「使用教學」。
 - **第三方擷取外掛**：下載版不會載入，只能使用內建的擷取功能。
+- **使用教學的完成狀態**：還沒連接 agent 時，「連接 agent」也可能顯示已完成。請以「agent 紀錄」頁有沒有該 agent 的紀錄為準。下一版會修正。
 
 ## 授權
 
@@ -153,6 +163,6 @@ FileAtlas 採用 Apache License 2.0。使用到的第三方軟體與授權原文
 ## 移除
 
 - **Windows 安裝版**：從「設定 → 應用程式 → 已安裝的應用程式」移除，會詢問是否一併刪除設定與索引，預設保留。
-- **Windows 免安裝版與 Linux**：啟用過自動啟動的話，先執行 `./fileatlas.exe service uninstall`（Linux 為 `./fileatlas service uninstall`），再刪除資料夾。
+- **Windows 免安裝版與 Linux**：啟用過自動啟動的話，先執行 `.\fileatlas.exe service uninstall`（Linux 為 `./fileatlas service uninstall`），再刪除資料夾。
 
 這些方式都不會處理被掃描資料夾裡的 `.fileatlasdelete`，也不會移除你在 agent 程式裡加入的連線設定。
