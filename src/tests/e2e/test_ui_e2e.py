@@ -37,7 +37,7 @@ SECRET_NAMES = ["機密專案", "薪資-王小明-2026.xlsx", "Q3-merger-plan.pd
 ALLOWED_BUTTONS = re.compile(r"^(登入|登入中…|登出|開啟選單|關閉選單|條件\d*|搜尋|清除條件|載入更多|載入中…|重試|複製|已複製)$")
 STALE_NAME = "old-report-2000.pdf"  # t2 中唯一超過 365 天未修改的檔案
 SUSPICIOUS_DELETES = 8  # t2 第二次掃描刪除 8 / 10 項，超過預設門檻 30%
-PAGES = ["browse", "browse?path=機密專案", "search?run=1&sort=size&order=desc", "dups", "changes?days=30&first=1", "stats",
+PAGES = ["browse", "browse?view=map", "browse?path=機密專案", "search?run=1&sort=size&order=desc", "dups", "changes?days=30&first=1", "stats",
          "plans", "plan?id=1", "plan?id=2", "plan?id=3"]
 
 
@@ -399,6 +399,34 @@ def test_masked_dom_has_no_real_names(browser, server):
         assert s.page.is_disabled("#q-text")
         sorts = s.page.eval_on_selector_all("#q-sort option", "els => els.map(e => e.value)")
         assert "name" not in sorts and "path" not in sorts
+        assert s.problems == []
+    finally:
+        s.close()
+
+
+def test_size_map_keeps_its_view_and_only_navigates(browser, server):
+    """容量圖只是換一種方式看同一層：切換、往下、返回都留在同一個位置，方塊也真的畫得出來。"""
+    s = Session(browser, server, "clear")
+    try:
+        s.visit("browse")
+        s.page.click("#view-map")
+        s.page.wait_for_selector(".tile")
+        assert s.page.get_attribute("#view-map", "aria-current") == "true"
+        size = s.page.eval_on_selector(".size-map-box", "b => [b.clientWidth, b.clientHeight]")
+        area = s.page.eval_on_selector_all(".tile", "els => els.reduce((n, e) => n + e.offsetWidth * e.offsetHeight, 0)")
+        assert area == pytest.approx(size[0] * size[1], rel=0.03)  # 方塊填滿整個區域
+        s.page.click(".tile.dir[aria-label^='機密專案/']")
+        s.page.wait_for_selector("h1:has-text('機密專案')")
+        s.page.wait_for_selector(".tile")
+        assert "view=map" in s.page.url
+        s.page.click(".crumbs a >> nth=0")
+        s.page.wait_for_selector(".tile.dir[aria-label^='機密專案/']")
+        s.page.click("#view-list")
+        s.page.wait_for_selector(".size-map", state="detached")
+        assert "view=map" not in s.page.url
+        s.page.set_viewport_size({"width": 390, "height": 844})
+        s.visit("browse?view=map")
+        assert s.page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "手機寬度不能左右捲動"
         assert s.problems == []
     finally:
         s.close()

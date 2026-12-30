@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dateInputToIso, formatBytes, formatNumber, formatRelative, formatTime, parentPath } from './format'
+import { dateInputToIso, formatBytes, formatNumber, formatRelative, formatShare, formatTime, parentPath } from './format'
 
 describe('formatBytes', () => {
   it('handles empty values', () => {
@@ -13,6 +13,15 @@ describe('formatBytes', () => {
     expect(formatBytes(1536)).toBe('1.5 KB')
     expect(formatBytes(20 * 1024 * 1024)).toBe('20 MB')
     expect(formatBytes(5 * 1024 ** 4)).toBe('5.0 TB')
+  })
+})
+
+describe('formatShare', () => {
+  it('有大小但不到 1% 時不寫成 0%', () => {
+    expect(formatShare(1, 1000)).toBe('<1%')
+    expect(formatShare(0, 1000)).toBe('0%')
+    expect(formatShare(250, 1000)).toBe('25%')
+    expect(formatShare(0, 0)).toBe('0%')
   })
 })
 

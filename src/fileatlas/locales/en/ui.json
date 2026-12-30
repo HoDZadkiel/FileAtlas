@@ -73,7 +73,20 @@
     "caption": "Items at this level",
     "contents": "{files} / {dirs}",
     "more": "{n} more item ({size}) not listed. Each level shows at most 200 items, folders first, sorted by size. | {n} more items ({size}) not listed. Each level shows at most 200 items, folders first, sorted by size.",
-    "searchHere": "Search for files in this folder →"
+    "searchHere": "Search for files in this folder →",
+    "view": "View",
+    "viewList": "List",
+    "viewMap": "Size map",
+    "map": {
+      "label": "Space used by each item",
+      "tile": "{name}, {size}, {share} of this folder",
+      "hint": "Point to a block to see its full name here",
+      "dir": "Folders (select to open)",
+      "rest": "{n} more item | {n} more items",
+      "restLegend": "Items not listed",
+      "noSize": "Nothing at this level takes up space.",
+      "note": "Sizes are the sum of file sizes from the latest scan, without excluded items, and may differ from actual disk usage."
+    }
   },
   "changes": {
     "sub": "Additions, modifications, moves, and deletions found by comparing scans.",

@@ -5,14 +5,14 @@ import type { EntryView } from '@/api/types'
 import { visible } from '@/utils/visible'
 import Icon from './Icon.vue'
 
-const props = withDefaults(defineProps<{ entry: Pick<EntryView, 'id' | 'kind' | 'path' | 'name'>; show?: 'path' | 'name'; icon?: boolean }>(), {
+const props = withDefaults(defineProps<{ entry: Pick<EntryView, 'id' | 'kind' | 'path' | 'name'>; show?: 'path' | 'name'; icon?: boolean; map?: boolean }>(), {
   show: 'path',
   icon: true,
 })
 
 const to = computed(() =>
   props.entry.kind === 'dir'
-    ? { name: 'browse', query: props.entry.path ? { path: props.entry.path } : {} }
+    ? { name: 'browse', query: { ...(props.entry.path ? { path: props.entry.path } : {}), ...(props.map ? { view: 'map' } : {}) } }
     : { name: 'file', query: { id: String(props.entry.id) } },
 )
 const text = computed(() => {

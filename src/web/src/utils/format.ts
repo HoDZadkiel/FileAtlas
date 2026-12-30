@@ -17,6 +17,12 @@ export function formatBytes(n: number | null | undefined): string {
   return `${s} ${UNITS[i]}`
 }
 
+/** 占整體的百分比；有大小但不到 1% 時寫「<1%」，不會看起來像沒有占用。 */
+export function formatShare(size: number | null | undefined, total: number | null | undefined): string {
+  const p = total ? ((size ?? 0) / total) * 100 : 0
+  return p > 0 && p < 1 ? '<1%' : `${Math.round(p)}%`
+}
+
 const pad = (x: number) => String(x).padStart(2, '0')
 
 export function formatTime(iso: string | null | undefined): string {

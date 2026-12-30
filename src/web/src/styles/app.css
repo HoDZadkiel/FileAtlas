@@ -288,11 +288,30 @@ textarea.input { height: auto; min-height: 60px; padding: 8px 12px; resize: vert
 
 /* 分段按鈕：一組互斥的選項，選中的以 aria-pressed 標示 */
 .segmented { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; background: var(--surface); }
-.segmented button { height: 32px; padding: 0 14px; border: 0; background: none; color: var(--text-2); font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
-.segmented button + button { border-left: 1px solid var(--border-strong); }
-.segmented button:hover { background: var(--surface-2); color: var(--text); }
-.segmented button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-ink); }
-.segmented button:focus-visible { outline-offset: -2px; }
+.segmented button, .segmented a { display: inline-flex; align-items: center; height: 32px; padding: 0 14px; border: 0; background: none; color: var(--text-2); font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
+.segmented button + button, .segmented a + a { border-left: 1px solid var(--border-strong); }
+.segmented button:hover, .segmented a:hover { text-decoration: none; background: var(--surface-2); color: var(--text); }
+.segmented button[aria-pressed="true"], .segmented a[aria-current="true"] { background: var(--accent-soft); color: var(--accent-ink); }
+.segmented button:focus-visible, .segmented a:focus-visible { outline-offset: -2px; }
+
+/* ---- 容量圖 ---------------------------------------------------------- */
+
+.size-map { display: grid; gap: 10px; }
+.size-map-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: var(--fs-xs); color: var(--muted); }
+.size-map-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.size-map-legend i { width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--border-strong); }
+.size-map-box { position: relative; overflow: hidden; }
+/* 外框用底色畫出方塊之間的間隔，尺寸不必另外扣除 */
+.tile { position: absolute; overflow: hidden; border: 1px solid var(--surface); border-radius: var(--radius-sm); color: var(--text); }
+.size-map .dir { background: color-mix(in srgb, var(--accent) 18%, var(--surface)); color: var(--accent-ink); }
+.size-map .file { background: var(--surface-3); }
+.size-map .rest { background: var(--surface); border: 1px dashed var(--border-strong); color: var(--text-2); }
+.tile:hover, .tile:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; text-decoration: none; }
+.tile-text { display: grid; padding: 7px 9px; font-size: var(--fs-sm); line-height: 1.4; }
+.tile-text b, .tile-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile-text b { font-family: var(--font-mono); font-weight: 600; }
+.tile-text small { font-size: var(--fs-xs); }
+.size-map-info { min-height: 20px; font-size: var(--fs-sm); color: var(--text-2); overflow-wrap: anywhere; }
 
 /* ---- 標籤（chip） ------------------------------------------------------ */
 

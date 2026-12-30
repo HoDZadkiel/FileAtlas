@@ -12,14 +12,17 @@ import EntryLink from '@/components/EntryLink.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import Icon from '@/components/Icon.vue'
 import LoadingBlock from '@/components/LoadingBlock.vue'
+import SizeMap from '@/components/SizeMap.vue'
 import { useLoader } from '@/composables/useLoader'
 import { useSession } from '@/composables/useSession'
-import { formatBytes, formatNumber, formatTime, parentPath } from '@/utils/format'
+import { formatBytes, formatNumber, formatShare, formatTime, parentPath } from '@/utils/format'
 
 const route = useRoute()
 const { state } = useSession()
 const target = state.target as string
 const path = computed(() => (typeof route.query.path === 'string' ? route.query.path : ''))
+const map = computed(() => route.query.view === 'map')
+const here = computed(() => (path.value ? { path: path.value } : {}))
 
 const { data, error, missing, loading, reload } = useLoader(path, () =>
   api.get<TreeResponse>(targetPath(target, '/tree'), { path: path.value }),
@@ -32,7 +35,7 @@ const maxSize = computed(() => Math.max(1, ...kids.value.map((k) => k.size ?? 0)
 const columns = computed<Column[]>(() => [
   { key: 'name', label: t('ui.col.name'), primary: true },
   { key: 'size', label: t('ui.col.size'), num: true },
-  { key: 'share', label: t('ui.col.share'), class: 'hide-mobile' },
+  { key: 'share', label: t('ui.col.share'), num: map.value, class: map.value ? undefined : 'hide-mobile' },
   { key: 'modified', label: t('ui.col.modified'), class: 'nowrap' },
   { key: 'content', label: t('ui.col.content'), num: true },
 ])
@@ -41,9 +44,13 @@ const columns = computed<Column[]>(() => [
 <template>
   <div class="page-head">
     <div class="grow stack-sm">
-      <Breadcrumb :root="target" :path="path" />
+      <Breadcrumb :root="target" :path="path" :map="map" />
       <h1 class="entry-title">{{ visible(path.split('/').pop() || target) }}</h1>
     </div>
+    <nav class="segmented" :aria-label="t('ui.browse.view')">
+      <RouterLink id="view-list" :to="{ name: 'browse', query: here }" :aria-current="map ? undefined : 'true'">{{ t('ui.browse.viewList') }}</RouterLink>
+      <RouterLink id="view-map" :to="{ name: 'browse', query: { ...here, view: 'map' } }" :aria-current="map ? 'true' : undefined">{{ t('ui.browse.viewMap') }}</RouterLink>
+    </nav>
   </div>
 
   <LoadingBlock v-if="loading" />
@@ -69,18 +76,23 @@ const columns = computed<Column[]>(() => [
       </div>
     </div>
 
+    <section v-if="map && kids.length" class="card card-body" :aria-label="t('ui.browse.viewMap')">
+      <SizeMap :node="node" />
+    </section>
+
     <div class="card">
       <EmptyState v-if="!kids.length" icon="folder" :title="t('ui.browse.emptyTitle')" :text="path ? t('ui.browse.emptySub') : t('ui.browse.emptyRoot')">
         <div v-if="path" class="row">
-          <RouterLink class="btn btn-secondary btn-sm" :to="{ name: 'browse', query: parentPath(path) ? { path: parentPath(path) } : {} }"><Icon name="chevronLeft" :size="14" />{{ t('ui.browse.up') }}</RouterLink>
+          <RouterLink class="btn btn-secondary btn-sm" :to="{ name: 'browse', query: { ...(parentPath(path) ? { path: parentPath(path) } : {}), ...(map ? { view: 'map' } : {}) } }"><Icon name="chevronLeft" :size="14" />{{ t('ui.browse.up') }}</RouterLink>
           <RouterLink class="btn btn-ghost btn-sm" :to="{ name: 'search' }"><Icon name="search" :size="14" />{{ t('ui.nav.search') }}</RouterLink>
         </div>
       </EmptyState>
       <DataTable v-else :columns="columns" :rows="kids" :row-key="(k) => k.id" :caption="t('ui.browse.caption')">
-        <template #cell-name="{ row }"><EntryLink :entry="row" show="name" /></template>
+        <template #cell-name="{ row }"><EntryLink :entry="row" show="name" :map="map" /></template>
         <template #cell-size="{ row }">{{ formatBytes(row.size) }}</template>
         <template #cell-share="{ row }">
-          <div class="bar-track inline" :title="`${Math.round(((row.size ?? 0) / (node.size || 1)) * 100)}%`">
+          <template v-if="map">{{ formatShare(row.size, node.size) }}</template>
+          <div v-else class="bar-track inline" :title="`${Math.round(((row.size ?? 0) / (node.size || 1)) * 100)}%`">
             <div class="bar-fill" :style="{ width: `${Math.max(1, Math.round(((row.size ?? 0) / maxSize) * 100))}%` }"></div>
           </div>
         </template>
