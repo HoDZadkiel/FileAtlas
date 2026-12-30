@@ -260,7 +260,7 @@
 - **寫入按鈕**：主要動作用 `btn`（建立 key、儲存）；破壞性或可逆的動作用 `btn-secondary`／`btn-ghost`（修改、重新產生、停用、撤銷）。撤銷與重新產生要兩步：先按一次顯示後果，再出現「確定…」與「取消」；停用可以恢復，不用再問；不用瀏覽器的 `confirm()`
 - **key 明文**：只在建立與重新產生後以 `.secret` 區塊顯示一次，搭配 `alert-warning` 說明關掉後無法再看，並提供複製；不寫進網址、紀錄或 localStorage
 - **實際權限**：資料夾上限比 key 嚴格時，key 清單與表單都要指出是哪個資料夾、實際權限是什麼、到哪裡修改
-- **agent 紀錄**：「API key」與「操作者」分開；只看 agent 的呼叫時不顯示「操作者」
+- **agent 紀錄**：「API key」與「操作者」分開；只看 agent 的呼叫時不顯示「操作者」；紀錄帶有計畫編號時，說明欄先寫「Plan #編號」
 - **開關**（`components/ToggleSwitch.vue`，`.switch`）：持續性的開／關狀態（常駐、臨時、開放區域網路）用開關，不用按鈕。狀態只由後端回傳的資料決定，操作失敗要回到原位；旁邊顯示「已開啟／已關閉」，不能只靠顏色
 - **服務狀態**：開啟服務後每秒更新一次，不等啟動要求結束；開關停用時，原因寫在同一張卡片。連線資訊的 MCP 端點用 `CommandBox` 提供複製；開放區域網路時另列其他電腦要用的網址
 - **永久移除要多確認一次**：key 變成永久移除時，第一次送出只顯示確認區塊（主要按鈕是「改用安全移除」），按「確定允許永久刪除」才儲存；後端以 `confirm_permanent` 檢查，不能只靠畫面。原本就是永久移除的 key 改其他設定時不再問
@@ -270,7 +270,7 @@
 - **收合的進階設定**（`details.more`）：少用的項目放這裡，預設收合；資料夾表單在 `components/FolderOptions.vue`。表單要以 `@invalid.capture` 展開填錯的那一區，否則按儲存會像沒有反應。只送出改過的項目（`settings/options.ts` 的 `changed`）
 - **規則清單**（`components/RuleList.vue`，`.rule`）：自動標籤與可被取代的檔案共用；整列空白的規則不送出
 - **長表單的結果**：錯誤放在按鈕旁，或把訊息捲到看得見的位置；不能只出現在頁首
-- **使用教學頁**：連線設定由 `src/settings/connect.ts` 產生，格式要和 `docs/usage.md` 一致；改格式時要用該 agent 的 CLI 實際加入並連線。剛建立 key 時，同一份設定（`components/ConnectGuide.vue`）會帶入明文，關閉後就消失。「避免 agent 繞過 FileAtlas」要說清楚隱藏位置不等於擋住存取，步驟與 `docs/usage.md` 一致
+- **使用教學頁**：「連接 agent」只看 agent（REST、MCP）的成功呼叫，設定 App 自己的操作不算；連線設定由 `src/settings/connect.ts` 產生，格式要和 `docs/usage.md` 一致；改格式時要用該 agent 的 CLI 實際加入並連線。剛建立 key 時，同一份設定（`components/ConnectGuide.vue`）會帶入明文，關閉後就消失。「避免 agent 繞過 FileAtlas」要說清楚隱藏位置不等於擋住存取，步驟與 `docs/usage.md` 一致
 - **`CommandBox`**：長內容只捲動文字，複製按鈕固定在右上角；設定檔內容或文字用 `config`，不顯示 `$`
 - **建立 key**：target 不預設成「全部」，要使用者自己選；「可以觸發掃描」屬於權限區
 - **白名單目錄樹**（`components/ScopeNode.vue`）：`.scope-box` 內的 `.scope-tree`，展開時才向後端讀子資料夾；勾選上層後，子資料夾顯示為已勾選且停用（代表已涵蓋）；沒有子資料夾的列以 `.scope-spacer`（與 `.btn-icon` 同寬 36px）對齊

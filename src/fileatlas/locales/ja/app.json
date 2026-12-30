@@ -340,6 +340,7 @@
     "result": "結果",
     "detail": "詳細",
     "count": "{n} 件",
+    "plan": "Plan #{id}",
     "intro": "すべての REST／MCP 呼び出し（認証失敗を含む）、CLI と設定アプリの操作、Executor の各手順を記録します。新しい順に表示し、既定では agent の呼び出し（REST と MCP）のみを一覧表示します。",
     "exportCsv": "CSV をエクスポート",
     "since": "開始（含む）",

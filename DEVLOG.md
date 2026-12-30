@@ -2181,3 +2181,17 @@
 
 ### 待辦事項（TODO）
 - 設定 App 的操作紀錄沒有顯示是哪一份計畫 → TODO.md
+
+### 修改內容（Changes）— 公開 0.1.0
+- 使用者在 GitHub 公開 0.1.0（`v0.1.0` 指向 `78b5642`）；未登入下載四個檔案，與驗收過的版本完全相同
+- 虛擬機依發行說明驗收通過：下載、SmartScreen 警告（使用者親自選「仍要執行」）、安裝、掃描、「檢查更新」顯示已是最新版、移除並刪除資料
+
+### 待辦事項（TODO）
+- 「使用教學」的「連接 agent」還沒連線就顯示已完成：設定 App 自己的操作紀錄也算進去 → TODO.md
+- 發行說明：說明 SHA256SUMS.txt 的用途、統一 Windows 路徑寫法 → TODO.md
+
+### 修改內容（Changes）— 0.1.0 公開後的顯示修正
+- `src/web/src/settings/views/GuideView.vue`：「連接 agent」只看 agent（REST、MCP）的成功呼叫，設定 App 自己的操作不算
+- `src/web/src/settings/views/AuditView.vue`、四種語言的 `app.json`：紀錄帶有計畫編號時，「說明」欄先顯示「Plan #編號」
+- 新增 `GuideView.test.ts`、`AuditView.test.ts`；重新建置前端；更新 `docs/ui-guidelines.md`
+- 還沒重新打包，公開的 0.1.0 不受影響，下一版才會生效

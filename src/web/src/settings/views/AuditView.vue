@@ -55,6 +55,7 @@ const AGENT = ['rest', 'mcp-stdio', 'mcp-http']
 
 function detail(r: AuditItem): string {
   const parts: string[] = []
+  if (r.params?.plan_id) parts.push(t('app.audit.plan', { id: String(r.params.plan_id) }))
   if (r.result_count !== null) parts.push(t('app.audit.count', { count: r.result_count }))
   if (r.error) parts.push(r.error)
   return parts.join(t('app.sep.detail')) || '—'

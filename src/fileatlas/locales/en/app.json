@@ -340,6 +340,7 @@
     "result": "Result",
     "detail": "Details",
     "count": "{n} result | {n} results",
+    "plan": "Plan #{id}",
     "intro": "Every REST and MCP call (including failed authentication), CLI and Settings app action, and Executor step. Newest first. By default only agent calls (REST and MCP) are listed.",
     "exportCsv": "Export CSV",
     "since": "From (inclusive)",

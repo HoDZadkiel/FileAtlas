@@ -18,7 +18,7 @@ const { data, error, loading, reload } = useLoader(tick, async () => {
   const [folders, keys, calls] = await Promise.all([
     api.get<FolderList>('/config/targets'),
     api.get<{ items: ApiKeyInfo[] }>('/keys'),
-    api.get<{ items: AuditItem[] }>('/audit', { status: 'ok', limit: 1 }),
+    api.get<{ items: AuditItem[] }>('/audit', { status: 'ok', interface: 'agent', limit: 1 }),
   ])
   const active = folders.items.filter((f) => f.enabled)
   return {

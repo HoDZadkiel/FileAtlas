@@ -340,6 +340,7 @@
     "result": "結果",
     "detail": "說明",
     "count": "{n} 筆",
+    "plan": "Plan #{id}",
     "intro": "每次 REST／MCP 呼叫（含驗證失敗）、CLI 與設定 App 的操作、Executor 的每一步。新的在前；預設只列出 agent 的呼叫（REST 與 MCP）。",
     "exportCsv": "匯出 CSV",
     "since": "起始（含）",
