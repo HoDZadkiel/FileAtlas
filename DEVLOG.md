@@ -2300,3 +2300,48 @@
 
 ### 問題與解法（Problems & Solutions）
 - `test_clock_skew_widens_the_recheck_window` 在電腦忙碌時失敗：檔案只設成 5 秒前，建立資料庫與掃描超過約 7 秒就不成立；單獨重跑 12 次都通過。改用較大的時間差，並確認拿掉程式的誤差計算時測試仍會失敗
+
+### 修改內容（Changes）— 0.1.2 測試版
+- 版本改為 0.1.2（`pyproject.toml`、`__init__.py`、`uv.lock`、`package.json`、`package-lock.json`），新增 `docs/release-notes-0.1.2.md` 草稿；README 與專案頁仍是已公開的 0.1.1
+- 打包 Windows、Linux 版並通過冒煙測試；沒有公開，也沒有建立 GitHub 草稿
+- 打包檔檢查：網頁檔案與專案相同，沒有本機路徑
+- 虛擬機測試步驟：沒有背景的 agent 照公開 README 安裝 0.1.1，再升級到 0.1.2 確認 4 個修正；0.1.2 還沒公開，所以用與直接升級相同的位置與參數執行安裝檔，下載的部分要等公開後再測
+- 未驗證：安裝檔還沒有實際安裝；提高版本後沒有重跑完整測試（只改版本號與發行說明）
+
+### 待辦事項（TODO）
+- 虛擬機驗收後發行 0.1.2 → TODO.md
+
+## 2026-12-31
+
+### 修改內容（Changes）
+- 由 agent 自動安裝與連線（D61，使用者決定）：使用者在對話中同意免責說明全文、指定資料夾並同意建立 key 後，其餘由 agent 完成
+- 新增 `fileatlas apikey connect <agent> --targets …`（`src/fileatlas/connect.py`、`cli.py`）：key 固定 observe、必須指定 target，直接寫進 Codex 或 Claude Code（只限 Windows）的 MCP 設定，不顯示 key；已有同名設定時拒絕，寫入失敗就刪除 key
+- 改寫 `docs/agent-setup.md`；四份 README、專案頁、`usage.md`、`architecture.md`／`.html`、`CLAUDE.md`、0.1.2 發行說明同步。`architecture.drawio` 沒有相關內容需要修改
+- 新增 `test_connect.py`；重新打包 0.1.2 測試版與虛擬機測試包（未公開）
+- 修正 ↑ 2026-12-30：虛擬機測試改為先升級現有的 0.1.1，再由新的 agent 照新說明安裝 0.1.2（原本的說明把安裝、加入資料夾與建立 key 都留給使用者，不符合自動安裝的目的）
+
+### 驗證
+- Windows 全套 1400 通過、27 略過、0 失敗；Linux（SQLite＋PostgreSQL 16）只測新指令、權限與 README，36 通過
+- 用真的 Claude Code 與 Codex（獨立設定）執行新指令：Claude Code 已連上測試服務；Codex 只確認設定讀得到，沒有實際查詢
+- 兩個平台的打包檔都通過啟動測試；打包後的 Windows 程式也執行過新指令
+
+### 問題與解法（Problems & Solutions）
+- 第一次虛擬機測試：安裝完成但沒有加入資料夾與連線，紀錄裡沒有任何查詢，agent 列出的檔案不是來自 FileAtlas → 說明改為由 agent 完成這些步驟，並要求用 FileAtlas 的工具確認
+
+### 待辦事項（TODO）
+- 虛擬機測試：安靜安裝與新的 agent 流程還沒有在安裝版上實測 → TODO.md
+
+### 虛擬機測試結果（0.1.2 測試版）
+- 從 0.1.1 升級通過：約 33 秒，設定、索引與 key 保留；下載的安裝檔數秒內刪除；「服務沒有執行」在服務恢復約 5 秒後消失；關閉常駐沒有誤報；關閉視窗再打開後訊息清除
+- 移除後沒有殘留；新開的 Claude Code 照新說明完成安靜安裝、設定、掃描、常駐與連線，權限維持 observe，沒有顯示 key（使用者確認）
+- 查詢時有呼叫 FileAtlas，但也同時用 PowerShell 查看家目錄；使用者另外回報 Codex 會自行尋找資料夾路徑。連線成功不代表 agent 只用 FileAtlas
+- 日誌中每次新連線的第一個請求是 400，隨即重新連線成功；用真的 Claude Code 在本機也重現，不影響使用。4 次工具呼叫只有 2 筆 agent 紀錄，`help` 依設計不寫入（日誌沒有工具名稱，另外 2 次是否為 `help` 是推論）
+- 這台虛擬機有要求「先問再做」的全域規則，因此「先問完才動手」不能完全歸功於安裝說明
+
+### 修改內容（Changes）— 安裝後加入 skill
+- 使用者決定：skill 由 agent 自己加入，不放進安裝程式或 `apikey connect`；不做 Codex 的禁止讀取設定
+- 四份 README 與專案頁要貼給 agent 的文字加上一句；`docs/agent-setup.md` 新增步驟 6（預設加入，使用者可以拒絕；已有同名 skill 時不覆蓋），`architecture.md`／`.html` 與發行說明同步
+- 驗證：在暫存資料夾照文件執行複製指令，內容與程式附的 skill 相同，第二次執行不覆蓋；README 測試 7 通過
+- 未驗證：agent 實際照做，以及加入後是否較少直接存取資料夾
+- 修正 ↑ 未驗證：使用者在虛擬機試過加入 skill 後的行為，認為問題不大；沒有留下逐次結果
+- 先 push 再發行：`docs/agent-setup.md` 需要 0.1.2，發行前照新說明安裝會找不到安裝檔

@@ -84,12 +84,13 @@ uv run fileatlas serve      # REST + MCP + read-only web, http://127.0.0.1:8765 
 
 ### Let an AI agent install it
 
-Paste the following into an agent that can run commands, such as Claude Code or Codex. It first asks which folder you want to scan, then installs, configures and scans. You confirm the disclaimer, API key and permissions yourself.
+Paste the following into an agent that can run commands, such as Claude Code or Codex. It first asks you to confirm the disclaimer and choose a folder. Once you agree, it installs, scans and connects on its own. Its API key can only query and make suggestions, and is never shown in the chat.
 
 ```text
 Follow docs/agent-setup.md in https://github.com/HoDZadkiel/FileAtlas to install and set up FileAtlas on this computer.
 The document is in Traditional Chinese; talk to me in English.
 Read the whole document first, then follow its mandatory rules (「必須遵守」) and its steps in order. Do not install or create anything until I have answered the questions in step 1.
+After connecting, add the FileAtlas skill to your own skills folder, and from then on use FileAtlas first when listing, searching or organizing files.
 If you cannot read the web page, get the source with git clone and read it there. If you still cannot read it, tell me; do not guess the steps.
 ```
 
@@ -148,7 +149,7 @@ These documents are in Traditional Chinese.
 | [docs/agent-setup.md](docs/agent-setup.md) | Setup steps for AI agents to run |
 | [docs/nas-mount.md](docs/nas-mount.md) | Guide to mounting NAS shares and on-device test checklist |
 | [docs/architecture.html](docs/architecture.html) | Architecture and workflows (with diagrams, for people) |
-| [docs/architecture.md](docs/architecture.md) | Architecture and design decisions D1–D60 (authoritative) |
+| [docs/architecture.md](docs/architecture.md) | Architecture and design decisions D1–D61 (authoritative) |
 | [docs/ui-guidelines.md](docs/ui-guidelines.md) | Web interface design guidelines |
 | [docs/package-research.html](docs/package-research.html) | Package research and cross-platform choices |
 | [CLAUDE.md](CLAUDE.md) | Project-level instructions for AI agents |

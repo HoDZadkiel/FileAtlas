@@ -54,6 +54,7 @@ PostgreSQL：設定 `FILEATLAS_DATABASE_URL=postgresql+psycopg://user:pass@host/
 
 ```powershell
 uv run fileatlas apikey create --name claude-desktop --targets projects --display masked   # 明文只顯示一次
+uv run fileatlas apikey connect codex --targets projects   # 建立最低權限的 key 並寫進 agent 的 MCP 設定，不顯示 key；也可用 claude-code（只限 Windows）
 uv run fileatlas apikey list
 uv run fileatlas apikey rotate claude-desktop    # 忘記或外洩時重新產生：設定不變，舊的 key 立即失效
 uv run fileatlas apikey disable claude-desktop   # 暫時停用；enable 恢復，原本的 key 可繼續使用

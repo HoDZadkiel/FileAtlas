@@ -155,9 +155,10 @@ plan 2：<span class="g">undone</span></pre></div>
           <button type="button" role="tab" id="t3" aria-controls="p3" aria-selected="false" tabindex="-1">連接 MCP</button>
         </div>
         <div role="tabpanel" id="p1" aria-labelledby="t1">
-          <p>把這段貼給能執行指令的 agent，例如 Claude Code 或 Codex。它會先問你要掃描哪個資料夾；免責說明、API key 與權限由你自己確認。</p>
+          <p>把這段貼給能執行指令的 agent，例如 Claude Code 或 Codex。它會先請你確認免責說明並選擇資料夾，你同意後再自動安裝、掃描與連線。API key 不會顯示在對話裡。</p>
           <div class="cf-code term"><div class="bar"><span>貼給 agent</span><span class="cf-spacer"></span><button type="button" class="copy"><svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666"/><path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1"/></svg><span aria-live="polite">複製</span></button></div><pre tabindex="0" aria-label="貼給 agent" class="wrapped">請依照 https://github.com/HoDZadkiel/FileAtlas 的 docs/agent-setup.md，在這台電腦安裝並設定 FileAtlas。
 先完整讀完那份文件，照「必須遵守」與步驟順序執行；在我回答步驟 1 的問題之前，不要安裝或建立任何東西。
+連線後，把 FileAtlas 的 skill 加到你自己的 skills 資料夾，之後列出、搜尋或整理檔案時優先使用 FileAtlas。
 讀不到網頁時，用 git clone 取得原始碼後再讀；仍然讀不到就告訴我，不要自行猜測步驟。</pre></div>
         </div>
         <div role="tabpanel" id="p2" aria-labelledby="t2" hidden>

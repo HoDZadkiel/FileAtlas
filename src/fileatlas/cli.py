@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from yaml import YAMLError
 
+from fileatlas import connect
 from fileatlas.config import Settings, config_error, load_settings, unknown_keys, used_config_path
 from fileatlas.store.db import create_db_engine, migration_status, session_factory, upgrade
 from fileatlas.executor.export import export_script
@@ -416,6 +417,36 @@ def apikey_create(
             raise typer.Exit(1) from exc
         _warn_downgrade(s, row)
     typer.echo(plaintext)
+
+
+@apikey_app.command("connect")
+@_audit("apikey.connect")
+def apikey_connect(
+    ctx: typer.Context,
+    agent: Annotated[str, typer.Argument(help="claude-code（只限 Windows）/ codex")],
+    targets: Annotated[str, typer.Option(help="可存取的 target，逗號分隔；必填")],
+    name: Annotated[str | None, typer.Option(help="識別名稱；預設與 agent 相同")] = None,
+) -> None:
+    """建立只能查詢與提建議的 API key，直接寫進 agent 的 MCP 設定；key 不會顯示（D61）。"""
+    target_list = _split(targets)
+    if not target_list:  # 空的會變成「全部 target」
+        raise _Refused("請用 --targets 指定至少一個 target")
+    name = name or agent
+    try:
+        connect.check(agent)
+        with _sessions(ctx.obj)() as s:
+            row, plaintext = create_key(s, name, target_list, "observe", "clear", False)
+            try:
+                connect.write(agent, f"http://127.0.0.1:{ctx.obj.settings.port}/mcp", plaintext)
+            except BaseException:  # 沒寫成功的 key 沒有人能用，留著只會佔用名稱
+                s.delete(row)
+                s.commit()
+                raise
+    except (connect.ConnectError, ServiceError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(f"已建立 API key「{name}」（observe，範圍：{', '.join(target_list)}）並寫入 {agent} 的 MCP 設定。"
+               "請重新開啟 agent。")
 
 
 def _split(value: str) -> list[str]:

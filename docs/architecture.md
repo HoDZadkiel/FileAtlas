@@ -79,6 +79,7 @@
 | D58 | 檢查更新與直接升級（已實作，只有 Windows 安裝版能直接升級） | 使用者 2026-12-27 要求。設定 App 的「設定」頁按「檢查更新」才連線到 GitHub Releases，**不自動檢查**，不傳送使用者的資料；確認後下載安裝程式，與發行的 `SHA256SUMS.txt` 相符才以安靜模式執行，安裝到目前的位置，完成後重新開啟設定視窗（`app/update.py`）。只接受這個 repo、同一個版本的檔案；有計畫正在執行時拒絕。沒有程式碼簽章，檢查碼與安裝程式放在同一個地方，只能擋下載損壞，擋不了 GitHub 帳號被盜用。免安裝版、Linux、macOS 只開啟下載頁。檢查、安裝與開啟下載頁都寫 audit；REST、MCP、`/ui` 不能呼叫。安裝檔本身也避免一台電腦出現多份，見 §14.2 |
 | D59 | 安裝時加入 `fileatlas` 指令（已實作） | 使用者 2026-12-27 要求，取代原本「安裝程式不改 PATH」。只改目前使用者的 PATH，不需要系統管理員；第一次安裝預設勾選。升級時已經在 PATH 就不顯示，否則顯示但不勾選，所以設定 App 的安靜升級（D58）不會改到使用者沒有選擇的 PATH。只加入與移除安裝資料夾這一項，其他內容原樣保留；讀不到原本的值就不寫入 |
 | D60 | 從設定 App 開啟網頁並自動登入（已實作） | 使用者 2026-12-27 決定。不對 127.0.0.1 免登入：同一台電腦上的 agent 也是從 127.0.0.1 連線，免登入等於不用 API key 就能看到全部索引，白名單與 masked 都失效。改由設定 App「服務」頁或右下角圖示右鍵選單的「開啟網頁」建立一次性連結（`/ui/open?t=`）：隨機 token、只能用一次、60 秒內有效，資料庫只存 SHA-256（`web_sessions.ticket`，migration 0020），用過就換成一般的 session cookie。登入的是內建帳號 `local`：可看全部 target、真實名稱（target 的 `min_display` 照常生效）、沒有密碼所以不能從登入頁登入，可用 CLI `fileatlas user disable local` 關閉。連結不回傳給前端、不寫進 audit；開啟與登入都寫 audit（`app.web.open`、`web.open`）。REST、MCP、`/ui` 不能建立連結。開啟前服務要以資料庫中的票證與自己的埠算出回應，不符就不開啟（避免把連結交給佔用同一個埠的其他程式） |
+| D61 | agent 替使用者完成安裝與連線（已實作） | 使用者 2026-12-30 決定。使用者在對話中同意免責說明全文、指定資料夾並同意建立 key 後，agent 可以用安靜模式安裝、寫入資料夾設定、掃描並連線。`fileatlas apikey connect <agent> --targets …` 建立 key 並直接寫進 agent 的 MCP 設定（`connect.py`）：權限固定 observe、必須指定 target、不能觸發掃描；key 不顯示、不寫進紀錄，寫入失敗就刪掉，已有同名設定時拒絕。支援 Codex（接在 `config.toml` 檔尾）與 Claude Code（呼叫 `claude mcp add`；只限 Windows，因為 key 會出現在指令參數，Linux、macOS 的其他帳號看得到）。**代價**：能執行指令的 agent 仍讀得到自己的設定檔，因此 key 只給最低權限；放寬權限與核准 Plan 仍由使用者在設定 App 或 CLI 執行。連線後由 agent 自己把 skill 複製到它的 skills 資料夾（使用者 2026-12-31 決定，不由安裝程式或 `connect` 加入）；skill 只是引導，不是存取控制 |
 
 ## 3. 分層與部件職責
 
@@ -99,7 +100,7 @@
 | MCP stdio | 給本機 Claude Desktop / Code 使用；key 讀環境變數 `FILEATLAS_API_KEY` | 繞過 Auth |
 | MCP HTTP | 給遠端 agent 使用；key 以 `Authorization: Bearer` 傳入 | 同上 |
 | 唯讀網頁（M8；M9 改 Vue 3） | `/ui`：靜態頁面（M9 起為 Vue 3 建置產物，D31；`/ui/assets/*` 檔名含 hash、長期快取）＋`/ui/api/*`（帳密登入、session cookie），轉給 AtlasService（interface=`web`） | 寫入任何東西、提出／核准 Plan、回傳檔案內容、接受 API key |
-| CLI (typer) | 使用者與管理指令：`serve`、`api`、`mcp`、`scan`、`runs`（list / show / approve / reject）、`plan`（list / show / approve / reject / export / execute / undo / recover）、`oplog`、`quarantine`（list / restore / purge）、`history prune`、`audit list`、`apikey`（create / edit / list / revoke）、`user`（網頁帳號）、`index rebuild`、`db migrate`、`targets`（sync / list）、`service`（install / uninstall / status，D36）、`app`（開啟設定 App，D43） | 查詢指令同樣要走 Service 層 |
+| CLI (typer) | 使用者與管理指令：`serve`、`api`、`mcp`、`scan`、`runs`（list / show / approve / reject）、`plan`（list / show / approve / reject / export / execute / undo / recover）、`oplog`、`quarantine`（list / restore / purge）、`history prune`、`audit list`、`apikey`（create / connect / edit / list / revoke）、`user`（網頁帳號）、`index rebuild`、`db migrate`、`targets`（sync / list）、`service`（install / uninstall / status，D36）、`app`（開啟設定 App，D43） | 查詢指令同樣要走 Service 層 |
 | 本機設定 App（M15b，D43） | `fileatlas app`：切換服務與修改埠、管理掃描資料夾與立即掃描（D45）、管理 API key 與白名單、檢視 agent 紀錄、使用教學與 agent 連線設定；管理端點只綁 127.0.0.1、一次性 token 換 cookie，寫入都記 audit（interface=`app`） | 核准 Plan、purge、全量掃描、回傳檔案內容、開啟永久移除 |
 | 計畫確認視窗（D54） | `fileatlas app --approvals`（由 `serve` 啟動）：列出待核准 Plan 的內容，核准或拒絕 | 核准永久移除、提出 Plan、直接改動檔案 |
 

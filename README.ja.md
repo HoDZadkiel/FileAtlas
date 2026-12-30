@@ -84,12 +84,13 @@ uv run fileatlas serve      # REST + MCP + 読み取り専用 Web、http://127.0
 
 ### AI agent にインストールを任せる
 
-次の文を、コマンドを実行できる agent（Claude Code、Codex など）に貼り付けます。agent は最初にスキャンするフォルダーを質問し、その後でインストール、設定、スキャンを行います。免責事項、API key、権限はご自身で確認してください。
+次の文を、コマンドを実行できる agent（Claude Code、Codex など）に貼り付けます。agent は最初に免責事項への同意とスキャンするフォルダーを確認します。同意すると、インストール、スキャン、接続まで自動で行います。API key の権限は検索と提案だけで、チャットには表示されません。
 
 ```text
 https://github.com/HoDZadkiel/FileAtlas の docs/agent-setup.md に従って、このコンピューターに FileAtlas をインストールして設定してください。
 文書は繁体字中国語ですが、私とのやり取りは日本語でお願いします。
 先に文書を最後まで読み、必ず守る規則（「必須遵守」）と手順の順序に従ってください。手順 1 の質問に私が答えるまで、何もインストールしたり作成したりしないでください。
+接続後、FileAtlas の skill を自分の skills フォルダーに追加し、以後ファイルの一覧表示、検索、整理では FileAtlas を優先して使ってください。
 Web ページを読めない場合は、git clone でソースコードを取得して読んでください。それでも読めない場合は私に知らせ、手順を推測しないでください。
 ```
 
@@ -148,7 +149,7 @@ FileAtlas/
 | [docs/agent-setup.md](docs/agent-setup.md) | AI agent が実行するセットアップ手順 |
 | [docs/nas-mount.md](docs/nas-mount.md) | NAS 共有のマウント方法と実機検証のチェックリスト |
 | [docs/architecture.html](docs/architecture.html) | アーキテクチャとワークフロー（図付き、人が読む用） |
-| [docs/architecture.md](docs/architecture.md) | アーキテクチャと設計上の決定 D1～D60（正式な基準） |
+| [docs/architecture.md](docs/architecture.md) | アーキテクチャと設計上の決定 D1～D61（正式な基準） |
 | [docs/ui-guidelines.md](docs/ui-guidelines.md) | Web 画面のデザインガイドライン |
 | [docs/package-research.html](docs/package-research.html) | パッケージの調査とクロスプラットフォーム対応の選定 |
 | [CLAUDE.md](CLAUDE.md) | AI agent 向けのプロジェクト指示 |

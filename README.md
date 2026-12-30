@@ -82,11 +82,12 @@ uv run fileatlas serve      # REST + MCP + 唯讀網頁，http://127.0.0.1:8765�
 
 ### 交給 AI agent 安裝
 
-把下面這段貼給可以執行指令的 agent（例如 Claude Code、Codex）。它會先問你要掃描哪個資料夾，再安裝、設定與掃描；免責說明、API key 與權限由你自己確認。
+把下面這段貼給可以執行指令的 agent（例如 Claude Code、Codex）。它會先請你確認免責說明並選擇資料夾，你同意後再自動安裝、掃描與連線。API key 只有查詢與提建議的權限，不會顯示在對話裡。
 
 ```text
 請依照 https://github.com/HoDZadkiel/FileAtlas 的 docs/agent-setup.md，在這台電腦安裝並設定 FileAtlas。
 先完整讀完那份文件，照「必須遵守」與步驟順序執行；在我回答步驟 1 的問題之前，不要安裝或建立任何東西。
+連線後，把 FileAtlas 的 skill 加到你自己的 skills 資料夾，之後列出、搜尋或整理檔案時優先使用 FileAtlas。
 讀不到網頁時，用 git clone 取得原始碼後再讀；仍然讀不到就告訴我，不要自行猜測步驟。
 ```
 
@@ -143,7 +144,7 @@ FileAtlas/
 | [docs/agent-setup.md](docs/agent-setup.md) | 給 AI agent 執行的部署步驟 |
 | [docs/nas-mount.md](docs/nas-mount.md) | NAS 共享掛載指南與實機驗收清單 |
 | [docs/architecture.html](docs/architecture.html) | 架構與工作流程（含圖，給人看） |
-| [docs/architecture.md](docs/architecture.md) | 架構、設計決策 D1~D60（正式依據） |
+| [docs/architecture.md](docs/architecture.md) | 架構、設計決策 D1~D61（正式依據） |
 | [docs/ui-guidelines.md](docs/ui-guidelines.md) | 網頁介面設計規範 |
 | [docs/package-research.html](docs/package-research.html) | 套件調研與跨平台選型 |
 | [CLAUDE.md](CLAUDE.md) | 給 AI agent 的專案級指示 |
