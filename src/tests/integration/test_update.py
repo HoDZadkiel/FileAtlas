@@ -111,6 +111,45 @@ def test_only_a_newer_version_the_user_agreed_to_is_installed(make):
     assert launched == []
 
 
+def test_the_used_setup_is_deleted_once_it_has_finished(tmp_path, monkeypatch):
+    """新版由安裝程式開啟，那時它還在執行，檔案刪不掉；只試一次，68 MB 會一直留到下次開啟。"""
+    folder = tmp_path / "updates"
+    folder.mkdir()
+    (folder / NAME).write_bytes(SETUP)
+    real, tries = update.Path.unlink, []
+
+    def unlink(self, missing_ok=False):  # noqa: ANN001, ANN202
+        tries.append(self.name)
+        if len(tries) < 3:
+            raise PermissionError("使用中")
+        real(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(update.Path, "unlink", unlink)
+    monkeypatch.setattr(update.time, "sleep", lambda _s: None)
+    update.clean_downloads(folder).join(10)
+    assert len(tries) == 3 and not folder.exists()
+
+
+def test_cleaning_up_keeps_a_newer_download(tmp_path, monkeypatch):
+    folder = tmp_path / "updates"
+    folder.mkdir()
+    (folder / NAME).write_bytes(SETUP)
+    newer = folder / "fileatlas-9.0.1-windows-x64-setup.exe"
+    started = threading.Event()
+    real = update.Path.unlink
+
+    def unlink(self, missing_ok=False):  # noqa: ANN001, ANN202
+        started.wait(10)
+        real(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(update.Path, "unlink", unlink)
+    cleaning = update.clean_downloads(folder)
+    newer.write_bytes(SETUP)
+    started.set()
+    cleaning.join(10)
+    assert [p.name for p in folder.iterdir()] == [newer.name]
+
+
 def test_versions_compare_as_numbers():
     assert parse_version("v0.10.0") > parse_version("0.9.9")
     assert parse_version("v1.0.0rc1") is None  # 試用版不自動提供

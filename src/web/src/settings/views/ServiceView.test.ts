@@ -52,6 +52,18 @@ it('啟用常駐後，服務一有回應畫面就更新，不必按重新整理'
   expect(modeText()).toContain('正在使用埠 8765')
 })
 
+it('視窗關到系統匣後不再查狀態，重新打開時馬上更新', async () => {
+  window.dispatchEvent(new Event('fileatlas:hidden'))
+  await wait(0)
+  get.mockClear()
+  get.mockResolvedValue(running)
+  await wait(60_000)
+  expect(get).not.toHaveBeenCalled()
+  window.dispatchEvent(new Event('fileatlas:shown'))
+  await wait(0)
+  expect(modeText()).toContain('正在使用埠 8765')
+})
+
 it('服務在畫面之外啟動或結束時，畫面會自己更新', async () => {
   get.mockResolvedValue(running)
   await wait(10_000)

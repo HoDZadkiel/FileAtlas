@@ -11,6 +11,7 @@ import Msg from '@/components/Msg.vue'
 import { HttpError } from '@/api/client'
 import { useLoader } from '@/composables/useLoader'
 import { api, type GeneralSettings, type PortInfo, type ServiceStatus } from '../api'
+import { away } from '../away'
 import { changed } from '../options'
 import ToggleSwitch from '../components/ToggleSwitch.vue'
 import UpdateCard from '../components/UpdateCard.vue'
@@ -21,6 +22,7 @@ const port = ref<number | ''>('')
 const busy = ref(false)
 const actionError = ref<string | null>(null)
 const notice = ref<string | null>(null)
+watch(away, () => (notice.value = null)) // 視窗關掉再開：上一次的結果已經過時
 watch(data, (d) => { if (d) port.value = d.port })
 
 const copy = (s: GeneralSettings): GeneralSettings => JSON.parse(JSON.stringify(s))

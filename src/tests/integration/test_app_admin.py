@@ -616,6 +616,19 @@ def test_resident_is_refused_while_another_fileatlas_answers_on_the_port(tmp_pat
     assert installed == []
 
 
+def test_turning_the_resident_off_waits_until_it_stops_answering(tmp_path, monkeypatch):
+    """還沒結束就回報，畫面會說「另一個 FileAtlas 服務正在執行」，其實就是剛關掉的那一個。"""
+    from fileatlas.app import control
+
+    monkeypatch.setattr(control, "service_platform", lambda: "linux")
+    monkeypatch.setattr(control.service, "systemd_uninstall", lambda **kw: True)
+    monkeypatch.setattr(control.service, "systemd_state", lambda **kw: None)
+    answers = ["0.1.1", "0.1.1"]
+    ctl = Controller(tmp_path / "c.yaml", 9001, prober=lambda _p: answers.pop() if answers else None, sleep=lambda _s: None)
+    assert ctl.disable_resident() is True
+    assert ctl.status().responding is None
+
+
 def test_resident_install_uses_the_serve_command_in_resident_mode(tmp_path, monkeypatch):
     from fileatlas.app import control
 
@@ -705,6 +718,50 @@ def test_native_window_allows_the_csv_download(monkeypatch):
     assert app.state.pick_folder is not None  # 視窗模式才有資料夾對話框
     assert at_start["ALLOW_DOWNLOADS"] is True
     assert Path(at_start["icon"]).is_file()  # 不指定就是執行檔的圖示，從原始碼執行會變成 Python 的
+
+
+def test_the_page_is_told_when_the_window_is_closed_and_reopened(monkeypatch):
+    """WebView2 的視窗隱藏時頁面不會知道：沒有通知，重新打開還會看到上一次的操作結果。"""
+    import time
+    from types import SimpleNamespace
+
+    from fileatlas.app import launcher
+
+    class Event:
+        handler = None
+
+        def __iadd__(self, handler):  # noqa: ANN001, ANN204
+            self.handler = handler
+            return self
+
+    done: list[str] = []
+
+    def run_js(script: str) -> None:
+        done.append(script)
+        if len(done) == 2:
+            raise RuntimeError("頁面沒有回應")  # 通知失敗也不能讓系統匣圖示失去作用
+
+    window = SimpleNamespace(events=SimpleNamespace(closing=Event(), before_show=Event()), run_js=run_js,
+                             hide=lambda: done.append("hide"), show=lambda: done.append("show"), restore=lambda: None,
+                             native=SimpleNamespace(Handle=SimpleNamespace(ToInt64=lambda: 0)),
+                             destroy=lambda: done.append("destroy"))
+    signals: queue.Queue[str] = queue.Queue()
+
+    def start(**_kw) -> None:  # noqa: ANN003
+        assert window.events.closing.handler() is False
+        signals.put("show")
+        signals.put("quit")
+        deadline = time.monotonic() + 10
+        while "destroy" not in done and time.monotonic() < deadline:
+            time.sleep(0.01)
+
+    monkeypatch.setitem(sys.modules, "webview", SimpleNamespace(settings={}, create_window=lambda *_a, **_k: window, start=start))
+    monkeypatch.setattr(launcher, "bring_to_top", lambda _hwnd: None)
+    app = SimpleNamespace(state=SimpleNamespace(pick_folder=None))
+    launcher.run_window(SimpleNamespace(launch_url="http://127.0.0.1:1/auth?t=x", app=app), "zh-Hant",
+                        SimpleNamespace(signals=signals))
+    names = [next((n for n in ("fileatlas:hidden", "fileatlas:shown") if n in d), d) for d in done]
+    assert names == ["hide", "fileatlas:hidden", "show", "fileatlas:shown", "destroy"]
 
 
 def test_window_buttons_exist_only_without_a_title_bar(app_env):

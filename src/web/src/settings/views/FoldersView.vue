@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 掃描資料夾（D45）：新增、修改、停用、立即掃描。寫入的是使用者的 YAML 設定檔，服務會自動套用。
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import DataTable, { type Column } from '@/components/DataTable.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ErrorState from '@/components/ErrorState.vue'
@@ -13,6 +13,7 @@ import { t } from '@/i18n'
 import { formatTime } from '@/utils/format'
 import { DISPLAY_MODE, FOLDER_LEVEL, FOLDER_STATE, REMOVE_LEVEL, SCAN_STATUS, label } from '@/utils/labels'
 import { api, type FolderInfo, type FolderList, type ServiceStatus } from '../api'
+import { away } from '../away'
 import FolderForm from '../components/FolderForm.vue'
 import { describeCron } from '../schedule'
 
@@ -23,6 +24,10 @@ const editing = ref<FolderInfo | null>(null)
 const actionError = ref<string | null>(null)
 const notice = ref<string | null>(null)
 const busy = ref(false)
+watch(away, (hidden) => { // 視窗關掉再開：上一次的結果已經過時，服務狀態也可能變了
+  notice.value = null
+  if (!hidden) void checkService()
+})
 
 const columns = computed<Column[]>(() => [
   { key: 'name', label: t('app.folders.folder'), primary: true },
@@ -49,14 +54,22 @@ async function checkService(): Promise<void> {
 }
 void checkService()
 
+// 提示顯示期間服務可能已經啟動（例如升級後視窗比服務早開啟），和「服務」頁一樣定期再查
+const refresher = setInterval(() => {
+  if (!serving.value && mode.value === 'list' && !document.hidden && !away.value) void checkService()
+}, 10_000)
+
 // 有掃描在等待或執行時定期更新；服務沒執行時不會有變化，不用查
 let left = false
-onBeforeUnmount(() => (left = true))
+onBeforeUnmount(() => {
+  left = true
+  clearInterval(refresher)
+})
 const watching = computed(() => (data.value?.items ?? []).some(isPending))
 async function poll(): Promise<void> {
   while (!left) {
     await new Promise((r) => setTimeout(r, 2000))
-    if (left || mode.value !== 'list' || !watching.value) continue
+    if (left || mode.value !== 'list' || !watching.value || away.value) continue
     try {
       if (serving.value === false) await checkService()
       else data.value = await api.get<FolderList>('/config/targets')

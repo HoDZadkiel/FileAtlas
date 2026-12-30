@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 服務：常駐＝登入時自動啟動的系統服務；臨時＝由 App 啟動，閒置後自行結束（D37）。兩者互斥。
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import Icon from '@/components/Icon.vue'
 import CommandBox from '@/components/CommandBox.vue'
 import ErrorState from '@/components/ErrorState.vue'
@@ -11,6 +11,7 @@ import { useLoader } from '@/composables/useLoader'
 import { t } from '@/i18n'
 import type { Label } from '@/utils/labels'
 import { api, type ServiceInfo, type ServiceStatus } from '../api'
+import { away } from '../away'
 import ToggleSwitch from '../components/ToggleSwitch.vue'
 
 const tick = ref(0)
@@ -59,15 +60,17 @@ const REFRESH_MS = 10_000
 let left = false
 
 /** 服務也會在畫面之外改變（閒置後結束、從 CLI 啟停），停在這一頁時定期更新。單次失敗保留目前畫面，下次再試。 */
-const refresher = setInterval(async () => {
-  if (!data.value || loading.value || busy.value || starting.value || document.hidden) return
+async function refresh(): Promise<void> {
+  if (!data.value || loading.value || busy.value || starting.value || document.hidden || away.value) return
   try {
     const next = await api.get<ServiceStatus>('/status')
     if (!busy.value && !starting.value) data.value = next // 等待期間按了啟動或停止：這份已經過時
   } catch {
     /* 下次再試 */
   }
-}, REFRESH_MS)
+}
+const refresher = setInterval(refresh, REFRESH_MS)
+watch(away, refresh) // 重新開啟視窗時馬上更新
 
 onBeforeUnmount(() => {
   left = true

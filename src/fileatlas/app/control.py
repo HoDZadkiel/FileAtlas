@@ -216,16 +216,21 @@ class Controller:
             raise ControlError(*exc.args) from exc
 
     def disable_resident(self) -> bool:
-        """停止並移除系統服務；回傳原本是否有安裝。"""
+        """停止並移除系統服務，等它不再回應；回傳原本是否有安裝。"""
         plat = service_platform()
         if plat is None:
             return False
         uninstall = {"windows": service.windows_uninstall, "macos": service.launchd_uninstall,
                      "linux": service.systemd_uninstall}[plat]
         try:
-            return uninstall(**self._kw())
+            removed = uninstall(**self._kw())
         except service.ServiceError as exc:
             raise ControlError(*exc.args) from exc
+        # 還沒結束就回報：畫面會當成別人啟動的服務；重新啟動時新的會因為 worker 租約被占用而結束
+        deadline = time.monotonic() + self._stop_timeout
+        while removed and self._probe(self.port) is not None and time.monotonic() < deadline:
+            self._sleep(0.5)
+        return removed
 
     def start_ephemeral(self) -> int:
         """啟動臨時服務（閒置 ephemeral_idle_minutes 後自行結束），等到它回應或失敗；回傳 pid。"""
@@ -275,13 +280,9 @@ class Controller:
     def _restart(self, port: int, saved: Message) -> bool:
         """讓由這個 App 管理的服務以新的設定重新啟動；沒有在執行就不啟動，回傳 False。"""
         resident, ephemeral = self.resident_state() is not None, self.child_pid() is not None
-        old = self.port
         try:
             if resident:
                 self.disable_resident()
-                deadline = time.monotonic() + self._stop_timeout
-                while self._probe(old) is not None and time.monotonic() < deadline:
-                    self._sleep(0.5)  # 舊的還沒結束就啟動新的，新的會因為 worker 租約被占用而結束
             elif ephemeral:
                 self.stop_ephemeral()
             self.port = port

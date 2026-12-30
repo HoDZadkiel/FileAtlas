@@ -334,18 +334,28 @@ def run_window(server: AdminServer, lang: str, shell: Shell) -> None:
         if state["quitting"]:
             return True
         window.hide()  # 關閉視窗只隱藏，App 留在系統匣
+        shell.signals.put("hidden")
         return False
 
     window.events.closing += on_closing
 
+    def tell_page(event: str) -> None:
+        try:
+            window.run_js(f"window.dispatchEvent(new Event('fileatlas:{event}'))")  # 不能用 evaluate_js：eval 不合 CSP
+        except Exception as exc:  # noqa: BLE001  # 只影響畫面更新；這個執行緒停了，系統匣圖示就沒有反應
+            print(f"無法通知設定頁面：{exc}", file=sys.stderr)
+
     def follow() -> None:
         while True:
             word = shell.signals.get()
-            if word == "show":
+            if word == "hidden":
+                tell_page("hidden")
+            elif word == "show":
                 window.show()
                 window.restore()
                 if sys.platform == "win32":  # 要求來自另一個行程，Windows 不一定讓視窗跳到前面：切一次置頂就會在最上層
                     bring_to_top(window.native.Handle.ToInt64())
+                tell_page("shown")
             elif word == "quit":
                 state["quitting"] = True
                 window.destroy()

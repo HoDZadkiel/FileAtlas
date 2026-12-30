@@ -45,6 +45,20 @@ beforeEach(async () => {
 })
 afterEach(() => app.unmount())
 
+it('視窗關到系統匣再打開，不再顯示上一次的結果', async () => {
+  ask().click()
+  await flush()
+  button('不再詢問').click()
+  await flush()
+  await flush()
+  expect(el.querySelector('#settings-result')).not.toBeNull()
+  window.dispatchEvent(new Event('fileatlas:hidden'))
+  await flush()
+  window.dispatchEvent(new Event('fileatlas:shown'))
+  await flush()
+  expect(el.querySelector('#settings-result')).toBeNull()
+})
+
 it('打開前先確認；取消就維持關閉，不送出任何變更', async () => {
   lan().click()
   await flush()

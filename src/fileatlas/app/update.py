@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -17,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -187,6 +189,24 @@ class Updater:
         return path
 
 
-def clean_downloads(folder: Path | None = None) -> None:
-    """升級完成後，新版第一次開啟設定 App 時刪除用過的安裝程式；還在執行而刪不掉時，下次再刪。"""
-    shutil.rmtree(folder or data_dir() / "updates", ignore_errors=True)
+def clean_downloads(folder: Path | None = None, wait: float = 120) -> threading.Thread:
+    """升級完成後，新版第一次開啟設定 App 時刪除用過的安裝程式。它可能還在收尾而刪不掉，所以在背景重試；
+    只刪開始時就有的檔案，不會碰到之後新下載的。逾時就等下次開啟再刪。"""
+    folder = folder or data_dir() / "updates"
+    old = list(folder.glob("*"))
+
+    def run() -> None:
+        deadline = time.monotonic() + wait
+        while True:
+            for f in old:
+                with contextlib.suppress(OSError):
+                    f.unlink(missing_ok=True)
+            if not any(f.exists() for f in old) or time.monotonic() >= deadline:
+                break
+            time.sleep(1)
+        with contextlib.suppress(OSError):  # 不存在，或裡面還有檔案
+            folder.rmdir()
+
+    thread = threading.Thread(target=run, name="fileatlas-update-clean", daemon=True)
+    thread.start()
+    return thread

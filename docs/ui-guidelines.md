@@ -272,6 +272,7 @@
 - **資料夾頁**：權限用一般說法，設定值放括號（`FOLDER_LEVEL`）；位置有風險與開啟自動核准時後端回 428（`HttpError.confirm` 說明是哪一種），畫面顯示確認區塊，主要按鈕是「返回修改」；內容改了就要重新確認。排程用「每天／每週＋時間」，看不懂的 cron 顯示原文、不翻譯（後端的數字 0 是星期一）。設定檔不能修改時停用按鈕，原因寫在清單上方
 - **收合的進階設定**（`details.more`）：少用的項目放這裡，預設收合；資料夾表單在 `components/FolderOptions.vue`。表單要以 `@invalid.capture` 展開填錯的那一區，否則按儲存會像沒有反應。只送出改過的項目（`settings/options.ts` 的 `changed`）
 - **規則清單**（`components/RuleList.vue`，`.rule`）：自動標籤與可被取代的檔案共用；整列空白的規則不送出
+- **視窗關到系統匣**：頁面不會重新載入，也收不到 `visibilitychange`；用 `settings/away.ts` 的 `away` 判斷。關閉時清掉成功訊息、暫停定期查詢，重新打開時馬上更新
 - **長表單的結果**：錯誤放在按鈕旁，或把訊息捲到看得見的位置；不能只出現在頁首
 - **使用教學頁**：「連接 agent」只看 agent（REST、MCP）的成功呼叫，設定 App 自己的操作不算；連線設定由 `src/settings/connect.ts` 產生，格式要和 `docs/usage.md` 一致；改格式時要用該 agent 的 CLI 實際加入並連線。剛建立 key 時，同一份設定（`components/ConnectGuide.vue`）會帶入明文，關閉後就消失。「避免 agent 繞過 FileAtlas」要說清楚隱藏位置不等於擋住存取，步驟與 `docs/usage.md` 一致
 - **`CommandBox`**：長內容只捲動文字，複製按鈕固定在右上角；設定檔內容或文字用 `config`，不顯示 `$`
