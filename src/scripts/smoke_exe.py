@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import socket
 import struct
 import subprocess
@@ -138,6 +139,7 @@ def check_browser_env(app: Path) -> None:
             raise SystemExit("瀏覽器收到打包程式的 LD_LIBRARY_PATH")
     finally:
         proc.kill()
+    shutil.rmtree(tmp)
 
 
 def main() -> None:
@@ -212,6 +214,7 @@ def main() -> None:
         print(run(app, "service", "install", "--no-start"))
         print(run(app, "service", "status"))
         print(run(app, "service", "uninstall"))
+    shutil.rmtree(sample)  # 失敗時留著，方便查看
     step("全部通過")
 
 

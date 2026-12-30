@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -271,6 +272,8 @@ def main() -> None:
         uninstall("/DELETEDATA", app=custom)
         check_removed()
         check(not data.exists(), "設定與資料已刪除")
+        for tmp in (sample, base):  # 失敗時留著，方便查看
+            shutil.rmtree(tmp)
     finally:
         for k in (tray_ours, tray_other):
             if key_exists(k):
