@@ -86,6 +86,12 @@ def audits(atlas, tool_prefix: str) -> list[AuditLog]:
         return list(s.scalars(select(AuditLog).where(AuditLog.tool.startswith(tool_prefix))))
 
 
+@pytest.fixture(autouse=True)
+def _chinese_system(monkeypatch):
+    """沒有選過語言時依作業系統；測試比對中文訊息，不能受執行的電腦影響。"""
+    monkeypatch.setattr("fileatlas.app.server.system_language", lambda: "zh-Hant")
+
+
 def test_the_launch_token_works_once_and_everything_else_needs_the_cookie(app_env):
     atlas, client, _ = app_env
     assert client.get("/api/keys").status_code == 401

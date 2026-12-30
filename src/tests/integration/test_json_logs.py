@@ -51,7 +51,7 @@ def test_serve_writes_only_json_lines(tmp_path, only):
         )
         try:
             base = f"http://127.0.0.1:{port}"
-            deadline = time.monotonic() + 30
+            deadline = time.monotonic() + 90  # 平常約 5 秒；電腦忙碌時會超過 30 秒
             while True:
                 try:
                     if _get(f"{base}/healthz") == 200:
@@ -59,7 +59,7 @@ def test_serve_writes_only_json_lines(tmp_path, only):
                 except OSError:
                     pass
                 assert proc.poll() is None, err.read_text(encoding="utf-8")
-                assert time.monotonic() < deadline, "serve 沒有在 30 秒內啟動"
+                assert time.monotonic() < deadline, "serve 沒有在 90 秒內啟動"
                 time.sleep(0.2)
             assert _get(f"{base}/targets") == 401  # 沒有 key：也要有 access log
         finally:

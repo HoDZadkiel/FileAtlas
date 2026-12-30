@@ -2223,3 +2223,17 @@
 
 ### 待辦事項（TODO）
 - 使用者用自己的資料確認容量圖 → TODO.md
+
+### 修改內容（Changes）— 0.1.1 測試版
+- 版本改為 0.1.1（`pyproject.toml`、`__init__.py`、`uv.lock`、`package.json`、`package-lock.json`），新增 `docs/release-notes-0.1.1.md` 草稿；README 與專案頁仍是已公開的 0.1.0
+- 打包 Windows、Linux 版並通過冒煙測試；沒有公開，也沒有建立 GitHub 草稿
+- 打包檔檢查：版本、圖示、四種語言、開啟網頁自動登入、沒有本機路徑；0.1.0 建立的索引換成 0.1.1 後可以使用與掃描
+- 虛擬機測試包：第一次測不同版本號之間的升級（公開的 0.1.0 → 0.1.1），並檢查拒絕換回舊版
+- 驗證：Windows 1379 項通過、0 失敗；Linux（SQLite 與臨時 PostgreSQL 16）2045 項通過、4 個失敗，修正測試後在 Linux 以 SQLite 重跑該檔案，63 項通過；PostgreSQL 沒有重跑
+
+### 問題與解法（Problems & Solutions）
+- `test_json_logs.py` 在電腦忙碌時，服務超過 30 秒才啟動而失敗；上限改為 90 秒
+- `test_app_admin.py` 有 2 項在英文系統的 Linux 失敗：程式依系統語言顯示英文，測試只比對中文；測試固定使用繁體中文
+
+### 待辦事項（TODO）
+- 以測試版驗收後發行 0.1.1 → TODO.md

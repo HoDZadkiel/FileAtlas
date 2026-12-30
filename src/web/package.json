@@ -1,7 +1,7 @@
 {
   "name": "fileatlas-web",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "FileAtlas 唯讀網頁介面（M9，D31）與本機設定 App（M15b，D43）：建置產物輸出到 src/fileatlas/ui/static 與 src/fileatlas/app/static",
   "type": "module",
   "engines": {
