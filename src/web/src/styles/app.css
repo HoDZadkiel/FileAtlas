@@ -31,6 +31,9 @@
   --tone-accent-bg: #f1edff;    --tone-accent-fg: #5b2fb8;    --tone-accent-dot: #7a5af8;
 
   --bar-1: #6366f1;
+
+  /* 容量圖的檔案類型：與 --accent（資料夾）兩兩可分辨，含紅綠色盲；改色要重新驗證 */
+  --type-image: #940e7f;  --type-media: #a61906;  --type-document: #5acaa7;  --type-archive: #b0830d;  --type-code: #3f98ce;
   --bar-track: #eceef3;
 
   /* 字型與尺寸 */
@@ -84,6 +87,7 @@
     --tone-accent-bg: #271f4a;    --tone-accent-fg: #cdbdff;    --tone-accent-dot: #9b8afb;
 
     --bar-1: #8b8ff8;
+    --type-image: #c6087f;  --type-media: #b64701;  --type-document: #43b592;  --type-archive: #cf8e04;  --type-code: #1972bb;
     --bar-track: #222734;
 
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -304,10 +308,16 @@ textarea.input { height: auto; min-height: 60px; padding: 8px 12px; resize: vert
 /* 外框用底色畫出方塊之間的間隔，尺寸不必另外扣除 */
 .tile { position: absolute; overflow: hidden; border: 1px solid var(--surface); border-radius: var(--radius-sm); color: var(--text); }
 .size-map .dir { background: color-mix(in srgb, var(--accent) 18%, var(--surface)); color: var(--accent-ink); }
-.size-map .file { background: var(--surface-3); }
+/* 檔案：半透明的類型底色，左側一條實色 */
+.size-map .file { --type: var(--faint); background: linear-gradient(90deg, var(--type) 4px, color-mix(in srgb, var(--type) 28%, transparent) 4px) var(--surface); }
+.size-map .type-image { --type: var(--type-image); }
+.size-map .type-media { --type: var(--type-media); }
+.size-map .type-document { --type: var(--type-document); }
+.size-map .type-archive { --type: var(--type-archive); }
+.size-map .type-code { --type: var(--type-code); }
 .size-map .rest { background: var(--surface); border: 1px dashed var(--border-strong); color: var(--text-2); }
 .tile:hover, .tile:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; text-decoration: none; }
-.tile-text { display: grid; padding: 7px 9px; font-size: var(--fs-sm); line-height: 1.4; }
+.tile-text { display: grid; padding: 7px 9px 7px 11px; font-size: var(--fs-sm); line-height: 1.4; }
 .tile-text b, .tile-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tile-text b { font-family: var(--font-mono); font-weight: 600; }
 .tile-text small { font-size: var(--fs-xs); }

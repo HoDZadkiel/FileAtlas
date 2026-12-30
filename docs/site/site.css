@@ -59,6 +59,8 @@ section{padding:var(--space-8) 0}
 .big .crop{margin-top:auto;height:300px;margin-left:var(--space-5);overflow:hidden;border:1px solid var(--line);border-width:1px 0 0 1px;border-top-left-radius:var(--radius-lg)}
 /* 只露出右側內容區：畫面寬 2000，側欄占左邊 21.7% */
 .crop img{display:block;width:150%;max-width:none;height:auto;margin-left:-32.6%}
+.crop.map{padding:var(--space-4) var(--space-4) 0;background:var(--surface)}
+.crop.map img{width:100%;margin-left:0}
 [data-theme="light"] .crop img.on-dark,[data-theme="dark"] .crop img.on-light{display:none}
 .cf .cf-features{margin-top:var(--space-7)}
 .cf-features h3{display:flex;align-items:center;gap:10px}
@@ -109,6 +111,7 @@ code.i{padding:1px 5px;border-radius:var(--radius-sm);background:var(--surface-3
  .hero .term pre{white-space:pre-wrap}
  .big .crop{height:240px}
  .crop img{width:190%;margin-left:-41.2%}
+ .crop.map img{width:135%;margin-left:0}
  .warn{padding:var(--space-5)}
  .perm .cf-table thead{display:none}
  .perm .cf-table tr{display:block;padding:12px var(--space-4)}

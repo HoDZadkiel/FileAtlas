@@ -53,6 +53,14 @@ it('太小放不下文字的方塊，指向時仍看得到名稱', async () => {
   expect(root.querySelector('.size-map-info')?.textContent).toContain('<1%')
 })
 
+it('檔案依類型上色，圖例與說明用文字寫出類型，只列這一層有的', async () => {
+  const file = (id: number, name: string, ext: string | null): TreeNode => ({ ...entry(id, 'file', name, 50), ext })
+  await show({ ...entry(1, 'dir', '上層', 150), children: [file(2, 'a.jpg', 'jpg'), file(3, 'b.mp4', 'mp4'), file(4, 'c', null)] })
+  expect([...root.querySelectorAll('.tile')].map((x) => x.className)).toEqual(['tile file type-image', 'tile file type-media', 'tile file type-other'])
+  expect([...root.querySelectorAll('.size-map-legend span')].map((x) => x.textContent)).toEqual(['圖片', '影片與音訊', '其他檔案'])
+  expect(root.querySelector('.type-image.tile')?.getAttribute('aria-label')).toContain('圖片')
+})
+
 it('都是空的項目時說明原因，不留一塊空白', async () => {
   await show({ ...entry(1, 'dir', '上層', 0), children: [entry(2, 'file', 'empty.txt', 0)] })
   expect(root.querySelector('.tile')).toBeNull()

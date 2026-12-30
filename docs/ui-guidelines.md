@@ -83,6 +83,7 @@
 | `--accent` | 主要按鈕、連結、選中狀態 | `#4f46e5` | `#8b8ff8` |
 | `--accent-soft`／`--accent-ink` | 選中項目底色／其文字 | `#eef0ff`／`#3730a3` | `#23244a`／`#c7c9fd` |
 | `--focus` | 鍵盤焦點外框 | `#6366f1` | `#a5a8fb` |
+| `--type-image`／`--type-media`／`--type-document`／`--type-archive`／`--type-code` | 容量圖的檔案類型。和 `--accent` 兩兩可分辨（一般視力 ΔE ≥ 17、紅綠色盲 ≥ 12），改任何一色都要重新驗證；其他檔案用 `--faint` | `#940e7f`／`#a61906`／`#5acaa7`／`#b0830d`／`#3f98ce` | `#c6087f`／`#b64701`／`#43b592`／`#cf8e04`／`#1972bb` |
 
 主色目前是 indigo（`--accent`），尚未定案，定案後只改 token。圖示已定案（2026-12-25，品牌資產第四版）：深藍色多面體、青綠色路線、琥珀色定位點。品牌資產（橫式、直式、深淺色標誌）在 `docs/assets/branding/`。128px 以上由其中的 `png/transparent/icon-1024.png` 裁掉留白產生；`src/web/src/assets/icon-small.svg` 是 64px 以下的簡化版（色塊較少、路線與定位點較大、有淺色外框），用在 `brand-mark`、favicon 與系統匣。改圖後執行 `src/scripts/make_icons.py`，並 commit 產生的 `.ico`、`.bmp`、`tray.png`。
 
@@ -146,7 +147,7 @@
 | `.chip-link` | 可點的篩選標籤（連結，只改網址），目前的條件以 `aria-current="true"` 標示；例：變更歷史的類型 |
 | `.segmented` | 一組互斥選項的分段按鈕，選中的以 `aria-pressed` 標示；例：key 的權限預設組合 |
 | `.segmented`（連結） | 同一份資料的不同檢視方式：用連結只改網址，選中的以 `aria-current="true"` 標示；例：瀏覽頁的「清單／容量圖」（`view=map`），換資料夾時要保留 |
-| `SizeMap` | 容量圖：面積代表大小，排版在 `utils/treemap.ts`。只用三種樣式（資料夾、檔案、未列出的項目），不用顏色表示好壞；只有資料夾可以點。未列出的項目也要占面積，占比才正確。放不下文字的方塊在說明列顯示完整名稱，同一頁一定要有相同資料的清單 |
+| `SizeMap` | 容量圖：面積代表大小，排版在 `utils/treemap.ts`。資料夾用主色；檔案依副檔名分六類（`utils/filetype.ts`），用 `--type-*` 的半透明底色加左側實色線，圖例與說明列一定要有類型的文字；不用顏色表示好壞；只有資料夾可以點。未列出的項目也要占面積，占比才正確。放不下文字的方塊在說明列顯示完整名稱，同一頁一定要有相同資料的清單 |
 | `CommandBox` | 可複製的 CLI 指令；網頁對寫入操作唯一的「行動呼籲」形式 |
 | `RichText` | 把反引號片段顯示為 `<code>`，取代 `v-html` |
 | `Icon` | 24×24 線條圖示（stroke 1.8、圓角端點），路徑寫在元件內；新增圖示請維持同樣風格，不引入圖示套件 |

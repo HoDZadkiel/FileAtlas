@@ -84,6 +84,14 @@
       "dir": "Folders (select to open)",
       "rest": "{n} more item | {n} more items",
       "restLegend": "Items not listed",
+      "types": {
+        "image": "Images",
+        "media": "Video and audio",
+        "document": "Documents",
+        "archive": "Archives and installers",
+        "code": "Code and data",
+        "other": "Other files"
+      },
       "noSize": "Nothing at this level takes up space.",
       "note": "Sizes are the sum of file sizes from the latest scan, without excluded items, and may differ from actual disk usage."
     }
