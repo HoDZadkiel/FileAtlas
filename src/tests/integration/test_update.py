@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-import time
+import threading
 import urllib.error
 
 import pytest
@@ -40,10 +40,9 @@ def make(tmp_path):
 
 
 def finish(u: Updater) -> dict:
-    deadline = time.monotonic() + 10
-    while u.state()["phase"] == "downloading" and time.monotonic() < deadline:
-        time.sleep(0.01)
-    time.sleep(0.05)  # installing 之後才呼叫 launch
+    for t in threading.enumerate():  # 等背景工作真的結束：狀態變成 installing 之後才呼叫 launch
+        if t.name == "fileatlas-update":
+            t.join(10)
     return u.state()
 
 

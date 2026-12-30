@@ -58,3 +58,38 @@ def test_invalid_tag_rules_are_rejected(rule):
 
     with pytest.raises(ValidationError):
         TagRule(**rule)
+
+
+def test_misspelled_settings_are_named_instead_of_silently_using_defaults(tmp_path):
+    """database 寫錯時會改用預設的資料庫、exclud 寫錯時會掃描不該掃描的資料夾，不提示就不會發現。"""
+    from fileatlas.config import unknown_keys
+
+    cfg = tmp_path / "fa.yaml"
+    cfg.write_text("database: sqlite:///x.db\nPORT: 9000\nweb:\n  idle: 5\ntargets:\n  - {name: a, root: /a}\n"
+                   "  - name: b\n    root: /b\n    exclud: [private]\n    full_policy: {windows: '01:00-02:00'}\n"
+                   "    tag_rules:\n      - {tag: x, ext: [a], globs: [b]}\n", encoding="utf-8")
+    assert unknown_keys(cfg) == ["database", "web.idle", "targets[2].exclud", "targets[2].full_policy.windows",
+                                 "targets[2].tag_rules[1].globs"]
+    cfg.write_text("? 'postgresql://u:secret@h/db'\n: 1\n", encoding="utf-8")
+    assert unknown_keys(cfg) == ["?"]  # 寫錯格式時，不能把密碼當成欄位名稱印出來
+
+
+def test_shipped_config_files_only_use_known_settings():
+    from pathlib import Path
+
+    from fileatlas.config import unknown_keys
+
+    root = Path(__file__).parents[3]
+    for f in ("config/fileatlas.example.yaml", "deploy/fileatlas.docker.yaml"):
+        assert (root / f).is_file() and unknown_keys(root / f) == []
+
+
+def test_cli_warns_about_unknown_settings_but_still_runs(tmp_path):
+    from typer.testing import CliRunner
+
+    from fileatlas.cli import app
+
+    cfg = tmp_path / "fa.yaml"
+    cfg.write_text(f"database_url: sqlite:///{(tmp_path / 'x.db').as_posix()}\nasks_before_run: false\n", encoding="utf-8")
+    r = CliRunner().invoke(app, ["-c", str(cfg), "db", "migrate"])
+    assert r.exit_code == 0 and "asks_before_run" in r.stderr and "asks_before_run" not in r.stdout

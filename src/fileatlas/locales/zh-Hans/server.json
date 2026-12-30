@@ -74,6 +74,7 @@
   "warn_own_files": "里面有 FileAtlas 自己的文件",
   "warn_network": "这是网络位置，扫描会比较久，断线时会中止",
   "config_invalid": "配置文件有错误：{error}",
+  "config_unknown": "配置文件有不认识的字段，已忽略并使用默认值：{keys}。请检查拼写",
   "targets_from_env": "扫描文件夹由环境变量 FILEATLAS_TARGETS 设置，不能在这里修改",
   "config_read_only": "配置文件是只读的，不能在这里修改",
   "config_unsupported": "配置文件的写法无法由 App 修改，请直接编辑配置文件",

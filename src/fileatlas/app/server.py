@@ -649,7 +649,8 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
                     files = s.scalar(select(Entry.subtree_files).where(Entry.target_id == row.id, Entry.rel_path == ""))
                 items.append(_target_view(cfg, snap.advanced.get(cfg.name, []), row, run, files))
         return {"digest": snap.digest, "config": str(controller.config), "editable": snap.reason is None,
-                "reason": localize(snap.reason, lang_of(request)), "can_pick": app.state.pick_folder is not None,
+                "reason": localize(snap.reason, lang_of(request)), "unknown": localize(snap.unknown, lang_of(request)),
+                "can_pick": app.state.pick_folder is not None,
                 "sensitive_builtin": DEFAULT_SENSITIVE, "items": items}
 
     def sync(new: Settings) -> None:
@@ -750,7 +751,8 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
         require(fa_app)
         snap = targets_file.snapshot()
         return {"digest": snap.digest, "config": str(controller.config), "editable": snap.reason is None,
-                "reason": localize(snap.reason, lang_of(request)), "port": controller.port, "lan": lan_enabled(snap),
+                "reason": localize(snap.reason, lang_of(request)), "unknown": localize(snap.unknown, lang_of(request)),
+                "port": controller.port, "lan": lan_enabled(snap),
                 "settings": (snap.settings or settings).model_dump(include=SETTING_NAMES),
                 "ask": (snap.settings or settings).ask_before_run,
                 "windows": sys.platform == "win32"}

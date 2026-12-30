@@ -23,7 +23,7 @@ from apscheduler.triggers.cron import CronTrigger
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from fileatlas.config import Settings, config_digest, load_checked
+from fileatlas.config import Settings, config_digest, load_checked, unknown_keys
 from fileatlas.executor.runner import Executor, ExecutorError
 from fileatlas.metrics import HISTORY_PRUNED, PLAN_EXECUTIONS, SCAN_DURATION
 from fileatlas.store.audit import prune_audit
@@ -73,6 +73,8 @@ class Worker:
             if not isinstance(exc, OSError):
                 self._config_seen = digest  # 同一份錯誤的內容只記一次
             return False
+        if unknown := unknown_keys(self._config):
+            log.warning("設定檔有不認得的欄位，已略過並使用預設值：%s", "、".join(unknown))
         self._settings.targets = new.targets  # 先換掉：就算下面寫資料庫失敗，調低的權限也已經生效
         with self._sf() as s:
             r = sync_targets(s, new)

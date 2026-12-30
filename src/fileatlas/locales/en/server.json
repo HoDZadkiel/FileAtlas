@@ -74,6 +74,7 @@
   "warn_own_files": "It contains FileAtlas's own files",
   "warn_network": "This is a network location, so scanning takes longer and stops if the connection drops",
   "config_invalid": "The config file has an error: {error}",
+  "config_unknown": "The config file has settings FileAtlas doesn't recognize. They are ignored and the defaults are used: {keys}. Check the spelling",
   "targets_from_env": "Scan folders are set by the FILEATLAS_TARGETS environment variable and can't be changed here",
   "config_read_only": "The config file is read-only and can't be changed here",
   "config_unsupported": "The app can't modify the way this config file is written. Edit the config file directly",

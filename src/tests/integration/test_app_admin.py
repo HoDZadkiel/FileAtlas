@@ -489,6 +489,17 @@ def test_broken_config_is_shown_with_the_settings_still_in_use(app_env):
     assert "設定檔有錯誤" in client.get("/api/status").json()["config_error"]
 
 
+def test_misspelled_settings_are_shown_but_do_not_lock_the_file(app_env):
+    _, client, ctl = app_env
+    login(client)
+    assert client.get("/api/config/targets").json()["unknown"] is None
+    with ctl.config.open("a", encoding="utf-8") as f:
+        f.write("\ndatabase: x\n")
+    for path in ("/api/config/targets", "/api/config/port"):
+        d = client.get(path).json()
+        assert "database" in d["unknown"] and d["editable"] is True
+
+
 def test_folder_picker_exists_only_with_a_native_window(app_env):
     _, client, _ = app_env
     login(client)

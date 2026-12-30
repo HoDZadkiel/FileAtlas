@@ -140,6 +140,7 @@ async function run(change: () => Promise<string | null>): Promise<void> {
   <ErrorState v-else-if="error" :message="error" @retry="reload" />
   <template v-else-if="data">
     <div v-if="data.reason" class="alert alert-warning" role="alert"><Icon name="alert" :size="16" /><span>{{ data.reason }}<br>{{ t('app.settings.configFile') }}<code>{{ data.config }}</code></span></div>
+    <div v-if="data.unknown" class="alert alert-warning" role="alert"><Icon name="alert" :size="16" /><span>{{ data.unknown }}<br>{{ t('app.settings.configFile') }}<code>{{ data.config }}</code></span></div>
     <div v-if="actionError" id="settings-result" class="alert alert-danger" role="alert"><Icon name="alert" :size="16" /><span>{{ actionError }}</span></div>
     <div v-else-if="notice" id="settings-result" class="alert alert-info" role="status"><Icon name="check" :size="16" /><span>{{ notice }}</span></div>
 

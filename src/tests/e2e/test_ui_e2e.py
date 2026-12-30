@@ -186,7 +186,8 @@ class Session:
             self.problems.append(f"{msg.type}: {text} @ {msg.location.get('url')}")
 
     def goto(self, route: str) -> None:
-        """切換路由並等資料載入完（骨架畫面消失）。"""
+        """開啟頁面並等資料載入完（骨架畫面消失）。先清掉上一頁，否則載入慢時下面的等待會被上一頁滿足。"""
+        self.page.goto("about:blank")
         self.page.goto(f"{self.base}/ui/#/{route}")
         self.page.wait_for_selector(".page h1, .page .crumbs")
         self.page.wait_for_selector(".page [aria-busy=true]", state="detached")
@@ -382,11 +383,12 @@ def test_masked_dom_has_no_real_names(browser, server):
         for route in [p for p in PAGES if "path=" not in p] + ["file?id=3"]:
             s.goto(route)
             if route.startswith(("search", "browse", "dups")):
-                # 結果列可能在 skeleton 消失後才渲染，先等假名出現再檢查
-                s.page.wait_for_function(
-                    r"() => /[df]_[A-Z0-9]{6,}/.test(document.body.innerHTML)", timeout=10_000
-                )
-            html = s.page.content()
+                # 結果列可能在 skeleton 消失後才渲染，先等假名出現再檢查；同時取得內容，檢查的才是同一個畫面
+                html = s.page.wait_for_function(
+                    r"() => { const h = document.documentElement.outerHTML; return /[df]_[A-Z0-9]{6,}/.test(h) && h }",
+                    timeout=10_000).json_value()
+            else:
+                html = s.page.content()
             leaked = [n for n in SECRET_NAMES if n in html]
             assert not leaked, f"{route} 出現真實名稱：{leaked}"
             if route.startswith(("search", "browse", "dups")):

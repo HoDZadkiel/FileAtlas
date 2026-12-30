@@ -22,7 +22,7 @@ import yaml
 from yaml import YAMLError
 
 from fileatlas.app.control import ControlError
-from fileatlas.config import FileMatch, Settings, TagRule, TargetConfig, config_dir, config_digest, data_dir, load_checked
+from fileatlas.config import FileMatch, Settings, TagRule, TargetConfig, config_dir, config_digest, data_dir, load_checked, unknown_keys
 from fileatlas.i18n import Message
 from fileatlas.perms import PRESETS
 from fileatlas.platform.fs import is_network_path
@@ -58,6 +58,7 @@ class Snapshot:
     settings: Settings | None  # None＝設定檔有錯誤
     reason: str | None  # 不能修改的原因；None＝可以修改
     advanced: dict[str, list[str]]  # target 名稱 → 沒有顯示在 App 的設定
+    unknown: Message | None = None  # 有不認得的欄位時的提示；不影響能不能修改
 
 
 BOM = b"\xef\xbb\xbf"
@@ -355,7 +356,9 @@ class TargetsFile:
                 advanced[_get(item, "name").value] = sorted({k.value for k, _ in item.value} - SHOWN)
         except (YAMLError, ControlError, AttributeError, TypeError):
             reason = reason or Message("server.config_unsupported")
-        return Snapshot(digest, settings, reason, advanced)
+        unknown = unknown_keys(self.path)
+        return Snapshot(digest, settings, reason, advanced,
+                        Message("server.config_unknown", keys=", ".join(unknown)) if unknown else None)
 
     def add(self, digest: str, cfg: dict[str, object]) -> Settings:
         name = str(cfg["name"])

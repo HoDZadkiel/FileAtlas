@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import sys
 from datetime import time
 from pathlib import Path
 from time import time_ns
-from typing import Literal
+from typing import Literal, get_args
 
+import yaml
 from apscheduler.triggers.cron import CronTrigger
 from platformdirs import user_config_dir, user_data_dir
 from pydantic import BaseModel, Field, SecretStr, ValidationError, field_validator, model_validator
@@ -366,13 +368,46 @@ class Settings(BaseSettings):
         raise KeyError(f"找不到 target：{name}")
 
 
+def used_config_path(config_path: Path | str | None = None) -> Path:
+    return Path(config_path or os.environ.get("FILEATLAS_CONFIG") or default_config_path())
+
+
 def load_settings(config_path: Path | str | None = None) -> Settings:
-    path = Path(config_path or os.environ.get("FILEATLAS_CONFIG") or default_config_path())
+    path = used_config_path(config_path)
 
     class _Settings(Settings):
         model_config = SettingsConfigDict(**{**Settings.model_config, "yaml_file": path, "yaml_file_encoding": "utf-8"})
 
     return _Settings()
+
+
+def unknown_keys(path: Path) -> list[str]:
+    """設定檔中不認得的欄位（例如把 database_url 寫成 database）。載入時會略過、改用預設值，所以一定要讓使用者知道；
+    只提示而不當成錯誤，舊設定檔留下的欄位才不會讓升級後的服務無法啟動。只回傳欄位名稱，不含設定值。"""
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, YAMLError):
+        return []  # 讀不到或格式錯誤，由 load_settings 回報
+    return _unknown(Settings, data, "")
+
+
+def _unknown(model: type[BaseModel], data: object, prefix: str) -> list[str]:
+    out: list[str] = []
+    for key, value in data.items() if isinstance(data, dict) else ():
+        name = str(key)
+        # 最外層不分大小寫（pydantic-settings），其他要完全相同
+        field = model.model_fields.get(name.lower() if model is Settings else name)
+        if field is None:
+            out.append(prefix + (name if re.fullmatch(r"[\w.-]{1,40}", name) else "?"))  # 寫錯格式時，值可能變成名稱
+            continue
+        for sub in (field.annotation, *get_args(field.annotation)):
+            if isinstance(sub, type) and issubclass(sub, BaseModel):
+                if isinstance(value, list):
+                    for i, item in enumerate(value, 1):
+                        out += _unknown(sub, item, f"{prefix}{name}[{i}].")
+                else:
+                    out += _unknown(sub, value, f"{prefix}{name}.")
+    return out
 
 
 def config_digest(path: Path) -> str | None:

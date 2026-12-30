@@ -74,6 +74,7 @@
   "warn_own_files": "裡面有 FileAtlas 自己的檔案",
   "warn_network": "這是網路位置，掃描會比較久，斷線時會中止",
   "config_invalid": "設定檔有錯誤：{error}",
+  "config_unknown": "設定檔有不認得的欄位，已略過並使用預設值：{keys}。請檢查拼字",
   "targets_from_env": "掃描資料夾由環境變數 FILEATLAS_TARGETS 設定，不能在這裡修改",
   "config_read_only": "設定檔是唯讀的，不能在這裡修改",
   "config_unsupported": "設定檔的寫法無法由 App 修改，請直接編輯設定檔",

@@ -114,6 +114,7 @@ export interface PortInfo {
   config: string
   editable: boolean
   reason: string | null
+  unknown: string | null // 設定檔有不認得的欄位
   port: number
   lan: boolean
   ask: boolean
@@ -201,6 +202,7 @@ export interface FolderList {
   config: string
   editable: boolean
   reason: string | null
+  unknown: string | null // 設定檔有不認得的欄位
   can_pick: boolean
   sensitive_builtin: string[]
   items: FolderInfo[]

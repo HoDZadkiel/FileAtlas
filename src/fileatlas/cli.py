@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from yaml import YAMLError
 
-from fileatlas.config import Settings, config_error, load_settings
+from fileatlas.config import Settings, config_error, load_settings, unknown_keys, used_config_path
 from fileatlas.store.db import create_db_engine, migration_status, session_factory, upgrade
 from fileatlas.executor.export import export_script
 from fileatlas.i18n import SOURCE
@@ -102,6 +102,8 @@ class _State:
             except (ValidationError, YAMLError) as exc:
                 self.invalid = True
                 raise _Refused(f"設定檔有錯誤：{config_error(exc)}", code=2) from exc
+            if unknown := unknown_keys(used_config_path(self.config)):
+                typer.secho(f"注意：設定檔有不認得的欄位，已略過並使用預設值：{'、'.join(unknown)}", fg="yellow", err=True)
         return self._settings
 
 
