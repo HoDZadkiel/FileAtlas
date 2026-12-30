@@ -1,6 +1,6 @@
 # FileAtlas
 
-[繁體中文](README.md) | **简体中文** | [English](README.en.md) | [日本語](README.ja.md)
+[English](README.md) | [繁體中文](README.zh-Hant.md) | **简体中文** | [日本語](README.ja.md)
 
 > 目录测绘与索引系统：定时扫描指定文件夹，把目录结构与文件特征存入数据库，让 AI agent 只通过查询索引来理解与管理文件
 
@@ -158,4 +158,4 @@ FileAtlas/
 
 [Apache License 2.0](LICENSE)
 
-本翻译与[繁体中文版](README.md)不一致时，以繁体中文版为准。
+本翻译与[繁体中文版](README.zh-Hant.md)不一致时，以繁体中文版为准。

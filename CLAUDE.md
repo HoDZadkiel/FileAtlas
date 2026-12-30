@@ -21,7 +21,7 @@
 
 ```
 FileAtlas/
-├── README.md
+├── README.md        # 英文版（GitHub 首頁）；繁中、簡中、日文為 README.zh-Hant／zh-Hans／ja.md，四份要一起改
 ├── CLAUDE.md
 ├── src/             # 應用根目錄：程式碼、測試與開發指令都在這裡
 │   ├── fileatlas/   # Python 套件本體（唯一進 wheel 的部分）

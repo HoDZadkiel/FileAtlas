@@ -1,6 +1,6 @@
 # FileAtlas
 
-[繁體中文](README.md) | [简体中文](README.zh-Hans.md) | [English](README.en.md) | **日本語**
+[English](README.md) | [繁體中文](README.zh-Hant.md) | [简体中文](README.zh-Hans.md) | **日本語**
 
 > ディレクトリの測量・インデックスシステム：指定したフォルダーを定期的にスキャンし、ディレクトリ構造とファイルの特徴をデータベースに保存します。AI agent はインデックスの検索だけでファイルを把握・管理します
 
@@ -158,4 +158,4 @@ FileAtlas/
 
 [Apache License 2.0](LICENSE)
 
-この翻訳と[繁体字中国語版](README.md)の内容が異なる場合は、繁体字中国語版が優先します。
+この翻訳と[繁体字中国語版](README.zh-Hant.md)の内容が異なる場合は、繁体字中国語版が優先します。

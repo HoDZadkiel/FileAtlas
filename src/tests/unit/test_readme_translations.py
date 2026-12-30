@@ -1,4 +1,4 @@
-"""README 有四種語言：發行新版或改連結時只改了繁中版，其他語言的使用者會下載到舊檔名或點到失效的連結。"""
+"""README 有四種語言：發行新版或改連結時只改了英文版（首頁顯示的 README.md），其他語言的使用者會下載到舊檔名或點到失效的連結。"""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
-TRANSLATIONS = ["README.en.md", "README.ja.md", "README.zh-Hans.md"]
+TRANSLATIONS = ["README.zh-Hant.md", "README.zh-Hans.md", "README.ja.md"]
 
 
 def read(name: str) -> str:
