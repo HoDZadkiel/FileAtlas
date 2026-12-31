@@ -1,6 +1,6 @@
 [project]
 name = "fileatlas"
-version = "0.1.2"
+version = "0.1.3"
 description = "目錄測繪與索引系統：掃描器負責碰檔案，agent 只碰索引"
 readme = "README.md"
 license = "Apache-2.0"

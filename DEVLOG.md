@@ -2414,3 +2414,9 @@
 
 ### 待辦事項（TODO）
 - 計畫頁的兩個修正隨下一版發行 → TODO.md
+
+### 修改內容（Changes）— 0.1.3
+- 使用者要求：把計畫頁的兩個修正放進 0.1.3。版本改為 0.1.3（`pyproject.toml`、`__init__.py`、`uv.lock`、`package.json`、`package-lock.json`），新增 `docs/release-notes-0.1.3.md` 草稿；README 與專案頁仍是已公開的 0.1.2
+
+### 待辦事項（TODO）
+- 打包、驗收並發行 0.1.3 → TODO.md
