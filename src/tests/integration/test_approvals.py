@@ -10,6 +10,7 @@ from fileatlas.app.approvals import ApprovalPrompter
 from fileatlas.app.server import create_admin_app
 from fileatlas.executor.runner import Executor
 from fileatlas.idle import IdleWatcher
+from fileatlas.services import plan_admin
 from fileatlas.services.auth import create_key
 from fileatlas.services.factory import build_service
 from fileatlas.store.models import AuditLog, Plan
@@ -50,6 +51,19 @@ def status(atlas, plan_id: int) -> str:
         return s.get(Plan, plan_id).status
 
 
+def approve_before_write(atlas, monkeypatch, plan_id: int) -> None:
+    """下一次決定在檢查狀態之後、寫入之前，先由別處核准同一份 Plan。"""
+    real = plan_admin.current_user
+
+    def approved_elsewhere() -> str:
+        monkeypatch.setattr(plan_admin, "current_user", real)
+        with atlas.sf() as s:
+            plan_admin.approve(s, plan_id, f"REMOVE {FILES}")
+        return real()
+
+    monkeypatch.setattr(plan_admin, "current_user", approved_elsewhere)
+
+
 def test_one_click_approves_a_large_removal_and_it_runs(ws):
     atlas, root, propose, client, _ = ws
     pid, c = propose()["plan_id"], client()
@@ -79,6 +93,15 @@ def test_permanent_deletion_cannot_be_approved_in_the_window(ws):
     r = c.post(f"/api/approvals/{pid}/approve", headers=POST, json={"files": 0})
     assert r.status_code == 400 and f"plan approve {pid}" in r.json()["detail"]
     assert status(atlas, pid) == "pending_approval" and (root / "000.txt").exists()
+
+
+def test_reject_explains_when_the_plan_was_approved_meanwhile(ws, monkeypatch):
+    atlas, _, propose, client, _ = ws
+    pid, c = propose()["plan_id"], client()
+    approve_before_write(atlas, monkeypatch, pid)
+    r = c.post(f"/api/approvals/{pid}/reject", headers=POST)
+    assert r.status_code == 400 and "不能拒絕" in r.json()["detail"]
+    assert status(atlas, pid) == "approved"
 
 
 def test_reject_leaves_files_alone_and_cannot_cancel_an_approved_plan(ws):

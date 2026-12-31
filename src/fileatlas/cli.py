@@ -916,7 +916,10 @@ def _watch_reject(ctx: typer.Context, plan_id: int) -> None:
         plan = s.get(Plan, plan_id)
         if plan.status != "pending_approval":  # 看的時候已在別處核准：不能從舊畫面取消
             raise _Refused(f"plan {plan_id} 狀態為 {plan.status}，不能拒絕", plan=plan)
-        plan_admin.reject(s, plan_id)
+        try:
+            plan_admin.reject(s, plan_id)
+        except plan_admin.PlanStateError as exc:  # 檢查之後才在別處核准
+            raise _Refused(str(exc), plan=plan) from exc
     typer.echo("已拒絕，檔案沒有改動")
 
 

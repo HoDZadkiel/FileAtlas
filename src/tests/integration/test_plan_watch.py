@@ -10,7 +10,7 @@ from fileatlas import cli
 from fileatlas.executor.runner import Executor
 from fileatlas.services import plan_admin
 from fileatlas.store.models import AuditLog, Plan
-from tests.integration.test_approvals import FILES, status, ws  # noqa: F401
+from tests.integration.test_approvals import FILES, approve_before_write, status, ws  # noqa: F401
 
 
 @pytest.fixture
@@ -103,6 +103,24 @@ def test_a_decision_made_elsewhere_is_not_overridden(ws, watch, monkeypatch):  #
     r = watch("")
     assert "不能拒絕" in r.output and status(atlas, first) == "approved"
     assert status(atlas, second) == "rejected"  # 前一份出錯不影響下一份
+
+
+def test_a_decision_made_while_rejecting_does_not_stop_the_watch(ws, watch, monkeypatch):  # noqa: F811
+    """檢查狀態之後、寫入拒絕之前，在別處核准：說明原因，並繼續詢問下一份。"""
+    atlas, _, propose, *_ = ws
+    first, second = propose()["plan_id"], propose()["plan_id"]
+    real = plan_admin.reject
+
+    def meanwhile(s, plan_id, *args):  # noqa: ANN001, ANN002, ANN202
+        if plan_id == first:
+            approve_before_write(atlas, monkeypatch, first)
+        return real(s, plan_id, *args)
+
+    monkeypatch.setattr(plan_admin, "reject", meanwhile)
+    r = watch("n\nn\n")
+    assert r.exit_code == 0 and "不能拒絕" in r.output, r.output
+    assert (status(atlas, first), status(atlas, second)) == ("approved", "rejected")
+    assert decisions(atlas) == [("plan.reject", "error", first), ("plan.reject", "ok", second)]
 
 
 def test_piped_input_is_refused(ws):  # noqa: F811

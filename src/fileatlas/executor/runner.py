@@ -367,18 +367,15 @@ class Executor:
         # 檔案已經不存在的步驟：永久移除（D42），或隔離項目已清除
         gone = {o.id for o in ops if o.permanent or o.op == "remove" and ctx.purged(o)}
         if op_seq is not None and (not ops or ops[0].op == "mkdir" or ops[0].id in gone):
-            plan.status = "partially_done"  # 釋放鎖；狀態下面依實際剩下的操作重算
-            s.commit()
+            hold.beat(s)  # 確認仍持有，和下面重算的狀態一次寫入：分兩次寫，會蓋掉中間取得這份 Plan 的行程
             self._settle(s, plan)
             raise ExecutorError(f"plan {plan_id} 沒有已完成、可還原的第 {op_seq} 步")
         if not ops:
-            plan.status = "partially_done"  # 同上；什麼都沒執行過，不標成 undone
-            s.commit()
+            hold.beat(s)  # 同上；什麼都沒執行過，不標成 undone
             self._settle(s, plan)
             raise ExecutorError(f"plan {plan_id} 沒有已完成的操作，不需要還原")
         if gone and all(o.id in gone or o.op == "mkdir" for o in ops):
-            plan.status = "partially_done"  # 同上；不標成 undone，免得以為檔案回來了（D42）
-            s.commit()
+            hold.beat(s)  # 同上；不標成 undone，免得以為檔案回來了（D42）
             self._settle(s, plan)
             raise ExecutorError(f"plan {plan_id} 的檔案已永久刪除，沒有可還原的操作")
         failed = False

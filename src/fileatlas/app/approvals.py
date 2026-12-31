@@ -111,7 +111,10 @@ def reject(s: Session, plan_id: int) -> dict:
     plan, _, _ = _get(s, plan_id)
     if plan.status != "pending_approval":  # 已在別處核准：不能從還沒更新的畫面取消
         raise ControlError(Message("server.plan_decided"))
-    plan_admin.reject(s, plan_id)
+    try:
+        plan_admin.reject(s, plan_id)
+    except plan_admin.PlanStateError as exc:  # 檢查之後才在別處核准
+        raise ControlError(str(exc)) from exc
     return {"ok": True}
 
 

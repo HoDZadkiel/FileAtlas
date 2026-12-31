@@ -2480,3 +2480,12 @@
 
 ### 待辦事項（TODO）
 - 使用者完成更全面的測試後，提高到 0.1.4 並打包 → TODO.md
+
+### 修正第二次程式碼審查的 2 項問題
+- `executor/runner.py`：`undo` 沒有可還原的步驟時，先確認仍持有這份 Plan，再一次寫入最終狀態；原本分兩次寫，會蓋掉中間取得這份 Plan 的行程，讓它在搬檔案途中停止
+- `cli.py`、`app/approvals.py`：拒絕計畫時若剛好在別處核准，`plan watch` 會說明原因並繼續等下一份，確認視窗會顯示原因；原本分別是指令中止與 500 錯誤
+- 新增 6 項測試（`test_review_fixes_executor.py`、`test_plan_watch.py`、`test_approvals.py`），修正前都會失敗
+
+### 驗證
+- Windows：計畫確認視窗、`plan watch`、執行器與前兩次審查修正的相關測試都通過；沒有重跑全套
+- 未驗證：這 2 項修正沒有在 Linux 與 PostgreSQL 上重跑

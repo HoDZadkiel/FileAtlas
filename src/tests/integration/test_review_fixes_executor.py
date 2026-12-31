@@ -350,6 +350,56 @@ def test_undo_when_everything_was_purged_is_refused(ws):  # noqa: F811
     assert plan_status(atlas, pid) == "succeeded"
 
 
+@pytest.mark.parametrize("case", ["mkdir", "nothing_done", "purged"])
+def test_refused_undo_does_not_release_the_plan_before_its_final_state(ws, monkeypatch, case):  # noqa: F811
+    """分兩次寫狀態時，另一個行程會在中間取得這份 Plan，接著被第二次寫入蓋掉 executing。"""
+    atlas, root, plan, ex = ws
+    if case == "mkdir":
+        pid = plan([{"op": "mkdir", "name": "new"}, {"op": "move", "source": "inbox/a.txt", "dest_dir": "new"}])
+    elif case == "nothing_done":
+        pid = move_a(plan)
+        (root / "inbox" / "a.txt").unlink()
+    else:
+        pid = plan([{"op": "remove", "source": "inbox/a.txt"}])
+    before = ex.execute(pid)
+    if case == "purged":
+        purge(atlas, item_of(atlas).id)
+    real, seen = Executor._settle, []
+
+    def settle(s, p):  # noqa: ANN001, ANN202
+        seen.append(plan_status(atlas, pid))  # 其他行程此刻看到的狀態
+        real(s, p)
+
+    monkeypatch.setattr(Executor, "_settle", staticmethod(settle))
+    with pytest.raises(ExecutorError, match="沒有"):
+        ex.undo(pid, 1 if case == "mkdir" else None)
+    assert seen == ["executing"] and plan_status(atlas, pid) == before
+
+
+def test_refused_undo_does_not_overwrite_the_process_that_took_over(ws, monkeypatch):  # noqa: F811
+    atlas, root, plan, ex = ws
+    pid = plan([{"op": "remove", "source": "inbox/a.txt"}])
+    ex.execute(pid)
+    purge(atlas, item_of(atlas).id)
+    real, holders = runner_mod._Context.purged, []
+
+    def taken_over(self, op):  # noqa: ANN001, ANN202
+        if not holders:
+            make_stale(atlas, pid)
+            other = Executor(atlas.sf, atlas.settings)
+            other.recover()
+            with atlas.sf() as s:
+                holders.append(other._acquire(s, pid, ("succeeded",)).holder)
+        return real(self, op)
+
+    monkeypatch.setattr(runner_mod._Context, "purged", taken_over)
+    with pytest.raises(ExecutorError, match="接手"):
+        ex.undo(pid)
+    with atlas.sf() as s:
+        p = s.get(Plan, pid)
+        assert (p.status, p.holder) == ("executing", holders[0])
+
+
 # ---- 中斷復原：只有大小寫不同的改名、內容 -----------------------------------------
 
 
