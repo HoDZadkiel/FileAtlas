@@ -6,7 +6,9 @@
 
 ![type](https://img.shields.io/badge/type-software-blue) [![version](https://img.shields.io/badge/version-0.1.2-green)](https://github.com/HoDZadkiel/FileAtlas/releases) ![license](https://img.shields.io/badge/license-Apache--2.0-lightgrey)
 
-![系统架构（图中文字为繁体中文）](docs/images/architecture.svg)
+![系统架构](docs/images/architecture.zh-Hans.svg)
+
+流程图：[扫描](docs/images/scan-flow.zh-Hans.svg) · [查询](docs/images/query-flow.zh-Hans.svg) · [变更计划](docs/images/plan-flow.zh-Hans.svg)
 
 > [!WARNING]
 > **0.1.2 仍处于试用阶段，可能有尚未发现的问题。**

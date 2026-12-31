@@ -6,7 +6,9 @@
 
 ![type](https://img.shields.io/badge/type-software-blue) [![version](https://img.shields.io/badge/version-0.1.2-green)](https://github.com/HoDZadkiel/FileAtlas/releases) ![license](https://img.shields.io/badge/license-Apache--2.0-lightgrey)
 
-![システム構成（図中の文字は繁体字中国語）](docs/images/architecture.svg)
+![システム構成](docs/images/architecture.ja.svg)
+
+フローチャート：[スキャン](docs/images/scan-flow.ja.svg) · [照会](docs/images/query-flow.ja.svg) · [変更 Plan](docs/images/plan-flow.ja.svg)
 
 > [!WARNING]
 > **0.1.2 はまだ試用段階であり、未発見の問題がある可能性があります。**

@@ -1,7 +1,7 @@
 # FileAtlas 架構與工作流程
 
 > 本檔是 FileAtlas 架構的**正式依據**，供 agent 實作時讀取。人看的版本是 `docs/architecture.html`（內容相同，另附圖）。
-> 圖檔：`docs/architecture.drawio`（四頁：系統架構 / 掃描流程 / 查詢流程 / 變更計畫流程），匯出於 `docs/images/*.svg`。
+> 圖檔：`docs/architecture.drawio`（四頁：系統架構 / 掃描流程 / 查詢流程 / 變更計畫流程），匯出於 `docs/images/*.svg`。四頁都有四種語言，其他語言的文字在 `docs/architecture.i18n.json`；改圖後執行 `src/scripts/export_architecture.py` 重新匯出。
 > 套件選型與理由：`docs/package-research.html`。
 > 最後更新：2026-12-23。修改架構時，md、html、drawio 三者必須同步。
 

@@ -2356,3 +2356,26 @@
 ### 修改內容（Changes）— README 改以英文為主
 - 使用者要求：`README.md` 改為英文版（GitHub 首頁顯示），繁中版移到 `README.zh-Hant.md`，不再有 `README.en.md`；四份最上方都有語言連結，順序相同
 - `test_readme_translations.py` 改以英文版為比對基準；`CLAUDE.md` 的資料夾說明同步
+
+### 修改內容（Changes）— 四種語言的架構圖
+- 新增 `docs/images/architecture.en.svg`、`architecture.ja.svg`、`architecture.zh-Hans.svg`，四份 README 各用自己語言的圖；翻譯在 `docs/architecture.i18n.json`，以 `src/scripts/export_architecture.py`（需要 draw.io 桌面版）匯出
+- `architecture.drawio` 的「REST API」「設定 App」兩格文字縮短，原本會超出框線
+- 新增 `test_architecture_images.py`：缺翻譯、圖檔沒有重新匯出、README 用錯語言的圖都會失敗；`architecture.md`、`CLAUDE.md` 說明同步
+
+### 問題與解法（Problems & Solutions）— 架構圖
+- 繁中圖檔是舊的，少了計畫確認視窗：drawio 之後改過但沒有重新匯出 → 重新匯出，並以測試比對圖中文字
+- 圖會跟著系統切換深淺色，但背景透明，深色系統配淺色網頁時看不到連線 → 背景跟著深淺色一起切換
+- 未驗證：三種翻譯沒有經過母語人士校對
+
+### 修改內容（Changes）— 四種語言的流程圖
+- 使用者要求：掃描、查詢、變更計畫三張流程圖也做英文、日文、簡中版（`docs/images/*-flow.<語言>.svg`）；四份 README 在架構圖下方加上連結，匯出腳本與測試涵蓋全部 16 張
+- 翻譯前先更正繁中原稿：查詢圖的 403 改為 404（§6.2）；變更計畫圖加上計畫確認視窗（D54）與關閉詢問（D55）
+
+- 推送前檢查把圖檔內嵌的 PNG 備援圖誤判成 API key → 匯出時移除備援圖，16 張共約 15 MB 降到 1 MB 以下；以 Edge 比對前後畫面完全相同。不支援 foreignObject 的程式會看不到圖中文字
+
+### 0.1.2 公開版補驗（虛擬機）
+- 通過：從公開的 0.1.1 按「檢查更新」升級到 0.1.2，約 45 秒，設定、索引與常駐都保留，日誌沒有錯誤；下載的安裝檔在視窗重開後 2～3 秒自動刪除；關閉常駐沒有誤報「另一個 FileAtlas 服務正在執行」；移除後沒有殘留
+- 未驗證：由 agent 從 GitHub 自動安裝；計畫確認視窗按 Enter 不會核准；瀏覽器下載時的 SmartScreen；登出再登入
+
+### 待辦事項（TODO）
+- 0.1.2 補驗剩下的項目 → TODO.md

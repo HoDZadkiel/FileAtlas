@@ -1,0 +1,790 @@
+{
+  "architecture": {
+    "actLocal": {
+      "en": "Local AI agent\n(Claude Desktop / Code)",
+      "ja": "ローカル AI エージェント\n(Claude Desktop / Code)",
+      "zh-Hans": "本机 AI Agent\n(Claude Desktop / Code)"
+    },
+    "actRemote": {
+      "en": "Remote agent / script",
+      "ja": "リモートの AI エージェント\n/ スクリプト",
+      "zh-Hans": "远程 Agent / 脚本"
+    },
+    "actAdmin": {
+      "en": "Administrator\n(the only one who can approve)",
+      "ja": "管理者（承認できる唯一の役割）",
+      "zh-Hans": "管理者（唯一能批准）"
+    },
+    "note": {
+      "en": "<b>Execution</b>: <code>fileatlas serve</code> runs every component in one process; <code>serve --only worker|api|mcp</code> splits them (worker = Scheduler + Surveyor + Executor).<br><b>Operation mode</b> observe / organize / full and <b>display mode</b> clear / masked: the target sets the upper limit, each key stays within it.<br>Every component runs natively on Windows / Linux / macOS.",
+      "ja": "<b>実行形態</b>：<code>fileatlas serve</code> は 1 つのプロセスで全コンポーネントを実行。<code>serve --only worker|api|mcp</code> で分割可能（worker = Scheduler + Surveyor + Executor）。<br><b>操作モード</b> observe / organize / full、<b>表示モード</b> clear / masked：target が上限を決め、key はその範囲内で指定。<br>全コンポーネントを Windows / Linux / macOS でネイティブに実行可能。",
+      "zh-Hans": "<b>运行形态</b>：<code>fileatlas serve</code> 单一进程包含全部组件；<code>serve --only worker|api|mcp</code> 可拆分（worker = Scheduler + Surveyor + Executor）。<br><b>操作模式</b> observe / organize / full、<b>显示模式</b> clear / masked：target 设上限，key 在上限内指定。<br>全部组件可在 Windows / Linux / macOS 原生运行。"
+    },
+    "L1": {
+      "en": "Interface layer (thin adapters)",
+      "ja": "インターフェース層（薄いアダプター）",
+      "zh-Hans": "接口层（薄适配）"
+    },
+    "ifStdio": {
+      "en": "MCP (stdio)",
+      "ja": "MCP（stdio）",
+      "zh-Hans": "MCP（stdio）"
+    },
+    "ifHttp": {
+      "en": "MCP (HTTP)",
+      "ja": "MCP（HTTP）",
+      "zh-Hans": "MCP（HTTP）"
+    },
+    "ifRest": {
+      "en": "REST API\nRead-only web /ui\n(sign-in required)",
+      "ja": "REST API\n閲覧専用 Web /ui\n（要ログイン）",
+      "zh-Hans": "REST API\n只读网页 /ui\n（账密或 App 登录）"
+    },
+    "ifCli": {
+      "en": "CLI\n(typer, approval)",
+      "ja": "CLI\n(typer、承認を含む)",
+      "zh-Hans": "CLI\n(typer，含批准)"
+    },
+    "ifApp": {
+      "en": "Settings app (local)\nfolders · keys · logs\n+ approval window",
+      "ja": "設定 App（ローカル）\nフォルダー · key\n＋計画の確認画面",
+      "zh-Hans": "设置 App（本机）\n文件夹 · key · 记录\n＋计划确认窗口"
+    },
+    "L2": {
+      "en": "Service layer (the only entry point for every query and operation)",
+      "ja": "サービス層（すべての照会と操作の唯一の入口）",
+      "zh-Hans": "服务层（所有查询与操作的唯一入口）"
+    },
+    "svAuth": {
+      "en": "Auth\nAPI key → AuthContext\n(target · permissions /\ndisplay mode / allowlist)",
+      "ja": "Auth\nAPI key → AuthContext\n（target · 権限 /\n表示モード / 許可リスト）",
+      "zh-Hans": "Auth\nAPI key → AuthContext\n（target · 权限 / 显示模式 / 白名单）"
+    },
+    "svMask": {
+      "en": "Masking\npseudonym ⇄ entry id\n(masked mode)",
+      "ja": "Masking\n仮名 ⇄ entry id\n（masked モード）",
+      "zh-Hans": "Masking\n假名 ⇄ entry id\n（masked 模式）"
+    },
+    "svQuery": {
+      "en": "QueryService\n8 queries",
+      "ja": "QueryService\n8 種類の照会",
+      "zh-Hans": "QueryService\n8 个查询"
+    },
+    "svShaper": {
+      "en": "ResponseShaper\npaging / summaries /\ntoken estimate",
+      "ja": "ResponseShaper\nページ分割 / 要約 /\ntoken 見積もり",
+      "zh-Hans": "ResponseShaper\n分页 / 摘要化 / token 预估"
+    },
+    "svAdmin": {
+      "en": "AdminService\napproval (CLI, window)\nstart scans / apikey /\nquarantine",
+      "ja": "AdminService\n承認（CLI、確認画面）\nスキャン開始 / apikey /\n隔離領域",
+      "zh-Hans": "AdminService\n批准（CLI、确认窗口）/ 触发扫描\napikey / 隔离区"
+    },
+    "svPlan": {
+      "en": "PlanService\ncheck mode / resolve\npseudonyms, templates\nrecord preconditions",
+      "ja": "PlanService\nモード検証 / 仮名と\nテンプレートの解決\n前提条件を記録",
+      "zh-Hans": "PlanService\n验证模式 / 解析假名与模板\n记录前置条件"
+    },
+    "svAudit": {
+      "en": "AuditService\nwrites audit_log",
+      "ja": "AuditService\naudit_log に記録",
+      "zh-Hans": "AuditService\n写 audit_log"
+    },
+    "L3": {
+      "en": "Core layer (Surveyor only reads; only the Executor can write)",
+      "ja": "コア層（Surveyor は読み取りのみ、書き込みは Executor だけ）",
+      "zh-Hans": "核心层（Surveyor 只读；Executor 唯一可写）"
+    },
+    "coSched": {
+      "en": "Scheduler / Job Dispatcher\ncron (incremental / full)\n+ polls for approved Plans",
+      "ja": "Scheduler / Job Dispatcher\ncron（増分／全量）\n+ 承認済み Plan をポーリング",
+      "zh-Hans": "Scheduler / Job Dispatcher\ncron（增量／全量）+ 轮询\n与 approved Plan"
+    },
+    "L3x": {
+      "en": "Executor (the only writer; runs approved Plans only)",
+      "ja": "Executor（唯一の書き込み役、承認済み Plan のみ実行）",
+      "zh-Hans": "Executor（唯一可写，只执行已批准的 Plan）"
+    },
+    "exValid": {
+      "en": "Validator\npreconditions",
+      "ja": "Validator\n前提条件",
+      "zh-Hans": "Validator\n前置条件"
+    },
+    "exRun": {
+      "en": "Runner\none by one",
+      "ja": "Runner\n1 件ずつ実行",
+      "zh-Hans": "Runner\n逐一执行"
+    },
+    "exJournal": {
+      "en": "Journal\nundo",
+      "ja": "Journal\nundo 可能",
+      "zh-Hans": "Journal\n可 undo"
+    },
+    "exQuar": {
+      "en": "Quarantine\nkept 30 days",
+      "ja": "Quarantine\n隔離領域 30 日",
+      "zh-Hans": "Quarantine\n隔离区 30 天"
+    },
+    "L3s": {
+      "en": "Surveyor (one scan run, read-only)",
+      "ja": "Surveyor（1 回の scan run、読み取り専用）",
+      "zh-Hans": "Surveyor（一次 scan run，只读）"
+    },
+    "suRunner": {
+      "en": "Runner\nlock / run stats",
+      "ja": "Runner\nロック / run 統計",
+      "zh-Hans": "Runner\n锁 / run 统计"
+    },
+    "suRules": {
+      "en": "Rules\nexclude / sensitive\n/ cloud files",
+      "ja": "Rules\nexclude / 機密 /\nクラウドファイル",
+      "zh-Hans": "Rules\nexclude / 敏感 /\n云端文件"
+    },
+    "suRecon": {
+      "en": "Reconciler\nincremental +\nmove matching",
+      "ja": "Reconciler\n増分 + 移動の照合",
+      "zh-Hans": "Reconciler\n增量 + 移动配对"
+    },
+    "suSafety": {
+      "en": "SafetyValve\ndeletions ≤ 30%",
+      "ja": "SafetyValve\n削除の割合 ≤ 30%",
+      "zh-Hans": "SafetyValve\n删除比例 ≤ 30%"
+    },
+    "L3e": {
+      "en": "Extractor pipeline (incremental: changed; full: all)",
+      "ja": "Extractor Pipeline（増分：追加 / 変更、全量：すべて）",
+      "zh-Hans": "Extractor Pipeline（增量：新增 / 修改；全量：全部）"
+    },
+    "exReg": {
+      "en": "Registry\nby MIME / extension",
+      "ja": "Registry\nMIME / 拡張子で振り分け",
+      "zh-Hans": "Registry\n按 MIME / 扩展名分派"
+    },
+    "exReader": {
+      "en": "BoundedReader\nread-only / size limit",
+      "ja": "BoundedReader\n読み取り専用 / 上限あり",
+      "zh-Hans": "BoundedReader\n只读打开 / 读取上限"
+    },
+    "exPlugins": {
+      "en": "Plugins: basic · MIME · hash(xxh3) · text · image · PDF · Office\n(M6: full text · LLM summary · embedding)",
+      "ja": "Plugins：basic · MIME · hash(xxh3) · text · image · PDF · Office\n（M6：本文 · LLM 要約 · embedding）",
+      "zh-Hans": "Plugins：basic · MIME · hash(xxh3) · text · image · PDF · Office\n（M6：正文 · LLM 摘要 · embedding）"
+    },
+    "managed": {
+      "en": "Managed folders\nlocal / NAS / cloud sync\n(with .fileatlasdelete)",
+      "ja": "管理対象フォルダー\nローカル / NAS / クラウド同期\n（.fileatlasdelete を含む）",
+      "zh-Hans": "被管理目录\n本机 / NAS / 云端同步\n（含 .fileatlasdelete）"
+    },
+    "L4": {
+      "en": "Storage layer (shared SQLAlchemy models, replaceable backend)",
+      "ja": "ストレージ層（SQLAlchemy の models を共用、バックエンドは交換可能）",
+      "zh-Hans": "存储层（SQLAlchemy 共用 models，后端可替换）"
+    },
+    "stRepo": {
+      "en": "store/models.py: Targets · Runs · Errors · Entries · Tags · Text · History · Features · Plans · Quarantine · ApiKeys · WebUsers · Audit (shared core schema)",
+      "ja": "store/models.py：Targets · Runs · Errors · Entries · Tags · Text · History · Features · Plans · Quarantine · ApiKeys · WebUsers · Audit（共用のコア schema）",
+      "zh-Hans": "store/models.py：Targets · Runs · Errors · Entries · Tags · Text · History · Features · Plans · Quarantine · ApiKeys · WebUsers · Audit（共用核心 schema）"
+    },
+    "stSqlite": {
+      "en": "SQLite (default)\nWAL · FTS5 trigram",
+      "ja": "SQLite（既定）\nWAL · FTS5 trigram",
+      "zh-Hans": "SQLite（默认）\nWAL · FTS5 trigram"
+    },
+    "stPg": {
+      "en": "PostgreSQL (advanced)\npg_trgm GIN",
+      "ja": "PostgreSQL（上級者向け）\npg_trgm GIN",
+      "zh-Hans": "PostgreSQL（进阶）\npg_trgm GIN"
+    },
+    "stSearch": {
+      "en": "Full-text index (M6a) · vector index (M6c, on hold)\nFTS5 · pg_trgm · sqlite-vec · pgvector",
+      "ja": "全文索引（M6a）· ベクトル索引（M6c、保留中）\nFTS5 · pg_trgm · sqlite-vec · pgvector",
+      "zh-Hans": "全文索引（M6a）· 向量索引（M6c，暂缓）\nFTS5 · pg_trgm · sqlite-vec · pgvector"
+    },
+    "dbSqlite": {
+      "en": "SQLite file\n(user data folder)",
+      "ja": "SQLite ファイル\n（ユーザーデータフォルダー）",
+      "zh-Hans": "SQLite 文件\n（用户数据目录）"
+    },
+    "dbPg": {
+      "en": "PostgreSQL 16\n(native / Docker)",
+      "ja": "PostgreSQL 16\n（ネイティブ / Docker）",
+      "zh-Hans": "PostgreSQL 16\n（原生 / Docker）"
+    },
+    "dbEs": {
+      "en": "Built into the same DB\n(full-text index)",
+      "ja": "同じ DB に内蔵\n（全文索引）",
+      "zh-Hans": "内置于同一个 DB\n（全文索引）"
+    },
+    "L5": {
+      "en": "Cross-cutting concerns",
+      "ja": "横断的関心事",
+      "zh-Hans": "横切关注点"
+    },
+    "xcConfig": {
+      "en": "Config: YAML (targets, rules, mode limits)\n+ environment variables (secrets, mask_secret)",
+      "ja": "Config：YAML（対象、ルール、モード上限）\n+ 環境変数（機密情報、mask_secret）",
+      "zh-Hans": "Config：YAML（目标、规则、模式上限）+ 环境变量（机密、mask_secret）"
+    },
+    "xcPlat": {
+      "en": "Platform adapters: Win / Posix walker · cloud placeholders ·\nlong paths · Unicode normalization · safe rename",
+      "ja": "Platform 対応：Win / Posix walker · クラウドのプレースホルダー ·\n長いパス · Unicode 正規化 · 安全な rename",
+      "zh-Hans": "Platform 适配：Win / Posix walker · 云端占位文件 · 长路径 · Unicode 规范化 · 安全 rename"
+    },
+    "e4b": {
+      "en": "browse (read-only)",
+      "ja": "閲覧（読み取り専用）",
+      "zh-Hans": "浏览（只读）"
+    },
+    "e5": {
+      "en": "API key / web session",
+      "ja": "API key／Web session",
+      "zh-Hans": "API key／网页 session"
+    },
+    "e11t": {
+      "en": "approved Plan / manual scan →\n(through the DB queue)",
+      "ja": "承認済み Plan / 手動スキャン →\n（DB キュー経由）",
+      "zh-Hans": "approved Plan / 手动扫描 →\n（经 DB 队列）"
+    },
+    "e12": {
+      "en": "read-only queries / write plans",
+      "ja": "読み取り照会 / plans に書き込み",
+      "zh-Hans": "只读查询 / 写入 plans"
+    },
+    "e13": {
+      "en": "start run",
+      "ja": "run を開始",
+      "zh-Hans": "启动 run"
+    },
+    "e13b": {
+      "en": "run",
+      "ja": "実行",
+      "zh-Hans": "执行"
+    },
+    "ex4": {
+      "en": "rescan after undo / restore",
+      "ja": "undo / 隔離からの復元時に再スキャン",
+      "zh-Hans": "undo / 还原隔离区时重新扫描"
+    },
+    "e18": {
+      "en": "added / modified",
+      "ja": "追加 / 変更",
+      "zh-Hans": "新增 / 修改"
+    },
+    "e20w": {
+      "en": "writes: mkdir / move / rename / quarantine / permanent delete",
+      "ja": "書き込み：mkdir / move / rename / 隔離へ移動 / 完全削除",
+      "zh-Hans": "写入：mkdir / move / rename / 移入隔离区 / 永久移除"
+    },
+    "e22": {
+      "en": "bounded read",
+      "ja": "上限付き読み取り",
+      "zh-Hans": "有界读取"
+    },
+    "e23": {
+      "en": "writes entries / history / features / runs / plan_ops",
+      "ja": "entries / history / features / runs / plan_ops に書き込み",
+      "zh-Hans": "写入 entries / history / features / runs / plan_ops"
+    },
+    "e24": {
+      "en": "implements",
+      "ja": "実装",
+      "zh-Hans": "实现"
+    },
+    "e25": {
+      "en": "implements",
+      "ja": "実装",
+      "zh-Hans": "实现"
+    },
+    "e26": {
+      "en": "implements",
+      "ja": "実装",
+      "zh-Hans": "实现"
+    },
+    "xcObs": {
+      "en": "Observability: /healthz · /metrics (Prometheus) · log",
+      "ja": "Observability：/healthz · /metrics（Prometheus）· log",
+      "zh-Hans": "Observability：/healthz · /metrics（Prometheus）· log"
+    }
+  },
+  "scan-flow": {
+    "2": {
+      "en": "cron or a queued run",
+      "ja": "cron または queued の run",
+      "zh-Hans": "cron 触发 / 轮询到 queued run"
+    },
+    "3": {
+      "en": "Got the target lock?",
+      "ja": "target のロックを取得?",
+      "zh-Hans": "取得 target 锁?"
+    },
+    "4": {
+      "en": "Recorded: skipped",
+      "ja": "skipped と記録",
+      "zh-Hans": "跳过，记录 skipped"
+    },
+    "5": {
+      "en": "Root exists and is not empty?",
+      "ja": "ルートが存在し、空でない?",
+      "zh-Hans": "根目录存在且非空?"
+    },
+    "6": {
+      "en": "run = failed, no deletion",
+      "ja": "run = failed、削除しない",
+      "zh-Hans": "run = failed，不做任何删除"
+    },
+    "7": {
+      "en": "Create scan_run = running",
+      "ja": "scan_run = running を作成",
+      "zh-Hans": "创建 scan_run = running"
+    },
+    "8": {
+      "en": "Walker: scandir the next folder",
+      "ja": "Walker：次のフォルダーを scandir",
+      "zh-Hans": "Walker 取下一个目录 scandir"
+    },
+    "9": {
+      "en": "Listing OK?",
+      "ja": "列挙に成功?",
+      "zh-Hans": "枚举成功?"
+    },
+    "10": {
+      "en": "Log scan_error, mark the subtree unknown",
+      "ja": "scan_error を記録、配下を unknown に",
+      "zh-Hans": "记 scan_error，子树标 unknown"
+    },
+    "11": {
+      "en": "More folders?",
+      "ja": "残りあり?",
+      "zh-Hans": "还有目录?"
+    },
+    "12": {
+      "en": "Rules: exclude / sensitive / cloud placeholder / depth / symlink",
+      "ja": "Rules：exclude / 機密 / クラウドのプレースホルダー / 深さ / symlink",
+      "zh-Hans": "Rules：exclude / 敏感 / 云端占位文件 / 深度 / symlink"
+    },
+    "13": {
+      "en": "Reconciler: compare with the same folder in the DB",
+      "ja": "Reconciler：DB の同じフォルダーと照合",
+      "zh-Hans": "Reconciler：与 DB 同目录子项比对"
+    },
+    "14": {
+      "en": "Result",
+      "ja": "判定",
+      "zh-Hans": "判定"
+    },
+    "15": {
+      "en": "Extractor pipeline: MIME → hash → plugins; sensitive and cloud files: metadata only",
+      "ja": "Extractor Pipeline：MIME → hash → plugins、機密とクラウドのファイルは metadata のみ",
+      "zh-Hans": "Extractor Pipeline：MIME → hash → plugins，敏感文件与云端文件只记 metadata"
+    },
+    "16": {
+      "en": "Update metadata",
+      "ja": "metadata を更新",
+      "zh-Hans": "更新 metadata"
+    },
+    "17": {
+      "en": "Mark as seen, no DB write",
+      "ja": "seen に記録、DB には書かない",
+      "zh-Hans": "记入 seen，不写 DB"
+    },
+    "18": {
+      "en": "Add as deletion candidate",
+      "ja": "削除候補に追加",
+      "zh-Hans": "加入删除候选"
+    },
+    "19": {
+      "en": "Write in batches, commit every N folders",
+      "ja": "まとめて書き込み、N フォルダーごとに commit",
+      "zh-Hans": "批量写入，每 N 个目录 commit"
+    },
+    "20": {
+      "en": "Match moves: inode → size+hash one-to-one → whole folders",
+      "ja": "移動の照合：inode → size+hash の 1 対 1 → フォルダー単位",
+      "zh-Hans": "移动配对：inode → size+hash 一对一 → 目录整批"
+    },
+    "21": {
+      "en": "Drop deletion candidates under unknown subtrees",
+      "ja": "unknown 配下の削除候補を除外",
+      "zh-Hans": "剔除 unknown 子树下的删除候选"
+    },
+    "22": {
+      "en": "Deletions over the 30% limit?",
+      "ja": "削除の割合が上限 30% を超える?",
+      "zh-Hans": "删除比例 > 阈值 30%?"
+    },
+    "23": {
+      "en": "run = suspicious, wait for runs approve",
+      "ja": "run = suspicious、runs approve を待つ",
+      "zh-Hans": "run = suspicious，删除暂存，等 runs approve"
+    },
+    "24": {
+      "en": "Apply deletions, write entry_history",
+      "ja": "削除を反映、entry_history に記録",
+      "zh-Hans": "应用删除，写 entry_history"
+    },
+    "25": {
+      "en": "Recalculate folder totals from the bottom up",
+      "ja": "フォルダーの集計を下から再計算",
+      "zh-Hans": "由下而上重算目录 subtree 汇总"
+    },
+    "26": {
+      "en": "run = succeeded, write metrics",
+      "ja": "run = succeeded、統計を記録",
+      "zh-Hans": "run = succeeded，写统计与 metrics"
+    },
+    "28": {
+      "en": "a run is in progress",
+      "ja": "run が実行中",
+      "zh-Hans": "已有 run 进行中"
+    },
+    "29": {
+      "en": "yes",
+      "ja": "はい",
+      "zh-Hans": "取得"
+    },
+    "30": {
+      "en": "no",
+      "ja": "いいえ",
+      "zh-Hans": "否"
+    },
+    "31": {
+      "en": "yes",
+      "ja": "はい",
+      "zh-Hans": "是"
+    },
+    "34": {
+      "en": "no",
+      "ja": "いいえ",
+      "zh-Hans": "否"
+    },
+    "36": {
+      "en": "yes",
+      "ja": "はい",
+      "zh-Hans": "是"
+    },
+    "39": {
+      "en": "added / modified",
+      "ja": "追加 / 変更",
+      "zh-Hans": "新增 / 修改"
+    },
+    "40": {
+      "en": "metadata only",
+      "ja": "metadata のみ",
+      "zh-Hans": "只改 metadata"
+    },
+    "41": {
+      "en": "unchanged",
+      "ja": "変更なし",
+      "zh-Hans": "未变"
+    },
+    "42": {
+      "en": "in DB, not on disk",
+      "ja": "DB のみに存在",
+      "zh-Hans": "DB 有、磁盘无"
+    },
+    "48": {
+      "en": "yes",
+      "ja": "はい",
+      "zh-Hans": "是"
+    },
+    "49": {
+      "en": "no",
+      "ja": "いいえ",
+      "zh-Hans": "否"
+    },
+    "52": {
+      "en": "yes",
+      "ja": "はい",
+      "zh-Hans": "是"
+    },
+    "53": {
+      "en": "no",
+      "ja": "いいえ",
+      "zh-Hans": "否"
+    }
+  },
+  "query-flow": {
+    "2": {
+      "en": "Agent calls an MCP tool or REST",
+      "ja": "MCP ツール / REST を呼び出し",
+      "zh-Hans": "Agent 调用 MCP tool / REST endpoint"
+    },
+    "3": {
+      "en": "API key usable?",
+      "ja": "API key は使用可能?",
+      "zh-Hans": "API key 可以使用?"
+    },
+    "4": {
+      "en": "401, audited",
+      "ja": "401、audit に記録",
+      "zh-Hans": "拒绝 401，写 audit"
+    },
+    "5": {
+      "en": "target allowed for this key?",
+      "ja": "target は許可リスト内?",
+      "zh-Hans": "target 在允许列表内?"
+    },
+    "6": {
+      "en": "404, audited",
+      "ja": "404、audit に記録",
+      "zh-Hans": "拒绝 404，写 audit"
+    },
+    "7": {
+      "en": "AuthContext: effective mode = lower of key and target limit",
+      "ja": "AuthContext：有効なモード = key と target 上限の低い方",
+      "zh-Hans": "AuthContext：生效模式 = min key 与 target 上限"
+    },
+    "8": {
+      "en": "Display mode masked?",
+      "ja": "表示モードは masked?",
+      "zh-Hans": "显示模式 masked?"
+    },
+    "9": {
+      "en": "Searching by file name or path text?",
+      "ja": "ファイル名やパスの文字列で検索?",
+      "zh-Hans": "用文件名或路径字符串搜索?"
+    },
+    "10": {
+      "en": "400, audited",
+      "ja": "400、audit に記録",
+      "zh-Hans": "拒绝 400，写 audit"
+    },
+    "11": {
+      "en": "Masking: pseudonym → entry id",
+      "ja": "Masking：仮名を entry id に変換",
+      "zh-Hans": "Masking：假名解析回 entry id"
+    },
+    "12": {
+      "en": "Service: read-only query through SQLAlchemy",
+      "ja": "Service：SQLAlchemy で読み取り専用の照会",
+      "zh-Hans": "Service 以 SQLAlchemy 只读查询"
+    },
+    "14": {
+      "en": "Masking: names → pseudonyms; drop titles / authors / summaries / path tags",
+      "ja": "Masking：名前を仮名に置換、タイトル / 作成者 / 要約 / パス由来のタグを除去",
+      "zh-Hans": "Masking：名称换假名，移除标题 / 作者 / 摘要 / 路径标签"
+    },
+    "15": {
+      "en": "ResponseShaper: paging, tree summaries, truncation, token estimate",
+      "ja": "ResponseShaper：ページ分割、ツリーの要約、切り詰め、token 見積もり",
+      "zh-Hans": "ResponseShaper：分页、树状摘要化、截断、token 预估"
+    },
+    "16": {
+      "en": "Write audit_log",
+      "ja": "audit_log に記録",
+      "zh-Hans": "写 audit_log"
+    },
+    "17": {
+      "en": "Return next_cursor / truncated / estimated_tokens / mode",
+      "ja": "結果を返す（next_cursor / truncated / estimated_tokens / モード）",
+      "zh-Hans": "返回结果，含 next_cursor / truncated / estimated_tokens / 生效模式"
+    },
+    "19": {
+      "en": "no",
+      "ja": "いいえ",
+      "zh-Hans": "否"
+    },
+    "20": {
+      "en": "yes",
+      "ja": "はい",
+      "zh-Hans": "是"
+    },
+    "21": {
+      "en": "no",
+      "ja": "いいえ",
+      "zh-Hans": "否"
+    },
+    "22": {
+      "en": "yes",
+      "ja": "はい",
+      "zh-Hans": "是"
+    },
+    "24": {
+      "en": "yes",
+      "ja": "はい",
+      "zh-Hans": "是"
+    },
+    "25": {
+      "en": "yes",
+      "ja": "はい",
+      "zh-Hans": "是"
+    },
+    "26": {
+      "en": "no",
+      "ja": "いいえ",
+      "zh-Hans": "否"
+    },
+    "28": {
+      "en": "no",
+      "ja": "いいえ",
+      "zh-Hans": "否"
+    },
+    "30": {
+      "en": "yes",
+      "ja": "はい",
+      "zh-Hans": "是"
+    },
+    "31": {
+      "en": "no",
+      "ja": "いいえ",
+      "zh-Hans": "否"
+    }
+  },
+  "plan-flow": {
+    "2": {
+      "en": "Agent calls propose_plan: steps, title, reason",
+      "ja": "propose_plan を呼び出し：操作一覧 + 理由",
+      "zh-Hans": "Agent 调用 propose_plan：操作清单 + 标题 + 理由"
+    },
+    "3": {
+      "en": "PlanService checks",
+      "ja": "PlanService で検証",
+      "zh-Hans": "PlanService 验证"
+    },
+    "4": {
+      "en": "Rejected, audited",
+      "ja": "却下、audit に記録",
+      "zh-Hans": "整份拒绝，写 audit"
+    },
+    "5": {
+      "en": "Resolve pseudonyms and templates → real paths; record size / mtime / hash as preconditions",
+      "ja": "仮名とテンプレート → 実際のパス、前提条件 size / mtime / hash を記録",
+      "zh-Hans": "解析假名与模板 → 真实路径，记录前置条件 size / mtime / hash"
+    },
+    "6": {
+      "en": "Effective operation mode",
+      "ja": "有効な操作モード",
+      "zh-Hans": "生效操作模式"
+    },
+    "7": {
+      "en": "Status = suggested, waiting for the user",
+      "ja": "状態 = 提案、ユーザー待ち",
+      "zh-Hans": "状态 = 建议，等待用户"
+    },
+    "8": {
+      "en": "User runs plan export --format ps1 or sh",
+      "ja": "ユーザーが plan export --format ps1 または sh を実行",
+      "zh-Hans": "用户运行 plan export --format ps1 或 sh"
+    },
+    "9": {
+      "en": "User reviews and runs the script",
+      "ja": "ユーザーがスクリプトを確認して実行",
+      "zh-Hans": "用户检查并自行运行脚本，每步先检查前置条件"
+    },
+    "10": {
+      "en": "Approval needed?\n(no if asking is turned off or auto-approval applies;\nalways yes for permanent removal)",
+      "ja": "承認が必要?\n（確認をオフにした場合や自動承認の対象は「いいえ」、\n完全削除は常に「はい」）",
+      "zh-Hans": "需要人工批准?\n（关闭询问或符合自动批准时为否，\n永久移除一律为是）"
+    },
+    "11": {
+      "en": "Status = approved",
+      "ja": "状態 = approved",
+      "zh-Hans": "状态 = approved"
+    },
+    "12": {
+      "en": "Status = pending_approval",
+      "ja": "状態 = pending_approval",
+      "zh-Hans": "状态 = pending_approval"
+    },
+    "13": {
+      "en": "User decides in the\napproval window or CLI",
+      "ja": "ユーザーが計画の\n確認画面または CLI で決定",
+      "zh-Hans": "用户在计划确认窗口\n或 CLI 决定"
+    },
+    "14": {
+      "en": "rejected",
+      "ja": "rejected",
+      "zh-Hans": "状态 = rejected"
+    },
+    "15": {
+      "en": "Scheduler takes the target lock, hands over to the Executor",
+      "ja": "Scheduler が target のロックを取得し、Executor に渡す",
+      "zh-Hans": "Scheduler 取得 target 锁，交给 Executor"
+    },
+    "16": {
+      "en": "Validator rechecks preconditions; no overwriting, stays inside the target",
+      "ja": "Validator が前提条件を再確認、上書きと範囲外への移動は禁止",
+      "zh-Hans": "Validator 重新检查前置条件，不覆盖、不越界"
+    },
+    "17": {
+      "en": "OK?",
+      "ja": "一致?",
+      "zh-Hans": "符合?"
+    },
+    "18": {
+      "en": "Stop: failed / partially_done, undo possible",
+      "ja": "停止：failed / partially_done、undo 可能",
+      "zh-Hans": "停止：failed / partially_done，已完成部分可 undo"
+    },
+    "19": {
+      "en": "Run the step; remove moves to quarantine; logged in the Journal",
+      "ja": "操作を実行、remove は隔離領域へ移動、Journal に記録",
+      "zh-Hans": "执行操作，remove 改为移入隔离区，Journal 记录"
+    },
+    "20": {
+      "en": "More steps?",
+      "ja": "操作が残る?",
+      "zh-Hans": "还有操作?"
+    },
+    "21": {
+      "en": "Update the index: keep the entry id, moves logged as executor",
+      "ja": "索引を更新：entry id を維持、移動は executor と記録",
+      "zh-Hans": "直接更新索引：沿用 entry id，移动记为 executor"
+    },
+    "22": {
+      "en": "Status = succeeded (see get_plan)",
+      "ja": "状態 = succeeded（get_plan で確認）",
+      "zh-Hans": "状态 = succeeded，agent 以 get_plan 查看"
+    },
+    "23": {
+      "en": "If needed, user runs plan undo: reverts in reverse order",
+      "ja": "必要ならユーザーが plan undo：逆順に復元",
+      "zh-Hans": "必要时人工 plan undo：逆序还原"
+    },
+    "24": {
+      "en": "After 30 days, a user can run quarantine purge",
+      "ja": "30 日後、ユーザーが quarantine purge を実行可能",
+      "zh-Hans": "隔离区 30 天后由人工 quarantine purge"
+    },
+    "26": {
+      "en": "not permitted / sensitive / conflict",
+      "ja": "権限外 / 機密 / 競合 / 範囲外",
+      "zh-Hans": "操作超出生效模式 / 敏感文件 / 冲突 / 越界"
+    },
+    "27": {
+      "en": "passed",
+      "ja": "合格",
+      "zh-Hans": "通过"
+    },
+    "33": {
+      "en": "no",
+      "ja": "いいえ",
+      "zh-Hans": "否"
+    },
+    "34": {
+      "en": "yes",
+      "ja": "はい",
+      "zh-Hans": "是"
+    },
+    "41": {
+      "en": "no",
+      "ja": "いいえ",
+      "zh-Hans": "否"
+    },
+    "42": {
+      "en": "yes",
+      "ja": "はい",
+      "zh-Hans": "是"
+    },
+    "44": {
+      "en": "yes",
+      "ja": "はい",
+      "zh-Hans": "是"
+    },
+    "45": {
+      "en": "no",
+      "ja": "いいえ",
+      "zh-Hans": "否"
+    }
+  }
+}

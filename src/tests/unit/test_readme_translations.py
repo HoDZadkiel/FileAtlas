@@ -23,7 +23,8 @@ def links(text: str) -> list[str]:
 def facts(text: str) -> dict[str, Counter]:
     """翻譯後也不能不同的部分：版本、下載檔名、連結、網址、指令名稱與標題層級。"""
     return {
-        "links": Counter(x for x in links(text) if not x.startswith("README")),
+        # 架構圖與流程圖每種語言各有一張，由 test_architecture_images.py 檢查
+        "links": Counter(x for x in links(text) if not x.startswith(("README", "docs/images/"))),
         "versions": Counter(re.findall(r"\b\d+\.\d+\.\d+\b", text)),
         "files": Counter(re.findall(r"`(fileatlas-[^`]+)`", text)),
         "commands": Counter(re.findall(r"^(?:uv run|uv sync|copy|\$env:)\S*(?: [\w-]+){0,2}", text, re.M)),

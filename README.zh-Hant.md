@@ -8,6 +8,8 @@
 
 ![系統架構](docs/images/architecture.svg)
 
+流程圖：[掃描](docs/images/scan-flow.svg) · [查詢](docs/images/query-flow.svg) · [變更計畫](docs/images/plan-flow.svg)
+
 > [!WARNING]
 > **0.1.2 仍在試用階段，可能有尚未發現的問題。**
 >

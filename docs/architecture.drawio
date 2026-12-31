@@ -28,13 +28,13 @@
         <mxCell id="ifHttp" value="MCP（HTTP）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="L1">
           <mxGeometry x="158" y="40" width="125" height="55" as="geometry" />
         </mxCell>
-        <mxCell id="ifRest" value="REST API&#10;唯讀網頁 /ui&#10;（帳密或設定 App 登入）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="L1">
+        <mxCell id="ifRest" value="REST API&#10;唯讀網頁 /ui&#10;（帳密或 App 登入）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="L1">
           <mxGeometry x="296" y="40" width="125" height="55" as="geometry" />
         </mxCell>
         <mxCell id="ifCli" value="CLI&#10;(typer，含核准)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="L1">
           <mxGeometry x="434" y="40" width="125" height="55" as="geometry" />
         </mxCell>
-        <mxCell id="ifApp" value="設定 App（本機）&#10;資料夾 · 服務 · key · 紀錄&#10;＋計畫確認視窗（核准）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="L1">
+        <mxCell id="ifApp" value="設定 App（本機）&#10;資料夾 · key · 紀錄&#10;＋計畫確認視窗" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="L1">
           <mxGeometry x="572" y="40" width="125" height="55" as="geometry" />
         </mxCell>
 
@@ -721,7 +721,7 @@
             <mxGeometry height="258" width="258" x="218" y="436" as="geometry" />
           </mxCell>
         </UserObject>
-        <UserObject label="拒絕 403，寫 audit" mermaidId="n:D2" mermaidBaseStyle="html=1;rounded=1;whiteSpace=wrap;arcSize=50;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="拒絕 403，寫 audit" id="6">
+        <UserObject label="拒絕 404，寫 audit" mermaidId="n:D2" mermaidBaseStyle="html=1;rounded=1;whiteSpace=wrap;arcSize=50;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="拒絕 404，寫 audit" id="6">
           <mxCell parent="1" style="html=1;rounded=1;whiteSpace=wrap;arcSize=50;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" vertex="1">
             <mxGeometry height="39" width="160" x="99" y="771" as="geometry" />
           </mxCell>
@@ -978,7 +978,7 @@
             <mxGeometry height="39" width="376" x="119" y="1676" as="geometry" />
           </mxCell>
         </UserObject>
-        <UserObject label="含 remove，或 target 未開 auto_approve_organize?" mermaidId="n:RM" mermaidBaseStyle="rhombus;html=1;strokeWidth=1;whiteSpace=wrap;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="含 remove，或 target 未開 auto_approve_organize?" id="10">
+        <UserObject label="需要人工核准?&#xa;（關閉詢問或符合自動核准時為否，&#xa;永久移除一律為是）" mermaidId="n:RM" mermaidBaseStyle="rhombus;html=1;strokeWidth=1;whiteSpace=wrap;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="需要人工核准?&#xa;（關閉詢問或符合自動核准時為否，&#xa;永久移除一律為是）" id="10">
           <mxCell parent="1" style="rhombus;html=1;strokeWidth=1;whiteSpace=wrap;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" vertex="1">
             <mxGeometry height="608" width="608" x="479" y="715" as="geometry" />
           </mxCell>
@@ -993,7 +993,7 @@
             <mxGeometry height="54" width="237" x="772" y="1392" as="geometry" />
           </mxCell>
         </UserObject>
-        <UserObject label="人工在 CLI：plan show 後決定" mermaidId="n:HU" mermaidBaseStyle="rhombus;html=1;strokeWidth=1;whiteSpace=wrap;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="人工在 CLI：plan show 後決定" id="13">
+        <UserObject label="使用者在計畫確認視窗&#xa;或 CLI 決定" mermaidId="n:HU" mermaidBaseStyle="rhombus;html=1;strokeWidth=1;whiteSpace=wrap;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="使用者在計畫確認視窗&#xa;或 CLI 決定" id="13">
           <mxCell parent="1" style="rhombus;html=1;strokeWidth=1;whiteSpace=wrap;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" vertex="1">
             <mxGeometry height="360" width="360" x="710" y="1515" as="geometry" />
           </mxCell>

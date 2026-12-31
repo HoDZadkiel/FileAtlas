@@ -6,7 +6,9 @@
 
 ![type](https://img.shields.io/badge/type-software-blue) [![version](https://img.shields.io/badge/version-0.1.2-green)](https://github.com/HoDZadkiel/FileAtlas/releases) ![license](https://img.shields.io/badge/license-Apache--2.0-lightgrey)
 
-![System architecture (labels in Traditional Chinese)](docs/images/architecture.svg)
+![System architecture](docs/images/architecture.en.svg)
+
+Flowcharts: [scanning](docs/images/scan-flow.en.svg) · [queries](docs/images/query-flow.en.svg) · [change Plans](docs/images/plan-flow.en.svg)
 
 > [!WARNING]
 > **0.1.2 is still a trial version and may have problems that have not been found yet.**
