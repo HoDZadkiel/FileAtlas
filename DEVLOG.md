@@ -2489,3 +2489,28 @@
 ### 驗證
 - Windows：計畫確認視窗、`plan watch`、執行器與前兩次審查修正的相關測試都通過；沒有重跑全套
 - 未驗證：這 2 項修正沒有在 Linux 與 PostgreSQL 上重跑
+
+### 修正完整程式碼審查的 10 項問題
+- `surveyor/rules.py`、`surveyor/runner.py`（`follow_symlinks: true` 時）：
+  - 經由連結的檔案改用與一般項目相同的敏感規則判斷：不分大小寫，也看真正位置的上層資料夾
+  - 經由連結的資料夾等真正的資料夾都掃完才掃；指向根目錄或已掃過的資料夾就略過，原本從連結索引的項目會配對到真正的路徑
+- `surveyor/runner.py`：檔案改過但算 hash 時讀取失敗，清掉舊 hash 並在下次掃描重讀；雲端佔位檔改過時，清掉舊的 hash、特徵與內文
+- `extractors/plugins/text.py`、`content.py`：超過 64 KiB／256 KiB 的中文、日文文字檔，讀取上限切在字的中間時也判斷得出編碼
+- `extractors/plugins/office.py`：舊格式 Office 檔的 UTF-8 標題與作者不再是亂碼
+- `services/atlas.py`：`search_files` 對資料夾以底下的總大小排序與篩選，和顯示的大小一致
+- `cli.py`：`apikey create`、`user add` 的 `--targets` 有寫但沒有內容時拒絕，不再當成全部
+- `config/fileatlas.example.yaml`、`docs/usage.md`：每週日的全量掃描改寫 `sun`，並說明數字 `0` 是星期一
+- 設定 App 的紀錄頁：日期篩選與匯出 CSV 以使用者的時區為準；重新建置 `src/fileatlas/app/static`
+- 新增 `test_review_fixes_scan.py`，並在 `test_config.py`、`AuditView.test.ts` 補測試；修正前都會失敗
+- `docs/architecture.md`：補上連結與雲端佔位檔的處理方式
+
+### 問題與解法（Problems & Solutions）
+- 文字、內文與 Office 擷取器的版本提高，更新後第一次掃描會重讀所有檔案；不這樣做，已經記錯的編碼、內文與標題要等到全量掃描才會更正
+- 排程的數字星期沒有自動換算成一般 crontab 的意思：會讓已經照 APScheduler 寫法設定的人換一天執行，所以只改範例與說明
+- `test_extractors.py`：檢查「版本改變就重新擷取」的測試寫死版本 2，改成以目前版本加一
+
+### 驗證
+- Windows 全套：1537 項通過、65 項略過，1 項失敗（上一條的測試），修正後該檔 53 項通過
+- Linux＋PostgreSQL 16 全套：2344 項通過、111 項略過
+- 前端：型別、ESLint 與 102 項單元測試通過；`/ui` 的產物沒有改變
+- 未驗證：沒有用真實的 NAS 或雲端同步資料夾實測，雲端佔位檔以模擬的方式測試

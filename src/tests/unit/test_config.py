@@ -34,6 +34,19 @@ def test_example_config_is_valid():
     assert s.target("projects").min_display == "masked"
 
 
+def test_example_full_scan_runs_on_the_day_its_comment_says():
+    # APScheduler 的數字 0 是星期一，和一般 crontab 不同；照範例設定的人會在上班日重讀整個 NAS
+    from datetime import UTC, datetime
+    from pathlib import Path
+
+    from apscheduler.triggers.cron import CronTrigger
+
+    example = Path(__file__).resolve().parents[3] / "config" / "fileatlas.example.yaml"
+    assert "每週日 04:00 全量掃描" in example.read_text(encoding="utf-8")
+    trigger = CronTrigger.from_crontab(load_settings(example).target("nas-photos").full_cron, timezone=UTC)
+    assert trigger.get_next_fire_time(None, datetime(2026, 12, 31, tzinfo=UTC)).strftime("%a %H:%M") == "Sun 04:00"
+
+
 def test_duplicate_target_names_are_rejected():
     with pytest.raises(ValidationError):
         Settings(targets=[{"name": "a", "root": "/x"}, {"name": "a", "root": "/y"}])

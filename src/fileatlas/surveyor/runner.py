@@ -311,6 +311,7 @@ class _Scan:
         self.unknown: list[str] = []
         self.candidates: dict[str, int] = {}  # rel_path -> entry id（最上層的刪除候選）
         self.visited_dirs: set[tuple[str | None, str | None]] = set()
+        self.linked: deque[tuple[_Dir, tuple[str | None, str | None]]] = deque()  # 經由連結的資料夾，最後才掃描
         self.added_ids: list[int] = []
         # 特徵擷取
         self.opts = ExtractOptions.from_target(cfg)
@@ -381,8 +382,10 @@ class _Scan:
         dirs_done, last_commit = 0, time.monotonic()
         with ThreadPoolExecutor(max_workers=self.settings.extract_workers, thread_name_prefix="extract") as pool:
             self.pool = pool
-            while queue:
-                d = queue.popleft()
+            while queue or self.linked:
+                d = queue.popleft() if queue else self._next_linked()
+                if d is None:
+                    continue
                 queue.extend(self._process_dir(d))
                 if len(self.jobs) >= self.settings.extract_batch:
                     self._flush_jobs()
@@ -450,7 +453,9 @@ class _Scan:
         if d.rel_path == "":
             if not fs_list and not errs:
                 raise ScanAborted("資料夾是空的，沒有檔案可以掃描；如果裡面應該有檔案，請確認磁碟或網路位置已連線。本次不做任何刪除")
-            self.s.get(Entry, d.id).mtime_ns = clamp_ns(os.stat(d.os_path).st_mtime_ns)
+            st = os.stat(d.os_path)
+            self.s.get(Entry, d.id).mtime_ns = clamp_ns(st.st_mtime_ns)
+            self.visited_dirs.add((str(st.st_dev), str(st.st_ino)))  # 指向根目錄的連結不再掃一次
 
         failed: list[NormalizedName] = []  # 還在、但讀不到的項目
         for e in errs:
@@ -538,17 +543,35 @@ class _Scan:
                                 f"資料夾超過 {self.max_depth} 層，底下沒有掃描；需要更深時請設定 max_depth")
                     continue
                 # 不展開的資料夾，其底下既有的紀錄已超出範圍，列為刪除候選
-                for sub in self.s.scalars(select(Entry).where(Entry.parent_id == entry.id)):
-                    self.candidates[sub.rel_path] = sub.id
+                self._drop_below(entry.id)
                 continue
             if self.cfg.follow_symlinks:
                 key = (o.fs.device, o.fs.inode)
+                if os.path.islink(child.os_path) or os.path.isjunction(child.os_path):
+                    self.linked.append((child, key))
+                    continue
                 if o.fs.inode and key in self.visited_dirs:
                     self._error(o.rel_path, "io", "偵測到目錄迴圈，略過")
                     continue
                 self.visited_dirs.add(key)
             children.append(child)
         return children
+
+    def _next_linked(self) -> _Dir | None:
+        """取出下一個經由連結的資料夾；同一個資料夾已經掃過就略過。等真正的資料夾都掃完才處理，
+        否則先遇到連結時，真正的路徑底下會沒有索引。"""
+        d, key = self.linked.popleft()
+        if key[1] and key in self.visited_dirs:
+            self._error(d.rel_path, "io", "連結指向的資料夾已經掃描過，略過")
+            self._drop_below(d.id)
+            return None
+        self.visited_dirs.add(key)
+        return d
+
+    def _drop_below(self, entry_id: int) -> None:
+        """不展開的資料夾：把底下既有的紀錄列為刪除候選（仍會先經過搬移配對）。"""
+        for sub in self.s.scalars(select(Entry).where(Entry.parent_id == entry_id)):
+            self.candidates[sub.rel_path] = sub.id
 
     # ---- 寫入 ---------------------------------------------------------
 
@@ -564,7 +587,7 @@ class _Scan:
             real = os.path.realpath(real)
         prefix = self.real_root.rstrip(os.sep) + os.sep
         rel = real[len(prefix):] if real.startswith(prefix) else os.path.splitdrive(real)[1]
-        return self.rules.matches(normalize_name(rel.replace(os.sep, "/").lstrip("/")).name, self.cfg.sensitive)
+        return self.rules.is_sensitive(normalize_name(rel.replace(os.sep, "/").lstrip("/")).name)
 
     def _racy(self, fe: FsEntry) -> bool:
         """可能正在寫入。遠在未來的時間不算，否則這種檔案每次掃描都要完整重讀一次。"""
@@ -689,13 +712,12 @@ class _Scan:
     def _plan_extraction(self, e: Entry, os_path: str, force: bool, changed: bool) -> None:
         if e.is_sensitive:
             # 敏感檔不保留任何內容特徵；若之前（規則變更前）擷取過，一併清除
-            if e.hash_xx or e.extract_sig:
-                self._drop_content(e.id)
-                e.hash_xx, e.hash_sha256, e.hash_partial, e.hash_chunk, e.extract_sig = None, None, False, None, None
-                e.mime = guess_by_extension(e.name)
+            self._forget_content(e)
             return
-        if e.is_placeholder:
-            return  # 讀內容會觸發雲端下載；保留檔案仍在本機時擷取的結果
+        if e.is_placeholder:  # 讀內容會觸發雲端下載：沒改過就保留檔案仍在本機時擷取的結果
+            if changed:
+                self._forget_content(e)
+            return
         if not force and e.extract_sig == self.sig:
             return
         if changed and e.extract_sig is not None:
@@ -703,6 +725,12 @@ class _Scan:
             self.unread[e.id], e.needs_recheck = e.needs_recheck, True
         meta = FileMeta(e.rel_path, e.name, e.ext, e.size)
         self.jobs.append(Job(e.id, os_path, meta, e.mtime_ns, self.os_root, self.cfg.follow_symlinks))
+
+    def _forget_content(self, e: Entry) -> None:
+        if e.hash_xx or e.extract_sig:
+            self._drop_content(e.id)
+            e.hash_xx, e.hash_sha256, e.hash_partial, e.hash_chunk, e.extract_sig = None, None, False, None, None
+            e.mime = guess_by_extension(e.name)
 
     def _flush_jobs(self) -> None:
         """讀檔時不能有未 commit 的寫入：SQLite 只有一把寫入鎖，占著它讀大檔的話，要寫 audit_log 的查詢全部會逾時。
@@ -744,6 +772,9 @@ class _Scan:
             old_hash = e.hash_xx
             for k, v in res.fields.items():
                 setattr(e, k, v)
+            if any(f.extractor == "hash" and f.error for f in res.features):
+                # 舊的 hash 不屬於現在的內容；留著的話重複檔與搬移配對會用錯，之後也不會重讀
+                e.hash_xx, e.hash_sha256, e.hash_partial, e.hash_chunk, e.needs_recheck = None, None, False, None, True
             if comparable and e.hash_xx is not None and e.hash_xx != old_hash:
                 self._silent_change(e, old_hash)
             if e.extract_sig is not None:

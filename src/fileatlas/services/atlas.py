@@ -546,7 +546,9 @@ class AtlasService:
         c.s.commit()
         c.audit_id = row.id
 
-    _SORTS = {"name": Entry.name, "size": Entry.size, "modified": Entry.mtime_ns, "path": Entry.rel_path}
+    # 資料夾自己的 size 是 0，回傳與篩選都用底下的總和。白名單的上層資料夾不在搜尋結果內，不必另外計算
+    _SIZE = case((Entry.kind == "dir", func.coalesce(Entry.subtree_size, 0)), else_=Entry.size)
+    _SORTS = {"name": Entry.name, "size": _SIZE, "modified": Entry.mtime_ns, "path": Entry.rel_path}
 
     def _search_files(self, c: _Call, target: str, name_contains: str | None = None, ext: str | None = None,
                       mime_prefix: str | None = None, min_size: int | None = None, max_size: int | None = None,
@@ -596,9 +598,9 @@ class AtlasService:
         if mime_prefix:
             conds.append(Entry.mime.startswith(mime_prefix, autoescape=True))
         if min_size is not None:
-            conds.append(Entry.size >= clamp_int(min_size))
+            conds.append(self._SIZE >= clamp_int(min_size))
         if max_size is not None:
-            conds.append(Entry.size <= clamp_int(max_size))
+            conds.append(self._SIZE <= clamp_int(max_size))
         for value, field, op in ((modified_after, "modified_after", ">="), (modified_before, "modified_before", "<")):
             dt = parse_iso(value, field)
             if dt is not None:
@@ -624,7 +626,10 @@ class AtlasService:
         next_cursor = None
         if has_more:
             last = rows[-1]
-            key = last.id if sort == "id" else getattr(last, col.key)
+            if sort == "size":
+                key = (last.subtree_size or 0) if last.kind == "dir" else last.size
+            else:
+                key = last.id if sort == "id" else getattr(last, col.key)
             next_cursor = encode_cursor({"s": sort, "o": order, "k": key, "id": last.id})
         return {
             "access": self._access_info(acc), "items": self._views(c, acc, rows),

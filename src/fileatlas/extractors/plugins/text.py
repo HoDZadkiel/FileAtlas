@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from charset_normalizer import from_bytes
+import codecs
+
+from charset_normalizer import CharsetMatch, from_bytes
 
 from fileatlas.extractors.base import MIB, ExtractOptions, ExtractResult, FileMeta
 from fileatlas.extractors.reader import BoundedReader, ReadLimitExceeded
@@ -19,9 +21,22 @@ TEXT_EXTS = {
 }
 
 
+def detect(data: bytes, limit: int) -> CharsetMatch | None:
+    """判斷編碼；不是文字時回傳 None。data 讀滿 limit 時結尾可能切在一個字的中間，要先去掉，
+    否則超過 limit 的中文、日文檔案會判斷不出來。"""
+    if len(data) < limit:
+        return from_bytes(data).best()
+    decoder = codecs.getincrementaldecoder("utf-8")()
+    try:
+        decoder.decode(data)
+    except UnicodeDecodeError:  # 其他編碼（Big5、Shift_JIS 等）一個字最多 4 bytes
+        return next((m for cut in range(4) if (m := from_bytes(data[: len(data) - cut]).best())), None)
+    return from_bytes(data[: len(data) - len(decoder.getstate()[0])]).best()
+
+
 class TextExtractor:
     name = "text"
-    version = 1
+    version = 2  # 2：超過 64 KiB 的中文、日文檔案也判斷得出編碼
     max_read = 16 * MIB  # 行數最多數到這裡，超過標 truncated
 
     def applies(self, meta: FileMeta) -> bool:
@@ -32,7 +47,7 @@ class TextExtractor:
         head = reader.read(HEAD)
         if not head:
             return ExtractResult(data={"encoding": None, "line_count": 0, "truncated": False})
-        best = from_bytes(head).best()
+        best = detect(head, HEAD)
         if best is None:
             return ExtractResult(data={"encoding": None, "binary": True})
         encoding = best.encoding

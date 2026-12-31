@@ -53,7 +53,7 @@ class Rules:
         """rel_path 是否符合任一樣式（語法與大小寫規則同 include / exclude）。"""
         return bool(patterns) and _compile(tuple(patterns), self._flags).match(rel_path)
 
-    def _is_sensitive(self, rel_path: str) -> bool:
+    def is_sensitive(self, rel_path: str) -> bool:
         """rel_path 或它的任一層上層資料夾是否符合敏感規則。"""
         if not self._sensitive:
             return False
@@ -78,8 +78,8 @@ class Rules:
             return Verdict(excluded=True)
         if kind == "file" and not self.matches(rel_path, self._include):
             # 沒列入索引的敏感檔仍要認得出來：所在的資料夾不能成為 Plan 的操作對象（D14）
-            return Verdict(excluded=True, sensitive=self._is_sensitive(rel_path))
-        return Verdict(excluded=False, sensitive=self._is_sensitive(rel_path))
+            return Verdict(excluded=True, sensitive=self.is_sensitive(rel_path))
+        return Verdict(excluded=False, sensitive=self.is_sensitive(rel_path))
 
     def hides(self, rel_path: str, kind: str) -> bool:
         """放在 rel_path 會不會被掃描略過。任何一層都不能用隔離區的名稱當資料夾名：之後搬到根目錄就會消失。"""

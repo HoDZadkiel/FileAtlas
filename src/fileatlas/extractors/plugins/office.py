@@ -114,7 +114,8 @@ def _decode(v: object, codepage: int | None) -> str | None:
         return None
     if isinstance(v, bytes):
         try:
-            v = v.decode(f"cp{codepage}" if codepage else "utf-8")
+            # olefile 把 codepage 當成有號 16 位元整數：65001（UTF-8）會是 -535
+            v = v.decode(f"cp{codepage & 0xFFFF}" if codepage else "utf-8")
         except (LookupError, UnicodeDecodeError):
             v = v.decode("latin-1")
     s = str(v).strip("\x00 ").strip()
@@ -166,7 +167,7 @@ def _ole(reader: BoundedReader) -> dict:
 
 class OfficeExtractor:
     name = "office"
-    version = 2  # 2：不讀含 DOCTYPE 的 XML；過長的標題與作者截短
+    version = 3  # 3：舊格式中 UTF-8 的標題與作者不再是亂碼
     max_read = 32 * MIB
 
     def applies(self, meta: FileMeta) -> bool:

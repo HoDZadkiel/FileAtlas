@@ -11,12 +11,11 @@ import re
 import time
 import xml.etree.ElementTree as ET
 
-from charset_normalizer import from_bytes
 from pypdf import PdfReader
 
 from fileatlas.extractors.base import MIB, ExtractOptions, ExtractResult, FileMeta
 from fileatlas.extractors.plugins.office import NoDoctype, open_part, open_zip
-from fileatlas.extractors.plugins.text import TEXT_EXTS, TEXT_MIMES
+from fileatlas.extractors.plugins.text import TEXT_EXTS, TEXT_MIMES, detect
 from fileatlas.extractors.reader import BoundedReader
 
 MAX_CHARS = 64 * 1024  # 每檔最多保留的字數
@@ -54,7 +53,7 @@ def _kind(meta: FileMeta) -> str | None:
 
 
 def _plain(reader: BoundedReader) -> tuple[str | None, bool]:
-    best = from_bytes(reader.read(TEXT_READ)).best()
+    best = detect(reader.read(TEXT_READ), TEXT_READ)
     return str(best) if best is not None else None, False
 
 
@@ -165,7 +164,7 @@ def _clean(text: str) -> str:
 
 class ContentExtractor:
     name = "content"
-    version = 2  # 2：巢狀段落的文字不重複；過大的部件保留前面的內容
+    version = 3  # 3：超過 256 KiB 的中文、日文文字檔也有內文
     max_read = 64 * MIB
     option = "content_index"  # 只在這個 ExtractOptions 欄位為真時啟用
 

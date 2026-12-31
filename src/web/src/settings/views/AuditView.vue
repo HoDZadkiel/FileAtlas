@@ -10,15 +10,21 @@ import Pager from '@/components/Pager.vue'
 import StatusChip from '@/components/StatusChip.vue'
 import { useCursorList, useLoader } from '@/composables/useLoader'
 import { t } from '@/i18n'
-import { formatTime } from '@/utils/format'
+import { dateInputToIso, formatTime } from '@/utils/format'
 import { AUDIT_INTERFACE, AUDIT_STATUS, auditTool, label } from '@/utils/labels'
 import { api, buildUrl, type AuditItem } from '../api'
 
 const EMPTY = { since: '', until: '', key: '', tool: '', status: '', interface: 'agent' } // 預設只看 agent 的呼叫（REST 與 MCP）
 const draft = reactive({ ...EMPTY })
 const applied = ref({ ...EMPTY })
+// 日期是使用者當地的日期；後端把沒有時區的時間當成 UTC
+const query = computed(() => ({
+  ...applied.value,
+  since: dateInputToIso(applied.value.since),
+  until: dateInputToIso(applied.value.until),
+}))
 const fetchPage = (cursor: string | null) =>
-  api.get<{ items: AuditItem[]; next_cursor: string | null }>('/audit', { ...applied.value, limit: 50, cursor })
+  api.get<{ items: AuditItem[]; next_cursor: string | null }>('/audit', { ...query.value, limit: 50, cursor })
 const list = useCursorList<AuditItem>(fetchPage)
 const { data, error, loading, reload } = useLoader(applied, async () => {
   const res = await fetchPage(null)
@@ -33,7 +39,7 @@ async function exportCsv(): Promise<void> {
   try {
     const { ticket } = await api.post<{ ticket: string }>('/audit/ticket')
     const link = document.createElement('a')
-    link.href = buildUrl('/audit.csv', { ...applied.value, ticket })
+    link.href = buildUrl('/audit.csv', { ...query.value, ticket })
     link.download = 'fileatlas-audit.csv'
     link.click()
   } catch (e) {

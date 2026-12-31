@@ -349,7 +349,7 @@ def test_signature_changes_with_version_or_options():
     base = signature(exts, OPTS)
     assert signature(exts, replace(OPTS, text_snippet=True)) != base
     bumped = TextExtractor()
-    bumped.version = 2
+    bumped.version += 1
     assert signature([e if e.name != "text" else bumped for e in exts], OPTS) != base
     assert signature(builtin_extractors(), OPTS) == base
 

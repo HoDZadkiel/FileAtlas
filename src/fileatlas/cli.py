@@ -407,7 +407,7 @@ def apikey_create(
     scope: Annotated[str | None, typer.Option(help="目錄白名單：target:相對目錄，逗號分隔（key 只有一個 target 時可省略 target:）；白名單外的項目對這把 key 不存在")] = None,
 ) -> None:
     """發行 API key。明文只顯示這一次，請立即保存。"""
-    target_list = [t.strip() for t in targets.split(",")] if targets else None
+    target_list = _optional_targets(targets)
     with _sessions(ctx.obj)() as s:
         try:
             scope_map = parse_scope(_split(scope), target_list) if scope else None
@@ -452,6 +452,16 @@ def apikey_connect(
 
 def _split(value: str) -> list[str]:
     return [v.strip() for v in value.split(",") if v.strip()]
+
+
+def _optional_targets(value: str | None) -> list[str] | None:
+    """省略 = 全部 target（None）；有寫但沒有內容（例如腳本的變數沒有值）就拒絕，不能當成全部。"""
+    if value is None:
+        return None
+    names = _split(value)
+    if not names:
+        raise _Refused("--targets 沒有內容；要開放全部 target 時請省略 --targets")
+    return names
 
 
 def _scope_text(row: ApiKey) -> str:
@@ -578,7 +588,7 @@ def user_add(
     password_stdin: Annotated[bool, typer.Option("--password-stdin", help="從標準輸入讀密碼（給腳本用）")] = False,
 ) -> None:
     """建立網頁帳號。網頁只能唯讀瀏覽，不能提出、核准或還原 Plan。"""
-    target_list = [t.strip() for t in targets.split(",")] if targets else None
+    target_list = _optional_targets(targets)
     password = _read_password(password_stdin)
     with _sessions(ctx.obj)() as s:
         try:
