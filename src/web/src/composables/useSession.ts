@@ -1,8 +1,8 @@
 // 登入狀態、可看的 target 與目前 target（不用 Pinia，D31）。
 import { computed, reactive, readonly } from 'vue'
 import { t } from '@/i18n'
-import { api, HttpError, onUnauthorized } from '@/api/client'
-import type { Me, TargetItem } from '@/api/types'
+import { api, HttpError, onIndex, onUnauthorized } from '@/api/client'
+import type { IndexInfo, Me, TargetItem } from '@/api/types'
 
 type Phase = 'booting' | 'login' | 'ready'
 
@@ -12,7 +12,23 @@ const state = reactive({
   targets: [] as TargetItem[],
   target: null as string | null,
   loginMessage: null as string | null,
+  index: null as IndexInfo | null, // 目前 target 的資料時間與狀況，由最近的查詢結果更新
 })
+
+// 只和這次查詢的位置或種類有關的狀況；其他是整個 target 的
+const LOCAL = ['path_unread', 'content_pending']
+
+onIndex((target, index) => {
+  if (target !== state.target) return // 換 target 前送出的查詢現在才回來
+  // 一頁可能同時查好幾種資料：先回來的結果提到的狀況，不能被後回來的蓋掉
+  const seen = (state.index?.codes ?? []).filter((c) => LOCAL.includes(c))
+  state.index = { as_of: index.as_of, codes: [...new Set([...(index.codes ?? []), ...seen])] }
+})
+
+/** 換頁：只留下整個 target 的狀況。 */
+function leavePage(): void {
+  if (state.index) state.index = { ...state.index, codes: (state.index.codes ?? []).filter((c) => !LOCAL.includes(c)) }
+}
 
 const STORE_KEY = 'fa.target'
 
@@ -36,6 +52,7 @@ function toLogin(message: string | null): void {
   state.phase = 'login'
   state.me = null
   state.targets = []
+  state.index = null
   state.loginMessage = message
 }
 
@@ -52,6 +69,7 @@ async function load(): Promise<void> {
   state.targets = res.items
   const wanted = storeGet()
   state.target = (res.items.find((t) => t.name === wanted) ?? res.items[0])?.name ?? null
+  state.index = current.value?.index ?? null
   state.loginMessage = null
   state.phase = 'ready'
 }
@@ -73,6 +91,7 @@ async function logout(): Promise<void> {
 
 function selectTarget(name: string): void {
   state.target = name
+  state.index = current.value?.index ?? null
   storeSet(name)
 }
 
@@ -80,5 +99,5 @@ const current = computed(() => state.targets.find((t) => t.name === state.target
 const masked = computed(() => current.value?.display === 'masked')
 
 export function useSession() {
-  return { state: readonly(state), current, masked, load, login, logout, selectTarget }
+  return { state: readonly(state), current, masked, load, login, logout, selectTarget, leavePage }
 }

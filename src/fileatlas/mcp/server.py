@@ -42,6 +42,10 @@ get_file_info 看單一檔案 → 需要整理時用 propose_plan 提出計畫�
 - 移入隔離區不會釋出磁碟空間，要等使用者清除隔離區才會；不要說「已釋出空間」。
 - 你不能直接改動檔案，但任何權限都能提出計畫（op_mode 為 observe 時是建議，由使用者自行執行），不要因為 observe 就回答無法整理。
 - 索引會定時更新。使用者說「掃描資料夾」多半是想知道裡面有什麼，直接查詢即可；要求更新索引時才用 trigger_scan。
+- 查詢結果最前面的 index 是資料的時間（as_of）。有 warning 時，先告訴使用者資料可能過時或不完整，再回答；查不到檔案時尤其重要，
+  不要直接說沒有這個檔案。as_of 之後的變更本來就看不到，沒有 warning 也不要說索引是最新的。
+- trigger_scan 有兩種常用的 mode：先用 list（只列清單，快、不影響使用者用電腦），找剛新增或搬動的檔案、更新過期的索引都夠用；
+  要找重複檔、搜尋內文、需要 hash，或 warning 說有檔案還沒讀內容時，才用 incremental（連內容一起讀）。
 - 結果有分頁：next_cursor 不為 null 時，帶入 cursor 取下一頁。estimated_tokens 是這次回傳的大小，可用來控制範圍。
 - path 一律是相對於資料夾根目錄、以 / 分隔的路徑；根目錄為空字串。
 - display 為 masked 時，名稱與路徑都是假名（例如 d_7Q2KM4XA/f_9XA3B2CD.pdf）：原樣使用，不要猜測真實名稱；不能依檔名搜尋。
@@ -125,14 +129,15 @@ def create_actions(svc: AtlasService) -> FastMCP:
         try:
             return await anyio.to_thread.run_sync(lambda: svc.invoke(tool, key, interface, **clean))
         except ServiceError as exc:
-            raise ToolError(f"[{exc.status}] {exc}") from exc
+            note = f"\n\n{exc.index['warning']}" if exc.index and "warning" in exc.index else ""
+            raise ToolError(f"[{exc.status}] {exc}{note}") from exc
 
     read_only = {"readOnlyHint": True, "openWorldHint": False}
 
     @mcp.tool(annotations=read_only)
     async def list_targets() -> dict:
         """列出你可以查詢的資料夾（target），以及每個資料夾的檔案數、總大小、最近一次掃描狀態，
-        和你在該資料夾的權限（rename：可否 mkdir／move／rename；remove：none／safe／permanent；op_mode 是這兩項的
+        索引的時間與警告（index）、和你在該資料夾的權限（rename：可否 mkdir／move／rename；remove：none／safe／permanent；op_mode 是這兩項的
         預設組合名稱 observe / organize / full，或 custom）與顯示模式（display：clear / masked）、能否依內文搜尋（text_search）。
         任何查詢前請先呼叫。"""
         return await run("list_targets")
@@ -238,22 +243,29 @@ def create_actions(svc: AtlasService) -> FastMCP:
     async def get_scan_status(target: Target) -> dict:
         """最近幾次掃描的狀態與統計，以及最近一次的錯誤。索引資料若看起來過時或不完整，先用這個確認。
         status 為 suspicious 表示偵測到異常的大量刪除，需要使用者人工確認，索引暫時維持原狀；
-        deferred 表示全量掃描依策略延後到允許時段。mode 為 incremental（只重讀有變的檔案）或 full（重讀所有內容）。"""
+        deferred 表示全量掃描依策略延後到允許時段。mode 為 list（只列清單，不讀內容）、incremental（只重讀有變的檔案）
+        或 full（重讀所有內容）。pending_content 是還沒讀內容的檔案數：這些檔案的名稱、大小與時間已經更新，
+        但還沒有 hash，也搜尋不到內文；電腦閒置時會自動讀取。"""
         return await run("get_scan_status", target=target)
 
     @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True,
                            "openWorldHint": False})
     async def trigger_scan(
         target: Target,
-        full: Annotated[bool, Field(description=(
-            "true = 全量：重讀所有檔案內容，可抓出修改時間沒變的內容變更；耗時且對儲存設備負擔大，只在懷疑索引與實際內容不一致時使用"
-        ))] = False,
+        mode: Annotated[Literal["list", "incremental", "full"] | None, Field(description=(
+            "省略時是 list。list：只列清單（名稱、大小、時間、位置），不讀檔案內容，很快；適合找不到剛新增或搬動的檔案、"
+            "索引過期、只需要檔名、大小或時間時。incremental：列清單，並立即讀新增與變更的檔案；適合要找重複檔、搜尋內文、"
+            "需要 hash 時。full：重讀所有檔案內容，可抓出修改時間沒變的內容變更；耗時且對儲存設備負擔大，"
+            "只在懷疑索引與實際內容不一致時使用"
+        ))] = None,
+        full: Annotated[bool, Field(description="舊寫法，等於 mode: full")] = False,
     ) -> dict:
         """要求重新掃描某個資料夾（排入佇列，不會立即完成）。需要 API key 具備觸發掃描權限。
+        先用 list，不夠再用 incremental。使用者正在用電腦時，incremental 讀檔案內容會放慢，檔案多時要等比較久。
         掃描只讀取檔案系統、更新索引，不會修改任何檔案。已有可涵蓋這次請求的排程時直接回傳該筆。
         全量請求只是排程：系統依策略決定何時執行（回傳的 policy 說明規則），可能延後到允許時段（status=deferred），
         或因距上次全量太近而改做增量。之後用 get_scan_status 查看結果。"""
-        return await run("trigger_scan", target=target, full=full)
+        return await run("trigger_scan", target=target, mode=mode, full=full)
 
     @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False,
                            "openWorldHint": False})

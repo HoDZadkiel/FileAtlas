@@ -151,7 +151,7 @@ These documents are in Traditional Chinese.
 | [docs/agent-setup.md](docs/agent-setup.md) | Setup steps for AI agents to run |
 | [docs/nas-mount.md](docs/nas-mount.md) | Guide to mounting NAS shares and on-device test checklist |
 | [docs/architecture.html](docs/architecture.html) | Architecture and workflows (with diagrams, for people) |
-| [docs/architecture.md](docs/architecture.md) | Architecture and design decisions D1–D61 (authoritative) |
+| [docs/architecture.md](docs/architecture.md) | Architecture and design decisions D1–D63 (authoritative) |
 | [docs/ui-guidelines.md](docs/ui-guidelines.md) | Web interface design guidelines |
 | [docs/package-research.html](docs/package-research.html) | Package research and cross-platform choices |
 | [CLAUDE.md](CLAUDE.md) | Project-level instructions for AI agents |

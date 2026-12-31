@@ -1,6 +1,7 @@
 """Worker：Scheduler + Surveyor + Executor。
 
 - 依各 target 的 cron（增量）與 full_cron（全量）把掃描放進佇列（只寫 DB）
+- 錯過排程（電腦關機或睡眠）時補掃一次，只列清單；檔案內容在電腦閒置時分批補讀（D63）
 - 定期 tick：先依 full_policy 決定全量掃描執行、延後或改做增量，再依序處理排隊中的掃描與已核准的 Plan；
   每天一次依各 target 的 history_days 清除過期的變更歷史（D10），並依 audit_days 清除過期的 audit_log（D40）
 所有實際工作都在同一個 tick 內依序執行，同一時間只會有一個掃描或 Plan 在動檔案系統。
@@ -15,29 +16,35 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from datetime import datetime, timedelta, tzinfo
+from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from fileatlas.config import Settings, config_digest, load_checked, unknown_keys
 from fileatlas.executor.runner import Executor, ExecutorError
 from fileatlas.metrics import HISTORY_PRUNED, PLAN_EXECUTIONS, SCAN_DURATION
+from fileatlas.platform.activity import Activity
+from fileatlas.services.freshness import baseline, next_due
 from fileatlas.store.audit import prune_audit
 from fileatlas.store.history import prune_history
 from fileatlas.store.models import Plan, ScanRun, ScanTarget, utcnow
 from fileatlas.store.notify import WorkListener, is_postgres
 from fileatlas.store.targets import sync_targets
 from fileatlas.surveyor import lease
+from fileatlas.surveyor.content import ContentReader
 from fileatlas.surveyor.queue import apply_full_policy, enqueue
 from fileatlas.surveyor.runner import ScanRunner
 
 log = logging.getLogger("fileatlas.worker")
 
 HISTORY_PRUNE_INTERVAL = timedelta(days=1)
+# 補掃：開機或從睡眠醒來後先等一下，讓網路磁碟連線、使用者把要用的程式開完；排程也要已經過了這麼久
+SETTLE = timedelta(minutes=10)
+WOKE_AFTER = timedelta(minutes=5)  # 兩次 tick 隔這麼久，當成電腦剛從睡眠醒來
 
 
 class Worker:
@@ -47,7 +54,12 @@ class Worker:
         self._config = config
         self._config_seen: str | None = None  # 已套用（或已回報錯誤）的設定檔內容；None = 還沒檢查過
         self._scheduler: BackgroundScheduler | None = None  # 有排 cron 時才有值
-        self._scanner = ScanRunner(sf, settings)
+        self.activity = Activity()  # 電腦有沒有人在用；掃描與補讀共用同一個判斷結果
+        self._scanner = ScanRunner(sf, settings, self.activity)
+        self._content = ContentReader(sf, settings, self.activity)
+        self.background = False  # 補掃與補讀內容：只有常駐模式做，臨時模式與測試直接呼叫 tick 時不做
+        self._settled_at: datetime | None = None  # 這個時間之後才補掃
+        self._ticked_at: datetime | None = None
         self._executor = Executor(sf, settings)
         self.tz: tzinfo | None = None  # 全量時段的時區；None = worker 所在系統的時區
         self._pruned_at: datetime | None = None  # 上次清除變更歷史的時間；None = 啟動後還沒做過
@@ -142,6 +154,8 @@ class Worker:
         with self._sf() as s:
             for run_id in lease.release_interrupted_scans(s):
                 log.warning("run %s 的行程已中斷，標為 failed", run_id, extra={"run_id": run_id})
+        if self.background:
+            self._catch_up(now or utcnow())
         self.apply_full_policy(now)
         with self._sf() as s:
             queued = s.execute(
@@ -176,11 +190,41 @@ class Worker:
             PLAN_EXECUTIONS.labels(status).inc()
             done["plans"] += 1
 
+        if self.background:
+            done["content"], more = self._content.run(now, interrupted=self._wake.is_set)
+            if more:
+                self._wake.set()  # 還有待讀的：先看有沒有新工作，再接著讀
+
         now = now or utcnow()
         if self._pruned_at is None or now - self._pruned_at >= HISTORY_PRUNE_INTERVAL:
             done["history_pruned"] = self.prune_history(now)
             done["audit_pruned"] = self.prune_audit(now)
         return done
+
+    def _catch_up(self, now: datetime) -> None:
+        """錯過預定的掃描就補一次，只列清單。排程存在記憶體裡，電腦關機或睡眠時錯過的那次不會自己執行。
+        錯過之後已經嘗試過（不論成敗）就等下一次排程，不反覆重試。"""
+        if self._ticked_at is None or now - self._ticked_at > WOKE_AFTER:
+            self._settled_at = now + SETTLE
+        self._ticked_at = now
+        if now < self._settled_at:
+            return
+        for cfg in self._settings.targets:
+            if not cfg.enabled:
+                continue
+            with self._sf() as s:
+                t = s.scalar(select(ScanTarget).where(ScanTarget.name == cfg.name, ScanTarget.enabled.is_(True)))
+                if t is None or baseline(s, t.id) is None:  # 從沒掃完過的不自動開始，第一次由使用者決定時間
+                    continue
+                last = max(d if d.tzinfo else d.replace(tzinfo=UTC) for d in s.execute(select(
+                    func.max(ScanRun.queued_at), func.max(ScanRun.started_at), func.max(ScanRun.finished_at),
+                ).where(ScanRun.target_id == t.id, ScanRun.scope.is_(None))).one() if d is not None)
+                due = next_due(cfg.cron, last)
+                if due is None or now < due + SETTLE:
+                    continue
+                run = enqueue(s, t.id, "catchup", mode="list").run
+                log.info("%s：錯過 %s 的掃描，補掃一次（只列清單）", cfg.name, f"{due:%Y-%m-%d %H:%M}",
+                         extra={"target": cfg.name, "run_id": run.id})
 
     def prune_audit(self, now: datetime | None = None) -> int:
         with self._sf() as s:
@@ -256,7 +300,7 @@ class Worker:
         sched.add_job(self._renew_lease, "interval", seconds=lease.RENEW_SECONDS, id="lease",
                       coalesce=True, max_instances=1)
         if cron:
-            self._scheduler = sched
+            self._scheduler, self.background = sched, True
             self._schedule_crons()
         sched.start()
         self._stopping.clear()

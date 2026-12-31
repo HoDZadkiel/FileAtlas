@@ -142,6 +142,20 @@ MCP 只提供兩個工具，避免沒用到時佔用 agent 的上下文：
 
 參數放在 `params`；不帶參數呼叫 `fileatlas_query`（`action="help"`）會列出所有動作與用法。所有查詢與請求都以動作名稱寫入 `audit_log`。
 
+### 資料時間與過期警告
+
+查詢結果的開頭是 `index`：`as_of` 是資料的時間。錯過這個資料夾預定的掃描、最近一次掃描失敗、從沒掃描過，或有檔案還沒讀內容時，會多一段 `warning`，agent 會先告訴你資料是什麼時候的再回答；找不到檔案時也會附上，避免把「還沒掃到」說成「沒有這個檔案」。是否過期依各資料夾自己的排程判斷：每週掃描的資料夾放三天不會警告。沒有警告只代表掃描照預定進行，掃描之後才改的檔案仍然查不到。網頁與計畫確認視窗會顯示同樣的提醒。查詢不會自動開始掃描。
+
+### 三種掃描
+
+| `trigger_scan` 的 `mode` | 做什麼 | 適合 |
+|---|---|---|
+| `list`（預設） | 只更新檔案清單：名稱、大小、時間、搬移與刪除，不讀內容 | 想知道現在有哪些檔案 |
+| `incremental` | 更新清單，並讀新增與變更的檔案 | 找重複檔、搜尋內文之前 |
+| `full` | 重讀所有檔案，依 `full_policy` 決定何時執行 | 檢查內容有沒有悄悄改變或損壞 |
+
+agent 依需求選擇，key 要有觸發掃描的權限。以前沒有寫 `mode` 時是增量掃描，現在改成只列清單；`full=true` 的寫法照舊可用。
+
 ## 標籤與全文搜尋
 
 在 target 設定 `tag_rules`（依副檔名、mime 或路徑產生標籤）與 `content_index: true`（擷取 txt／md／PDF／docx／xlsx／pptx 的內文）後，agent 可用 `search_files` 的 `tag`、`text` 參數搜尋。內文只存在索引中，任何 API／MCP 都不會回傳內文；masked 模式不能依內文搜尋，也只看得到依副檔名或 mime 產生的標籤。agent 可以靠反覆搜尋推測內文，所以每把 key 限 10 分鐘 30 次、一天 300 次內文搜尋；`content_index` 預設關閉，也可以在設定 App 的資料夾選項切換；關閉時依內文搜尋會回錯誤，關閉後立即生效。內容不能讓 agent 推知時，請不要開啟。改了 `tag_rules` 想立即套用，執行 `fileatlas index rebuild`。
@@ -227,7 +241,15 @@ uv run fileatlas serve --run-mode ephemeral       # 臨時模式：閒置後自�
 
 日誌寫到 stderr，預設是純文字；要交給 Loki、ELK 等收集時，在 YAML 設定 `log.format: json`（或環境變數 `FILEATLAS_LOG__FORMAT=json`），每行一筆 JSON，含 `ts`、`level`、`logger`、`msg`，以及 `target`、`run_id`、HTTP 的 `method`／`path`／`status` 等欄位。
 
-worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選用）排程全量掃描（重讀所有檔案內容，抓出 mtime 沒變的內容變更；手動執行用 `fileatlas scan <target> --full`）。星期請寫 `mon`～`sun`，例如每週日 04:00 是 `0 4 * * sun`；數字的意思和一般 crontab 不同，`0` 是星期一。worker 也處理 `trigger_scan` 排入的掃描與已核准的 Plan。agent 可用 `trigger_scan(full=true)` 請求全量，但只是排程：worker 依各 target 的 `full_policy`（`min_interval_hours`、`window`）決定立即執行、延後到允許時段，或改做增量。同一個資料庫只能有一個 worker：第二個 worker 啟動時會被拒絕（以資料庫中的租約判斷；前一個 worker 異常結束時，同一台電腦上、或重新啟動的同一個容器裡的下一個 worker 會直接接手；在別台電腦或重建的容器裡則約 2 分鐘後才能接手，前一個 worker 已超過 1 分鐘沒有續約時，新的 worker 會等到那時自動接手，不會結束）。掃描途中行程被中斷時，那筆掃描以同樣的規則標為 `failed`，target 可以重新掃描；不會自動重跑，等下一次排程或手動觸發。
+worker 依 YAML 中各 target 的 `cron` 排程增量掃描、`full_cron`（選用）排程全量掃描（重讀所有檔案內容，抓出 mtime 沒變的內容變更；手動執行用 `fileatlas scan <target> --full`）。星期請寫 `mon`～`sun`，例如每週日 04:00 是 `0 4 * * sun`；數字的意思和一般 crontab 不同，`0` 是星期一。worker 也處理 `trigger_scan` 排入的掃描與已核准的 Plan。agent 可用 `trigger_scan(mode="full")` 請求全量，但只是排程：worker 依各 target 的 `full_policy`（`min_interval_hours`、`window`）決定立即執行、延後到允許時段，或改做增量。同一個資料庫只能有一個 worker：第二個 worker 啟動時會被拒絕（以資料庫中的租約判斷；前一個 worker 異常結束時，同一台電腦上、或重新啟動的同一個容器裡的下一個 worker 會直接接手；在別台電腦或重建的容器裡則約 2 分鐘後才能接手，前一個 worker 已超過 1 分鐘沒有續約時，新的 worker 會等到那時自動接手，不會結束）。掃描途中行程被中斷時，那筆掃描以同樣的規則標為 `failed`，target 可以重新掃描；不會自動重跑，等下一次排程或手動觸發。
+
+**錯過排程與白天的掃描（D63）**：預定時間電腦關機或在睡眠時，常駐服務會在開機或睡醒 10 分鐘後補掃一次，只更新檔案清單，不讀內容。只列清單時留下的檔案，之後在背景分批讀取：
+
+- 電腦閒置時全速讀；有人在用時不讀，但等超過 24 小時就會慢慢讀。目前只有 Linux 桌面（systemd-logind）能判斷有沒有人在用，用電池時不算閒置
+- Windows、macOS 與沒有桌面的主機無法判斷，一律慢慢讀（每秒最多 5 MiB）。agent 觸發的增量掃描也用同樣的速度
+- 夜間的排程掃描、設定 App 的「立即掃描」與 `fileatlas scan` 維持原本的速度；要限制它們，用 `read_limit_mib_s`
+- 臨時模式不補掃也不補讀；要讀內容，請 agent 用 `mode="incremental"` 觸發，或執行 `fileatlas scan`
+- Linux 的常駐服務會以較低的優先順序執行（`Nice=10`）。升級後要重新執行 `fileatlas service install` 才會套用
 
 **登入時自動啟動（`fileatlas service`）**：以目前使用者身分執行，不需要系統管理員。
 

@@ -1,6 +1,7 @@
 // 本機設定 App 的 API（M15b，D43）：同源 cookie；寫入一律 POST 並帶 X-FileAtlas-App: 1。
 // 安全限制（只接受 127.0.0.1、一次性 token、不提供 purge；核准只有計畫確認視窗有）由後端 app/server.py 保證。
 import { HttpError, send } from '@/api/client'
+import type { IndexInfo } from '@/api/types'
 
 // cookie 不分埠，本機其他埠上的程式也收得到，所以後端另外要求只有這個頁面有的 key：
 // 第一次載入時領取（只給一次），存在 sessionStorage（分埠），重新整理後仍可用。
@@ -254,6 +255,7 @@ export interface PlanDetail extends PendingPlan {
   permanent_files: number
   problems: string[]
   service_running: boolean
+  index: IndexInfo | null // 只在等待核准時有：檔案清單可能少了較新的檔案（D62）
   ops: { seq: number; op: string; source: string | null; dest: string | null; size: number | null; permanent: boolean; replace: boolean; status: string; error: string | null }[]
 }
 

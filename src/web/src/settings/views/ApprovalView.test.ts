@@ -9,7 +9,7 @@ import ApprovalView from './ApprovalView.vue'
 
 const base = {
   id: 1, title: '移除重複圖片', target: 't', rationale: null as string | null, status: 'pending_approval', notes: null, caller: 'codex', created: null,
-  root: 'D:/t', removal: { files: 183, bytes: 1024, unindexed: 0, unindexed_complete: true }, folder_removal: false, permanent: false, permanent_files: 0, problems: [] as string[], service_running: true,
+  root: 'D:/t', removal: { files: 183, bytes: 1024, unindexed: 0, unindexed_complete: true }, folder_removal: false, permanent: false, permanent_files: 0, problems: [] as string[], service_running: true, index: null as { as_of: string; codes?: string[] } | null,
   ops: [{ seq: 1, op: 'remove', source: 'a.jpg', dest: null, size: 5, permanent: false, replace: false, status: 'pending', error: null }],
 }
 let app: App
@@ -168,4 +168,14 @@ it('寫出找到幾個沒有索引的檔案；沒有數完時不能讓人以為�
   app.unmount()
   await mount({ ...base, folder_removal: true, removal: { ...removal, unindexed_complete: false } })
   expect(el.textContent).toContain('至少有 7 個')
+})
+
+it('索引過期時先提醒清單可能少了較新的檔案；決定之後就不再顯示', async () => {
+  await mount({ ...base, index: { as_of: '2026-12-28T19:00:00+00:00', codes: ['overdue'] } })
+  expect(el.textContent).toContain('已經錯過預定的更新')
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(button('同意執行')!.disabled).toBe(false) // 只是提醒，由使用者決定
+  detail = { ...base, status: 'approved' }
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(el.textContent).not.toContain('已經錯過預定的更新')
 })

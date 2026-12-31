@@ -264,6 +264,7 @@ def windows_state(run: Runner = _run) -> str | None:
 def systemd_unit(cmd: Command) -> str:
     import shlex
 
+    # Nice：掃描在背景進行，CPU 先讓給使用者正在用的程式（D63）
     return f"""[Unit]
 Description=FileAtlas（fileatlas serve，由 fileatlas service install 建立）
 After=network-online.target
@@ -272,6 +273,7 @@ After=network-online.target
 ExecStart={shlex.join(cmd.argv())}
 Restart=on-failure
 RestartSec=10
+Nice=10
 
 [Install]
 WantedBy=default.target

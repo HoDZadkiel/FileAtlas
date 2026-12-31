@@ -6,6 +6,7 @@ from __future__ import annotations
 class ServiceError(Exception):
     status = "error"
     http_status = 500
+    index: dict | None = None  # 索引的時間與警告（D62）：查不到時最容易被當成「沒有這個檔案」
 
 
 class Unauthorized(ServiceError):

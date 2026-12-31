@@ -23,7 +23,7 @@ from fileatlas.config import FullScanPolicy, WebConfig
 from fileatlas.i18n import Message
 from fileatlas.metrics import TOOL_CALLS
 from fileatlas.platform.names import storable
-from fileatlas.services import plans
+from fileatlas.services import freshness, plans
 from fileatlas.services.auth import AuthContext, TargetAccess, authenticate, effective_access
 from fileatlas.services.errors import BadRequest, Forbidden, NotFound, ServiceError, TooManyRequests, Unauthorized
 from fileatlas.services.masking import Masker, filter_features, visible_ext
@@ -56,11 +56,13 @@ from fileatlas.store.models import (
     ScanRun,
     ScanTarget,
     WebUser,
+    utcnow,
 )
 from fileatlas.store.paths import under
 from fileatlas.store.tree import bounded_sum
 from fileatlas.store import search
-from fileatlas.surveyor.queue import describe, enqueue
+from fileatlas.surveyor.lease import worker_running
+from fileatlas.surveyor.queue import SCAN_MODES, describe, enqueue
 
 AUDIT_PARAM_MAX = 2000  # audit 中單一文字的最大長度
 AUDIT_TOTAL_MAX = 20_000  # audit 中一次呼叫的所有參數合計約保留多少字（計畫的完整內容另存在 plan_ops）
@@ -72,6 +74,12 @@ TEXT_SEARCH_LIMITS = ((timedelta(minutes=10), 30), (timedelta(days=1), 300))
 WEB_TOOLS = frozenset({
     "whoami", "list_targets", "get_tree", "search_files", "get_file_info", "find_duplicates", "get_changes",
     "get_stats", "get_scan_status", "get_plan", "list_plans",
+})
+# 結果來自索引的 tool：回傳的最前面附上資料時間與過期警告（D62）。list_targets 是每個資料夾各一份；
+# 新增查詢 tool 時要放進來，由測試檢查
+INDEXED_TOOLS = frozenset({
+    "get_tree", "search_files", "get_file_info", "find_duplicates", "get_changes", "get_stats", "get_scan_status",
+    "propose_plan",
 })
 
 
@@ -88,6 +96,11 @@ class _Call:
     # masked 的路徑解析：(資料夾 id, 種類, 副檔名) → {假名: entry id}。一次呼叫可能有上千個路徑指向同一個資料夾
     pseudonyms: dict[tuple[int, str, str], dict[str, int]] = field(default_factory=dict)
     audit_id: int | None = None  # 執行前就先寫入的 audit 紀錄（內文搜尋），結束時補上結果
+    # 判斷索引新不新（D62）要用的：這次查詢的 target、資料夾，以及結果會不會受還沒讀內容的檔案影響
+    acc: TargetAccess | None = None
+    folder: str | None = None
+    content: list | None = None  # Entry 的條件；None 表示這次查詢用不到檔案內容
+    cron: str = ""
 
 
 def _audit_params(v: object, left: list[int]) -> object:
@@ -177,7 +190,16 @@ class AtlasService:
                     inspect.signature(fn).bind(call, **params)
                 except TypeError as exc:
                     raise BadRequest(Message("server.bad_params", error=exc)) from exc
-                result = fn(call, **params)
+                try:
+                    result = fn(call, **params)
+                except NotFound as exc:
+                    if tool in INDEXED_TOOLS and call.acc is not None:
+                        # 只看 target 的掃描狀態，不看路徑：白名單外與真的不存在仍是同樣的回應
+                        call.folder = call.content = None
+                        exc.index = self._index(call)
+                    raise
+                if tool in INDEXED_TOOLS:
+                    result = {"index": self._index(call)} | result  # 放最前面；結果都組好之後才判斷
             result["estimated_tokens"] = estimate_tokens(result)
             return result
         except ServiceError as exc:
@@ -279,7 +301,17 @@ class AtlasService:
         # 不存在與無權限回同樣的錯誤，避免以此探測有哪些 target
         if t is None or not c.ctx.can_access(name):
             raise NotFound(Message("server.target_not_found", name=name))
-        return effective_access(c.ctx, t)
+        c.acc, c.cron = effective_access(c.ctx, t), t.cron
+        return c.acc
+
+    def _index(self, c: _Call) -> dict:
+        """這次查詢的資料時間與警告（D62）。worker_running 會讓 session 中的物件過期，所以在結果組好之後才呼叫。"""
+        acc = c.acc
+        state = freshness.assess(c.s, acc.target_id, c.cron, utcnow(), lambda: worker_running(c.s), c.folder)
+        if c.content is not None and c.s.scalar(
+                select(Entry.id).where(freshness.pending_content(acc.target_id, *c.content)).limit(1)) is not None:
+            state = state.plus("content_pending")
+        return freshness.view(state, c.ctx.can_trigger_scan, text=c.ctx.web_user_id is None)
 
     def _resolve(self, c: _Call, acc: TargetAccess, path: str | None = None, entry_id: int | None = None) -> Entry:
         e = self._resolve_any(c, acc, path, entry_id)
@@ -287,6 +319,7 @@ class AtlasService:
             # 白名單外的項目對這把 key 不存在（D39）：與真的不存在回同樣的錯誤
             raise NotFound(Message("server.entry_not_found", id=entry_id) if entry_id is not None
                            else Message("server.path_not_found", path=path))
+        c.folder = e.rel_path if e.kind == "dir" else e.rel_path.rpartition("/")[0]
         return e
 
     def _resolve_any(self, c: _Call, acc: TargetAccess, path: str | None, entry_id: int | None) -> Entry:
@@ -439,15 +472,18 @@ class AtlasService:
 
     def _list_targets(self, c: _Call) -> dict:
         items = []
-        for t in c.s.scalars(select(ScanTarget).where(ScanTarget.enabled.is_(True)).order_by(ScanTarget.name)):
+        now, running = utcnow(), worker_running(c.s)
+        for t in c.s.scalars(select(ScanTarget).where(ScanTarget.enabled.is_(True)).order_by(ScanTarget.name)).all():
             if not c.ctx.can_access(t.name):
                 continue
             acc = effective_access(c.ctx, t)
             root = c.s.scalar(select(Entry).where(Entry.target_id == t.id, Entry.rel_path == ""))
             last = c.s.scalar(select(ScanRun).where(ScanRun.target_id == t.id).order_by(ScanRun.id.desc()).limit(1))
             size, files, dirs = self._totals(c, acc, root) if root else (0, 0, 0)
+            state = freshness.assess(c.s, t.id, t.cron, now, lambda: running)
             item = {
                 "name": t.name,
+                "index": freshness.view(state, c.ctx.can_trigger_scan, text=c.ctx.web_user_id is None),
                 "op_mode": acc.op_mode,
                 "rename": acc.perms.rename,
                 "remove": acc.perms.remove,
@@ -588,6 +624,7 @@ class AtlasService:
             conds.append(search.name_contains(c.s, name_contains))
         if text:
             conds.append(search.text_contains(c.s, text))
+            c.content = [self._scoped(acc)] + ([self._under(acc, base)] if base is not None else [])
         if tag:
             conds.append(Entry.id.in_(select(EntryTag.entry_id).where(
                 EntryTag.tag == tag, EntryTag.source.in_(self._tag_sources(acc)))))
@@ -654,6 +691,7 @@ class AtlasService:
             needs_recheck=e.needs_recheck,
         )
         if e.kind == "file":
+            c.content = [Entry.id == e.id]
             info["tags"] = sorted(set(c.s.scalars(select(EntryTag.tag).where(
                 EntryTag.entry_id == e.id, EntryTag.source.in_(self._tag_sources(acc))))))
             info["hash"] = {"xxh3_128": e.hash_xx, "sha256": e.hash_sha256, "partial": e.hash_partial}
@@ -684,8 +722,11 @@ class AtlasService:
         offset = cursor_int(decode_cursor(cursor), "offset") if cursor else 0
         conds = [Entry.target_id == acc.target_id, Entry.kind == "file", Entry.hash_xx.is_not(None),
                  Entry.size >= clamp_int(max(min_size, 0)), self._scoped(acc)]
+        c.content = [self._scoped(acc)]
         if path:
-            conds.append(self._under(acc, self._resolve(c, acc, path)))
+            under_path = self._under(acc, self._resolve(c, acc, path))
+            conds.append(under_path)
+            c.content.append(under_path)
         n = func.count().label("n")
         groups_q = (
             select(Entry.size, Entry.hash_xx, n, func.max(cast(Entry.hash_partial, Integer)).label("p"))
@@ -849,7 +890,9 @@ class AtlasService:
             else:
                 latest_errors = [{"type": x.error_type, "path": x.rel_path, "message": acc.public_text(x.message)}
                                  for x in errs]
+        c.content = [self._scoped(acc)]
         return {"access": self._access_info(acc), "runs": out_runs, "latest_errors": latest_errors,
+                "pending_content": freshness.count_pending(c.s, acc.target_id, self._scoped(acc)),
                 "count": len(out_runs)}
 
     # ---- 變更計畫 -----------------------------------------------------
@@ -866,6 +909,7 @@ class AtlasService:
             resolve=lambda path, eid: self._resolve(c, acc, path, eid),
         )
         result["access"] = self._access_info(acc)
+        c.folder = None  # 一份計畫有很多路徑，不針對其中一個說明
         return result
 
     def _get_plan(self, c: _Call, target: str, plan_id: int) -> dict:
@@ -905,12 +949,18 @@ class AtlasService:
                  | ({"replace": replaces[p.id]} if p.id in replaces else {}) for p in rows]
         return {"access": self._access_info(acc), "items": items, "count": len(items)}
 
-    def _trigger_scan(self, c: _Call, target: str, full: bool = False) -> dict:
+    def _trigger_scan(self, c: _Call, target: str, mode: str | None = None, full: bool = False) -> dict:
+        """mode（D63）：list 只列清單、incremental 連同內容、full 重讀全部；沒有給時是 list。full=True 是舊寫法。"""
         acc = self._target(c, target)
         if not c.ctx.can_trigger_scan:
             raise Forbidden("這把 API key 沒有觸發掃描的權限")
+        if mode is not None and mode not in SCAN_MODES:
+            raise BadRequest(f"mode 只能是 {'、'.join(SCAN_MODES)}")
+        if full and mode not in (None, "full"):
+            raise BadRequest(f"full: true 與 mode: {mode} 互相衝突，請只給 mode")
+        full = full or mode == "full"
         # 只排入佇列；全量是否、何時執行由 worker 依 target 的 full_policy 決定
-        res = enqueue(c.s, acc.target_id, "manual", full)
+        res = enqueue(c.s, acc.target_id, "agent", mode="full" if full else mode or "list")
         out = {"run_id": res.run.id, "status": res.run.status, "mode": res.run.mode,
                "already_pending": res.already_pending, "count": 1}
         if full:

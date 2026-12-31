@@ -2514,3 +2514,37 @@
 - Linux＋PostgreSQL 16 全套：2344 項通過、111 項略過
 - 前端：型別、ESLint 與 102 項單元測試通過；`/ui` 的產物沒有改變
 - 未驗證：沒有用真實的 NAS 或雲端同步資料夾實測，雲端佔位檔以模擬的方式測試
+
+### 修改內容（Changes）— 索引過期警告與只列清單的掃描（0.1.5，D62、D63）
+- 使用者決定；在分支 `claude/0.1.5-stale-index` 開發，先做 Linux，還沒合併、沒有改版本號
+- 過期警告（`services/freshness.py`）：
+  - 每個查詢結果開頭附上資料時間；錯過該資料夾自己的排程、掃描失敗、從沒掃描過等情況加上警告，`not_found` 也附上
+  - 只讀資料庫，不會觸發掃描；只有時間與固定文字，masked 與 clear 相同
+  - `/ui` 與計畫確認視窗以 `IndexNotice.vue` 顯示，四種語言
+- 掃描：
+  - 新增 `list` 模式：只更新清單，新增與變更的檔案標成待讀（`extract_sig = "pending"`），沒有 migration
+  - 常駐服務在開機或睡醒 10 分鐘後補掃錯過的排程，只列清單（`worker.py`）
+  - 待讀的內容分批補讀（`surveyor/content.py`）；依電腦有沒有人在用決定速度（`platform/activity.py`，目前只有 Linux 桌面能判斷）
+  - `trigger_scan` 加上 `mode`，**預設由增量改成只列清單**；REST 相同，`full=true` 照舊可用
+  - agent 觸發與補掃的增量掃描限速；排程、「立即掃描」與 CLI 不變
+  - systemd 使用者服務加上 `Nice=10`
+- 附的 skill 四種語言加上資料時間與選擇掃描種類的說明
+- 文件：`architecture.md`／`.html`、`usage.md`、`ui-guidelines.md`、`CLAUDE.md`、四份 README（決策編號）、兩階段掃描草案與 `todo.md`
+
+### 問題與解法（Problems & Solutions）— 索引過期警告
+- 只列清單後，變更過的檔案若留著舊 hash，重複檔與搬移判斷會用錯 → 立即清掉，補讀時再補上變更歷史的 hash
+- 還沒讀內容的檔案沒有 hash，不計入分母會把「幾個檔案搬進新資料夾」誤判成整個資料夾搬移 → 計入分母
+- inode 不可靠的磁碟只列清單會認不出搬移 → 只讀大小相同的候選，合計最多 512 MiB
+- `test_plans.py` 比對兩次回應完全相同，但資料時間加入後 token 估計值會隨 agent 自己輸入的長度改變 → 改成檢查估計值是否正確，再比對其餘內容
+
+### 驗證 — 索引過期警告
+- Linux：SQLite 與單元測試 1603 項、PostgreSQL 16 測試 898 項通過；前端型別、ESLint 與 108 項單元測試通過
+- 實際執行 `serve`（30,320 個項目，把上次掃描改成三天前）：查詢先顯示過期警告，之後自動補掃，約 5 秒更新清單並認出搬移的資料夾，再補讀 800 個檔案；以 MCP 觸發 `list` 與 `incremental` 正常。等待時間縮短為 8 秒測試，實際是 10 分鐘
+- 未驗證：
+  - Windows、macOS 沒有執行；Windows 的閒置判斷與加快列清單還沒做，一律限速讀
+  - 真實桌面上的閒置判斷只用模擬的 systemd-logind 回應測試；沒有在實際睡眠後喚醒的電腦上測試
+  - 網頁與確認視窗沒有在瀏覽器看過，也沒有跑 e2e 測試（這個環境沒有瀏覽器）
+
+### 待辦事項（TODO）— 索引過期警告
+- 在 Windows 跑完整測試並檢查畫面 → TODO.md
+- `docs/architecture.drawio` 的掃描流程圖補上 `list` 模式並重新匯出（需要 draw.io 桌面版）；`FileAtlas_計畫.html` 沒有重新產生（產生工具不在專案內）

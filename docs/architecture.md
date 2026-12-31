@@ -3,7 +3,7 @@
 > 本檔是 FileAtlas 架構的**正式依據**，供 agent 實作時讀取。人看的版本是 `docs/architecture.html`（內容相同，另附圖）。
 > 圖檔：`docs/architecture.drawio`（四頁：系統架構 / 掃描流程 / 查詢流程 / 變更計畫流程），匯出於 `docs/images/*.svg`。四頁都有四種語言，其他語言的文字在 `docs/architecture.i18n.json`；改圖後執行 `src/scripts/export_architecture.py` 重新匯出。
 > 套件選型與理由：`docs/package-research.html`。
-> 最後更新：2026-12-23。修改架構時，md、html、drawio 三者必須同步。
+> 最後更新：2026-12-31。修改架構時，md、html、drawio 三者必須同步。
 
 ## 1. 核心原則（不可違反）
 
@@ -80,6 +80,8 @@
 | D59 | 安裝時加入 `fileatlas` 指令（已實作） | 使用者 2026-12-27 要求，取代原本「安裝程式不改 PATH」。只改目前使用者的 PATH，不需要系統管理員；第一次安裝預設勾選。升級時已經在 PATH 就不顯示，否則顯示但不勾選，所以設定 App 的安靜升級（D58）不會改到使用者沒有選擇的 PATH。只加入與移除安裝資料夾這一項，其他內容原樣保留；讀不到原本的值就不寫入 |
 | D60 | 從設定 App 開啟網頁並自動登入（已實作） | 使用者 2026-12-27 決定。不對 127.0.0.1 免登入：同一台電腦上的 agent 也是從 127.0.0.1 連線，免登入等於不用 API key 就能看到全部索引，白名單與 masked 都失效。改由設定 App「服務」頁或右下角圖示右鍵選單的「開啟網頁」建立一次性連結（`/ui/open?t=`）：隨機 token、只能用一次、60 秒內有效，資料庫只存 SHA-256（`web_sessions.ticket`，migration 0020），用過就換成一般的 session cookie。登入的是內建帳號 `local`：可看全部 target、真實名稱（target 的 `min_display` 照常生效）、沒有密碼所以不能從登入頁登入，可用 CLI `fileatlas user disable local` 關閉。連結不回傳給前端、不寫進 audit；開啟與登入都寫 audit（`app.web.open`、`web.open`）。REST、MCP、`/ui` 不能建立連結。開啟前服務要以資料庫中的票證與自己的埠算出回應，不符就不開啟（避免把連結交給佔用同一個埠的其他程式） |
 | D61 | agent 替使用者完成安裝與連線（已實作） | 使用者 2026-12-30 決定。使用者在對話中同意免責說明全文、指定資料夾並同意建立 key 後，agent 可以用安靜模式安裝、寫入資料夾設定、掃描並連線。`fileatlas apikey connect <agent> --targets …` 建立 key 並直接寫進 agent 的 MCP 設定（`connect.py`）：權限固定 observe、必須指定 target、不能觸發掃描；key 不顯示、不寫進紀錄，寫入失敗就刪掉，已有同名設定時拒絕。支援 Codex（接在 `config.toml` 檔尾）與 Claude Code（呼叫 `claude mcp add`；只限 Windows，因為 key 會出現在指令參數，Linux、macOS 的其他帳號看得到）。**代價**：能執行指令的 agent 仍讀得到自己的設定檔，因此 key 只給最低權限；放寬權限與核准 Plan 仍由使用者在設定 App 或 CLI 執行。連線後由 agent 自己把 skill 複製到它的 skills 資料夾（使用者 2026-12-31 決定，不由安裝程式或 `connect` 加入）；skill 只是引導，不是存取控制 |
+| D62 | 查詢結果附上資料時間與過期警告（已實作） | 使用者 2026-12-31 決定。所有查詢結果的第一個欄位是 `index`：`as_of` 是最近一次走完的掃描**開始**的時間，有狀況時加上 `codes`（給程式）與 `warning`（給 agent 的一段文字）；沒有狀況只有時間。過期與否看該 target 自己的 `cron`：從掃描結束起算的下一次排程已過 1 小時還沒更新，才算錯過，所以每週掃描的資料夾放三天不會警告。代碼：`never_scanned`、`first_scan_running`、`scan_failed`、`overdue`、`deletions_pending`（suspicious 未處理）、`scan_running`、`path_unread`（查詢的資料夾或上層在該次掃描讀不到）、`content_pending`（結果會用到還沒讀內容的檔案，D63）。`not_found` 也附上同一段警告，否則 agent 會把「還沒掃到」當成「沒有這個檔案」；不存在與沒有權限的 target 不附，兩者仍無法分辨（D39）。判斷只讀資料庫、不碰檔案系統，**查詢永遠不會觸發掃描**。內容只有時間、代碼與固定文字，masked 與 clear 相同；`path_unread`、`content_pending` 只看該 key 看得到的範圍。`/ui` 與計畫確認視窗依 `codes` 以介面語言顯示。沒有警告只代表掃描照預定進行，掃描之後的變更仍然看不到。實作在 `services/freshness.py` |
+| D63 | 只列清單的掃描、錯過時補掃、閒置才讀內容（已實作；完成 [兩階段掃描草案](two-stage-scan-design.md) 的一部分） | 使用者 2026-12-31 決定：FileAtlas 會裝在個人電腦，白天掃描不能影響使用，而掃描的時間主要花在讀檔案內容。① 新增掃描模式 `list`：走完整棵樹更新名稱、大小、時間與結構，不讀檔案內容；新增與變更的檔案清掉舊的 hash、特徵與內文，標成待讀（`entries.extract_sig = "pending"`，不需要 migration）。② `trigger_scan` 加上 `mode`：`list`（**新的預設值**）、`incremental`、`full`，由 agent 依需求選；`full=true` 照舊可用。③ 常駐服務啟動或從睡眠醒來 10 分鐘後，若錯過了排程就補掃一次（trigger `catchup`、模式 `list`）；同一次排程只補一次，失敗也等下一次；從來沒掃完過的 target 不自動開始。④ 待讀的內容由 worker 分批補讀（`surveyor/content.py`）：電腦閒置時全速；有人在用時不讀，但待讀超過 24 小時就限速讀；**無法判斷有沒有人在用時限速讀**。「閒置」目前只有 Linux 桌面（systemd-logind）能判斷，使用電池時不算閒置；Windows、macOS、沒有桌面的主機一律當成無法判斷。限速是所有執行緒合計每秒 5 MiB（`BUSY_BYTES_PER_S`）。⑤ agent 觸發與補掃的增量掃描同樣限速；排程、設定 App 的「立即掃描」與 CLI 不受影響，全量掃描也不限速。⑥ systemd 使用者服務設 `Nice=10`。臨時模式（D37）不補掃也不補讀 |
 
 ## 3. 分層與部件職責
 
@@ -120,14 +122,15 @@
 
 | 部件 | 職責 |
 |------|------|
-| Scheduler / Job Dispatcher | APScheduler 3.x 依各 target 的 cron 建立 run；輪詢 `queued` run 與 `approved` Plan；有新工作時立即喚醒：worker 自己排入的掃描直接喚醒，PG 上其他行程排入掃描或核准 Plan 時送出 `NOTIFY fileatlas_work`，worker 以獨立連線 LISTEN（`store/notify.py`；斷線自動重連，漏掉的由輪詢補上）；同一個 target 同時只能有一個 run 或 Plan 在執行 |
+| Scheduler / Job Dispatcher | APScheduler 3.x 依各 target 的 cron 建立 run；輪詢 `queued` run 與 `approved` Plan；有新工作時立即喚醒：worker 自己排入的掃描直接喚醒，PG 上其他行程排入掃描或核准 Plan 時送出 `NOTIFY fileatlas_work`，worker 以獨立連線 LISTEN（`store/notify.py`；斷線自動重連，漏掉的由輪詢補上）；同一個 target 同時只能有一個 run 或 Plan 在執行。常駐時補掃錯過的排程、分批補讀檔案內容（D63） |
 | Surveyor：Runner | 管理一次 run 的生命週期：取得鎖、檢查根目錄、建立 `scan_run`、統計、收尾 |
 | Surveyor：Walker | 逐目錄 scandir（BFS）。Windows 一律以 `\\?\` 前綴支援長路徑，並以 lstat 取得 inode 與建立時間；Posix 以路徑為基礎，完整路徑超過 PATH_MAX（Linux 4096 位元組）時改為從根目錄逐層 openat、以目錄 fd 列舉與 stat，擷取特徵時同樣以上層資料夾的 fd 開檔（`platform/fs.py`）；Executor 以完整路徑操作、不支援這類路徑，所以提出 Plan 時就拒絕（`services/plans.py`：來源、目的地、移入隔離區後的路徑；永久移除資料夾時含底下最長的路徑；上限 Linux 4096、macOS 1024 位元組）。負責深度限制與 symlink、junction 處理（跟隨時以 (device, inode) 防止迴圈） |
 | Surveyor：Rules | 用 wcmatch 套用 include / exclude / 敏感規則；以 `st_file_attributes`、`st_flags` 判斷雲端佔位檔；永遠排除隔離區 |
 | Surveyor：Reconciler | 和 DB 中同一目錄的子項比對，判定新增、修改、只改 metadata、未變或刪除候選；run 結束時執行移動配對。可以接受 scope（指定目錄）做局部掃描 |
+| Surveyor：ContentReader | 補讀 `list` 掃描留下的待讀檔案（`surveyor/content.py`，D63）。每次 tick 最多約 20 秒，每批最多 64 個檔案、64 MiB，批次之間有新的掃描或 Plan 就先讓出；待讀狀態在資料庫，重新啟動後接著讀。讀檔時不占寫入鎖，寫入前重新確認那一筆的路徑、大小與時間都沒變；讀到時已經改過的檔案標 `needs_recheck`，等下次掃描。根目錄讀不到時保留待讀，10 分鐘後再試 |
 | Surveyor：SafetyValve | 剔除 unknown 子樹下的刪除候選；超過門檻就把 run 標成 suspicious，不套用刪除 |
 | Extractor Pipeline | Registry 依序執行 plugin（mime 最先、hash 其次，後續 plugin 以 mime / 副檔名判斷是否適用）；第三方 plugin 以 entry point 群組 `fileatlas.extractors` 註冊。BoundedReader 由 pipeline 唯讀開檔並限制每個 plugin 的讀取量，**plugin 不得自行開檔**；plugin 只能寫回白名單欄位（mime、hash_xx、hash_sha256、hash_partial），其餘存 features。輸出與錯誤訊息先轉成資料庫一定能存的內容，不能轉的只算該檔案的錯誤，不影響整次掃描。Windows 以 `CreateFileW` + `FILE_SHARE_DELETE` 開檔，掃描期間不妨礙使用者改名、刪除；Linux 盡量 `O_NOATIME`。檔案 I/O 在執行緒池，DB 寫入只在主執行緒 |
-| Extractor：重新擷取判斷 | `entries.extract_sig` 存「所有 extractor 名稱:版本 + 擷取選項」的簽章。檔案新增 / 修改，或簽章與目前不同（新增 plugin、升版、改選項）時才重新擷取；沒變的檔案不重讀。不變式：`extract_sig` 為 NULL 時沒有 features |
+| Extractor：重新擷取判斷 | `entries.extract_sig` 存「所有 extractor 名稱:版本 + 擷取選項」的簽章。檔案新增 / 修改，或簽章與目前不同（新增 plugin、升版、改選項）時才重新擷取；沒變的檔案不重讀。不變式：`extract_sig` 為 NULL 或 `pending`（待讀，D63）時沒有 features、內文與 hash |
 | Executor：Validator | 以**檔案系統實況**逐一重新檢查：索引中的來源仍在原路徑、磁碟上的來源存在且 kind / size / mtime（及 hash，D28）與 Plan 建立時相同、目的地不存在（**不覆寫**；帶 `replace` 的取代例外，見 D25）、來源與目的地（含隔離區）的上層資料夾解析 symlink / junction 後仍在 target 根目錄內、不是敏感檔、模式仍然允許。模式以「提交時的模式」與「目前 target 上限」中較嚴格者為準，所以核准後調低上限會讓 Plan 無法執行。上層資料夾不得有任何連結，指向 target 內也不行（`follow_symlinks` 掃描過且未變的除外），並固定到操作結束；目的地在索引中也必須是空的、不能是掃描會略過的位置，資料夾底下的項目是否被排除也不能因此改變；不能操作隔離目錄的上層與 FileAtlas 自己的檔案 |
 | Executor：Runner | 依序執行操作，遇到第一個失敗就停止；已完成的部分照常記錄。檔案系統寫入集中在 `executor/fsops.py`，這是整個專案中唯一會改動被管理目錄的模組 |
 | Executor：Journal | 每個操作完成後立即 commit `plan_ops` 的狀態，行程中斷也知道做到哪裡；undo 依此逆序反向執行 |
@@ -163,10 +166,10 @@ Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=mag
 | 表 | 用途 | 重點欄位 |
 |----|------|----------|
 | `scan_targets` | YAML 同步進 DB 的掃描目標 | name, root_path, cron, config(JSON), case_sensitive, case_source（M10：target／profile／detected／platform）, inode_stable, max_mode, min_display, auto_approve_organize, enabled |
-| `scan_runs` | 每次掃描 | target_id, trigger(cron/manual/executor), mode(incremental/full), scope, status(queued/deferred/running/succeeded/failed/suspicious/skipped), 時間、各類計數, fs_type／fs_network（掃描時的檔案系統，D35）, holder／heartbeat_at（執行的行程與心跳，用來判斷是否中斷） |
+| `scan_runs` | 每次掃描 | target_id, trigger(cron/manual/executor/agent/catchup), mode(list/incremental/full), scope, status(queued/deferred/running/succeeded/failed/suspicious/skipped), 時間、各類計數, fs_type／fs_network（掃描時的檔案系統，D35）, holder／heartbeat_at（執行的行程與心跳，用來判斷是否中斷） |
 | `scan_pending_deletions` | 被安全閥擋下、等待 `runs approve` 的刪除候選（只存最上層項目） | run_id, entry_id, rel_path |
 | `scan_errors` | 單檔或單目錄錯誤 | run_id, rel_path, error_type(permission/encoding/vanished/io/network/too_long/extractor/content_changed), message。只保留最近幾次有錯誤的 run，每次最多 10,000 筆（`errors` 仍是實際總數） |
-| `entries` | 目前狀態 | target_id, parent_id, kind, rel_path(`/` 分隔、NFC), name, name_raw, ext, depth, size, mtime_ns, ctime_ns, birthtime, inode, device, owner(NULL on Win), mode, win_attrs, mime, hash_xx, hash_sha256, hash_partial, hash_chunk, is_sensitive, is_placeholder, needs_recheck, extract_sig, subtree_size/files/dirs；PG 的路徑唯一性用 `(target_id, sha256(rel_path))`，另有 `rel_path` 的 hash 索引（btree 有列長度上限） |
+| `entries` | 目前狀態 | target_id, parent_id, kind, rel_path(`/` 分隔、NFC), name, name_raw, ext, depth, size, mtime_ns, ctime_ns, birthtime, inode, device, owner(NULL on Win), mode, win_attrs, mime, hash_xx, hash_sha256, hash_partial, hash_chunk, is_sensitive, is_placeholder, needs_recheck, extract_sig（擷取簽章；`pending`＝待讀，D63）, subtree_size/files/dirs；PG 的路徑唯一性用 `(target_id, sha256(rel_path))`，另有 `rel_path` 的 hash 索引（btree 有列長度上限） |
 | `entry_tags` | 標籤：規則產生（M6a）、LLM 產生（M6b） | entry_id, tag, source（`type`：依副檔名或 mime，masked 可回傳；`path`：依路徑，masked 不回傳；`llm`） |
 | `entry_text` | 內文純文字（D22），只供索引與 LLM 使用，任何 API／MCP 都不回傳 | entry_id, text, chars, truncated, extracted_at |
 | `entry_vectors` | embedding（D24）——**M6c 建立**；SQLite 為 vec0 虛擬表，PG 為 `vector` 欄位 | entry_id, chunk, model, embedding |
@@ -197,7 +200,7 @@ agent 看到的是 `fileatlas_query(action, params)` 與 `fileatlas_request(acti
 | `propose_plan` | 任何 | 提交 Plan（操作清單、標題、理由）。observe 模式下存成建議（suggested）；超出生效權限（D38）或白名單（D39）的操作整份拒絕 |
 | `get_plan` | 任何 | 查詢 Plan 狀態與各操作的結果（只能看自己這把 key 提交的） |
 | `list_plans` | 任何 | 列出自己提交過的 Plan |
-| `trigger_scan` | `can_trigger_scan` | 把掃描放入佇列；`full=true` 請求全量，依 `full_policy` 執行、延後或改做增量（D20） |
+| `trigger_scan` | `can_trigger_scan` | 把掃描放入佇列。`mode`：`list`（預設）只更新清單；`incremental` 另外讀新增與變更的檔案；`full` 重讀全部，依 `full_policy` 執行、延後或改做增量（D20、D63） |
 
 M3 實作細節：
 - 入口統一為 `AtlasService.invoke(tool, api_key, interface, **params)`：驗證 → 參數綁定檢查 → 執行 → 估 token → 寫 audit（拒絕的請求也寫）。REST、MCP 只做轉接。
@@ -207,6 +210,7 @@ M3 實作細節：
 - masked 額外規則：依名稱或路徑排序自動改成依 id，避免洩漏真實名稱的相對順序；`get_scan_status` 不回傳 notes 與錯誤訊息（可能含路徑）；特徵採白名單，未列出的第三方 extractor 整個不回傳；已刪除項目只回傳自己的假名。
 - 假名密鑰：環境變數 `FILEATLAS_MASK_SECRET`，未設定時自動產生並存於使用者資料目錄的 `mask_secret`。換密鑰會讓所有假名改變。
 - `search_files` 的 `tag` 依標籤篩選（masked 只能用 `type` 標籤）、`text` 依內文篩選（masked 不可用，結果不含內文片段）；`get_file_info` 回傳 `tags`（masked 只有 `type` 標籤）。
+- 查詢結果的第一個欄位是 `index`（D62）；`list_targets` 是每個 target 各一份。`get_scan_status` 另有 `pending_content`（待讀的檔案數，只算白名單內）。
 - `trigger_scan` 只把 run 放進佇列（`queued`），由 worker 的 Scheduler 接手；要立即掃描請用 CLI `fileatlas scan`。
 - REST 端點：`GET /healthz`、`GET /targets`、`GET /targets/{t}/tree|files|file|duplicates|changes|stats|scan-status`、`POST /targets/{t}/scan`、`POST /targets/{t}/plans`、`GET /targets/{t}/plans`、`GET /targets/{t}/plans/{plan_id}`。
 
@@ -245,16 +249,17 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
    - kind 改變：視為刪除加新增。
    - lstat 時檔案已消失：計入 vanished，不算錯誤。
    路徑超過 8192 位元組，或在沒有設定 `max_depth` 時超過 256 層，記為 `too_long` 錯誤並保留既有索引；正規化後同名的兩個項目，優先沿用索引中原本的那一個，另一個記為 `encoding` 錯誤。
-8. 新增與修改的檔案送進 Extractor Pipeline（MIME → hash → 依類型的 plugin）。例外是**搬移預配對**：`inode_stable` 的 target 做增量掃描時，新出現的檔案若與索引中某個檔案的 (device, inode)、大小、mtime、副檔名都相同，就沿用它的 hash 與 features，不開檔（每個目錄一次查詢，用 `ix_entries_target_inode` 索引）；全量掃描時所有檔案都送進去，hash 改變但大小與 mtime 沒變的記為 modified。敏感檔與雲端檔只記 metadata。
+8. 新增與修改的檔案送進 Extractor Pipeline（`list` 模式不送，改標成待讀，D63）（MIME → hash → 依類型的 plugin）。例外是**搬移預配對**：`inode_stable` 的 target 做增量掃描時，新出現的檔案若與索引中某個檔案的 (device, inode)、大小、mtime、副檔名都相同，就沿用它的 hash 與 features，不開檔（每個目錄一次查詢，用 `ix_entries_target_inode` 索引）；全量掃描時所有檔案都送進去，hash 改變但大小與 mtime 沒變的記為 modified。敏感檔與雲端檔只記 metadata。
 9. 每 N 個目錄批次寫入並 commit 一次，超過 5 秒也會 commit（刪除留到最後）。讀檔擷取特徵之前先 commit，讀完一批再寫入：SQLite 只有一把寫入鎖，讀檔時占著它會讓要寫 audit_log 的查詢逾時。內容有變、還沒重讀的檔案先標 `needs_recheck`，中斷後下次掃描會重讀。
 10. mtime 落在「掃描開始時間減時間精度」之後的檔案，標記 `needs_recheck`，下一輪強制重新擷取。mtime 比現在晚超過 1 小時的不算（否則每次都會重讀）。
 11. 全部目錄走完、待擷取的檔案都處理完後，進行移動配對（`surveyor/moves.py`，純邏輯）。配對在安全閥之前執行，所以「大規模整理資料夾」不會被誤判成大量刪除：
     1. inode 配對（僅限 `inode_stable` 的 target，僅限檔案）：同一個 (device, inode)，**且內容證據一致**（hash 相同，或 size 與 mtime 都相同）。只看 inode 不夠，因為 ext4 等檔案系統會很快重用剛釋放的 inode。
     2. 內容配對：size 與 hash_xx 相同且一對一，判定為 moved。多個候選時只配「檔名在兩邊都唯一」的那組；仍無法唯一決定就不猜，維持新增加刪除。
-    3. 目錄移動：新目錄底下已配對的檔案有 80% 以上指向同一個舊目錄，判定為目錄搬移。沒有 hash 又沒配到的檔案（敏感檔、雲端檔）不計入分母。
+    3. 目錄移動：新目錄底下已配對的檔案有 80% 以上指向同一個舊目錄，判定為目錄搬移。沒有 hash 又沒配到的檔案（敏感檔、雲端檔）不計入分母；待讀的檔案（D63）要計入，否則比例會被高估。
     4. 跟著父目錄：父目錄已配對，且舊父目錄下有同名、同 kind 的項目，一起判定為搬移（涵蓋空目錄、沒有 hash 的檔案、搬移同時被修改的檔案）。
     5. 配對成功時，新列併入舊列：沿用原本的 entry id 與 first_seen，features 一併轉移，本輪的 added 歷史改寫成 moved（記錄 move_method；父目錄同為搬移時標 `via_parent_move`）；內容也不同時，另記一筆 modified。
     6. 預配對（第 8 步）的檔案併入的正是來源那一列時，features 直接留在舊列上；沒有併入來源（硬連結，或以 hash 配到另一筆舊列）時，從來源複製 features 與內文。搬移同時被修改、改了副檔名、全量掃描、`inode_stable: false` 的 target，仍照常重新擷取。
+    7. `list` 模式沒有 hash 可比：inode 認不出來時，只讀「大小和某個消失的檔案相同」的新檔案（合計最多 512 MiB），其餘照新增加刪除處理（D63）。
 12. SafetyValve 先剔除 unknown 子樹下的刪除候選。刪除比例超過門檻時，run 標 `suspicious`，刪除暫存，等待 approve。暫存的項目若原本位在已搬走的資料夾裡，路徑改為跟著該資料夾（記一筆 moved、`via_parent_move`），維持「路徑＝父目錄的路徑＋名稱」；新位置已被別的項目佔用時直接移除。每次掃描開始時也先檢查並修復這個關係。
 13. 套用刪除並寫入 `entry_history`。
 14. 由下而上重算目錄的 subtree 彙總。
@@ -270,7 +275,7 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
 6. masked 模式下，Masking 把輸出的名稱換成假名，並移除標題、作者、摘要、路徑規則產生的標籤。
 7. ResponseShaper 處理分頁、摘要化、截斷，並估算 token。
 8. AuditService 寫入 `audit_log`（第 2～4 步的拒絕也要寫）。
-9. 回傳結果，包含 `next_cursor`、`truncated`、`estimated_tokens`、生效的模式。
+9. 回傳結果，開頭是資料時間與過期警告（`index`，D62；not_found 的錯誤訊息也附上警告），並包含 `next_cursor`、`truncated`、`estimated_tokens`、生效的模式。
 
 ### 6.3 變更計畫流程（Plan）
 
@@ -299,7 +304,7 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
 ### 6.4 手動觸發掃描
 
 1. 透過 CLI `fileatlas scan <target>`、REST `POST /targets/{name}/scan`，或 MCP `trigger_scan`（需要 `can_trigger_scan`）。
-2. AdminService 在 `scan_runs` 插入一筆 `queued`（trigger=manual）並寫 audit；已有可涵蓋的排程就回傳那筆。`full=true` 時回應附上 `policy` 說明。
+2. 在 `scan_runs` 插入一筆 `queued`（REST／MCP 的 trigger 是 `agent`，設定 App 是 `manual`）並寫 audit；已有可涵蓋的排程就回傳那筆（full 涵蓋 incremental，incremental 涵蓋 list），排隊中較輕的直接升級；執行中的 `list` 不能升級，另外排一筆。全量時回應附上 `policy` 說明。
 3. Scheduler 每次輪詢先處理全量請求的策略（D20）：符合就維持 `queued`；不在時段內改為 `deferred`；距上次全量太近則改做增量（若已有增量排隊，這筆標為 `skipped`）。
 4. 接手 `queued` 的 run，進入 6.1 的第 2 步。CLI `fileatlas scan` 則是立即同步執行，不經佇列也不受策略限制。
 5. 拆分部署時，API 與 worker 只透過 DB 佇列溝通，彼此不直接呼叫。
@@ -341,7 +346,7 @@ Plan 中的 `rename` 在 clear 模式下可以直接給新名稱；masked 模式
 3. 把 YAML 中的掃描目標同步進 `scan_targets`（新增或更新；YAML 已移除的目標設為 `enabled=false`，不刪除資料）。
 4. 檢查 mask_secret；若不存在就產生一組並存檔。
 5. 依 `--only`（預設 `worker,api,mcp`）啟動對應元件。含 worker 時先取得 `worker_lease` 租約，已有其他 worker 在執行就結束（exit 2）；持有者已錯過兩次續約（心跳超過 1 分鐘）時改為等租約逾時後接手。api / mcp 共用同一個埠：REST 在 `/`、唯讀網頁在 `/ui`（隨 api 提供）、MCP 在 `/mcp`，另有 `/healthz` 與 `/metrics`。只啟動 worker 時，`/metrics` 改在 `--metrics-port`（預設 9108）。
-6. worker 依各 target 的 cron 把掃描放進佇列（只寫 DB），並每 `--poll-seconds`（預設 10 秒）、或有新工作被喚醒時（見 §3.3 Scheduler）執行一次 tick：依序處理排隊中的掃描，再處理已核准的 Plan。所有實際工作都在同一個 tick 內依序執行。單一 target 出錯只記錄，不會讓 worker 停擺。target 正在掃描時，Plan 留到下次 tick。啟動後第一次 tick 與之後每 24 小時，依各 target 的 `history_days` 清除過期的變更歷史（D10），並依 `audit_days` 清除過期的 `audit_log`（D40）。
+6. worker 依各 target 的 cron 把掃描放進佇列（只寫 DB）；錯過的排程在啟動或睡醒 10 分鐘後補掃一次（D63），並每 `--poll-seconds`（預設 10 秒）、或有新工作被喚醒時（見 §3.3 Scheduler）執行一次 tick：依序處理排隊中的掃描、已核准的 Plan，最後補讀檔案內容。所有實際工作都在同一個 tick 內依序執行。單一 target 出錯只記錄，不會讓 worker 停擺。target 正在掃描時，Plan 留到下次 tick。啟動後第一次 tick 與之後每 24 小時，依各 target 的 `history_days` 清除過期的變更歷史（D10），並依 `audit_days` 清除過期的 `audit_log`（D40）。
 
 ### 6.9 Metrics（Prometheus）
 

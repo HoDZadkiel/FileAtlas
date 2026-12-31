@@ -151,7 +151,7 @@ FileAtlas/
 | [docs/agent-setup.md](docs/agent-setup.md) | 给 AI agent 执行的部署步骤 |
 | [docs/nas-mount.md](docs/nas-mount.md) | NAS 共享挂载指南与实机验收清单 |
 | [docs/architecture.html](docs/architecture.html) | 架构与工作流程（含图，给人看） |
-| [docs/architecture.md](docs/architecture.md) | 架构、设计决策 D1~D61（正式依据） |
+| [docs/architecture.md](docs/architecture.md) | 架构、设计决策 D1~D63（正式依据） |
 | [docs/ui-guidelines.md](docs/ui-guidelines.md) | 网页界面设计规范 |
 | [docs/package-research.html](docs/package-research.html) | 包调研与跨平台选型 |
 | [CLAUDE.md](CLAUDE.md) | 给 AI agent 的项目级指示 |

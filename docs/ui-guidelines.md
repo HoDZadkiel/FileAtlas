@@ -1,6 +1,6 @@
 # FileAtlas 網頁介面設計準則
 
-> 最後更新：2026-12-30（頂列底色、常駐狀態的文字、登入頁的分頁標題）。對象：之後修改 `/ui` 與本機設定 App 的人與 AI agent。
+> 最後更新：2026-12-31（資料時間與過期提示 `IndexNotice`）。對象：之後修改 `/ui` 與本機設定 App 的人與 AI agent。
 > 修改網頁介面前先讀本檔；本檔與 `CLAUDE.md` 的禁止事項、`docs/architecture.md` D30／D31 衝突時，以後兩者為準。
 
 本檔記錄 M9 介面採用的規則，讓之後新增或修改畫面時有一致的依據。M15b 的本機設定 App 共用同一套 token、元件與詞彙，但功能範圍不同，見 §14。實作在 `src/web/`：設計 token 與元件樣式在 `src/web/src/styles/app.css`，狀態詞彙在 `src/web/src/utils/labels.ts`，共用元件在 `src/web/src/components/`。
@@ -148,6 +148,7 @@
 | `.segmented` | 一組互斥選項的分段按鈕，選中的以 `aria-pressed` 標示；例：key 的權限預設組合 |
 | `.segmented`（連結） | 同一份資料的不同檢視方式：用連結只改網址，選中的以 `aria-current="true"` 標示；例：瀏覽頁的「清單／容量圖」（`view=map`），換資料夾時要保留 |
 | `SizeMap` | 容量圖：面積代表大小，排版在 `utils/treemap.ts`。資料夾用主色；檔案依副檔名分六類（`utils/filetype.ts`），用 `--type-*` 的半透明底色加左側實色線，圖例與說明列一定要有類型的文字；不用顏色表示好壞；只有資料夾可以點。未列出的項目也要占面積，占比才正確。放不下文字的方塊在說明列顯示完整名稱，同一頁一定要有相同資料的清單 |
+| `IndexNotice` | 資料時間與過期提示（D62）：只吃後端的 `index`，依 `codes` 顯示 `common.index.*`，不在前端推算是否過期；沒有狀況就不顯示。會自己好的狀況（掃描中、內容待讀）用 `alert-info`，其他用 `alert-warning`。`/ui` 由 `AppShell` 放在每頁最上方，資料由 `api/client.ts` 從每個查詢結果取出，頁面不用自己處理；計畫確認視窗放在警告區的最後 |
 | `CommandBox` | 可複製的 CLI 指令；網頁對寫入操作唯一的「行動呼籲」形式 |
 | `Msg` | 介面文字中的反引號、粗體與連結轉成對應標籤，取代 `v-html`；後端給 agent 的說明（`next_step`）固定為繁中，不直接顯示 |
 | `Icon` | 24×24 線條圖示（stroke 1.8、圓角端點），路徑寫在元件內；新增圖示請維持同樣風格，不引入圖示套件 |
@@ -164,7 +165,7 @@
 
 ### 6.3 提示框
 
-`alert-info`（操作說明，例：核准要在 CLI）、`alert-warning`（masked 限制）、`alert-danger`（敏感檔、remove）、`alert-neutral`（固定聲明，例：不提供內容、預覽或下載）。一個頁面最多兩個提示框，放在相關內容的正上方。
+`alert-info`（操作說明，例：核准要在 CLI）、`alert-warning`（masked 限制）、`alert-danger`（敏感檔、remove）、`alert-neutral`（固定聲明，例：不提供內容、預覽或下載）。一個頁面最多兩個提示框，放在相關內容的正上方；框架顯示的 `IndexNotice` 不計入。
 
 ## 7. 狀態詞彙
 
@@ -179,7 +180,7 @@
 - **擷取特徵**：分組與欄位名稱用 `FEATURE_GROUP`、`FEATURE_FIELD`，值用 `featureValue()`（布林顯示是／否）
 - **稽核動作**：`auditTool()` 顯示中文，原始名稱放在下方小字（篩選欄位比對的是原始名稱）
 - **掃描狀態**：queued 排隊中、deferred 延後、running 執行中、succeeded 成功、failed 失敗、suspicious 可疑（待確認）、skipped 略過
-- **掃描模式**：incremental 增量、full 全量；**觸發**：cron 排程、manual 手動、executor Plan 執行後
+- **掃描模式**：list 只列清單、incremental 增量、full 全量；**觸發**：cron 排程、manual 手動、executor Plan 執行後、agent、catchup 補上錯過的排程
 - **檔案標記**：敏感檔（danger＋鎖頭）、雲端佔位檔（info＋雲）、待重新檢查（warning＋重新整理）、hash 部分（warning）
 - **設定 App（M15b）**：移除權限 none 不可移除（muted）、safe 安全移除（warning）、permanent 永久移除（danger）；權限組合 observe（muted）、organize（info）、full（warning）、custom 自訂（accent）；顯示 clear 真實檔名（neutral）、masked（warning）；key 有效（success）／已停用（warning）／已撤銷（muted）；audit 結果 ok 成功（success）、unauthorized 驗證失敗（danger）、forbidden 權限不足（warning）、bad_request 參數錯誤（warning）、not_found 找不到（muted）、error 錯誤（danger）、cancelled 已取消（muted）；audit 來源 REST／MCP／網頁（neutral）、CLI／設定 App（accent）、Executor（info）
 

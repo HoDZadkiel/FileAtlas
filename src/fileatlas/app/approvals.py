@@ -22,9 +22,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from fileatlas.app.control import ControlError
 from fileatlas.i18n import Message
 from fileatlas.platform.service import background_command
-from fileatlas.services import plan_admin
+from fileatlas.services import freshness, plan_admin
 from fileatlas.services.shaping import dt_to_iso, visible
-from fileatlas.store.models import Entry, Plan, PlanOp, ScanTarget
+from fileatlas.store.models import Entry, Plan, PlanOp, ScanTarget, utcnow
 from fileatlas.store.targets import target_config
 from fileatlas.surveyor.lease import worker_running
 
@@ -66,6 +66,11 @@ def plan_detail(s: Session, plan_id: int) -> dict:
     unindexed, complete = plan_admin.unindexed_files(s, target, ops) if pending else (0, True)
     removal, permanent = plan_admin.removal_summary(s, ops), plan_admin.permanent_summary(s, ops)
 
+    alive = worker_running(s)
+    # 清單是掃描當時的檔案：之後新增的不會列在計畫裡，核准前要知道
+    index = freshness.view(freshness.assess(s, target.id, target.cron, utcnow(), lambda: alive), False, text=False) \
+        if pending else None
+
     def shown(text: str | None) -> str | None:
         return None if text is None else visible(text)
 
@@ -84,7 +89,7 @@ def plan_detail(s: Session, plan_id: int) -> dict:
                               and entries[o.entry_id].kind == "dir" for o in ops),
         "permanent_files": permanent.files, "permanent": any(o.permanent for o in ops),
         "problems": [visible(p) for p in plan_admin.check_preconditions(s, target, ops)] if pending else [],
-        "service_running": worker_running(s),
+        "service_running": alive, "index": index,
         "ops": [{"seq": o.seq, "op": o.op, "source": shown(o.src_rel_path),
                  "dest": shown(o.dst_rel_path) if o.op != "remove" else None,
                  "size": size(o), "permanent": bool(o.permanent), "replace": o.replace_entry_id is not None,

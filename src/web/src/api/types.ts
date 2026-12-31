@@ -9,6 +9,12 @@ export interface Access {
   display: DisplayMode
 }
 
+/** 資料時間與需要提醒的狀況（D62）：依 codes 以介面語言顯示。沒有 codes 只表示掃描照預定進行。 */
+export interface IndexInfo {
+  as_of: string | null
+  codes?: readonly string[]
+}
+
 export interface Me {
   user: string
   display: DisplayMode
@@ -25,6 +31,7 @@ export interface TargetItem {
   size: number
   root?: string
   last_scan: { status: string; finished: string | null } | null
+  index?: IndexInfo
 }
 
 export interface EntryView {

@@ -56,13 +56,18 @@ class ScanTarget(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+# entries.extract_sig 的特殊值：只列清單的掃描（mode=list，D63）看到新增或變更，內容留到之後才讀。
+# 和實際的簽章不同，所以之後任何一次增量掃描都會讀它；None 是「沒有擷取結果」（例如開檔失敗），不會主動去讀
+CONTENT_PENDING = "pending"
+
+
 class ScanRun(Base):
     __tablename__ = "scan_runs"
 
     id: Mapped[int] = mapped_column(PK, primary_key=True)
     target_id: Mapped[int] = mapped_column(ForeignKey("scan_targets.id"))
-    trigger: Mapped[str] = mapped_column(String(10))  # cron / manual / executor
-    # incremental：只重讀大小或 mtime 有變的檔案；full：重讀所有檔案內容（抓出 mtime 沒變的內容變更）
+    trigger: Mapped[str] = mapped_column(String(10))  # cron / manual / executor / agent（trigger_scan）/ catchup（補掃）
+    # list：只列清單，不讀檔案內容（D63）；incremental：只重讀大小或 mtime 有變的檔案；full：重讀所有檔案內容（抓出 mtime 沒變的內容變更）
     mode: Mapped[str] = mapped_column(String(12), default="incremental", server_default="incremental")
     scope: Mapped[str | None] = mapped_column(Text)
     # queued / deferred（全量依策略延後）/ running / succeeded / failed / suspicious / skipped

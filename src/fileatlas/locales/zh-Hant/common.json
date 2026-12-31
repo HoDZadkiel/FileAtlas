@@ -88,13 +88,16 @@
       "skipped": "略過"
     },
     "scanMode": {
+      "list": "只列清單",
       "incremental": "增量",
       "full": "全量"
     },
     "scanTrigger": {
       "cron": "排程",
       "manual": "手動",
-      "executor": "Plan 執行後"
+      "executor": "Plan 執行後",
+      "agent": "agent",
+      "catchup": "補上錯過的排程"
     },
     "removeLevel": {
       "none": "不可移除",
@@ -279,5 +282,17 @@
       "execute": "執行：{op}",
       "undo": "還原：{op}"
     }
+  },
+  "index": {
+    "never_scanned": "這個資料夾還沒有掃描過，看不到檔案不代表沒有檔案。",
+    "first_scan_running": "正在第一次掃描，結果還不完整。",
+    "scan_failed": "最近一次掃描失敗，這是 {time} 的資料，之後的變更還沒有更新進來。",
+    "scan_failed_first": "這個資料夾掃描失敗，還沒有完整的資料。",
+    "overdue": "這是 {time} 的資料，已經錯過預定的更新，之後的變更還看不到。",
+    "deletions_pending": "上次掃描發現大量檔案不見。在主機上確認之前，這裡可能還列著已經刪除的檔案。",
+    "scan_running": "正在掃描，結果可能同時有新舊資料。",
+    "path_unread": "上次掃描讀不到這個位置，這裡的資料沒有更新。",
+    "content_pending": "有檔案還沒讀內容，重複檔與內文搜尋的結果可能不完整；電腦閒置時會自動補上。",
+    "rescan": "要更新的話，請在這台主機的 FileAtlas 設定按「立即掃描」。"
   }
 }

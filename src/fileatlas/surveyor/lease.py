@@ -221,7 +221,7 @@ def worker_running(s: Session) -> bool:
 # ---- 掃描 ---------------------------------------------------------------
 
 
-def _scan_interrupted(holder: str | None, heartbeat: datetime | None, started: datetime | None, now: datetime) -> bool:
+def scan_interrupted(holder: str | None, heartbeat: datetime | None, started: datetime | None, now: datetime) -> bool:
     if _dead_local_holder(holder):
         return True
     if heartbeat is not None:
@@ -237,7 +237,7 @@ def release_interrupted_scans(s: Session, target_id: int | None = None, now: dat
         q = q.where(ScanRun.target_id == target_id)
     freed = []
     for run_id, holder, heartbeat, started in s.execute(q).all():
-        if not _scan_interrupted(holder, heartbeat, started, now):
+        if not scan_interrupted(holder, heartbeat, started, now):
             continue
         same = ScanRun.heartbeat_at.is_(None) if heartbeat is None else ScanRun.heartbeat_at == heartbeat
         try:  # 條件更新：判斷之後心跳又動了，代表還活著

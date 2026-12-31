@@ -2,7 +2,8 @@
 鎖 → 根目錄檢查 → 逐目錄比對寫入（新增 / 修改的檔案送執行緒池擷取特徵）
 → 移動配對 → 安全閥 → 套用刪除 → 重算彙總。
 
-兩種模式都會走完整棵目錄樹比對 metadata，差別在讀不讀內容：
+各種模式都會走完整棵目錄樹比對 metadata，差別在讀不讀內容：
+- list：只列清單，新增與變更的檔案標成待讀，由 surveyor/content.py 之後補讀（D63）
 - incremental：只重讀新增、大小或 mtime 有變、或擷取設定改過的檔案
 - full：重讀所有檔案內容；hash 改變但大小與 mtime 沒變的檔案記為 modified（內容被保留 mtime 的工具改過、或位元損壞）
 """
@@ -29,7 +30,8 @@ from fileatlas.extractors.base import ENTRY_FIELDS, ExtractOptions, FileMeta
 from fileatlas.extractors.pipeline import Job, JobResult, run_job
 from fileatlas.extractors.plugins.mime import guess_by_extension
 from fileatlas.extractors.registry import active_extractors, load_extractors, signature
-from fileatlas.extractors.reader import Throttle
+from fileatlas.extractors.reader import BackgroundThrottle, Throttle
+from fileatlas.platform.activity import Activity
 from fileatlas.platform.fs import (
     FsEntry,
     ListTimeout,
@@ -43,9 +45,10 @@ from fileatlas.platform.fs import (
     probe_case_sensitive,
     to_os_path,
 )
-from fileatlas.platform.names import NormalizedName, normalize_name, split_ext, storable
+from fileatlas.platform.names import NormalizedName, normalize_name, restore_name, split_ext, storable
 from fileatlas.store.history import PRUNE_BATCH
 from fileatlas.store.models import (
+    CONTENT_PENDING,
     Entry,
     EntryHistory,
     EntryTag,
@@ -61,7 +64,7 @@ from fileatlas.store.models import (
 from fileatlas.store.targets import resolve_case
 from fileatlas.surveyor import lease
 from fileatlas.surveyor.moves import Match, Rec, match_moves
-from fileatlas.surveyor.queue import apply_full_policy, lock_target
+from fileatlas.surveyor.queue import BACKGROUND_TRIGGERS, apply_full_policy, lock_target
 from fileatlas.surveyor.reconcile import Known, Observed, diff_dir
 from fileatlas.surveyor.rules import Rules
 from fileatlas.surveyor.safety import drop_unknown, is_suspicious
@@ -83,6 +86,8 @@ FUTURE_MTIME_NS = 3600 * 1_000_000_000
 # 每次掃描都會再記一次同樣的錯誤：只保留最近幾次有錯誤的 run，每次 run 也有上限（errors 仍是實際總數）
 KEEP_ERROR_RUNS = 10
 MAX_RUN_ERRORS = 10_000
+# 只列清單的掃描為了認出搬移最多讀多少內容；超過的檔案當成刪除與新增
+MOVE_READ_BYTES = 512 * 1024 * 1024
 
 
 class ScanAborted(Exception):
@@ -197,15 +202,17 @@ def _fs_values(fe: FsEntry) -> dict:
 
 
 class ScanRunner:
-    def __init__(self, sf: sessionmaker[Session], settings: Settings) -> None:
+    def __init__(self, sf: sessionmaker[Session], settings: Settings, activity: Activity | None = None) -> None:
         self._sf = sf
         self._settings = settings
+        self._activity = activity or Activity()
 
     # ---- 公開入口 -------------------------------------------------------
 
     def run(self, target_name: str, trigger: str = "manual", queued_run_id: int | None = None,
-            full: bool = False, now: datetime | None = None, tz: tzinfo | None = None) -> int:
-        """執行一次掃描，回傳 run id。queued_run_id 指定時接手那筆排隊中的 run（模式依該筆 run；是全量時
+            full: bool = False, now: datetime | None = None, tz: tzinfo | None = None,
+            mode: str | None = None) -> int:
+        """執行一次掃描，回傳 run id。mode 沒有給時依 full 決定是全量或增量。queued_run_id 指定時接手那筆排隊中的 run（模式依該筆 run；是全量時
         在開始的當下依 full_policy 再決定一次，now 與 tz 供判斷時段，可能因此延後或改做增量）。"""
         cfg = self._settings.target(target_name)
         with self._sf() as s:
@@ -214,14 +221,17 @@ class ScanRunner:
                 raise KeyError(f"target {target_name} 尚未同步進 DB，請先執行 fileatlas targets sync")
             if not target.enabled:
                 raise ValueError(f"target {target_name} 已停用")
-            run = self._start_run(s, target, trigger, queued_run_id, full, now, tz)
+            run = self._start_run(s, target, trigger, queued_run_id, full, now, tz, mode)
             if run.status != "running":  # skipped，或全量依策略延後
                 return run.id
             stop = threading.Event()
             beat = threading.Thread(target=self._heartbeat, args=(run.id, stop), name="fileatlas-scan-beat", daemon=True)
             beat.start()
             try:
-                _Scan(s, self._settings, cfg, target, run).execute()
+                # 使用者沒有在等的掃描：電腦有人在用時限速讀（D63）
+                slow = run.mode != "full" and run.trigger in BACKGROUND_TRIGGERS
+                _Scan(s, self._settings, cfg, target, run,
+                      background_throttle(cfg, self._activity) if slow else None).execute()
             except _LockLost:
                 s.rollback()
                 log.error("run %s 已被判定中斷，停止掃描", run.id, extra={"target": target_name, "run_id": run.id})
@@ -253,7 +263,7 @@ class ScanRunner:
                 log.debug("run %s 的心跳更新失敗", run_id, exc_info=True)
 
     def _start_run(self, s: Session, target: ScanTarget, trigger: str, queued_run_id: int | None,
-                   full: bool, policy_now: datetime | None, tz: tzinfo | None) -> ScanRun:
+                   full: bool, policy_now: datetime | None, tz: tzinfo | None, mode: str | None = None) -> ScanRun:
         now = utcnow()
         lease.release_interrupted_scans(s, target.id)
         lock_target(s, target.id)  # 到 commit 之前，別人不能把這筆排隊中的增量升級成全量
@@ -275,7 +285,7 @@ class ScanRunner:
                     return run
             run.started_at = now
         else:
-            run = ScanRun(target_id=target.id, trigger=trigger, mode="full" if full else "incremental",
+            run = ScanRun(target_id=target.id, trigger=trigger, mode=mode or ("full" if full else "incremental"),
                           queued_at=now, started_at=now)
             s.add(run)
         if blocking is not None:
@@ -289,10 +299,15 @@ class ScanRunner:
         return run
 
 
+def background_throttle(cfg: TargetConfig, activity: Activity) -> Throttle:
+    return BackgroundThrottle(activity.idle, cfg.read_limit_mib_s * 1024 * 1024 if cfg.read_limit_mib_s else None)
+
+
 class _Scan:
     """單次掃描的狀態與步驟。"""
 
-    def __init__(self, s: Session, settings: Settings, cfg: TargetConfig, target: ScanTarget, run: ScanRun):
+    def __init__(self, s: Session, settings: Settings, cfg: TargetConfig, target: ScanTarget, run: ScanRun,
+                 throttle: Throttle | None = None):
         self.s = s
         self.settings = settings
         self.cfg = cfg
@@ -301,13 +316,14 @@ class _Scan:
         self.os_root = to_os_path(str(Path(cfg.root)))
         self.rules = Rules(cfg, target.case_sensitive)
         self.full = run.mode == "full"
+        self.list_only = run.mode == "list"
         # 伺服器時鐘比本機慢時，剛寫入的檔案 mtime 看起來比實際舊：加上 clock_skew_seconds，
         # 避免把仍在寫入的檔案當成穩定（D35）
         window_s = settings.mtime_granularity_s + cfg.clock_skew_seconds
         self.racy_cutoff_ns = time.time_ns() - int(window_s * 1_000_000_000)
         self.network = False  # 掃描開始時偵測（_check_mount）
         self.net_streak = 0  # 連續的網路錯誤數；成功列舉目錄或開檔就歸零
-        self.throttle = Throttle(cfg.read_limit_mib_s * 1024 * 1024) if cfg.read_limit_mib_s else None
+        self.throttle = throttle or (Throttle(cfg.read_limit_mib_s * 1024 * 1024) if cfg.read_limit_mib_s else None)
         self.unknown: list[str] = []
         self.candidates: dict[str, int] = {}  # rel_path -> entry id（最上層的刪除候選）
         self.visited_dirs: set[tuple[str | None, str | None]] = set()
@@ -718,6 +734,10 @@ class _Scan:
             if changed:
                 self._forget_content(e)
             return
+        if self.list_only:
+            if changed:
+                self._defer_content(e)
+            return
         if not force and e.extract_sig == self.sig:
             return
         if changed and e.extract_sig is not None:
@@ -725,6 +745,12 @@ class _Scan:
             self.unread[e.id], e.needs_recheck = e.needs_recheck, True
         meta = FileMeta(e.rel_path, e.name, e.ext, e.size)
         self.jobs.append(Job(e.id, os_path, meta, e.mtime_ns, self.os_root, self.cfg.follow_symlinks))
+
+    def _defer_content(self, e: Entry) -> None:
+        """標成待讀（D63）。舊的擷取結果已經不屬於現在的內容，留著的話重複檔、內文搜尋與搬移配對會用錯。"""
+        self._forget_content(e)
+        e.extract_sig = CONTENT_PENDING
+        self.pending_hist.pop(e.id, None)  # 歷史的 new_hash 在補讀時補上
 
     def _forget_content(self, e: Entry) -> None:
         if e.hash_xx or e.extract_sig:
@@ -748,6 +774,7 @@ class _Scan:
         stale: list[int] = []  # 擷取過才可能有舊 features / 內文；全新檔案省掉 DELETE
         features: list[dict] = []
         texts: list[dict] = []
+        deferred: list[Entry] = []  # 只列清單的掃描留下的：變更歷史還沒有 hash
         now = utcnow()
         for res in results:  # 執行緒只做檔案 I/O；DB 寫入一律在主執行緒
             e = entries.get(res.entry_id)
@@ -777,6 +804,8 @@ class _Scan:
                 e.hash_xx, e.hash_sha256, e.hash_partial, e.hash_chunk, e.needs_recheck = None, None, False, None, True
             if comparable and e.hash_xx is not None and e.hash_xx != old_hash:
                 self._silent_change(e, old_hash)
+            if e.extract_sig == CONTENT_PENDING:
+                deferred.append(e)
             if e.extract_sig is not None:
                 stale.append(e.id)
             if res.text is not None:
@@ -794,6 +823,8 @@ class _Scan:
             h = self.pending_hist.pop(e.id, None)
             if h is not None:
                 h.new_hash = e.hash_xx
+        if deferred:
+            self._fill_history(deferred)
         self.s.flush()
         self._drop_content(*stale)
         conn = self.s.connection()
@@ -801,6 +832,16 @@ class _Scan:
             conn.execute(insert(Feature.__table__), features)
         if texts:
             conn.execute(insert(EntryText.__table__), texts)
+
+    def _fill_history(self, entries: list[Entry]) -> None:
+        """補上只列清單時寫的變更歷史缺少的 hash；路徑、大小與時間都相同才是同一次變更。"""
+        by_id = {e.id: e for e in entries}
+        for h in self.s.scalars(select(EntryHistory).where(
+                EntryHistory.entry_id.in_(by_id), EntryHistory.target_id == self.target.id,
+                EntryHistory.change_type.in_(("added", "modified", "moved")), EntryHistory.new_hash.is_(None))):
+            e = by_id[h.entry_id]
+            if (h.new_rel_path, h.new_size, h.new_mtime_ns) == (e.rel_path, e.size, e.mtime_ns):
+                h.new_hash = e.hash_xx
 
     def _drop_content(self, *entry_ids: int) -> None:
         """移除擷取結果（features 與內文）；內文刪除會透過觸發器同步清掉全文索引。"""
@@ -834,16 +875,62 @@ class _Scan:
 
     # ---- 收尾 ---------------------------------------------------------
 
+    def _jobs(self, rows: list[Row]) -> list[Job]:
+        """索引中的檔案 → 擷取工作。索引存的是正規化後的名稱，每一層都要換回磁碟上的真實名稱。"""
+        prefixes = sorted({"/".join(p[:i]) for p in (r.rel_path.split("/") for r in rows) for i in range(1, len(p) + 1)})
+        real: dict[str, str] = {}
+        for i in range(0, len(prefixes), DELETE_CHUNK):
+            for r in self.s.execute(select(Entry.rel_path, Entry.name, Entry.name_raw).where(
+                    Entry.target_id == self.target.id, Entry.rel_path.in_(prefixes[i : i + DELETE_CHUNK]))):
+                real[r.rel_path] = restore_name(r.name, r.name_raw)
+        jobs = []
+        for r in rows:
+            parts = r.rel_path.split("/")
+            os_path = os.path.join(self.os_root, *(real.get("/".join(parts[: i + 1]), p) for i, p in enumerate(parts)))
+            jobs.append(Job(r.id, os_path, FileMeta(r.rel_path, r.name, r.ext, r.size), r.mtime_ns, self.os_root,
+                            self.cfg.follow_symlinks))
+        return jobs
+
+    def _read_move_candidates(self, gone: list[Row]) -> None:
+        """只列清單時，搬移靠 inode 配對；認不出來的（NAS 等 inode 不可靠的位置），只讀「大小和某個消失的檔案相同」
+        的新檔案來比對 hash，否則搬移會變成刪除與新增，標籤與歷史都接不起來。"""
+        if not self.list_only or not self.added_ids:
+            return
+        lost = [r for r in gone if r.kind == "file" and r.hash_xx and r.size]
+        if not lost:
+            return
+        sizes = {r.size for r in lost}
+        by_inode = {(r.device, r.inode, r.size, r.mtime_ns) for r in gone if r.inode} if self.target.inode_stable else set()
+        rows, budget = [], MOVE_READ_BYTES
+        for i in range(0, len(self.added_ids), DELETE_CHUNK):
+            for r in self.s.execute(select(Entry.id, Entry.rel_path, Entry.name, Entry.ext, Entry.size, Entry.mtime_ns,
+                                           Entry.device, Entry.inode).where(
+                    Entry.id.in_(self.added_ids[i : i + DELETE_CHUNK]), Entry.extract_sig == CONTENT_PENDING)):
+                if r.size not in sizes or (r.device, r.inode, r.size, r.mtime_ns) in by_inode:
+                    continue
+                cost = r.size if r.size <= self.opts.partial_hash_threshold else 3 * self.opts.partial_hash_chunk
+                if cost <= budget:
+                    budget -= cost
+                    rows.append(r)
+        jobs = self._jobs(rows)
+        size = self.settings.extract_batch
+        with ThreadPoolExecutor(max_workers=self.settings.extract_workers, thread_name_prefix="extract") as pool:
+            for i in range(0, len(jobs), size):
+                self._commit()
+                self._save_results(list(pool.map(
+                    lambda j: run_job(j, self.extractors, self.opts, self.throttle), jobs[i : i + size])))
+        self._commit()
+
     def _detect_moves(self, gone: list[Row]) -> None:
         """把「消失」（gone，刪除候選與底下所有項目）與「新出現」配對成搬移：沿用舊的 entry id，新列併入舊列。"""
         if not gone or not self.added_ids:
             return
         self.s.flush()
         cols = (Entry.id, Entry.rel_path, Entry.name, Entry.kind, Entry.size, Entry.mtime_ns,
-                Entry.hash_xx, Entry.device, Entry.inode)
+                Entry.hash_xx, Entry.device, Entry.inode, (Entry.extract_sig == CONTENT_PENDING).label("pending"))
         deleted = [Rec(r.id, r.rel_path, r.name, r.kind, r.size, r.mtime_ns, r.hash_xx, r.device, r.inode)
                    for r in gone]
-        added = [Rec(*r) for i in range(0, len(self.added_ids), DELETE_CHUNK)
+        added = [Rec(*r[:-1], pending=bool(r.pending)) for i in range(0, len(self.added_ids), DELETE_CHUNK)
                  for r in self.s.execute(select(*cols).where(Entry.id.in_(self.added_ids[i : i + DELETE_CHUNK])))]
         matches = match_moves(deleted, added, self.target.inode_stable)
         if not matches:
@@ -937,6 +1024,7 @@ class _Scan:
         self._commit()  # 以下的比對只讀資料庫，項目很多時會花一些時間，不要占著寫入鎖
         cands = drop_unknown(sorted(self.candidates), self.unknown)
         gone = subtree_rows(self.s, self.target.id, cands)
+        self._read_move_candidates(gone)
         self._detect_moves(gone)
         merged = set(self.merged.values())  # 已配對成搬移的不在原路徑了，不列入待刪
         gone = [r for r in gone if r.id not in merged]  # 逐項排除：資料夾搬走了，底下可能還有沒配對到的子項

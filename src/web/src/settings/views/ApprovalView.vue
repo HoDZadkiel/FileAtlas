@@ -7,6 +7,7 @@ import EmptyState from '@/components/EmptyState.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import brand from '@/assets/icon-small.svg'
 import Icon from '@/components/Icon.vue'
+import IndexNotice from '@/components/IndexNotice.vue'
 import LoadingBlock from '@/components/LoadingBlock.vue'
 import StatusChip from '@/components/StatusChip.vue'
 import { t } from '@/i18n'
@@ -183,6 +184,7 @@ onBeforeUnmount(() => {
           <Icon name="alert" :size="16" />
           <div class="stack-sm"><span>{{ t('app.approve.problems') }}</span><span v-for="p in plan.problems.slice(0, 5)" :key="p" class="path">{{ p }}</span></div>
         </div>
+        <IndexNotice :index="plan.index" />
         <CommandBox v-if="plan.permanent" :command="`fileatlas plan approve ${plan.id}`" />
       </template>
       <div v-else-if="running" class="alert alert-info" role="status"><Icon name="clock" :size="16" /><span>{{ t(plan.service_running ? 'app.approve.running' : 'app.approve.noService') }}</span></div>
