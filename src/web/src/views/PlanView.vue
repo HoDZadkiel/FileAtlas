@@ -12,7 +12,6 @@ import EmptyState from '@/components/EmptyState.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import Icon from '@/components/Icon.vue'
 import LoadingBlock from '@/components/LoadingBlock.vue'
-import RichText from '@/components/RichText.vue'
 import StatusChip from '@/components/StatusChip.vue'
 import { useLoader } from '@/composables/useLoader'
 import { useSession } from '@/composables/useSession'
@@ -60,6 +59,21 @@ const replaceCount = computed(() => p.value?.ops.filter((o) => o.replace).length
 const permanentCount = computed(() => opCounts.value.remove_permanent ?? 0)
 // 還沒執行：刪除都還沒發生，後端算得出會刪除幾個檔案
 const undecided = computed(() => ['suggested', 'pending_approval', 'approved'].includes(p.value?.status ?? ''))
+
+// 後端的 next_step 是給 agent 看的繁體中文；網頁依狀態改用介面語言的說明
+const nextStep = computed(() => {
+  switch (p.value?.status) {
+    case 'suggested':
+      return 'suggested'
+    case 'pending_approval':
+      return permanentCount.value ? 'pendingPermanent' : 'pending'
+    case 'approved':
+      return 'approved'
+    default:
+      return null
+  }
+})
+const unchecked = computed(() => masked.value && nextStep.value !== null && nextStep.value !== 'approved' && Boolean(opCounts.value.mkdir || opCounts.value.rename))
 
 const columns = computed<Column[]>(() => [
   { key: 'seq', label: '#' },
@@ -129,8 +143,9 @@ const rowClass = (o: PlanOpView) => (o.op === 'remove' ? 'op-remove' : undefined
       <section class="card" aria-labelledby="h-next">
         <div class="card-head"><Icon name="terminal" :size="16" class="faint" /><h2 id="h-next">{{ t('ui.plan.next') }}</h2></div>
         <div class="card-body stack">
-          <p v-if="p.next_step" class="small"><RichText :text="p.next_step" /></p>
+          <p v-if="nextStep" class="small"><Msg :k="`ui.plan.nextStep.${nextStep}`" :params="{ phrase: p.approval_phrase }" /></p>
           <p v-else class="small muted">{{ t('ui.plan.noNext') }}</p>
+          <p v-if="unchecked" class="small muted">{{ t('ui.plan.nextStep.unchecked') }}</p>
           <div v-for="c in commands" :key="c.cmd" class="stack-sm">
             <span class="xs muted">{{ c.text }}</span>
             <CommandBox :command="c.cmd" />

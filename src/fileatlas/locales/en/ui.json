@@ -180,6 +180,13 @@
     "rationale": "Rationale",
     "maskedRationale": "masked accounts cannot see the title or rationale",
     "next": "Next steps (run on the host)",
+    "nextStep": {
+      "suggested": "This is a suggestion and will not run automatically. Export it as a script, check it, and run it yourself.",
+      "pending": "Not approved yet, and no files have changed. Select \"Approve and run\" in the FileAtlas approval window on the computer. If no window opened, approve it with the command below.",
+      "pendingPermanent": "Not approved yet, and no files have changed. This Plan includes permanent deletion, so it cannot be approved in the approval window. Use the command below and enter `{phrase}` to confirm.",
+      "approved": "Approved, or set to run without asking. It runs within a few seconds; refresh the page to see the result.",
+      "unchecked": "In masked mode, new names are not checked for conflicts or invalid characters when the Plan is proposed. Any problems appear only before approval."
+    },
     "noNext": "This Plan has no steps that need your action.",
     "cliOnly": "Approve or reject in the approval window or CLI on the host. Running and undoing happen only in the CLI. The web interface doesn't offer these actions.",
     "ops": "Operation list",

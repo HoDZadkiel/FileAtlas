@@ -1,4 +1,7 @@
 /* FileAtlas 專案頁的版面。元件樣式在 components.css，顏色與尺寸在 tokens.css。 */
+/* 同一個漢字在各語言的字形不同，依頁面語言選字型 */
+html:lang(zh-Hans){--font-sans:"IBM Plex Sans","Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;--font-mono:"IBM Plex Mono","Cascadia Mono",Consolas,"Noto Sans SC","Microsoft YaHei",monospace}
+html:lang(ja){--font-sans:"IBM Plex Sans","Noto Sans JP","Hiragino Sans","Yu Gothic UI",Meiryo,system-ui,sans-serif;--font-mono:"IBM Plex Mono","Cascadia Mono",Consolas,"Noto Sans JP","Yu Gothic UI",monospace}
 html{scroll-behavior:smooth;scroll-padding-top:calc(var(--header-h) + 16px)}
 body{overflow-wrap:break-word}
 .wrap{max-width:calc(var(--content-w) + 48px);margin:0 auto;padding:0 var(--space-5)}
@@ -16,11 +19,20 @@ section{padding:var(--space-8) 0}
 .cf .cf-name::before{display:none}
 .cf-name img{width:28px;height:28px}
 
+.lang{position:relative}
+.lang summary{list-style:none;cursor:pointer;white-space:nowrap}
+.lang summary::-webkit-details-marker{display:none}
+.lang div{position:absolute;right:0;top:calc(100% + 4px);display:grid;min-width:160px;padding:var(--space-1);border:1px solid var(--line-strong);border-radius:var(--radius-md);background:var(--surface);box-shadow:var(--shadow-float)}
+.cf .lang div a{padding:8px 12px;border-radius:var(--radius-sm);color:var(--ink);text-decoration:none}
+.cf .lang div a:hover{background:var(--surface-3)}
+.cf .lang div a[aria-current]{color:var(--accent);font-weight:500}
+
 /* 開場：主色淺底，產品畫面壓在底邊上 */
 .hero{padding:var(--space-8) 0 0;background:var(--accent-soft)}
 .hero .top{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:var(--space-7);align-items:end}
 .hero h1{font-size:56px;line-height:68px;font-weight:600;letter-spacing:-.01em}
 .hero h1 span{display:inline-block}
+html:lang(ja) :is(h1,h2){word-break:auto-phrase}
 .hero .lead{font-size:18px;line-height:31px;color:var(--ink-2)}
 .hero .top .cf-row{margin-top:var(--space-5);gap:var(--space-3)}
 .hero .stage{position:relative;margin-top:var(--space-7);padding-bottom:88px}
@@ -93,7 +105,9 @@ code.i{padding:1px 5px;border-radius:var(--radius-sm);background:var(--surface-3
 .cf-footer{padding:0;border-top:1px solid var(--line)}
 .cf-footer .wrap{display:flex;flex-wrap:wrap;gap:var(--space-2) var(--space-5);width:100%;padding-top:var(--space-5);padding-bottom:var(--space-5)}
 
+@media (min-width:961px){html:lang(en) .hero h1{font-size:46px;line-height:58px}}
 @media (max-width:960px){
+ .cf-header nav{display:none}
  .hero .top,.route,.warn,.setup,.pair{grid-template-columns:minmax(0,1fr);gap:var(--space-6)}
  .hero .top{gap:var(--space-4)}
 }
@@ -102,6 +116,7 @@ code.i{padding:1px 5px;border-radius:var(--radius-sm);background:var(--surface-3
  section{padding:56px 0}
  .hero{padding:var(--space-7) 0 0}
  .hero h1{font-size:36px;line-height:46px}
+ html:lang(en) .hero h1 span{display:inline}
  .cf h2{font-size:26px;line-height:36px}
  .cf-header .gh span{display:none}
  .hero .stage{margin-top:var(--space-6);padding-bottom:0}

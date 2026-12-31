@@ -19,7 +19,7 @@ async function copy(): Promise<void> {
 </script>
 
 <template>
-  <div class="cmd">
+  <div class="cmd" :class="{ config }">
     <span v-if="!config" class="prompt" aria-hidden="true">$</span>
     <code>{{ command }}</code>
     <button type="button" class="btn btn-sm" :aria-label="config ? t('common.copyText') : t('common.copyCommand', { command })" @click="copy">

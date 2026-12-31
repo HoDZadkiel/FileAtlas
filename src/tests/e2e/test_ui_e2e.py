@@ -275,6 +275,19 @@ def test_the_removal_warning_comes_before_the_approve_command(browser, server, r
         s.close()
 
 
+@pytest.mark.parametrize("width", [390, 1000, 1280])
+def test_commands_are_fully_visible(browser, server, width):
+    """核准與拒絕的指令只差最後幾個字，被截掉就分不出複製的是哪一個。"""
+    s = Session(browser, server, "clear")
+    try:
+        s.page.set_viewport_size({"width": width, "height": 844})
+        s.visit("plan?id=1")
+        cut = s.page.eval_on_selector_all(".cmd code", "els => els.map(e => e.scrollWidth - e.clientWidth)")
+        assert len(cut) == 3 and max(cut) <= 0, cut
+    finally:
+        s.close()
+
+
 def test_changes_hide_the_first_scan_and_filter_by_type(browser, server):
     s = Session(browser, server, "clear")
     try:

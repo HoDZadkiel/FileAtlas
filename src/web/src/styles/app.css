@@ -481,6 +481,7 @@ a.name-link { display: inline; }
 }
 .cmd .prompt { color: #818cf8; user-select: none; }
 .cmd code { background: none; color: inherit; padding: 0; flex: 1 1 auto; min-width: 0; overflow-x: auto; white-space: pre; } /* 只捲動文字，複製按鈕固定看得到 */
+.cmd:not(.config) code { white-space: pre-wrap; overflow-wrap: anywhere; } /* 指令要看得到全文，才知道複製了什麼 */
 .steps { margin: 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: 16px; }
 .steps > li { display: list-item; }
 .steps > li > * + * { margin-top: 6px; }

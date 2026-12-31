@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="zh-Hans" data-theme="light" data-project="fileatlas">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FileAtlas：让 AI agent 只查索引，不碰文件</title>
+<meta name="description" content="FileAtlas 定时扫描指定的文件夹，把目录结构与文件特征存进数据库。AI agent 查询索引，文件变更由你批准。">
+<link rel="alternate" hreflang="en" href="https://hodzadkiel.github.io/FileAtlas/">
+<link rel="alternate" hreflang="zh-Hant" href="https://hodzadkiel.github.io/FileAtlas/zh-Hant/">
+<link rel="alternate" hreflang="zh-Hans" href="https://hodzadkiel.github.io/FileAtlas/zh-Hans/">
+<link rel="alternate" hreflang="ja" href="https://hodzadkiel.github.io/FileAtlas/ja/">
+<link rel="alternate" hreflang="x-default" href="https://hodzadkiel.github.io/FileAtlas/">
+<link rel="icon" type="image/png" href="../images/favicon.png">
+<script>
+(() => {
+  let t = null
+  try { t = localStorage.getItem('fileatlas-site-theme') } catch { /* 无法读取时跟随系统 */ }
+  document.documentElement.dataset.theme = t || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+})()
+</script>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../components.css">
+<link rel="stylesheet" href="../site.css">
+</head>
+<body class="cf">
+<a class="skip" href="#main">跳到主要内容</a>
+<header class="cf-header cf-glass">
+  <a class="cf-name" href="#main"><img src="../images/logo.svg" width="28" height="28" alt="">FileAtlas</a>
+  <nav aria-label="主要"><a href="#plan">变更流程</a><a href="#features">功能</a><a href="#permissions">权限</a><a href="#install">安装</a><a href="https://github.com/HoDZadkiel/FileAtlas/blob/main/docs/usage.md">使用手册</a></nav>
+  <span class="cf-spacer"></span>
+  <details class="lang"><summary class="cf-btn quiet" aria-label="语言：简体中文">简体中文<svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6l6 -6"/></svg></summary><div><a href="../" lang="en" hreflang="en">English</a><a href="../zh-Hant/" lang="zh-Hant" hreflang="zh-Hant">繁體中文</a><a href="../zh-Hans/" lang="zh-Hans" hreflang="zh-Hans" aria-current="page">简体中文</a><a href="../ja/" lang="ja" hreflang="ja">日本語</a></div></details>
+  <button type="button" class="cf-btn icon quiet" id="theme" aria-label="切换成深色"><span class="on-light"><svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454l0 .008"/></svg></span><span class="on-dark"><svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"/><path d="M3 12h1m8 -9v1m8 8h1m-9 8v1m-6.4 -15.4l.7 .7m12.1 -.7l-.7 .7m0 11.4l.7 .7m-12.1 -.7l-.7 .7"/></svg></span></button>
+  <a class="cf-btn gh" href="https://github.com/HoDZadkiel/FileAtlas" aria-label="GitHub 源代码"><svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-4.3 1.4 -4.3 -2.5 -6 -3m12 5v-3.5c0 -1 .1 -1.4 -.5 -2c2.8 -.3 5.5 -1.4 5.5 -6a4.6 4.6 0 0 0 -1.3 -3.2a4.2 4.2 0 0 0 -.1 -3.2s-1.1 -.3 -3.5 1.3a12.3 12.3 0 0 0 -6.2 0c-2.4 -1.6 -3.5 -1.3 -3.5 -1.3a4.2 4.2 0 0 0 -.1 3.2a4.6 4.6 0 0 0 -1.3 3.2c0 4.6 2.7 5.7 5.5 6c-.6 .6 -.6 1.2 -.5 2v3.5"/></svg><span>GitHub</span></a>
+</header>
+
+<main id="main">
+<section class="hero">
+  <div class="wrap">
+    <div class="top">
+      <h1><span>让 agent 只查索引，</span><span>不碰文件</span></h1>
+      <div>
+        <p class="lead">FileAtlas 定时扫描你指定的文件夹，把目录结构与文件特征存进数据库。AI agent 查询索引、提出整理计划，改不改由你决定。</p>
+        <div class="cf-row"><a class="cf-btn primary lg" href="#install" style="color:var(--on-accent)">安装方式</a><a class="cf-btn lg" href="https://github.com/HoDZadkiel/FileAtlas" style="color:var(--ink)"><svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-4.3 1.4 -4.3 -2.5 -6 -3m12 5v-3.5c0 -1 .1 -1.4 -.5 -2c2.8 -.3 5.5 -1.4 5.5 -6a4.6 4.6 0 0 0 -1.3 -3.2a4.2 4.2 0 0 0 -.1 -3.2s-1.1 -.3 -3.5 1.3a12.3 12.3 0 0 0 -6.2 0c-2.4 -1.6 -3.5 -1.3 -3.5 -1.3a4.2 4.2 0 0 0 -.1 3.2a4.6 4.6 0 0 0 -1.3 3.2c0 4.6 2.7 5.7 5.5 6c-.6 .6 -.6 1.2 -.5 2v3.5"/></svg>查看源代码</a></div>
+        <div class="cf-row"><span class="cf-tag">v0.1.2</span><span class="cf-tag">Apache-2.0</span><span class="cf-status warning">试用阶段</span></div>
+      </div>
+    </div>
+    <div class="stage">
+      <div class="shot">
+        <img class="on-light" src="../images/zh-Hans/plan-light.webp" width="2000" height="1288" alt="FileAtlas 的只读网页：一份待批准的计划，包含一个新文件夹与三个移动操作，并列出批准与拒绝的命令">
+        <img class="on-dark" src="../images/zh-Hans/plan-dark.webp" width="2000" height="1288" alt="FileAtlas 的只读网页：一份待批准的计划，包含一个新文件夹与三个移动操作，并列出批准与拒绝的命令">
+      </div>
+      <div class="cf-code term"><div class="bar"><span>在你的电脑上批准</span><span class="cf-spacer"></span></div><pre tabindex="0" aria-label="在你的电脑上批准"><span class="m">$</span> <b>fileatlas plan approve 2</b>
+<span class="m">…</span>
+要批准 plan 2 吗？批准后 Executor 会实际改动文件 <span class="y">[y/N]</span>: y
+<span class="g">plan 2 已批准</span></pre></div>
+    </div>
+  </div>
+</section>
+
+<section id="plan">
+  <div class="wrap">
+    <h2><span class="nb">agent 提出计划，</span><span class="nb">你决定要不要执行</span></h2>
+    <p class="intro">agent 没有直接改动文件的工具。它能做的是提交一份计划，写明每一步要动哪个文件。</p>
+    <div class="route">
+      <ol>
+        <li><span class="no">1</span><h3>查询并提出计划<span class="cf-status who">agent</span></h3><p>agent 从索引找到要整理的文件，附上理由提交计划。</p></li>
+        <li class="you"><span class="no">2</span><h3>逐项查看<span class="cf-status info who">你</span></h3><p>用 <code class="i">plan show</code> 看真实路径，并与当前的索引比对。网页也能看，但只能看。</p></li>
+        <li class="you"><span class="no">3</span><h3>批准或导出<span class="cf-status info who">你</span></h3><p>电脑上会弹出确认窗口，按下同意后才会执行，也可以用命令行批准；还可以导出成脚本，检查后自己运行。</p></li>
+        <li class="you"><span class="no">4</span><h3>不满意就还原<span class="cf-status info who">你</span></h3><p>执行过的步骤可以逆序还原，或只还原其中一步。还原后会留下当时新建的空文件夹。</p></li>
+      </ol>
+      <div class="cf-code term"><div class="bar"><span>示范数据的输出（节录、翻译）</span><span class="cf-spacer"></span></div><pre tabindex="0" aria-label="示范数据的输出（节录、翻译）"><span class="m">$</span> <b>fileatlas plan show 2</b>
+Plan 2　整理“未整理”的相机照片
+  状态　<span class="y">待批准（pending_approval）</span>
+  提出　claude-code（full）
+  理由　文件名都是相机默认编号，按年份归到 2025 下面更容易找。
+
+操作（4 个）
+  #1 创建文件夹 Photos/2025/相机导入
+  #2 Photos/未整理/DSC00000.JPG → Photos/2025/相机导入/DSC00000.JPG
+  #3 Photos/未整理/DSC00001.JPG → Photos/2025/相机导入/DSC00001.JPG
+  #4 Photos/未整理/DSC00002.JPG → Photos/2025/相机导入/DSC00002.JPG
+
+<span class="g">与当前索引一致</span>
+
+<span class="m">$</span> <b>fileatlas plan execute 2</b>
+plan 2：<span class="g">succeeded</span>
+  #1 mkdir  [done]
+  #2 move   [done]
+  #3 move   [done]
+  #4 move   [done]
+
+<span class="m">$</span> <b>fileatlas plan undo 2</b>
+确认还原 plan 2 已完成的操作？ <span class="y">[y/N]</span>: y
+plan 2：<span class="g">undone</span></pre></div>
+    </div>
+  </div>
+</section>
+
+<section id="features" class="band">
+  <div class="wrap">
+    <h2>扫描一次，之后都查索引</h2>
+    <p class="intro">扫描器以只读方式遍历目录，之后按计划只处理有变动的部分。agent 不必反复列目录，也不会一次读进整棵文件树。</p>
+    <div class="pair">
+      <article class="big"><div class="txt"><h3>看清楚空间用在哪里</h3><p>容量图用方块大小表示占用的空间，并按文件类型上色。还能查一段时间内新增、修改、移动与删除了什么。</p></div><div class="crop map">
+        <img class="on-light" src="../images/zh-Hans/map-light.webp" width="1300" height="982" alt="容量图：方块大小代表容量，文件夹、图片、视频与音频、文档、压缩文件、代码各用一种颜色" loading="lazy">
+        <img class="on-dark" src="../images/zh-Hans/map-dark.webp" width="1300" height="982" alt="容量图：方块大小代表容量，文件夹、图片、视频与音频、文档、压缩文件、代码各用一种颜色" loading="lazy">
+      </div></article>
+      <article class="big"><div class="txt"><h3>找出内容相同的文件</h3><p>按内容哈希值分组，文件名不同也找得到，浪费最多空间的排在最前面。</p></div><div class="crop">
+        <img class="on-light" src="../images/zh-Hans/dups-light.webp" width="2000" height="1288" alt="重复文件页：四组重复文件，每组列出路径与浪费的空间" loading="lazy">
+        <img class="on-dark" src="../images/zh-Hans/dups-dark.webp" width="2000" height="1288" alt="重复文件页：四组重复文件，每组列出路径与浪费的空间" loading="lazy">
+      </div></article>
+    </div>
+    <ul class="cf-features">
+      <li><h3><svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"/><path d="M21 21l-6 -6"/></svg>全文搜索</h3><p>在设置中开启后，可以搜索 txt、md、PDF 与 Office 文件的正文。正文只留在索引里，不会返回给 agent。</p></li>
+      <li><h3><svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.785 6l8.215 8.215l-2.054 2.054a5.81 5.81 0 1 1 -8.215 -8.215l2.054 -2.054"/><path d="M4 20l3.5 -3.5"/><path d="M15 4l-3.5 3.5"/><path d="M20 9l-3.5 3.5"/></svg>接上你的 agent</h3><p>提供 MCP 与 REST，MCP 只有查询和请求两个工具，少占用 agent 的上下文。</p></li>
+      <li><h3><svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6a8 3 0 1 0 16 0a8 3 0 1 0 -16 0"/><path d="M4 6v6a8 3 0 0 0 16 0v-6"/><path d="M4 12v6a8 3 0 0 0 16 0v-6"/></svg>数据在自己的电脑</h3><p>索引存在 SQLite 或 PostgreSQL，服务默认只有本机能连接。</p></li>
+    </ul>
+  </div>
+</section>
+
+<section id="permissions">
+  <div class="wrap">
+    <h2><span class="nb">默认只能看，</span><span class="nb">其他权限逐项开启</span></h2>
+    <p class="intro">每把 API key 各自设置能看哪些文件夹、能提出哪些操作。每次查询都会留下记录。</p>
+    <div class="cf-card perm"><table class="cf-table">
+      <thead><tr><th scope="col">agent 想做的事</th><th scope="col">默认</th><th scope="col">条件</th></tr></thead>
+      <tbody>
+        <tr><td>查询索引</td><td><span class="cf-status success">可以</span></td><td>需要 API key，只看得到允许的文件夹。可改成只给假名，不透露真实文件名与路径。</td></tr>
+        <tr><td>提出整理建议</td><td><span class="cf-status success">可以</span></td><td>只是建议，不会执行。你可以导出成脚本，检查后自己运行。</td></tr>
+        <tr><td>重命名与移动</td><td><span class="cf-status">未开启</span></td><td>开启后，计划默认要你在确认窗口或命令行同意才会执行。</td></tr>
+        <tr><td>移除文件</td><td><span class="cf-status">未开启</span></td><td>默认要你同意才会执行，而且只会移到 <code class="i">.fileatlasdelete</code>，可以还原。</td></tr>
+        <tr><td>永久删除</td><td><span class="cf-status danger">关闭</span></td><td>无法恢复。要另外在 key 与文件夹设置都开启，每份计划还要输入 <code class="i">DELETE &lt;数量&gt;</code> 确认。</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="wrap">
+    <div class="warn">
+      <h2><svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4"/><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0"/><path d="M12 16h.01"/></svg><span class="nb">0.1.2 还在试用，</span><span class="nb">请从小文件夹开始</span></h2>
+      <dl>
+        <div><dt>先用不重要的小文件夹</dt><dd>不要指定整个磁盘、用户文件夹、系统文件夹或整个 NAS 共享。</dd></div>
+        <div><dt>先备份</dt><dd>重要文件另外保留一份，不要只靠 FileAtlas 的还原功能。</dd></div>
+        <div><dt>保持默认权限</dt><dd>试用期间不要开启永久移除。</dd></div>
+      </dl>
+      <p class="fine">本软件依 Apache License 2.0 按“现状”提供，不附任何保证。在法律允许的范围内，作者不对使用本软件造成的文件丢失、损坏或其他损失负责。</p>
+    </div>
+  </div>
+</section>
+
+<section id="install" class="band">
+  <div class="wrap">
+    <h2>安装</h2>
+    <p class="intro">Windows 安装程序，以及 Windows 与 Linux 免安装版，可以从 <a href="https://github.com/HoDZadkiel/FileAtlas/releases">GitHub Releases</a> 下载。也可以交给 agent 代劳，或从源代码安装。安装程序、设置 App 与网页都支持简体中文；链接的使用手册与 CLI 输出目前只有繁体中文。</p>
+    <div class="setup">
+      <div>
+        <div class="cf-tabs" role="tablist" aria-label="安装方式">
+          <button type="button" role="tab" id="t1" aria-controls="p1" aria-selected="true">交给 agent 安装</button>
+          <button type="button" role="tab" id="t2" aria-controls="p2" aria-selected="false" tabindex="-1">从源代码安装</button>
+          <button type="button" role="tab" id="t3" aria-controls="p3" aria-selected="false" tabindex="-1">连接 MCP</button>
+        </div>
+        <div role="tabpanel" id="p1" aria-labelledby="t1">
+          <p>把这段粘贴给能执行命令的 agent，例如 Claude Code 或 Codex。它会先请你确认免责说明并选择文件夹，你同意后再自动安装、扫描与连接。API key 不会显示在对话里。</p>
+          <div class="cf-code term"><div class="bar"><span>粘贴给 agent</span><span class="cf-spacer"></span><button type="button" class="copy"><svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666"/><path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1"/></svg><span aria-live="polite">复制</span></button></div><pre tabindex="0" aria-label="粘贴给 agent" class="wrapped">请按照 https://github.com/HoDZadkiel/FileAtlas 的 docs/agent-setup.md，在这台电脑安装并设置 FileAtlas。
+文档是繁体中文，请用简体中文和我沟通。
+先完整读完那份文档，按“必须遵守”（「必須遵守」）与步骤顺序执行；在我回答步骤 1 的问题之前，不要安装或创建任何东西。
+连接后，把 FileAtlas 的 skill 加到你自己的 skills 文件夹，之后列出、搜索或整理文件时优先使用 FileAtlas。
+读不到网页时，用 git clone 取得源代码后再读；仍然读不到就告诉我，不要自行猜测步骤。</pre></div>
+        </div>
+        <div role="tabpanel" id="p2" aria-labelledby="t2" hidden>
+          <p>需要 Python 3.12 以上与 <a href="https://docs.astral.sh/uv/">uv</a>。先取得源代码并安装依赖包：</p>
+          <div class="cf-code term"><div class="bar"><span>PowerShell</span><span class="cf-spacer"></span><button type="button" class="copy"><svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666"/><path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1"/></svg><span aria-live="polite">复制</span></button></div><pre tabindex="0" aria-label="PowerShell">git clone https://github.com/HoDZadkiel/FileAtlas.git
+cd FileAtlas
+uv sync --python 3.12</pre></div>
+          <p>把 <code class="i">config/fileatlas.example.yaml</code> 复制成 <code class="i">fileatlas.yaml</code>，在 <code class="i">targets</code> 填入要扫描的文件夹，并以环境变量 <code class="i">FILEATLAS_CONFIG</code> 指定它的位置。接着创建数据库并扫描，<code class="i">&lt;target&gt;</code> 换成你取的名称：</p>
+          <div class="cf-code term"><div class="bar"><span>PowerShell：扫描</span><span class="cf-spacer"></span><button type="button" class="copy"><svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666"/><path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1"/></svg><span aria-live="polite">复制</span></button></div><pre tabindex="0" aria-label="PowerShell：扫描">uv run fileatlas db migrate
+uv run fileatlas targets sync
+uv run fileatlas scan &lt;target&gt;</pre></div>
+          <p>最后创建 API key 并启动服务。key 只会显示一次。</p>
+          <div class="cf-code term"><div class="bar"><span>PowerShell：启动</span><span class="cf-spacer"></span><button type="button" class="copy"><svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666"/><path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1"/></svg><span aria-live="polite">复制</span></button></div><pre tabindex="0" aria-label="PowerShell：启动">uv run fileatlas apikey create --name claude-desktop --targets &lt;target&gt; --display masked
+uv run fileatlas serve</pre></div>
+          <p>服务在 <code class="i">http://127.0.0.1:8765</code>，加上 <code class="i">/ui</code> 是网页、<code class="i">/mcp</code> 是 MCP。项目放在 Nextcloud 或 OneDrive 等同步文件夹时，虚拟环境要放在外面，见<a href="https://github.com/HoDZadkiel/FileAtlas/blob/main/docs/usage.md">使用手册</a>。</p>
+        </div>
+        <div role="tabpanel" id="p3" aria-labelledby="t3" hidden>
+          <p>服务启动后，以 Claude Code 为例，照原样执行：</p>
+          <div class="cf-code term"><div class="bar"><span>终端</span><span class="cf-spacer"></span><button type="button" class="copy"><svg class="cf-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666"/><path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1"/></svg><span aria-live="polite">复制</span></button></div><pre tabindex="0" aria-label="终端" class="wrapped">claude mcp add --transport http fileatlas http://127.0.0.1:8765/mcp -s user --header "Authorization: Bearer PASTE_KEY_HERE"</pre></div>
+          <p>再完全退出 Claude Code，用文本编辑器打开用户文件夹里的 <code class="i">.claude.json</code>，把 <code class="i">PASTE_KEY_HERE</code> 换成刚才创建的 API key。key 不要写在命令里：会留在历史记录，执行时同一台电脑的其他账号也可能看到。</p>
+          <p>其他客户端的设置方式见<a href="https://github.com/HoDZadkiel/FileAtlas/blob/main/docs/usage.md">使用手册</a>。</p>
+        </div>
+      </div>
+      <aside class="plat" aria-label="支持的平台">
+        <h3>支持的平台</h3>
+        <dl>
+          <div><dt>Windows <span class="cf-tag">x64</span></dt><dd>可直接运行，不需要 Docker。</dd></div>
+          <div><dt>Linux <span class="cf-tag">x64</span></dt><dd>可直接运行，另有 Docker compose。</dd></div>
+          <div><dt>macOS <span class="cf-status warning">未完整验收</span></dt><dd>只能从源代码安装，扫描受保护的位置前要先授权。</dd></div>
+        </dl>
+        <p>NAS 共享要先挂载到电脑，再指定为扫描的文件夹。见 <a href="https://github.com/HoDZadkiel/FileAtlas/blob/main/docs/nas-mount.md">NAS 挂载指南</a>。</p>
+      </aside>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="cf-footer"><div class="wrap"><a href="https://github.com/HoDZadkiel/FileAtlas/blob/main/LICENSE">Apache License 2.0</a><span class="cf-spacer"></span><a href="https://github.com/HoDZadkiel/FileAtlas/blob/main/docs/usage.md">使用手册</a><a href="https://github.com/HoDZadkiel/FileAtlas/blob/main/docs/release-notes-0.1.2.md">0.1.2 发行说明</a><a href="https://github.com/HoDZadkiel/FileAtlas/blob/main/docs/architecture.md">架构文档</a><a href="https://github.com/HoDZadkiel/FileAtlas/issues">报告问题</a></div></footer>
+<script src="../site.js"></script>
+</body>
+</html>

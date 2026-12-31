@@ -29,7 +29,7 @@
 | 敏感檔 | 只顯示「存在」與「敏感檔」標記，沒有 hash 與任何內容特徵 |
 | 不載入外部資源 | CSP 只允許同源：不能用 Google Fonts、圖示 CDN、外部圖片、`data:` 內嵌字型或腳本；圖示寫在 `Icon.vue`，字型用系統字型 |
 | CSP 不放寬 | 不加 `unsafe-inline`／`unsafe-eval`；不寫 inline `<script>`、HTML 的 `style="…"` 屬性 |
-| 不得用 HTML 字串插入資料 | 禁止 `v-html`、`innerHTML`、`outerHTML`、`insertAdjacentHTML`、`eval`、`new Function`（ESLint 會擋）；伺服器資料一律以文字插值顯示。需要部分格式（例如反引號包住的指令）用 `RichText.vue` 這類「切字串再分段輸出」的方式 |
+| 不得用 HTML 字串插入資料 | 禁止 `v-html`、`innerHTML`、`outerHTML`、`insertAdjacentHTML`、`eval`、`new Function`（ESLint 會擋）；伺服器資料一律以文字插值顯示。需要部分格式（例如反引號包住的指令）用 `Msg.vue` 這類「切字串再分段輸出」的方式 |
 | 文字不寫在程式裡（D49） | 介面文字放在 `src/fileatlas/locales/<語言>/`，程式只寫 key；四種語言要一起補齊，缺少時測試會失敗。英文通常比中文長很多，按鈕、標籤與表頭要能換行；檔名、路徑可能是任何語言，版面要容納很長的路徑與 emoji |
 | 網址不變 | 沿用 hash 路由（`#/browse?path=`、`#/file?id=`、`#/search?...`、`#/dups`、`#/changes?days=&type=&first=`、`#/stats`、`#/plans?status=`、`#/plan?id=`）；新增或合併頁面等於改變功能範圍，要先和專案擁有者確認 |
 | 資料來源固定 | 只用 `/ui/api/*` 的 GET 端點；畫面需要的欄位不在回傳裡時，先提出來討論後端，不要在前端拼湊或猜 |
@@ -149,7 +149,7 @@
 | `.segmented`（連結） | 同一份資料的不同檢視方式：用連結只改網址，選中的以 `aria-current="true"` 標示；例：瀏覽頁的「清單／容量圖」（`view=map`），換資料夾時要保留 |
 | `SizeMap` | 容量圖：面積代表大小，排版在 `utils/treemap.ts`。資料夾用主色；檔案依副檔名分六類（`utils/filetype.ts`），用 `--type-*` 的半透明底色加左側實色線，圖例與說明列一定要有類型的文字；不用顏色表示好壞；只有資料夾可以點。未列出的項目也要占面積，占比才正確。放不下文字的方塊在說明列顯示完整名稱，同一頁一定要有相同資料的清單 |
 | `CommandBox` | 可複製的 CLI 指令；網頁對寫入操作唯一的「行動呼籲」形式 |
-| `RichText` | 把反引號片段顯示為 `<code>`，取代 `v-html` |
+| `Msg` | 介面文字中的反引號、粗體與連結轉成對應標籤，取代 `v-html`；後端給 agent 的說明（`next_step`）固定為繁中，不直接顯示 |
 | `Icon` | 24×24 線條圖示（stroke 1.8、圓角端點），路徑寫在元件內；新增圖示請維持同樣風格，不引入圖示套件 |
 
 ### 6.1 按鈕
@@ -275,7 +275,7 @@
 - **視窗關到系統匣**：頁面不會重新載入，也收不到 `visibilitychange`；用 `settings/away.ts` 的 `away` 判斷。關閉時清掉成功訊息、暫停定期查詢，重新打開時馬上更新
 - **長表單的結果**：錯誤放在按鈕旁，或把訊息捲到看得見的位置；不能只出現在頁首
 - **使用教學頁**：「連接 agent」只看 agent（REST、MCP）的成功呼叫，設定 App 自己的操作不算；連線設定由 `src/settings/connect.ts` 產生，格式要和 `docs/usage.md` 一致；改格式時要用該 agent 的 CLI 實際加入並連線。剛建立 key 時，同一份設定（`components/ConnectGuide.vue`）會帶入明文，關閉後就消失。「避免 agent 繞過 FileAtlas」要說清楚隱藏位置不等於擋住存取，步驟與 `docs/usage.md` 一致
-- **`CommandBox`**：長內容只捲動文字，複製按鈕固定在右上角；設定檔內容或文字用 `config`，不顯示 `$`
+- **`CommandBox`**：指令太長時換行，要看得到全文；設定檔內容等長文字只捲動文字，複製按鈕固定在右上角；設定檔內容或文字用 `config`，不顯示 `$`
 - **建立 key**：target 不預設成「全部」，要使用者自己選；「可以觸發掃描」屬於權限區
 - **白名單目錄樹**（`components/ScopeNode.vue`）：`.scope-box` 內的 `.scope-tree`，展開時才向後端讀子資料夾；勾選上層後，子資料夾顯示為已勾選且停用（代表已涵蓋）；沒有子資料夾的列以 `.scope-spacer`（與 `.btn-icon` 同寬 36px）對齊
 - **表單**：`fieldset`＋`legend.label` 分組（全域已移除瀏覽器預設框線）；核取方塊用 `.check`；危險選項（永久移除）旁邊一律放 `alert-danger` 說明前提與 CLI 確認
