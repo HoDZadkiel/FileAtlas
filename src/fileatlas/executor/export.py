@@ -344,6 +344,8 @@ fa_fail() { printf 'FileAtlas：%s\n' "$*" >&2; exit 1; }
 fa_run() { fa_msg=$("$@" 2>&1) || fa_fail "$(printf '%s' "$fa_msg" | LC_ALL=C tr -d '\000-\037\177')"; }
 fa_size() { stat -c %s -- "./$1" 2>/dev/null || stat -f %z "./$1" 2>/dev/null; }
 fa_mtime() { stat -c %Y -- "./$1" 2>/dev/null || stat -f %m "./$1" 2>/dev/null; }
+# 不用 mkdir -m：不能改權限的地方（Git Bash、部分網路磁碟）會回報失敗。由 fa_run 在 subshell 執行，umask 不影響其他步驟
+fa_private_dir() { umask 077; mkdir -- "$1" && { chmod 700 "$1" 2>/dev/null || :; }; }
 # 逐層確認上層資料夾都是真正的資料夾：經由連結會動到根目錄以外的檔案。$2 為 create 時補建缺少的資料夾
 # （隔離區用；只有自己能進入，免得原本靠上層資料夾權限保護的檔案變成別人也讀得到）
 fa_parents() {
@@ -356,7 +358,7 @@ fa_parents() {
     [ ! -L "$fa_dir" ] || fa_fail '路徑中間有連結，拒絕執行'
     if [ ! -d "$fa_dir" ]; then
       [ "$2" = create ] || fa_fail '上層資料夾不存在'
-      fa_run mkdir -m 700 -- "$fa_dir"
+      fa_run fa_private_dir "$fa_dir"
     fi
   done
 }
