@@ -4,14 +4,14 @@
 
 > 目錄測繪與索引系統：定時掃描指定資料夾，把目錄結構與檔案特徵存入資料庫，讓 AI agent 只透過查詢索引理解與管理檔案
 
-![type](https://img.shields.io/badge/type-software-blue) [![version](https://img.shields.io/badge/version-0.1.2-green)](https://github.com/HoDZadkiel/FileAtlas/releases) ![license](https://img.shields.io/badge/license-Apache--2.0-lightgrey)
+![type](https://img.shields.io/badge/type-software-blue) [![version](https://img.shields.io/badge/version-0.1.3-green)](https://github.com/HoDZadkiel/FileAtlas/releases) ![license](https://img.shields.io/badge/license-Apache--2.0-lightgrey)
 
 ![系統架構](docs/images/architecture.svg)
 
 流程圖：[掃描](docs/images/scan-flow.svg) · [查詢](docs/images/query-flow.svg) · [變更計畫](docs/images/plan-flow.svg)
 
 > [!WARNING]
-> **0.1.2 仍在試用階段，可能有尚未發現的問題。**
+> **0.1.3 仍在試用階段，可能有尚未發現的問題。**
 >
 > - **先用小資料夾試用**：選一個檔案不多、內容不重要的資料夾。
 > - **不要指定整顆磁碟或大範圍的資料夾**：例如整個 `C:/`、`D:/`、使用者資料夾、系統資料夾或整個 NAS 共享。
@@ -50,11 +50,11 @@ flowchart LR
 
 | 檔案 | 適合 |
 |------|------|
-| `fileatlas-0.1.2-windows-x64-setup.exe` | Windows 一般使用，安裝給目前的使用者 |
-| `fileatlas-0.1.2-windows-x64.zip` | Windows 免安裝版 |
-| `fileatlas-0.1.2-linux-x64.tar.gz` | Linux 免安裝版（x64、glibc 2.28 以上） |
+| `fileatlas-0.1.3-windows-x64-setup.exe` | Windows 一般使用，安裝給目前的使用者 |
+| `fileatlas-0.1.3-windows-x64.zip` | Windows 免安裝版 |
+| `fileatlas-0.1.3-linux-x64.tar.gz` | Linux 免安裝版（x64、glibc 2.28 以上） |
 
-同一頁的 `SHA256SUMS.txt` 是各檔案的 SHA-256 檢查碼。這一版的變更與升級方式見 [0.1.2 發行說明](docs/release-notes-0.1.2.md)，第一次安裝的步驟見 [0.1.0 發行說明](docs/release-notes-0.1.0.md)。
+同一頁的 `SHA256SUMS.txt` 是各檔案的 SHA-256 檢查碼。這一版的變更與升級方式見 [0.1.3 發行說明](docs/release-notes-0.1.3.md)，第一次安裝的步驟見 [0.1.0 發行說明](docs/release-notes-0.1.0.md)。
 
 **Windows 安裝版**：執行 `setup.exe`，不需要系統管理員。執行檔沒有程式碼簽章，出現 SmartScreen 警告時選「其他資訊 → 仍要執行」。從「應用程式與功能」移除，移除時會詢問是否刪除資料。詳見 [docs/usage.md](docs/usage.md#windows-安裝版)。
 
@@ -119,7 +119,7 @@ FileAtlas/
 
 ## Roadmap
 
-0.1.2 包含 M1～M17 的功能（M6b、M6c 暫緩，M11 已取消）。部分平台與 NAS 的實機驗收還在進行，待辦見 [todo.md](todo.md)。
+0.1.3 包含 M1～M17 的功能（M6b、M6c 暫緩，M11 已取消）。部分平台與 NAS 的實機驗收還在進行，待辦見 [todo.md](todo.md)。
 
 - [x] M1–M5：骨架、Extractor、REST／MCP、Plan、Executor 與隔離區、serve／metrics／部署檔
 - [x] M6a：標籤與全文搜尋
