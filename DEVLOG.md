@@ -2437,7 +2437,7 @@
 - 未驗證：安裝程式實際安裝、從 0.1.2 升級
 
 ### 修改內容（Changes）— 程式碼審查的 26 項修正
-- 使用者要求修正 `executor`、`services` 審查列出的全部 26 項；在分支 `claude/focused-ptolemy-vrkgko`，還沒有合併到 `main`
+- 使用者要求修正 `executor`、`services` 審查列出的全部 26 項；在分支 `claude/focused-ptolemy-vrkgko` 完成，使用者同意後合併到 `main`（快轉）
 - migration 0022：新增 `plans.holder`、`plan_ops.src_name_raw`、`quarantine_items.name_raw`／`hash_chunk`、`entries.hash_chunk`（都可為 NULL）
 - 同時執行：
   - 開始執行前先鎖住 target 再檢查；心跳改由背景執行緒更新；被其他行程接手後，原本的行程不再動檔案或改寫結果
@@ -2461,5 +2461,4 @@
 - 未驗證：Windows、macOS 沒有實機執行；PowerShell 匯出腳本只檢查產生的內容；Windows 唯讀檔與不分大小寫的磁碟以模擬方式測試
 
 ### 待辦事項（TODO）
-- 使用者檢查後合併到 `main`
 - 在 Windows 實測：唯讀檔的清除、只改大小寫的改名中斷後復原、含連結的 PowerShell 匯出腳本
