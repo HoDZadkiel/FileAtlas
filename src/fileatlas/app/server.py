@@ -18,7 +18,6 @@
 from __future__ import annotations
 
 import csv
-import getpass
 import io
 import json
 import re
@@ -58,6 +57,7 @@ from fileatlas.app.update import PAGE, Updater
 from fileatlas.config import DEFAULT_SENSITIVE, FileMatch, Settings, TagRule, TargetConfig, default_config_path
 from fileatlas.i18n import LOCALES, Message, languages, localize, request_language, system_language, text
 from fileatlas.platform.service import mcp_command, shared_program_warning
+from fileatlas.platform.user import current_user
 from fileatlas.services import webauth
 from fileatlas.services.auth import (
     capped_targets,
@@ -463,7 +463,7 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
     targets_file = TargetsFile(controller.config)
     db = make_url(settings.database_url)
     own_files = [controller.config] + ([Path(db.database)] if db.drivername.startswith("sqlite") and db.database else [])
-    caller = getpass.getuser()
+    caller = current_user()
 
     def lang_of(request: Request) -> str:
         return request_language(request.headers.get("accept-language"))

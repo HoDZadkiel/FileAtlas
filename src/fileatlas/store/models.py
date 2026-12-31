@@ -131,6 +131,7 @@ class Entry(Base):
     hash_xx: Mapped[str | None] = mapped_column(String(64))
     hash_sha256: Mapped[str | None] = mapped_column(String(64))
     hash_partial: Mapped[bool] = mapped_column(Boolean, default=False)
+    hash_chunk: Mapped[int | None] = mapped_column(BigInteger)  # 部分 hash 每段的位元組數；NULL＝完整 hash，或舊版沒有記下
     is_sensitive: Mapped[bool] = mapped_column(Boolean, default=False)
     is_placeholder: Mapped[bool] = mapped_column(Boolean, default=False)
     needs_recheck: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -315,6 +316,7 @@ class Plan(Base):
     exported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # Executor 執行中定期更新（中斷判定）
+    holder: Mapped[str | None] = mapped_column(Text)  # 正在執行、還原或復原這份 Plan 的行程（格式同 scan_runs.holder）
     notes: Mapped[str | None] = mapped_column(Text)
 
     __table_args__ = (Index("ix_plans_target_status", "target_id", "status"),)
@@ -330,6 +332,7 @@ class PlanOp(Base):
     entry_id: Mapped[int | None] = mapped_column(BigInteger)  # mkdir 為 NULL
     kind: Mapped[str] = mapped_column(String(8))  # 操作對象的 kind（mkdir 為 dir）
     src_rel_path: Mapped[str | None] = mapped_column(Text)
+    src_name_raw: Mapped[bytes | None] = mapped_column(LargeBinary)  # rename 前的原始名稱（同 entries.name_raw），undo 時用
     dst_rel_path: Mapped[str | None] = mapped_column(Text)  # remove 為 NULL（目的地是隔離區）
     rename_template: Mapped[str | None] = mapped_column(String(255))
     expect_size: Mapped[int | None] = mapped_column(BigInteger)
@@ -361,6 +364,7 @@ class QuarantineItem(Base):
     entry_id: Mapped[int | None] = mapped_column(BigInteger)
     kind: Mapped[str] = mapped_column(String(8))
     original_rel_path: Mapped[str] = mapped_column(Text)
+    name_raw: Mapped[bytes | None] = mapped_column(LargeBinary)  # 原始名稱（同 entries.name_raw），還原時用
     quarantine_rel_path: Mapped[str] = mapped_column(Text)  # 相對於 target 根目錄
     size: Mapped[int | None] = mapped_column(BigInteger)  # 資料夾為整棵子樹大小
     removed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -369,6 +373,7 @@ class QuarantineItem(Base):
     purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     hash: Mapped[str | None] = mapped_column(String(64))  # 移入時的內容 hash；purge 前重算比對（資料夾為內容指紋，executor/paths.py；NULL＝沒有紀錄）
     hash_partial: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    hash_chunk: Mapped[int | None] = mapped_column(BigInteger)  # 同 entries.hash_chunk：之後改了設定也能比對
     reason: Mapped[str] = mapped_column(String(8), default="remove", server_default="remove")  # remove / replace / delete（D42）
 
 

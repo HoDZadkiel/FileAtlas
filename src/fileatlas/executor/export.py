@@ -23,7 +23,7 @@ from datetime import datetime
 from sqlalchemy.orm import Session
 
 from fileatlas.config import TargetConfig
-from fileatlas.executor.paths import components, sensitive_on_disk
+from fileatlas.executor.paths import components, own_files, own_path_conflict, sensitive_on_disk
 from fileatlas.platform.fs import IS_WINDOWS, to_os_path
 from fileatlas.platform.names import restore_name
 from fileatlas.services.plan_admin import PlanStateError, check_preconditions, get_plan
@@ -80,19 +80,34 @@ def _sensitive_problems(s: Session, target: ScanTarget, ops: list[PlanOp], cfg: 
             elif e.kind == "dir":
                 # 先加前綴再組合：反過來會先去掉名稱結尾的句點與空白
                 path = os.path.join(to_os_path(target.root_path), *components(s, target.id, e.rel_path))
-                if found := sensitive_on_disk(rules, e.rel_path, path):
+                try:
+                    found = sensitive_on_disk(rules, e.rel_path, path)
+                except OSError as exc:
+                    problems.append(f"#{op.seq} 資料夾底下有讀不到的項目，無法確認是否有敏感檔：{e.rel_path}"
+                                    f"（{exc.strerror or type(exc).__name__}）")
+                    continue
+                if found:
                     problems.append(f"#{op.seq} 資料夾內有敏感檔，不能操作：{found}")
     return problems
 
 
+def _own_problems(s: Session, target: ScanTarget, ops: list[PlanOp], own: list[str]) -> list[str]:
+    """FileAtlas 自己的設定檔、資料庫與所在的資料夾不能操作：只有 Executor 會檢查，腳本不經過它。"""
+    root = to_os_path(target.root_path)
+    return [f"#{op.seq} 這是 FileAtlas 自己的檔案，或是包含、存放它們的資料夾，不能操作：{rel}"
+            for op in ops for rel in (op.src_rel_path, op.dst_rel_path)
+            if rel and own_path_conflict(os.path.join(root, *components(s, target.id, rel)), own)]
+
+
 def build_steps(
-    s: Session, plan_id: int, fmt: str, cfg: TargetConfig | None = None,
+    s: Session, plan_id: int, fmt: str, cfg: TargetConfig | None = None, own: list[str] | None = None,
 ) -> tuple[list[Step], object, ScanTarget]:
     plan, target, ops = get_plan(s, plan_id)
     if plan.status != "suggested":
         raise PlanStateError(f"只有 observe 模式的 Plan（suggested）可以匯出；plan {plan_id} 為 {plan.status}")
     problems = check_preconditions(s, target, ops)
     problems += [p for p in _sensitive_problems(s, target, ops, cfg or target_config(target)) if p not in problems]
+    problems += _own_problems(s, target, ops, own_files(s.get_bind().url) if own is None else own)
     if problems:
         raise PlanStateError("索引與 Plan 不符，請重新掃描並讓 agent 重新提出：\n" + "\n".join(problems))
 
@@ -116,7 +131,7 @@ def build_steps(
     steps = []
     for op in ops:
         if op.replace_entry_id is not None:  # 取代：先把目的地的舊檔搬進隔離區
-            old = components(s, target.id, op.dst_rel_path)
+            old = components(s, target.id, s.get(Entry, op.replace_entry_id).rel_path)  # 大小寫可能與目的地不同
             steps.append(Step(op.seq, "replace", "file", join(old), join([*qdir, *old]), op.replace_size, op.replace_mtime_ns))
         src = components(s, target.id, op.src_rel_path) if op.src_rel_path else None
         if op.op == "remove":
@@ -243,7 +258,7 @@ function Assert-FaSource([string]$rel, [string]$kind, [long]$size, [long]$ticks)
   $k = [FaNative]::Kind("$FaRoot\$rel")
   if ($k -eq 'absent') { throw '來源不存在' }
   if ($k -ne $kind) { throw '來源的類型已改變' }
-  if ($kind -eq 'dir') { return }
+  if ($kind -ne 'file') { return }
   $i = New-Object System.IO.FileInfo("$FaRoot\$rel")
   if ($i.Length -ne $size) { throw '來源大小已變更' }
   if ($i.LastWriteTimeUtc.Ticks -ne $ticks) { throw '來源修改時間已變更' }
@@ -261,8 +276,13 @@ function Move-FaItem([string]$src, [string]$dst, [string]$kind, [bool]$create) {
   Assert-FaAbsent $dst
   Assert-FaParents $src $false
   if ([FaNative]::Kind("$FaRoot\$src") -ne $kind) { throw '來源的類型已改變' }
+  # 連結：搬移連結本身，不跟隨；指向資料夾的連結要用搬移資料夾的函式
+  $folder = $kind -eq 'dir'
+  if ($kind -eq 'link') {
+    $folder = ([System.IO.File]::GetAttributes("$FaRoot\$src") -band [System.IO.FileAttributes]::Directory) -ne 0
+  }
   try {
-    if ($kind -eq 'dir') { [System.IO.Directory]::Move("$FaRoot\$src", "$FaRoot\$dst") }
+    if ($folder) { [System.IO.Directory]::Move("$FaRoot\$src", "$FaRoot\$dst") }
     else { [System.IO.File]::Move("$FaRoot\$src", "$FaRoot\$dst") }
   } catch {  # 訊息可能帶有檔名，先去掉看不見的字元再顯示
     throw ('搬移失敗：' + ($_.Exception.GetBaseException().Message -replace '[\p{Cc}\p{Cf}]', '?'))
@@ -282,12 +302,13 @@ def _ps_steps(steps: list[Step]) -> list[str]:
         size = st.size if st.size is not None else -1
         ticks = st.mtime_ns // 100 + DOTNET_EPOCH_TICKS if st.mtime_ns is not None else -1
         create = "$true" if st.op in ("remove", "replace") else "$false"
-        out += [f"$src = {_ps(st.src)}", f"$dst = {_ps(st.dst)}", f"Assert-FaSource $src '{st.kind}' {size} {ticks}"]
+        kind = "link" if st.kind == "symlink" else st.kind  # [FaNative]::Kind 的名稱
+        out += [f"$src = {_ps(st.src)}", f"$dst = {_ps(st.dst)}", f"Assert-FaSource $src '{kind}' {size} {ticks}"]
         if st.src.lower() == st.dst.lower():  # 只改大小寫：經由暫存名稱兩段式改名
             out += [f"$tmp = $dst + '.fa-tmp-{st.seq}'",
-                    f"Move-FaItem $src $tmp '{st.kind}' $false", f"Move-FaItem $tmp $dst '{st.kind}' $false"]
+                    f"Move-FaItem $src $tmp '{kind}' $false", f"Move-FaItem $tmp $dst '{kind}' $false"]
         else:
-            out.append(f"Move-FaItem $src $dst '{st.kind}' {create}")
+            out.append(f"Move-FaItem $src $dst '{kind}' {create}")
     return out
 
 
@@ -324,6 +345,7 @@ fa_run() { fa_msg=$("$@" 2>&1) || fa_fail "$(printf '%s' "$fa_msg" | LC_ALL=C tr
 fa_size() { stat -c %s -- "./$1" 2>/dev/null || stat -f %z "./$1" 2>/dev/null; }
 fa_mtime() { stat -c %Y -- "./$1" 2>/dev/null || stat -f %m "./$1" 2>/dev/null; }
 # 逐層確認上層資料夾都是真正的資料夾：經由連結會動到根目錄以外的檔案。$2 為 create 時補建缺少的資料夾
+# （隔離區用；只有自己能進入，免得原本靠上層資料夾權限保護的檔案變成別人也讀得到）
 fa_parents() {
   fa_dir=.
   fa_rest=$1
@@ -334,20 +356,23 @@ fa_parents() {
     [ ! -L "$fa_dir" ] || fa_fail '路徑中間有連結，拒絕執行'
     if [ ! -d "$fa_dir" ]; then
       [ "$2" = create ] || fa_fail '上層資料夾不存在'
-      fa_run mkdir -- "$fa_dir"
+      fa_run mkdir -m 700 -- "$fa_dir"
     fi
   done
 }
 fa_kind() {
-  [ ! -L "./$1" ] || fa_fail '來源的類型已改變'
+  if [ -L "./$1" ]; then  # 連結：只搬移連結本身
+    [ "$2" = symlink ] || fa_fail '來源的類型已改變'
+    return 0
+  fi
   [ -e "./$1" ] || fa_fail '來源不存在'
   if [ "$2" = dir ]; then [ -d "./$1" ] || fa_fail '來源的類型已改變'
-  else [ -f "./$1" ] || fa_fail '來源的類型已改變'; fi
+  else [ "$2" = file ] && [ -f "./$1" ] || fa_fail '來源的類型已改變'; fi
 }
 fa_source() {
   fa_parents "$1" ''
   fa_kind "$1" "$2"
-  [ "$2" != dir ] || return 0
+  [ "$2" = file ] || return 0
   [ "$(fa_size "$1")" = "$3" ] || fa_fail '來源大小已變更'
   [ "$(fa_mtime "$1")" = "$4" ] || fa_fail '來源修改時間已變更'
 }
@@ -388,13 +413,15 @@ def _sh_steps(steps: list[Step]) -> list[str]:
     return out
 
 
-def export_script(s: Session, plan_id: int, fmt: str, root: str | None = None, cfg: TargetConfig | None = None) -> bytes:
-    """cfg：判斷敏感檔用的設定（CLI 傳入 YAML 的內容）；省略時用 DB 中的副本。"""
+def export_script(s: Session, plan_id: int, fmt: str, root: str | None = None, cfg: TargetConfig | None = None,
+                  own: list[str] | None = None) -> bytes:
+    """cfg：判斷敏感檔用的設定（CLI 傳入 YAML 的內容）；省略時用 DB 中的副本。
+    own：FileAtlas 自己的檔案（paths.own_paths）；省略時不含設定檔的位置。"""
     if fmt not in ("ps1", "sh"):
         raise PlanStateError("format 需為 ps1 或 sh")
     if root is not None:
         root = override_root(root, fmt)
-    steps, plan, target = build_steps(s, plan_id, fmt, cfg)
+    steps, plan, target = build_steps(s, plan_id, fmt, cfg, own)
     base = root or target.root_path
     header = _header(plan, target, base, replaced=root is not None)
     if fmt == "ps1":

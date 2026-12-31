@@ -30,7 +30,11 @@ def is_expired(item: QuarantineItem) -> bool:
 
 
 def _ctx(s: Session, settings: Settings, item: QuarantineItem) -> _Context:
-    ctx = _Context(s, settings, s.get(ScanTarget, item.target_id), s.get(Plan, item.plan_id))
+    target = s.get(ScanTarget, item.target_id)
+    try:
+        ctx = _Context(s, settings, target, s.get(Plan, item.plan_id))
+    except KeyError as exc:  # 沒有設定就不知道根目錄與規則；批次清除時不能擋住其他 target 的項目
+        raise OpFailed(f"設定檔中沒有 target「{target.name}」，無法處理 #{item.id}；請先把它加回設定") from exc
     try:
         ctx.check_mounts()
     except ExecutorError as exc:
@@ -57,16 +61,19 @@ def restore(sf: sessionmaker[Session], settings: Settings, item_id: int) -> str:
             if isinstance(exc, fsops.FsOpError):
                 raise OpFailed(str(exc)) from exc
             raise
-        target = s.get(ScanTarget, item.target_id).name
-    ScanRunner(sf, settings).run(target, trigger="executor")
-    return target
+        target = s.get(ScanTarget, item.target_id)
+        s.refresh(target)
+    if target.enabled:  # 停用的 target 不能掃描；檔案已經還原，重新啟用後的掃描會讓它回到索引
+        ScanRunner(sf, settings).run(target.name, trigger="executor")
+    return target.name
 
 
 def verify(s: Session, settings: Settings, item: QuarantineItem) -> None:
     check_quarantined(_ctx(s, settings, item), item, "刪除")
 
 
-def purge(s: Session, settings: Settings, item: QuarantineItem) -> None:
+def purge(s: Session, settings: Settings, item: QuarantineItem) -> bool:
+    """真正刪除。磁碟上已經沒有這個項目時（例如手動刪除）只把紀錄標為已清除，回傳 False。"""
     if item.restored_at or item.purged_at:
         raise OpFailed(f"隔離項目 {item.id} 已還原或已清除")
     ctx = _ctx(s, settings, item)
@@ -76,7 +83,11 @@ def purge(s: Session, settings: Settings, item: QuarantineItem) -> None:
     if root_rel == item.quarantine_rel_path:
         raise OpFailed(f"#{item.id} 的隔離路徑格式不符，拒絕刪除：{item.quarantine_rel_path}")
     try:
-        fsops.refuse_links(path, root)  # 比對內容之前先確認，不去讀連結另一端的檔案
+        fsops.refuse_links(os.path.dirname(path), root)  # 比對內容之前先確認，不去讀連結另一端的檔案
+        if _missing(path):  # _ctx 已確認掛載還在
+            item.purged_at = utcnow()
+            s.commit()
+            return False
         verify(s, settings, item)
         fsops.purge_path(path, ctx.path(f"{root_rel}/{item.plan_id}"), root)
     except fsops.FsOpError as exc:
@@ -88,3 +99,12 @@ def purge(s: Session, settings: Settings, item: QuarantineItem) -> None:
         raise
     item.purged_at = utcnow()
     s.commit()
+    return True
+
+
+def _missing(path: str) -> bool:
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return True
+    return False  # 其他錯誤照樣拋出：讀不到不等於不存在

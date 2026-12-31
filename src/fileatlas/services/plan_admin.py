@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-import getpass
 import os
 import time
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from fileatlas.config import TargetConfig
 from fileatlas.platform.names import normalize_name
+from fileatlas.platform.user import current_user
 from fileatlas.services.errors import BadRequest
 from fileatlas.store.models import Entry, Plan, PlanOp, ScanTarget, utcnow
 from fileatlas.store.notify import notify_work
@@ -226,7 +226,8 @@ def check_preconditions(s: Session, target: ScanTarget, ops: list[PlanOp]) -> li
                 vacated.add(op.src_rel_path if target.case_sensitive else op.src_rel_path.lower())
         if op.replace_entry_id is not None:
             old = s.get(Entry, op.replace_entry_id)
-            if old is None or old.rel_path != op.dst_rel_path:
+            if old is None or (old.rel_path != op.dst_rel_path if target.case_sensitive
+                               else old.rel_path.lower() != op.dst_rel_path.lower()):
                 problems.append(f"#{op.seq} 要被取代的檔案已不在：{op.dst_rel_path}")
             elif (old.size, old.mtime_ns) != (op.replace_size, op.replace_mtime_ns) or (
                 op.replace_hash and old.hash_xx and old.hash_xx != op.replace_hash
@@ -236,6 +237,18 @@ def check_preconditions(s: Session, target: ScanTarget, ops: list[PlanOp]) -> li
     if files > cfg.max_remove_per_plan:
         problems.append(f"會移除 {files} 個檔案，超過每份計畫的上限 {cfg.max_remove_per_plan}")
     return problems
+
+
+def _decide(s: Session, plan: Plan, status: str, action: str, **values) -> None:
+    """只有狀態仍與檢查時相同才寫入：檢查期間，同一份 Plan 可能已在別處核准、拒絕或開始執行。不 commit。"""
+    seen = plan.status
+    res = s.execute(update(Plan).where(Plan.id == plan.id, Plan.status == seen)
+                    .values(status=status, decided_at=utcnow(), decided_by=current_user(), **values)
+                    .execution_options(synchronize_session=False))
+    if res.rowcount != 1:
+        s.rollback()
+        now = s.scalar(select(Plan.status).where(Plan.id == plan.id))
+        raise PlanStateError(f"plan {plan.id} 的狀態已變成 {now}，不能{action}")
 
 
 def approve(s: Session, plan_id: int, typed: str | None = None, cfg: TargetConfig | None = None) -> Plan:
@@ -251,9 +264,10 @@ def approve(s: Session, plan_id: int, typed: str | None = None, cfg: TargetConfi
     problems = check_preconditions(s, target, ops)
     if problems:
         raise PlanStateError("索引與 Plan 不符，不能核准（請拒絕後讓 agent 重新提出）：\n" + "\n".join(problems))
-    plan.status, plan.decided_at, plan.decided_by = "approved", utcnow(), getpass.getuser()
+    _decide(s, plan, "approved", "核准")
     notify_work(s)
     s.commit()
+    s.refresh(plan)
     return plan
 
 
@@ -261,8 +275,7 @@ def reject(s: Session, plan_id: int, reason: str | None = None) -> Plan:
     plan, _, _ = get_plan(s, plan_id)
     if plan.status not in ("suggested", "pending_approval", "approved"):
         raise PlanStateError(f"plan {plan_id} 狀態為 {plan.status}，不能拒絕")
-    plan.status, plan.decided_at, plan.decided_by = "rejected", utcnow(), getpass.getuser()
-    if reason:
-        plan.notes = reason
+    _decide(s, plan, "rejected", "拒絕", **({"notes": reason} if reason else {}))
     s.commit()
+    s.refresh(plan)
     return plan

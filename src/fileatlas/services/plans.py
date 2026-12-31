@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
@@ -37,7 +37,7 @@ from fileatlas.services.auth import AuthContext, TargetAccess
 from fileatlas.services.errors import BadRequest, Forbidden, NotFound
 from fileatlas.services.masking import Masker, visible_ext
 from fileatlas.platform.names import split_ext
-from fileatlas.services.shaping import dt_to_iso, ns_to_dt
+from fileatlas.services.shaping import dt_to_iso, is_db_id, ns_to_dt
 from fileatlas.services.plan_admin import permanent_summary, required_phrase, rule_problem
 from fileatlas.store.models import Entry, Feature, Plan, PlanOp, ScanTarget
 from fileatlas.store.notify import notify_work
@@ -65,13 +65,16 @@ PLAN_ID_RESERVE = 10  # 隔離區路徑 <quarantine_dir>/<plan id>/<rel> 中 pla
 
 
 class PlanOpIn(BaseModel):
-    """agent 提交的單一操作。來源以 source（路徑）或 source_id（entry id）擇一指定。"""
+    """agent 提交的單一操作。來源以 source（路徑）或 source_id（entry id）擇一指定。
+    不認得的欄位（例如把 dest_dir 寫成 dest）要拒絕：略過的話會變成另一個操作。"""
+
+    model_config = ConfigDict(extra="forbid")
 
     op: Literal["mkdir", "move", "rename", "remove"]
     source: str | None = Field(default=None, max_length=MAX_PATH_CHARS, description="來源路徑（move / rename / remove）")
     source_id: int | None = Field(default=None, description="來源 entry id，可取代 source")
     dest_dir: str | None = Field(default=None, max_length=MAX_PATH_CHARS,
-                                 description="move 的目的資料夾；mkdir 的上層資料夾（根目錄為空字串）")
+                                 description="move 的目的資料夾（必填；根目錄為空字串）；mkdir 的上層資料夾（省略為根目錄）")
     name: str | None = Field(default=None, max_length=255,
                              description="mkdir 的新資料夾名稱；rename 的新名稱（masked 模式不可用）")
     template: str | None = Field(
@@ -243,8 +246,16 @@ class PlanBuilder:
         return next((self.s.get(Entry, i) for i, kind in found if kind == "dir"), None)
 
     def resolve_dir(self, path: str | None) -> tuple[str, str]:
-        """目的資料夾 → (真實 rel_path, 其中既有的最深一層)。可以是既有資料夾，或這份 Plan 前面 mkdir 的資料夾。"""
-        segs = [p for p in (path or "").replace("\\", "/").split("/") if p]
+        """目的資料夾 → (真實 rel_path, 其中既有的最深一層)。可以是既有資料夾，或這份 Plan 前面 mkdir 的資料夾。
+        反斜線在 Linux、macOS 上可以是名稱的一部分：先照原樣找，找不到才當成分隔字元。"""
+        path = path or ""
+        found = self._find_dir(path) or ("\\" in path and self._find_dir(path.replace("\\", "/")))
+        if not found:
+            raise NotFound(f"找不到目的資料夾：{path}")
+        return found
+
+    def _find_dir(self, path: str) -> tuple[str, str] | None:
+        segs = [p for p in path.split("/") if p]
         cur: Entry | None = self.s.scalar(
             select(Entry).where(Entry.target_id == self.acc.target_id, Entry.rel_path == ""))
         rel = real = ""
@@ -260,7 +271,7 @@ class PlanBuilder:
             if (self.key(real), self.key(candidate)) in self.planned_dirs:
                 cur, rel = None, candidate
                 continue
-            raise NotFound(f"找不到目的資料夾：{path}")
+            return None
         return rel, real
 
     # ---- 單一操作 -----------------------------------------------------
@@ -450,6 +461,8 @@ class PlanBuilder:
             return _Built(op, {"permanent": True} if o.permanent else {})
         unchecked: str | None = None  # masked 且目的地含自訂名稱：既有的上層資料夾（見 _claim_unchecked）
         if o.op == "move":
+            if o.dest_dir is None:
+                raise BadRequest("move 需要 dest_dir（目的資料夾；根目錄請明確填空字串）")
             dest, real = self.resolve_dir(o.dest_dir)
             if self.acc.masked and o.replace and not self.acc.perms.suggest_only \
                     and not self.acc.perms.allows("remove"):  # 先拒絕：等撞名才檢查，等於透露有同名的檔案
@@ -604,7 +617,13 @@ def _next_step(status: str, plan_id: int, phrase: str | None, unchecked: bool = 
 def plan_view(s: Session, plan: Plan, acc: TargetAccess, masker: Masker,
               display_paths: Callable[[list[Entry]], dict[int, str]], extra: dict | None = None) -> dict:
     ops = list(s.scalars(select(PlanOp).where(PlanOp.plan_id == plan.id).order_by(PlanOp.seq)))
-    entries = {e.id: e for e in s.scalars(select(Entry).where(Entry.id.in_([o.entry_id for o in ops if o.entry_id])))}
+    # 項目移除後，SQLite 會把 id 給別的項目用（可能在別的 target）：路徑與這一步對不上的不是原本的項目
+    paths_of: dict[int, set[str | None]] = {}
+    for o in ops:
+        if o.entry_id:
+            paths_of.setdefault(o.entry_id, set()).update((o.src_rel_path, o.dst_rel_path))
+    entries = {e.id: e for e in s.scalars(select(Entry).where(
+        Entry.target_id == acc.target_id, Entry.id.in_(paths_of))) if e.rel_path in paths_of[e.id]}
     paths = display_paths(list(entries.values()))
     items = []
     for o in ops:
@@ -643,7 +662,7 @@ def plan_view(s: Session, plan: Plan, acc: TargetAccess, masker: Masker,
 
 
 def own_plan(s: Session, ctx: AuthContext, acc: TargetAccess, plan_id: int) -> Plan:
-    plan = s.get(Plan, plan_id)
+    plan = s.get(Plan, plan_id) if is_db_id(plan_id) else None
     # API key 只能看自己提交的 Plan：別的 key 可能是 clear 模式，標題 / 理由含真實名稱。
     # 網頁帳號（唯讀，D30）可以看這個 target 的全部；masked 時由呼叫端遮掉標題與理由
     if plan is None or plan.target_id != acc.target_id or (ctx.web_user_id is None and plan.api_key_id != ctx.key_id):

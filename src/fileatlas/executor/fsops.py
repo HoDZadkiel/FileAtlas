@@ -39,6 +39,9 @@ class FsOpError(Exception):
     pass
 
 
+TMP_SUFFIX = ".fa-tmp"  # 只改大小寫時的暫存名稱（move）；行程中斷在中間時由 recover 改回來
+
+
 class _At(NamedTuple):
     """一個項目的位置：fd 是已確認過的上層資料夾（POSIX）；Windows 沒有 dir_fd，為 None，改用完整路徑。"""
 
@@ -214,7 +217,7 @@ def move(src: str, dst: str, root: str, expect: os.stat_result | None = None, co
             _ensure_absent(d)
             _rename(s, d)
             return
-        tmp = _At(dst + ".fa-tmp", d.fd)
+        tmp = _At(dst + TMP_SUFFIX, d.fd)
         _ensure_absent(tmp)
         _rename(s, tmp)
         try:
@@ -316,14 +319,28 @@ def _rename_fallback(src: _At, dst: _At) -> None:
 
 
 def purge_path(path: str, quarantine_root: str, root: str) -> None:
-    """真正刪除：只允許刪除隔離區底下的東西，且 root（被管理的目錄）以下不得經過連結。"""
+    """真正刪除：只允許刪除隔離區底下的東西，且 root（被管理的目錄）以下的上層資料夾不得是連結。
+    path 本身可以是連結（被移除的 symlink、junction）：只刪除連結，不碰它指向的東西。"""
+    parent, name = os.path.split(path)
     q = os.path.normcase(os.path.realpath(quarantine_root))
-    p = os.path.normcase(os.path.realpath(path))
+    p = os.path.normcase(os.path.join(os.path.realpath(parent), name))  # 只解析上層：連結本身在隔離區內就可以刪
     if os.path.commonpath([q, p]) != q or p == q:
         raise FsOpError(f"拒絕刪除隔離區以外的路徑：{path}")
-    refuse_links(path, root)
+    refuse_links(parent, root)
     with _open_parent(path, root) as at:
-        if stat.S_ISDIR(at.lstat().st_mode):
-            shutil.rmtree(at.arg, dir_fd=at.fd)  # path 若在這之後才換成連結，rmtree 會拒絕
-        else:
-            os.unlink(at.arg, dir_fd=at.fd)
+        st = at.lstat()
+        if stat.S_ISDIR(st.st_mode) and getattr(st, "st_reparse_tag", 0) != _TAG_JUNCTION:
+            shutil.rmtree(at.arg, dir_fd=at.fd, onexc=_retry_writable)  # path 若在這之後才換成連結，rmtree 會拒絕
+            return
+        try:
+            os.unlink(at.arg, dir_fd=at.fd)  # Windows 上也能移除 junction 與資料夾的 symlink 本身
+        except PermissionError as exc:
+            _retry_writable(os.unlink, at.arg, exc)
+
+
+def _retry_writable(func: Callable[..., object], path: str, exc: BaseException) -> None:
+    """Windows 拒絕刪除帶有唯讀屬性的項目：清掉屬性再試一次。其他錯誤與其他平台照樣拋出。"""
+    if sys.platform != "win32" or not isinstance(exc, PermissionError) or func not in (os.unlink, os.rmdir):
+        raise exc
+    os.chmod(path, stat.S_IWRITE)
+    func(path)

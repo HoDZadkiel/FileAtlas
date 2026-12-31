@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-import getpass
 import os
 import queue
 import secrets
@@ -29,6 +28,7 @@ from fileatlas.app.update import clean_downloads
 from fileatlas.config import Settings, load_settings
 from fileatlas.i18n import SOURCE, localize, text
 from fileatlas.platform.service import RUN_MODULE
+from fileatlas.platform.user import current_user
 from fileatlas.services.factory import build_sessions
 from fileatlas.store.models import AuditLog
 
@@ -170,7 +170,7 @@ def open_web_from_tray(config: Path, port: int | None) -> None:
             raise
         finally:
             with sf() as s:
-                s.add(AuditLog(api_key_id=None, caller=getpass.getuser(), interface="app", tool="app.web.open",
+                s.add(AuditLog(api_key_id=None, caller=current_user(), interface="app", tool="app.web.open",
                                params={"from": "tray"}, duration_ms=int((time.perf_counter() - t0) * 1000),
                                status="error" if error else "ok", error=error))
                 s.commit()

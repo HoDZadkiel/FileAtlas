@@ -691,7 +691,7 @@ class _Scan:
             # 敏感檔不保留任何內容特徵；若之前（規則變更前）擷取過，一併清除
             if e.hash_xx or e.extract_sig:
                 self._drop_content(e.id)
-                e.hash_xx, e.hash_sha256, e.hash_partial, e.extract_sig = None, None, False, None
+                e.hash_xx, e.hash_sha256, e.hash_partial, e.hash_chunk, e.extract_sig = None, None, False, None, None
                 e.mime = guess_by_extension(e.name)
             return
         if e.is_placeholder:
@@ -736,7 +736,7 @@ class _Scan:
                 # 不變式：extract_sig 為 None 時沒有 features（舊特徵已不對應目前內容）
                 if e.extract_sig is not None:
                     stale.append(e.id)
-                e.hash_xx, e.hash_sha256, e.hash_partial, e.extract_sig = None, None, False, None
+                e.hash_xx, e.hash_sha256, e.hash_partial, e.hash_chunk, e.extract_sig = None, None, False, None, None
                 continue
             self.net_streak = 0
             # 擷取設定沒變時 hash 才可比較；不同就是內容變了但大小與 mtime 沒變（只有重讀時才看得到）

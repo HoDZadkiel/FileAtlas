@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from sqlalchemy import select
-from sqlalchemy.engine import make_url
+from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session
 
 from fileatlas.config import Settings, config_dir, data_dir
@@ -113,8 +113,12 @@ def walk(top: str, onerror: Callable[[OSError], None] | None = None) -> Iterator
 
 
 def sensitive_on_disk(rules: Rules, rel: str, path: str) -> str | None:
-    """資料夾底下第一個敏感檔（只看名稱）：上次掃描之後才出現的也要擋下。排除規則內的項目與掃描時一樣略過。"""
-    for dirpath, dirnames, filenames in walk(path):
+    """資料夾底下第一個敏感檔（只看名稱）：上次掃描之後才出現的也要擋下。排除規則內的項目與掃描時一樣略過。
+    有讀不到的資料夾時引發 OSError：無法確認裡面沒有敏感檔，呼叫端要拒絕操作。"""
+    def fail(exc: OSError) -> None:
+        raise exc
+
+    for dirpath, dirnames, filenames in walk(path, onerror=fail):
         base = rel + dirpath[len(path):].replace(os.sep, "/")  # 不用 relpath：Windows 上會去掉名稱結尾的空白與句點
         for name in filenames:
             child = unicodedata.normalize("NFC", f"{base}/{name}")
@@ -163,11 +167,16 @@ def is_within(root: str, path: str) -> bool:
 def own_paths(settings: Settings) -> list[str]:
     """FileAtlas 自己的設定檔、資料庫與所在資料夾（已解析）。掃描範圍很大時（家目錄、整顆磁碟）它們也在
     target 裡，但搬動它們等於改變 FileAtlas 自己的設定，不能由 Plan 操作。"""
+    return own_files(settings.database_url, settings.model_config.get("yaml_file"))
+
+
+def own_files(database_url: str | URL, yaml_file: str | Path | None = None) -> list[str]:
+    """同 own_paths，只有資料庫位置（與設定檔）時使用。"""
     out = [data_dir(), config_dir()]
     if getattr(sys, "frozen", False):
         out.append(Path(sys.executable).parent)
-    files = [settings.model_config.get("yaml_file")]
-    url = make_url(settings.database_url)
+    files = [yaml_file]
+    url = make_url(database_url)
     if url.drivername.startswith("sqlite"):
         files.append(url.database)
     for f in files:

@@ -110,7 +110,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>LLM（M6）</td><td>可插拔：本機或內網的 OpenAI 相容端點，或 Claude API；依 target 開啟，雲端 provider 需另外設定 <code>allow_cloud</code>；掃描後由 worker 排程，有每輪上限</td></tr>
 <tr><td>Embedding（M6）</td><td>OpenAI 相容的 embeddings 端點；向量存在 sqlite-vec／pgvector；新增 <code>semantic_search</code></td></tr>
 <tr><td>目的地取代（M7）</td><td>預設不覆寫；目的地已有檔案時，操作要明確帶 <code>replace</code>，且舊檔符合 <code>replaceable</code> 規則（或內容相同）才允許，否則提出 Plan 時就拒絕。舊檔先移入隔離區再放新檔，需 full 模式與人工核准，可 undo</td></tr>
-<tr><td>中斷復原（M7）</td><td>每一步動檔案前先記為 running；中斷後由 worker 每次 tick（心跳超過 10 分鐘）或 <code>plan recover</code> 依檔案系統判斷該步是否完成，補記索引並解除鎖定；任何例外只影響那一份 Plan，索引更新失敗時檔案放回原位</td></tr>
+<tr><td>中斷復原（M7）</td><td>每一步動檔案前先記為 running；中斷後由 worker 每次 tick（心跳超過 10 分鐘）或 <code>plan recover</code> 依檔案系統（位置、大小與 hash）判斷該步是否完成，補記索引並解除鎖定；心跳由背景執行緒更新，被接手的行程不再動檔案；任何例外只影響那一份 Plan，索引更新失敗時檔案放回原位</td></tr>
 <tr><td>移除門檻（M7）</td><td>每份 Plan 移除數上限（預設 200）；超過 20 個或 1 GiB 時，核准要輸入確認字串</td></tr>
 <tr><td>hash 驗證（M7）</td><td>Executor 動檔案前、purge 刪除前都重算 hash 比對；到該項目的路徑中有連結就拒絕刪除；purge 不再能用 <code>--yes</code> 跳過確認；還原前同樣比對，資料夾以提出時的內容指紋比對</td></tr>
 <tr><td>操作紀錄（M7）</td><td>人工 CLI 操作寫入 audit_log；<code>fileatlas oplog</code> 列出所有檔案操作；可以只 undo 單一步</td></tr>
@@ -219,15 +219,15 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>scan_runs</td><td>每次掃描：模式（incremental / full）、狀態（queued / deferred / running / succeeded / failed / suspicious / skipped）、各類計數，以及執行的行程與心跳</td></tr>
 <tr><td>scan_pending_deletions</td><td>被安全閥擋下、等待 <code>runs approve</code> 的刪除候選</td></tr>
 <tr><td>scan_errors</td><td>單檔或單目錄的錯誤（權限、編碼、消失、I/O、網路、路徑過長、extractor、內容改變但 mtime 沒變）；只保留最近幾次有錯誤的 run</td></tr>
-<tr><td>entries</td><td>目前狀態的檔案與資料夾，含 parent 關係、hash、旗標，以及目錄的 subtree 彙總</td></tr>
+<tr><td>entries</td><td>目前狀態的檔案與資料夾，含 parent 關係、hash（部分 hash 另記每段大小）、旗標，以及目錄的 subtree 彙總</td></tr>
 <tr><td>entry_tags</td><td>標籤：<code>type</code>（依副檔名或 mime，masked 可回傳）、<code>path</code>（依路徑，masked 不回傳）、<code>llm</code>（M6b）</td></tr>
 <tr><td>entry_text</td><td>M6a：內文純文字，只供全文索引、LLM、embedding 使用，任何 API／MCP 都不回傳</td></tr>
 <tr><td>entry_vectors</td><td>M6c：embedding 向量（sqlite-vec／pgvector）</td></tr>
 <tr><td>entry_history</td><td>新增、修改、刪除、移動、只改 metadata、移入隔離區、還原的歷史，附 plan_id（依 <code>history_days</code> 保留，預設 365 天）</td></tr>
 <tr><td>features</td><td>各 extractor 的輸出（JSON），附 extractor 版本</td></tr>
-<tr><td>plans</td><td>變更計畫：提交時的模式、標題、理由、狀態（suggested / pending_approval / approved / rejected / executing / succeeded / failed / partially_done / undone）</td></tr>
-<tr><td>plan_ops</td><td>計畫中的每個操作：op、來源、目的地或改名樣板、前置條件（永久移除資料夾時含整個資料夾的內容指紋，D42）、被取代檔案的前置條件（M7）、執行狀態（含中斷復原用的 running）</td></tr>
-<tr><td>quarantine_items</td><td>隔離中的檔案：原路徑、隔離路徑、到期日、還原或清除時間、移入時的 hash、原因（remove / replace / delete）</td></tr>
+<tr><td>plans</td><td>變更計畫：提交時的模式、標題、理由、狀態（suggested / pending_approval / approved / rejected / executing / succeeded / failed / partially_done / undone）、執行中的行程與心跳</td></tr>
+<tr><td>plan_ops</td><td>計畫中的每個操作：op、來源、目的地或改名樣板、前置條件（永久移除資料夾時含整個資料夾的內容指紋，D42）、被取代檔案的前置條件（M7）、改名前的原始名稱、執行狀態（含中斷復原用的 running）</td></tr>
+<tr><td>quarantine_items</td><td>隔離中的檔案：原路徑與原始名稱、隔離路徑、到期日、還原或清除時間、移入時的 hash、原因（remove / replace / delete）</td></tr>
 <tr><td>api_keys</td><td>key 的 hash、可存取的 target、目錄白名單、改名與移除權限、顯示模式、是否可觸發掃描、停用與撤銷時間</td></tr>
 <tr><td>worker_lease</td><td>單一 worker 租約：啟動時取得、每 30 秒續約，另一個 worker 的心跳仍有效時拒絕啟動；持有者已錯過兩次續約時等租約逾時後接手；同機已結束的行程（含重啟的同一個容器裡前一個 PID 1）立即接手</td></tr>
 <tr><td>web_users／web_sessions</td><td>網頁帳號（scrypt 密碼、可看的 target、clear／masked、登入失敗計數與暫停）與登入 session（只存 token 的 SHA-256）</td></tr>

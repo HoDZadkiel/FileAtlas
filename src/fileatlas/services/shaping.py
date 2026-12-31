@@ -134,6 +134,21 @@ def estimate_tokens(obj: object) -> int:
     return (len(text) - non_ascii) // 4 + non_ascii + 1
 
 
+def clamp_int(value: int) -> int:
+    """把呼叫端給的數字限制在資料庫的整數範圍（有號 64 位元）內：拿來比較大小時結果不變，不會讓查詢失敗。"""
+    return max(-(2**63), min(value, 2**63 - 1))
+
+
+def is_db_id(value: int) -> bool:
+    """超出資料庫整數範圍的 id 不可能存在；拿去查詢只會出錯。"""
+    return 0 <= value < 2**63
+
+
+def dt_to_ns(dt: datetime) -> int:
+    """限制在資料庫放得下的範圍（1677～2262 年）：更遠的日期當成沒有上下限。"""
+    return clamp_int(int(dt.timestamp() * 1e9))
+
+
 def ns_to_dt(ns: int) -> datetime:
     # 不用 fromtimestamp：Windows 上早於 1970 年太多的時間會引發 OSError
     return datetime(1970, 1, 1, tzinfo=UTC) + timedelta(microseconds=ns // 1000)
@@ -160,4 +175,9 @@ def parse_iso(value: str | None, field: str) -> datetime | None:
         dt = datetime.fromisoformat(value)
     except ValueError as exc:
         raise BadRequest(Message("server.not_iso_time", field=field, value=value)) from exc
-    return (dt if dt.tzinfo else dt.replace(tzinfo=UTC)).astimezone(UTC)
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=UTC)
+    try:
+        return dt.astimezone(UTC)
+    except OverflowError:  # 西元 1 年或 9999 年的邊緣，換成 UTC 會超出範圍：差幾小時不影響結果
+        return dt.replace(tzinfo=UTC)

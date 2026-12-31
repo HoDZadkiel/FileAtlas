@@ -157,7 +157,7 @@ uv run fileatlas plan export <id> --format ps1     # 匯出腳本，檢查後自
 uv run fileatlas plan watch                        # 在終端機等待計畫，逐份顯示後輸入 y／n（Ctrl+C 離開）
 uv run fileatlas plan approve <id>                 # organize / full 模式：核准後由 worker 的 Executor 執行（移除量大時要輸入 REMOVE <數量>）
 uv run fileatlas plan execute <id>                 # 不等 worker，立即執行已核准的 Plan；沒有全部完成時結束碼為 1
-uv run fileatlas plan undo <id> [--op <序號>]      # 逆序還原（mkdir 建立的資料夾會保留）；--op 只還原單一步；有步驟沒還原成功時結束碼為 1
+uv run fileatlas plan undo <id> [--op <序號>]      # 逆序還原（mkdir 建立的資料夾會保留）；--op 只還原單一步；有步驟沒還原成功時結束碼為 1。已個別還原或清除的項目會略過，不影響其他步驟
 uv run fileatlas plan recover [<id>]               # 執行中斷而卡住的 Plan：判斷中斷那一步是否完成、解除鎖定並重新掃描
 uv run fileatlas plan reject <id> --reason "..."
 uv run fileatlas oplog [--target t] [--plan id]    # 依時間列出 Executor 執行過的每一步（含失敗與已還原）
@@ -203,7 +203,7 @@ uv run fileatlas quarantine restore <id>          # 搬回原路徑並重新掃�
 uv run fileatlas quarantine purge --expired       # 真正刪除，無法復原；須輸入項目數，檔案刪除前比對 hash
 ```
 
-在隔離區被改過的項目不能用 undo 或 restore 還原，請自行搬回。Linux、macOS 新建的隔離資料夾只有執行 FileAtlas 的帳號能進入。
+在隔離區被改過的項目不能用 undo 或 restore 還原，請自行搬回。已經手動刪除的項目，執行 purge 會把紀錄標為已清除。資料夾停用時仍可還原，重新啟用並掃描後才會回到索引；已從設定檔移除的資料夾要先加回設定，才能還原或清除它的項目。Linux、macOS 新建的隔離資料夾只有執行 FileAtlas 的帳號能進入。
 
 真正刪除檔案的只有 `quarantine purge` 與[永久移除](#永久移除)。purge 前會比對內容，與移入隔離區時不同就拒絕：檔案重算 hash；資料夾比對底下所有項目的路徑、大小與修改時間（不重算 hash，並略過 `Thumbs.db`、`.DS_Store` 這類系統自動產生的檔案）。資料夾被拒絕時，請先把要保留的檔案移走，再手動刪除。舊版移入的資料夾沒有紀錄可以比對，確認畫面會註明，執行前請先看過。
 

@@ -275,7 +275,7 @@ def create_actions(svc: AtlasService) -> FastMCP:
 
         操作格式（路徑皆為相對於資料夾根目錄、執行前的路徑）：
         - {"op":"mkdir","dest_dir":"上層資料夾","name":"新資料夾名"}
-        - {"op":"move","source":"來源路徑","dest_dir":"目的資料夾"}（dest_dir 可指向本計畫前面 mkdir 的資料夾）
+        - {"op":"move","source":"來源路徑","dest_dir":"目的資料夾"}（dest_dir 必填，根目錄為空字串；可指向本計畫前面 mkdir 的資料夾）
         - {"op":"rename","source":"來源路徑","name":"新名稱"} 或 {"op":"rename","source":"...","template":"{exif_date:%Y-%m-%d}_{seq:03d}{ext}"}
         - {"op":"remove","source":"來源路徑"}
         也可以用 source_id（其他動作回傳的 id）取代 source。

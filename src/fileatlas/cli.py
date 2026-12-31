@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import functools
-import getpass
 import shutil
 import sys
 import time
@@ -21,7 +20,9 @@ from fileatlas import connect
 from fileatlas.config import Settings, config_error, load_settings, unknown_keys, used_config_path
 from fileatlas.store.db import create_db_engine, migration_status, session_factory, upgrade
 from fileatlas.executor.export import export_script
+from fileatlas.executor.paths import own_paths
 from fileatlas.i18n import SOURCE
+from fileatlas.platform.user import current_user
 from fileatlas.services import plan_admin, webauth
 from fileatlas.services.auth import (
     capped_targets,
@@ -151,7 +152,7 @@ def _write_audit(state: _State, action: str, params: dict, status: str, error: s
     try:
         engine = create_db_engine(state.settings.database_url)
         with session_factory(engine)() as s:
-            s.add(AuditLog(api_key_id=None, caller=getpass.getuser(), interface="cli", tool=action, params=params,
+            s.add(AuditLog(api_key_id=None, caller=current_user(), interface="cli", tool=action, params=params,
                            duration_ms=int((time.perf_counter() - t0) * 1000), status=status, error=error))
             s.commit()
         engine.dispose()
@@ -1009,7 +1010,7 @@ def plan_export(
                 cfg = ctx.obj.settings.target(target.name)  # 敏感檔規則以 YAML 為準（D4），不用 DB 中可能過時的副本
             except KeyError:
                 cfg = None
-            data = export_script(s, plan_id, fmt, root, cfg)
+            data = export_script(s, plan_id, fmt, root, cfg, own_paths(ctx.obj.settings))
         except plan_admin.PlanStateError as exc:
             raise _Refused(str(exc), plan=s.get(Plan, plan_id)) from exc
         if out.exists():
@@ -1039,8 +1040,14 @@ def plan_recover(
         return
     for report, target in reports:
         typer.echo(_clean(report))
-        if target is not None:
+        if target is None:
+            continue
+        with sf() as s:
+            enabled = s.scalar(select(ScanTarget.enabled).where(ScanTarget.name == target))
+        if enabled:
             _print_run_by_id(sf, ScanRunner(sf, ctx.obj.settings).run(target, trigger="executor"))
+        else:
+            typer.echo(f"target {target} 已停用，沒有重新掃描；重新啟用並掃描後，索引才會與檔案一致")
 
 
 def _print_run_by_id(sf, run_id: int) -> None:  # noqa: ANN001
@@ -1179,8 +1186,8 @@ def quarantine_purge(
         failed = 0
         for i in items:
             try:
-                quarantine.purge(s, ctx.obj.settings, i)
-                typer.echo(f"已刪除 #{i.id}")
+                typer.echo(f"已刪除 #{i.id}" if quarantine.purge(s, ctx.obj.settings, i) else
+                           f"#{i.id} 在隔離區中已經不存在（可能已手動刪除），紀錄標為已清除")
             except (OpFailed, OSError) as exc:
                 failed += 1
                 typer.secho(f"#{i.id} 刪除失敗：{_clean(str(exc))}", fg="red", err=True)

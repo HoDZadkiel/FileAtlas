@@ -2435,3 +2435,31 @@
 - 使用者 2026-12-31 發布 0.1.3；不登入下載 4 個檔案，與本機打包檔完全相同，檢查碼相符
 - 0.1.3 是最新版本，標籤指向 `4a5b72a`；發行說明與文件一致，連結都能開啟
 - 未驗證：安裝程式實際安裝、從 0.1.2 升級
+
+### 修改內容（Changes）— 程式碼審查的 26 項修正
+- 使用者要求修正 `executor`、`services` 審查列出的全部 26 項；在分支 `claude/focused-ptolemy-vrkgko`，還沒有合併到 `main`
+- migration 0022：新增 `plans.holder`、`plan_ops.src_name_raw`、`quarantine_items.name_raw`／`hash_chunk`、`entries.hash_chunk`（都可為 NULL）
+- 同時執行：
+  - 開始執行前先鎖住 target 再檢查；心跳改由背景執行緒更新；被其他行程接手後，原本的行程不再動檔案或改寫結果
+  - 核准與拒絕改用條件更新，不會互相覆蓋；內文搜尋先寫入紀錄再執行，同時送出也不能超過次數上限
+- 還原與復原：
+  - 改名、移除後還原會改回 NFD 或非 UTF-8 的原始檔名；中斷復原也用原始名稱尋找
+  - 復原時比對 hash；只改大小寫的改名看實際名稱，並找回停在 `.fa-tmp` 的檔案
+  - 已個別還原或清除的項目不再擋住整份 undo；target 停用時照樣還原，只是不重新掃描
+- 隔離區：可清除連結與唯讀檔；手動刪除的項目可以結案；改了 `partial_hash_chunk_mib` 不影響舊項目；設定中已移除的 target 不再中斷整批清除
+- 安全：有讀不到的子資料夾時拒絕操作與匯出；匯出腳本不能動 FileAtlas 自己的檔案，建立的隔離資料夾為 0700，也能處理連結
+- 提出與查詢：move 必須有 `dest_dir`，不認得的欄位會被拒絕；取代檔名依 target 是否區分大小寫；極端的日期與數字不再回 500；含反斜線的路徑可以直接使用；重用的 id 不再顯示別的項目
+- Docker 以 PUID 指定的使用者沒有帳號資料時，核准人記為 `uid:<n>`
+- 新增 `test_review_fixes_executor.py`、`test_review_fixes_services.py`；`architecture.md`／`.html`、`usage.md` 同步，`architecture.drawio` 沒有相關內容需要修改
+
+### 問題與解法（Problems & Solutions）— 審查修正
+- 部分 hash 加上每段大小後沒有提高擷取器版本：否則升級後每個檔案都要重讀。舊資料沒有這個值，沿用目前的設定；比對不符時訊息會提示改回原本的設定
+- 取代的舊檔已清除時，那一步維持執行後的狀態並回報失敗（搬回新檔會讓目的地變空），但會繼續還原更早的步驟
+
+### 驗證
+- Linux 完整測試（SQLite＋PostgreSQL 16）：2302 項通過、100 項略過（主要是 Windows 專有）、0 失敗
+- 未驗證：Windows、macOS 沒有實機執行；PowerShell 匯出腳本只檢查產生的內容；Windows 唯讀檔與不分大小寫的磁碟以模擬方式測試
+
+### 待辦事項（TODO）
+- 使用者檢查後合併到 `main`
+- 在 Windows 實測：唯讀檔的清除、只改大小寫的改名中斷後復原、含連結的 PowerShell 匯出腳本

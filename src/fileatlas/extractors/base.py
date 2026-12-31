@@ -20,7 +20,7 @@ from fileatlas.extractors.reader import BoundedReader
 MIB = 1024 * 1024
 
 # extractor 可寫回 entries 的欄位白名單
-ENTRY_FIELDS = frozenset({"mime", "hash_xx", "hash_sha256", "hash_partial"})
+ENTRY_FIELDS = frozenset({"mime", "hash_xx", "hash_sha256", "hash_partial", "hash_chunk"})
 
 
 @dataclass(frozen=True, slots=True)
