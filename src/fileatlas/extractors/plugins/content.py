@@ -78,8 +78,9 @@ def _pdf(reader: BoundedReader, deadline: float) -> tuple[str | None, bool]:
                     if content is None or not TEXT_OPERATOR.search(content.get_data()):
                         continue  # 沒有文字的頁（掃描影像、向量圖）不必解析
                     t = page.extract_text(visitor_operand_before=check) or ""
-                except (LimitReachedError, MemoryError):
+                except (LimitReachedError, MemoryError) as exc:
                     skipped = True  # 內容過大的頁略過，但要標示內文不完整
+                    pdf_process.out_of_memory |= isinstance(exc, MemoryError)
                     continue
                 except Exception:  # noqa: BLE001, S112 — 單頁壞掉不影響其他頁
                     continue

@@ -122,9 +122,19 @@ def console_command(*args: str) -> Command:
     exe = Path(sys.executable)
     frozen = getattr(sys, "frozen", False)
     if sys.platform == "win32":
-        console = exe.with_name("fileatlas.exe" if frozen else "python.exe")
+        console = exe.with_name("fileatlas.exe") if frozen else _venv_python() or exe.with_name("python.exe")
         exe = console if console.is_file() else exe
     return Command(str(exe), args if frozen else (*RUN_MODULE, *args))
+
+
+def _venv_python() -> Path | None:
+    """background_command 改用原本的 pythonw.exe 執行時，sys.executable 不在虛擬環境裡，那裡沒有安裝 fileatlas；
+    由載入的套件位置找回虛擬環境的 python.exe。"""
+    for p in map(Path, sys.path):
+        venv = p.parent.parent
+        if p.name == "site-packages" and (venv / "pyvenv.cfg").is_file():
+            return venv / "Scripts" / "python.exe"
+    return None
 
 
 def mcp_command() -> Command:

@@ -1,7 +1,7 @@
 """把 PDF 交給另一個程序解析：解析時記憶體暴增、卡住或當掉，只影響那一個檔案，不影響服務。
 
 檔案仍由主程序開啟並經 BoundedReader 讀取（限速、讀取量上限、連結檢查都不變）；子程序收不到路徑，
-只能透過標準輸出入要求某個位置的內容。同時只有一個子程序，一次處理一個檔案，閒置一段時間後結束。
+只能透過標準輸出入要求某個位置的內容。同時最多 MAX_WORKERS 個子程序，各自一次處理一個檔案，閒置一段時間後結束。
 兩邊以「1 byte 種類＋4 bytes 長度＋內容」通訊，結果用 JSON。
 """
 
@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import queue
+import signal
 import struct
 import subprocess
 import sys
@@ -26,7 +27,8 @@ from fileatlas.extractors.reader import BoundedReader
 
 ARG = "--pdf-worker"  # `fileatlas --pdf-worker`：由 __main__ 攔下，不經過 CLI
 MIB = 1024 * 1024
-MAX_MEMORY = 1024 * MIB  # 子程序的記憶體上限；macOS 沒有可用的限制方式
+MAX_WORKERS = 2  # 一個檔案很慢時，其他檔案還能繼續；不再多是因為每個都可能用到 MAX_MEMORY
+MAX_MEMORY = 1024 * MIB  # 每個子程序的記憶體上限；macOS 沒有可用的限制方式
 MAX_WAIT_S = 120  # 等子程序回應的時間合計（不含主程序讀檔）；正常情況子程序自己會在 30 秒 CPU 時間內停止
 START_S = 60
 IDLE_S = 30
@@ -87,12 +89,15 @@ class _Worker:
                  else {"start_new_session": True})  # 終端機按 Ctrl+C 時由主程序決定何時結束
         self.proc = subprocess.Popen(_command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,  # noqa: S603
                                      stderr=subprocess.DEVNULL, env=_env(), **flags)
-        self._deadline: float | None = None
+        self._guard = threading.Lock()  # 保護以下兩項：判定逾時與收到回應只能有一個先發生
+        self._waiting = False
+        self._left = float(START_S)  # 這個檔案還能等多久
         self.timed_out = False
+        self.spent = False  # 不能再處理下一個檔案
         self.idle_since = time.monotonic()
         threading.Thread(target=self._watch, name="fileatlas-pdf", daemon=True).start()
         try:
-            kind, limited = self._wait(START_S)
+            kind, limited = self._wait()
             if kind != READY:
                 raise _Gone
         except _Gone:
@@ -102,49 +107,57 @@ class _Worker:
             log.warning("無法限制 PDF 子程序的記憶體")
 
     def _watch(self) -> None:
+        last = time.monotonic()
         while self.proc.poll() is None:
             time.sleep(0.5)
-            deadline = self._deadline
-            if deadline is not None and time.monotonic() > deadline:
-                self.timed_out = True
-                self.proc.kill()
-            elif deadline is None and time.monotonic() - self.idle_since > IDLE_S and _lock.acquire(blocking=False):
+            now = time.monotonic()
+            passed, last = min(now - last, 1.0), now  # 電腦睡眠的時間不算（Windows 的時鐘在睡眠時照走）
+            with self._guard:
+                if self._waiting:
+                    self._left -= passed
+                    if self._left <= 0:
+                        self.timed_out = True
+                        self.proc.kill()
+            if _lock.acquire(blocking=False):  # 不能等：啟動子程序時一直握著，等的話就不會判定逾時
                 try:
-                    if time.monotonic() - self.idle_since > IDLE_S:
+                    if self in _idle and now - self.idle_since > IDLE_S:
+                        _idle.remove(self)
                         self.close()
                 finally:
                     _lock.release()
 
-    def _wait(self, seconds: float) -> tuple[bytes, bytes]:
-        self._deadline = time.monotonic() + seconds
+    def _wait(self) -> tuple[bytes, bytes]:
+        with self._guard:
+            self._waiting = True
         try:
             return _recv(self.proc.stdout, MAX_REPLY)
         finally:
-            self._deadline = None
+            with self._guard:
+                self._waiting = False
 
     def parse(self, op: str, reader: BoundedReader) -> object:
-        left = float(MAX_WAIT_S)
+        self._left = float(MAX_WAIT_S)
+        self.spent = True  # 完整收到結果才能再用
         failed: Exception | None = None  # 主程序讀檔時的錯誤，例如網路磁碟斷線
         _send(self.proc.stdin, TASK, json.dumps({"op": op, "size": reader.size, "limit": reader.limit}).encode())
         while True:
-            start = time.monotonic()
-            kind, payload = self._wait(left)
-            left = max(0.0, left - (time.monotonic() - start))
+            kind, payload = self._wait()
             if kind == READ:
-                offset, n = struct.unpack(">QI", payload)
+                number, offset, n = struct.unpack(">QQI", payload)
                 try:
                     data = _read(reader, offset, n)
                 except Exception as exc:  # noqa: BLE001 — 交給子程序結束這個檔案，再由下面原樣拋出
                     failed = exc
-                    _send(self.proc.stdin, FAILED)
+                    _send(self.proc.stdin, FAILED, struct.pack(">Q", number))
                 else:
-                    _send(self.proc.stdin, DATA, data)
-            elif kind == DONE:
-                return json.loads(payload)
-            elif kind == FAILED:
+                    _send(self.proc.stdin, DATA, struct.pack(">Q", number) + data)
+            elif kind in (DONE, FAILED):
+                result, self.spent = json.loads(payload)
+                if kind == DONE:
+                    return result
                 if failed is not None:
                     raise failed
-                name, message = json.loads(payload)
+                name, message = result
                 raise type(name, (PdfError,), {})(message)
             else:
                 raise _Gone
@@ -167,31 +180,43 @@ def _read(reader: BoundedReader, offset: int, n: int) -> bytes:
     return bytes(out)
 
 
-_lock = threading.Lock()
-_worker: _Worker | None = None
+_slots = threading.BoundedSemaphore(MAX_WORKERS)
+_lock = threading.Lock()  # 保護以下兩項
+_idle: list[_Worker] = []  # 可以接下一個檔案的子程序
 _retry_at = 0.0
 
 
-def _get() -> _Worker | None:
-    global _worker, _retry_at
-    if _worker is not None and _worker.proc.poll() is None:
-        return _worker
-    _worker = None
-    if time.monotonic() < _retry_at:
-        return None
-    try:
-        _worker = _Worker()
-    except OSError as exc:
-        _retry_at = time.monotonic() + RETRY_START_S
-        log.warning("無法啟動 PDF 子程序，暫時在主程序解析 PDF：%s", exc)
-    return _worker
+def _take() -> _Worker | None:
+    global _retry_at
+    with _lock:
+        while _idle:
+            w = _idle.pop()
+            if w.proc.poll() is None:
+                return w
+            w.close()
+        if time.monotonic() < _retry_at:
+            return None
+        try:
+            return _Worker()
+        except OSError as exc:
+            _retry_at = time.monotonic() + RETRY_START_S
+            log.warning("無法啟動 PDF 子程序，暫時在主程序解析 PDF：%s", exc)
+            return None
+
+
+def _give_back(w: _Worker) -> None:
+    if w.spent or w.timed_out:
+        w.close()
+        return
+    w.idle_since = time.monotonic()
+    with _lock:
+        _idle.append(w)
 
 
 def parse(op: str, reader: BoundedReader, here: Callable[[BoundedReader], object]) -> object:
     """在子程序執行 OPS[op]；here 是同一個函式，子程序無法啟動時改在這裡執行。"""
-    global _worker
-    with _lock:
-        w = _get()
+    with _slots:
+        w = _take()
         if w is not None:
             try:
                 return w.parse(op, reader)
@@ -199,16 +224,17 @@ def parse(op: str, reader: BoundedReader, here: Callable[[BoundedReader], object
                 with contextlib.suppress(subprocess.TimeoutExpired):
                     w.proc.wait(2)  # 剛斷線時可能還沒完全結束；等到才有真正的結束代碼
                 w.close()
-                _worker = None
                 if w.timed_out:
                     raise ValueError("PDF 處理時間過長") from None
                 raise ValueError(f"PDF 子程序異常結束（結束代碼 {w.proc.returncode}）") from None
             finally:
-                w.idle_since = time.monotonic()
+                _give_back(w)
     return here(reader)
 
 
 # ---- 子程序 ------------------------------------------------------------------
+
+out_of_memory = False  # 解析途中記憶體不足過（即使只是略過一頁）：這個子程序處理完目前的檔案就不再用
 
 
 class _RemoteFile(io.RawIOBase):
@@ -301,10 +327,15 @@ def _ops() -> dict[str, Callable[[BoundedReader], object]]:
 
 def serve() -> None:
     """子程序的進入點。"""
+    global out_of_memory
+    if sys.platform != "win32":
+        # systemd 停止服務時也會送給子程序，但主程序還在收尾：等主程序結束（管線關閉）再跟著結束
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
     inp, out = sys.stdin.buffer, sys.stdout.buffer
     sys.stdout = sys.stderr  # 函式庫印出的文字不能混進通訊內容
     ops = _ops()
     frames: queue.Queue[tuple[bytes, bytes]] = queue.Queue()
+    asked = 0
 
     def receive() -> None:
         """主程序結束（管線關閉）時立刻跟著結束，即使正在解析。"""
@@ -315,11 +346,17 @@ def serve() -> None:
             os._exit(0)
 
     def ask(offset: int, n: int) -> bytes:
-        _send(out, READ, struct.pack(">QI", offset, n))
-        kind, payload = frames.get()
+        nonlocal asked
+        asked += 1
+        number = struct.pack(">Q", asked)
+        _send(out, READ, number + struct.pack(">QI", offset, n))
+        while True:
+            kind, payload = frames.get()
+            if payload[:8] == number:  # 不是的話，是先前記憶體不足、沒有取走的內容
+                break
         if kind != DATA:
             raise OSError("讀取失敗")
-        return payload
+        return payload[8:]
 
     threading.Thread(target=receive, daemon=True).start()
     limited = _limit_memory()
@@ -331,9 +368,10 @@ def serve() -> None:
         try:
             reply = DONE, ops[task["op"]](BoundedReader(f, task["size"], task["limit"]))
         except MemoryError:
+            out_of_memory = True
             reply = FAILED, ("MemoryError", "PDF 需要的記憶體超過上限")
         except Exception as exc:  # noqa: BLE001 — 記成這個檔案的錯誤
             reply = FAILED, (type(exc).__name__, str(exc)[:10_000])
         del f
         gc.collect()  # 上一個檔案留下的循環參照不能算進下一個檔案的記憶體
-        _send(out, reply[0], json.dumps(reply[1]).encode())
+        _send(out, reply[0], json.dumps((reply[1], out_of_memory)).encode())

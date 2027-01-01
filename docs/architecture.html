@@ -198,7 +198,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>Reconciler</td><td>增量比對，判定新增、修改、只改 metadata、未變、刪除候選，並負責移動配對</td></tr>
 <tr><td>ContentReader</td><td>分批補讀只列清單時留下的檔案內容；有新的掃描或 Plan 就先讓出，關機後從剩下的接著讀（D63）</td></tr>
 <tr><td>SafetyValve</td><td>擋下異常的大量刪除</td></tr>
-<tr><td>Extractor Pipeline</td><td>依序執行 plugin（mime、hash、text、image、pdf、office；第三方以 entry point <code>fileatlas.extractors</code> 註冊）；BoundedReader 統一以唯讀方式開檔並限制讀取量，plugin 不自行開檔、只能寫回白名單欄位；PDF 在另一個有記憶體上限的程序解析，當掉或卡住只影響那一個檔案；Windows 開檔不妨礙使用者改名或刪除。mime 由內容（magic bytes）判定時，其他 plugin 以內容為準、不看副檔名。以 <code>extract_sig</code>（版本＋選項簽章）判斷是否需要重新擷取，沒變的檔案不重讀</td></tr>
+<tr><td>Extractor Pipeline</td><td>依序執行 plugin（mime、hash、text、image、pdf、office；第三方以 entry point <code>fileatlas.extractors</code> 註冊）；BoundedReader 統一以唯讀方式開檔並限制讀取量，plugin 不自行開檔、只能寫回白名單欄位；PDF 在另外的程序解析（同時最多 2 個，各有記憶體上限），當掉或卡住只影響那一個檔案；Windows 開檔不妨礙使用者改名或刪除。mime 由內容（magic bytes）判定時，其他 plugin 以內容為準、不看副檔名。以 <code>extract_sig</code>（版本＋選項簽章）判斷是否需要重新擷取，沒變的檔案不重讀</td></tr>
 </table></div></div>
 
 <div class="layer st"><h3>儲存層：SQLAlchemy 共用 models，後端可替換</h3>
