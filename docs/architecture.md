@@ -138,7 +138,7 @@
 | Executor → 索引 | 執行時**直接改寫索引**，不重新掃描：Executor 確切知道每個項目從哪裡到哪裡，所以 move / rename 沿用原 entry id、整棵子樹改寫路徑與深度，歷史記為 moved（`move_method=executor`、`plan_id`）；mkdir 新增 entry；remove 自索引移除並記為 quarantined。之後的定期掃描會發現任何不一致 |
 | Executor：互斥 | 以條件更新把 Plan 由 approved 改為 executing 取得鎖；target 有掃描執行中時不開始。掃描開始前若發現有 Plan 在 executing，就記為 skipped |
 
-Extractor plugin（MVP；基本 metadata 由 Walker 直接寫入 entries，不另設 plugin）：`mime`（puremagic，容器格式或低信心時改用副檔名）、`hash`（xxhash／hashlib）、`text`（charset-normalizer：編碼、行數、選用摘要）、`image`（Pillow：解析度、EXIF 拍攝時間）、`pdf`（pypdf：頁數、標題、作者）、`office`（zipfile 讀 docProps，舊格式用 olefile）。M6 新增（見 §9）：`content`（內文擷取，M6a）、LLM 摘要與標籤（M6b）、embedding（M6c）；後兩者不在掃描的執行緒池內執行，而是掃描後由 worker 另外排程。PDF 從開檔起每檔最多 30 秒 CPU，單一資料流解壓後最多 16 MiB、物件串流 4 MiB；處理超過 5 秒的 PDF 一次只處理一個。超過上限時記成該檔的擷取錯誤（`content` 標 `truncated`），檔案沒變就不再重試。
+Extractor plugin（MVP；基本 metadata 由 Walker 直接寫入 entries，不另設 plugin）：`mime`（puremagic，容器格式或低信心時改用副檔名）、`hash`（xxhash／hashlib）、`text`（charset-normalizer：編碼、行數、選用摘要）、`image`（Pillow：解析度、EXIF 拍攝時間）、`pdf`（pypdf：頁數、標題、作者）、`office`（zipfile 讀 docProps，舊格式用 olefile）。M6 新增（見 §9）：`content`（內文擷取，M6a）、LLM 摘要與標籤（M6b）、embedding（M6c）；後兩者不在掃描的執行緒池內執行，而是掃描後由 worker 另外排程。PDF 從開檔起每檔最多 30 秒 CPU，單一資料流解壓後最多 16 MiB、物件串流 4 MiB；處理超過 5 秒的 PDF 一次只處理一個。PDF（頁數、標題、作者與內文）在另一個程序解析（`extractors/pdf_process.py`，使用者 2027-01-01 決定）：檔案仍由主程序開啟、限速並計算讀取量，子程序收不到路徑與 `FILEATLAS_*` 環境變數，只能透過標準輸出入要求內容；記憶體上限 1 GiB（Windows 用 Job Object，Linux 用 `RLIMIT_AS`，macOS 沒有可用的限制），等它回應合計超過 120 秒就強制結束。同時只有一個，閒置 30 秒或主程序結束時跟著結束。子程序當掉、逾時或記憶體不足，只記成該檔的擷取錯誤；無法啟動時寫警告、改在主程序解析，10 分鐘後再試。超過上限時記成該檔的擷取錯誤（`content` 標 `truncated`），檔案沒變就不再重試。
 
 Extractor 的選用以內容為準：`mime` 由 magic bytes 判定（`source=magic`）時，`text`／`image`／`pdf`／`office` 只看 mime，不看副檔名（例如內容是 mp4 的 `.jpg` 不會跑 `image`）；內容判斷不出或信心不足時才退回副檔名。
 
@@ -381,7 +381,7 @@ FileAtlas/
 │  ├─ perms.py（權限，D38）  idle.py（臨時模式閒置結束，D37）
 │  ├─ platform/          # fs（唯讀列目錄、metadata、唯讀開檔）、names（檔名正規化）、service（系統服務，D36）
 │  ├─ surveyor/          # runner, reconcile, rules, moves, safety, queue, runs, tags, lease（worker 租約、掃描是否中斷）
-│  ├─ extractors/        # base, registry, reader, pipeline, plugins/（mime, hashing, text, image, pdf, office, content）
+│  ├─ extractors/        # base, registry, reader, pipeline, pdf_process（PDF 子程序）, plugins/（mime, hashing, text, image, pdf, office, content）
 │  ├─ executor/          # runner, fsops（唯一可寫）, paths, quarantine, export(ps1/sh)
 │  ├─ store/             # db, models, search（FTS5／pg_trgm）, targets, tree（內容指紋）, history, audit, notify, paths
 │  ├─ services/          # atlas（AtlasService 單一入口）, auth, masking, scope（白名單）, plans, plan_admin, shaping, webauth, factory, errors

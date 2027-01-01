@@ -2619,3 +2619,23 @@
 
 ### 待辦事項（TODO）— 更正列清單的速度
 - Windows 加快列清單 → TODO.md
+
+### 修改內容（Changes）— PDF 在獨立的程序解析
+- 使用者決定安全掃描後的待決定事項：PDF 改在獨立的程序解析；新安裝遇到可被其他帳號改名的上層資料夾維持拒絕；只能讀 `/metrics` 的 key 等接監控系統時再做；既有索引不重建；M18 其餘部分等實際使用後再評估
+- 新增 `extractors/pdf_process.py`：檔案仍由主程序開啟、限速與計算讀取量，子程序只能透過標準輸出入要求內容；記憶體上限 1 GiB、等待合計 120 秒、閒置 30 秒或主程序結束時跟著結束
+- `plugins/pdf.py`、`plugins/content.py` 改經子程序；`platform/service.py` 拆出 `console_command`；`__main__.py` 攔下 `--pdf-worker`
+- `smoke_exe.py` 加上 PDF 樣本與子程序檢查；更新 `architecture.md`／`.html`、`todo.md`
+
+### 問題與解法（Problems & Solutions）— PDF 在獨立的程序解析
+- 無視窗版（`fileatlasw.exe`）不能用標準輸出入通訊 → 子程序一律用 `fileatlas.exe`，不顯示視窗
+- 子程序無法啟動時，如果記成每個 PDF 的錯誤，檔案沒變就不會再試 → 寫警告、改在主程序解析，10 分鐘後再試啟動
+- 量時間與記憶體的既有測試在子程序裡量不到 → 這些測試維持在同一個程序執行，子程序另外由 `test_pdf_process.py` 測試
+
+### 驗證 — PDF 在獨立的程序解析
+- Windows 全套 2128 項通過、93 項略過；Linux＋PostgreSQL 16 全套 3183 項通過、221 項略過
+- 免安裝版：`smoke_exe.py` 全部通過；一般版與無視窗版實際掃描 PDF 都正確，結束後沒有殘留程序
+- 速度：小檔每個多約 0.5 毫秒，300 頁的檔案差不多；每次啟動子程序約 2～3 秒
+- 未驗證：macOS（也沒有可用的記憶體上限）、安裝版升級時子程序執行中的情況
+
+### 待辦事項（TODO）— PDF 在獨立的程序解析
+- 只能讀取 `/metrics` 的 key（暫緩）→ TODO.md

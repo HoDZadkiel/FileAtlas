@@ -66,6 +66,17 @@ def make_sample(root: Path) -> None:
     (root / "docs" / "readme.txt").write_text("FileAtlas 冒煙測試\n", encoding="utf-8")
     (root / "docs" / "data.json").write_text('{"a": 1}\n', encoding="utf-8")
     (root / "pixel.png").write_bytes(png_1x1())  # 讓 mime（puremagic 資料檔）與 image extractor（Pillow）都跑到
+    (root / "blank.pdf").write_bytes(blank_pdf())  # PDF 在子程序解析（extractors/pdf_process.py）
+
+
+def blank_pdf() -> bytes:
+    out, offsets = b"%PDF-1.4\n", []
+    for i, body in enumerate((b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Count 1/Kids[3 0 R]>>",
+                              b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 9 9]>>"), 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj%s endobj\n" % (i, body)
+    table = b"".join(b"%010d 00000 n \n" % o for o in offsets)
+    return out + b"xref\n0 4\n0000000000 65535 f \n%strailer<</Size 4/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF\n" % (table, len(out))
 
 
 def png_1x1() -> bytes:
@@ -92,6 +103,18 @@ def check_serve(app: Path, name: str, *extra: str, detached: bool = False) -> su
         proc.kill()
         raise
     return proc
+
+
+def check_pdf_worker(app: Path) -> None:
+    """子程序啟動不了時會改在主程序解析，掃描照樣成功，所以要另外檢查。回報的內容是記憶體上限有沒有生效。"""
+    proc = subprocess.Popen([str(app / f"fileatlas{EXE_SUFFIX}"), "--pdf-worker"], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    try:
+        ready = proc.stdout.read(6)
+    finally:
+        proc.kill()
+    if ready[:1] != b"H" or (ready[5:] != b"1" and sys.platform != "darwin"):
+        raise SystemExit(f"PDF 子程序無法使用：{ready!r}")
 
 
 def check_mcp(app: Path, key: str) -> list[str]:
@@ -172,6 +195,8 @@ def main() -> None:
     print(out)
     if "錯誤 0" not in out:  # extractor 少了資料檔或模組時，掃描仍會成功，只會記成錯誤
         raise SystemExit("掃描有錯誤：" + run(app, "runs", "show", "1"))
+    step("PDF 子程序")
+    check_pdf_worker(app)
     step("apikey create")
     key = run(app, "apikey", "create", "--name", "smoke").strip().splitlines()[-1]
 
