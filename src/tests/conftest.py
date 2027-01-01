@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 import subprocess
 from collections.abc import Callable
@@ -129,3 +130,19 @@ def make_atlas(db_url: str) -> Callable[..., Atlas]:
     yield _make
     for a in created:
         a.engine.dispose()
+
+
+@pytest.fixture
+def restore_logging():
+    """在測試程序內執行服務指令會換掉 root handler；不還原的話，之後的測試會把日誌寫到已關閉的輸出。"""
+    root = logging.getLogger()
+    saved = (list(root.handlers), root.level)
+    named = {n: (list(logging.getLogger(n).handlers), logging.getLogger(n).propagate, logging.getLogger(n).level)
+             for n in ("uvicorn", "uvicorn.error", "uvicorn.access", "fastmcp")}
+    yield
+    root.handlers[:] = saved[0]
+    root.setLevel(saved[1])
+    for n, (handlers, propagate, level) in named.items():
+        logging.getLogger(n).handlers[:] = handlers
+        logging.getLogger(n).propagate = propagate
+        logging.getLogger(n).setLevel(level)

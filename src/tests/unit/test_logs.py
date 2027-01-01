@@ -12,21 +12,6 @@ from fileatlas.config import LogConfig, Settings
 from fileatlas.logs import JsonFormatter, configure_logging, uvicorn_kwargs
 
 
-@pytest.fixture
-def restore_logging():
-    root = logging.getLogger()
-    saved = (list(root.handlers), root.level)
-    named = {n: (list(logging.getLogger(n).handlers), logging.getLogger(n).propagate, logging.getLogger(n).level)
-             for n in ("uvicorn", "uvicorn.error", "uvicorn.access", "fastmcp")}
-    yield
-    root.handlers[:] = saved[0]
-    root.setLevel(saved[1])
-    for n, (handlers, propagate, level) in named.items():
-        logging.getLogger(n).handlers[:] = handlers
-        logging.getLogger(n).propagate = propagate
-        logging.getLogger(n).setLevel(level)
-
-
 def _record(msg="掃描 %s 失敗", args=("t",), exc_info=None, **extra) -> logging.LogRecord:
     r = logging.LogRecord("fileatlas.worker", logging.WARNING, __file__, 1, msg, args, exc_info)
     for k, v in extra.items():

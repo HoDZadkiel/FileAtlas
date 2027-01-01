@@ -399,7 +399,7 @@ def test_no_other_program_can_take_this_computers_connections():
 
 @pytest.mark.parametrize("args", [["api"], ["mcp", "--transport", "http"], ["serve", "--only", "api,mcp"],
                                   ["serve", "--only", "worker"]])
-def test_commands_stop_when_their_port_is_taken(env, tmp_path, args, caplog):  # noqa: F811
+def test_commands_stop_when_their_port_is_taken(env, tmp_path, args, caplog, restore_logging):  # noqa: F811
     from typer.testing import CliRunner
 
     from fileatlas.cli import app
