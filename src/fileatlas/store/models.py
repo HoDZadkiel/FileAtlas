@@ -367,7 +367,8 @@ class PlanOp(Base):
     # 搬動前記下的參考值（executor/seal.py），復原與 undo 時確認仍是同一個項目；連結在提出與核准時就先記下。只供內部使用
     seal: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     replace_seal: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
-    # pending / running（正在動檔案，中斷復原依此判斷；executed_at 已有值表示正在 undo）/ done / failed / skipped / undone
+    # pending / running（正在動檔案，中斷復原依此判斷；executed_at 已有值表示正在 undo）/ done / failed / skipped / undone /
+    # cancelled（使用者核准時取消這一步，D64：從來沒有執行，之後的復原、還原與 Plan 狀態都不計入）
     status: Mapped[str] = mapped_column(String(10), default="pending")
     error: Mapped[str | None] = mapped_column(Text)
     executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

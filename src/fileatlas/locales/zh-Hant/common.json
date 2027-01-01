@@ -62,7 +62,8 @@
       "succeeded": "完成",
       "failed": "失敗",
       "skipped": "略過",
-      "undone": "已還原"
+      "undone": "已還原",
+      "cancelled": "已取消"
     },
     "ops": {
       "mkdir": "建立資料夾",

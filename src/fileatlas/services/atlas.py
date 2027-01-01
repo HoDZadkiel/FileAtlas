@@ -1060,16 +1060,17 @@ class AtlasService:
             q = q.where(Plan.status == status)
         rows = list(c.s.scalars(q.order_by(Plan.id.desc()).limit(clamp_limit(limit, 20))))
         ops: dict[int, dict[str, int]] = {}
+        listed = (PlanOp.plan_id.in_([p.id for p in rows]), PlanOp.status != "cancelled")  # 使用者取消的不會執行（D64）
         for pid, op, n in c.s.execute(select(PlanOp.plan_id, PlanOp.op, func.count())
-                                      .where(PlanOp.plan_id.in_([p.id for p in rows]))
+                                      .where(*listed)
                                       .group_by(PlanOp.plan_id, PlanOp.op)):
             ops.setdefault(pid, {})[op] = n
         permanent = dict(c.s.execute(
-            select(PlanOp.plan_id, func.count()).where(PlanOp.plan_id.in_([p.id for p in rows]), PlanOp.permanent)
+            select(PlanOp.plan_id, func.count()).where(*listed, PlanOp.permanent)
             .group_by(PlanOp.plan_id)).all())
         replaces = dict(c.s.execute(
             select(PlanOp.plan_id, func.count())
-            .where(PlanOp.plan_id.in_([p.id for p in rows]), PlanOp.replace_entry_id.is_not(None))
+            .where(*listed, PlanOp.replace_entry_id.is_not(None))
             .group_by(PlanOp.plan_id)).all())
         hide = web and acc.masked
         items = [{"plan_id": p.id, "status": p.status, "title": "(masked)" if hide else p.title,

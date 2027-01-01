@@ -18,6 +18,10 @@
   --accent-soft: #eef0ff;
   --accent-ink: #3730a3;
   --on-accent: #ffffff;
+  --confirm: #facc15;
+  --confirm-hover: #eab308;
+  --confirm-border: #a16207;
+  --on-confirm: #1f1a05;
   --focus: #6366f1;
   --sidebar: #fbfbfc;
   --overlay: rgba(15, 23, 42, 0.45);
@@ -74,6 +78,8 @@
     --accent-soft: #23244a;
     --accent-ink: #c7c9fd;
     --on-accent: #0c0e13;
+    --confirm-hover: #fde047;
+    --confirm-border: #facc15;
     --focus: #a5a8fb;
     --sidebar: #101318;
     --overlay: rgba(0, 0, 0, 0.6);
@@ -262,6 +268,8 @@ button, input, select { font: inherit; color: inherit; }
 }
 .btn:hover { background: var(--accent-hover); text-decoration: none; color: var(--on-accent); }
 .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.btn-confirm { background: var(--confirm); color: var(--on-confirm); border-color: var(--confirm-border); }
+.btn-confirm:hover { background: var(--confirm-hover); color: var(--on-confirm); }
 .btn-secondary { background: var(--surface); color: var(--text); border-color: var(--border-strong); box-shadow: var(--shadow-sm); }
 .btn-secondary:hover { background: var(--surface-2); color: var(--text); }
 .btn-ghost { background: transparent; color: var(--text-2); }
@@ -607,6 +615,11 @@ legend { padding: 0; margin-bottom: 4px; }
 }
 .approve-others { max-height: 76px; overflow: auto; } /* 等待的計畫再多，也不能讓整頁長到要捲動才看得到警告 */
 .approve-bar .muted, .approve-check { margin-right: auto; }
+.approve-title-text { max-height: 3.2em; overflow: auto; font-size: var(--fs-lg); font-weight: 650; line-height: 1.6; overflow-wrap: anywhere; } /* 兩行：不能把警告推走 */
+.approve-ops .chip + .chip { margin-left: 4px; }
+.approve-ops input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent); }
+.op-off td { color: var(--muted); }
+.op-off .path { text-decoration: line-through; }
 .approve-note { padding: 12px 16px; border-radius: var(--radius); background: var(--accent-soft); }
 .approve-note h2 { font-size: var(--fs-sm); color: var(--accent-ink); }
 .approve-note-text { margin-top: 4px; max-height: 6.4em; overflow: auto; font-size: var(--fs-md); line-height: 1.6; overflow-wrap: anywhere; }

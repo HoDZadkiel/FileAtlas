@@ -1,6 +1,6 @@
-# FileAtlas 0.1.4
+# FileAtlas 0.1.5
 
-這一版會提醒 agent 資料可能過期、在電腦錯過排程後自動補掃，大型資料夾的掃描與查詢也更快，並修正安全檢測與程式碼審查發現的問題。
+這一版可以只執行計畫的一部分，會提醒 agent 資料可能過期，並在電腦錯過排程後自動補掃；大型資料夾的掃描與查詢也更快，並修正安全檢測與程式碼審查發現的問題。0.1.4 沒有公開，內容都包含在這一版。
 
 > [!WARNING]
 > FileAtlas 還在試用階段，可能有尚未發現的問題。請先用檔案不多、內容不重要的小資料夾試用，不要指定整顆磁碟，重要的檔案另外備份。
@@ -9,6 +9,7 @@
 
 ## 新增
 
+- **只執行計畫的一部分**：在確認視窗取消勾選不要的項目，再按「同意執行」。移入隔離區的數量會跟著更新，需要已取消項目的步驟會一起取消，agent 也會知道哪些沒有執行。用命令列核准時加上 `--skip <序號>`。
 - **資料時間與過期提醒**：查詢結果會附上資料的時間。錯過排程、掃描失敗，或還有檔案沒讀內容時，agent 會看到提醒；網頁和計畫確認視窗也會顯示。
 - **錯過排程會補掃**：預定時間電腦關機或睡眠時，常駐服務會在開機或睡醒約 10 分鐘後補掃，先更新檔案清單。
 - **閒置時才讀內容**：補掃留下的檔案在背景分批讀取。電腦有人使用時不讀；等超過 24 小時，或無法判斷是否有人使用時，會限速讀取。
@@ -16,6 +17,7 @@
 
 ## 改善
 
+- **計畫確認視窗**：計畫名稱移到最上方，「同意執行」改成黃色，更容易和其他按鈕區分。
 - **大型資料夾**：首次掃描不再越掃越慢。測試用的 10 萬個檔案約 3 分鐘掃完；8 人同時查詢時，統計由 7.7 秒降到 1.0 秒，重複檔由 5.3 秒降到 1.5 秒。查詢時使用的記憶體會比較多。
 - **PDF**：改在獨立的程序解析，並限制時間與記憶體，有問題的 PDF 不會影響服務。
 
@@ -30,7 +32,7 @@
 設定、索引、API key 和隔離區的項目都會保留。不能換回舊版，升級前建議先備份資料庫。
 
 - **Windows 安裝版**：開啟「FileAtlas 設定」的「設定」頁，按「檢查更新」後直接升級。也可以下載新的安裝檔執行，會裝到原本的位置。
-- **Windows 免安裝版與 Linux**：下載新版後覆蓋程式檔，步驟見[使用手冊](https://github.com/HoDZadkiel/FileAtlas/blob/v0.1.4/docs/usage.md)。
+- **Windows 免安裝版與 Linux**：下載新版後覆蓋程式檔，步驟見[使用手冊](https://github.com/HoDZadkiel/FileAtlas/blob/v0.1.5/docs/usage.md)。
 
 升級後會注意到：
 
@@ -45,9 +47,9 @@
 
 | 檔案 | 適合 |
 |------|------|
-| `fileatlas-0.1.4-windows-x64-setup.exe` | Windows 一般使用。安裝給目前的使用者，不需要系統管理員 |
-| `fileatlas-0.1.4-windows-x64.zip` | Windows，不想安裝。程式、設定與資料都放在同一個資料夾 |
-| `fileatlas-0.1.4-linux-x64.tar.gz` | Linux（x64、glibc 2.28 以上），解壓後即可執行 |
+| `fileatlas-0.1.5-windows-x64-setup.exe` | Windows 一般使用。安裝給目前的使用者，不需要系統管理員 |
+| `fileatlas-0.1.5-windows-x64.zip` | Windows，不想安裝。程式、設定與資料都放在同一個資料夾 |
+| `fileatlas-0.1.5-linux-x64.tar.gz` | Linux（x64、glibc 2.28 以上），解壓後即可執行 |
 | `SHA256SUMS.txt` | 選用。上面三個檔案的 SHA-256 檢查碼 |
 
-想讓 AI agent 代為安裝，見 [README](https://github.com/HoDZadkiel/FileAtlas/blob/v0.1.4/README.md)。自己安裝的步驟、手動連接 agent 的方式與已知限制和 0.1.0 相同，見 [0.1.0 發行說明](https://github.com/HoDZadkiel/FileAtlas/blob/v0.1.4/docs/release-notes-0.1.0.md)（檔名中的版本換成 0.1.4）。Windows 的檔案沒有程式碼簽章，會跳出警告。
+想讓 AI agent 代為安裝，見 [README](https://github.com/HoDZadkiel/FileAtlas/blob/v0.1.5/README.md)。自己安裝的步驟、手動連接 agent 的方式與已知限制和 0.1.0 相同，見 [0.1.0 發行說明](https://github.com/HoDZadkiel/FileAtlas/blob/v0.1.5/docs/release-notes-0.1.0.md)（檔名中的版本換成 0.1.5）。Windows 的檔案沒有程式碼簽章，會跳出警告。

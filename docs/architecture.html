@@ -168,7 +168,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>MCP（HTTP）</td><td>給遠端 agent 使用，以 <code>Authorization: Bearer</code> 傳 key</td></tr>
 <tr><td>CLI</td><td><code>serve</code> <code>api</code> <code>mcp</code> <code>scan</code> <code>runs</code>（list / show / approve / reject）<code>plan</code>（list / show / watch / approve / reject / export / execute / undo / recover）<code>oplog</code> <code>quarantine</code>（list / restore / purge）<code>history prune</code> <code>audit list</code> <code>apikey</code>（create / edit / list / revoke）<code>user</code>（網頁帳號）<code>index rebuild</code> <code>db migrate</code> <code>targets</code> <code>service</code>（install / uninstall / status）<code>app</code>。<strong>核准只能在這裡執行</strong></td></tr>
 <tr><td>本機設定 App（M15b）</td><td><code>fileatlas app</code>：切換服務與登入時自動啟動、修改服務設定（埠、保留天數、網頁登入、日誌等，D53）、管理掃描資料夾與立即掃描、管理 API key 與白名單、檢視 agent 紀錄、使用教學與 agent 連線設定；Windows 上由頂列代替標題列（D57）；檢查更新，Windows 安裝版可直接升級（D58）；只綁 127.0.0.1，不能核准 Plan、purge、立即全量掃描或開啟永久移除</td></tr>
-<tr><td>計畫確認視窗（D54）</td><td>由 <code>serve</code> 在 agent 提出需要核准的 Plan 時跳出（Windows／macOS），列出內容，由使用者按「同意執行」或「拒絕」（拒絕後視窗就關閉）；永久移除不能在這裡核准，核准端點不對設定 App、REST、MCP、<code>/ui</code> 開放</td></tr>
+<tr><td>計畫確認視窗（D54）</td><td>由 <code>serve</code> 在 agent 提出需要核准的 Plan 時跳出（Windows／macOS），列出內容，由使用者按「同意執行」或「拒絕」（拒絕後視窗就關閉）；可以取消勾選部分步驟，只執行其餘的（D64）；永久移除不能在這裡核准，核准端點不對設定 App、REST、MCP、<code>/ui</code> 開放</td></tr>
 </table></div></div>
 
 <div class="layer sv"><h3>服務層：所有查詢與操作的唯一入口</h3>

@@ -765,7 +765,7 @@ def plan_view(s: Session, plan: Plan, acc: TargetAccess, masker: Masker,
     paths = display_paths(list(entries.values()))
     items = []
     for o in ops:
-        item = {"seq": o.seq, "op": o.op, "status": o.status}
+        item = {"seq": o.seq, "op": o.op, "status": o.status}  # cancelled：使用者核准時取消，不會執行（D64）
         if o.entry_id:
             e = entries.get(o.entry_id)
             if acc.masked:
@@ -789,11 +789,15 @@ def plan_view(s: Session, plan: Plan, acc: TargetAccess, masker: Masker,
     # 與核准時要輸入的字串同一個來源（D42）；門檻用 DB 中的設定副本。masked：取代的檔案數會透露撞名，不計入
     counted = [o for o in ops if o.replace_entry_id is None] if acc.masked else ops
     phrase = required_phrase(s, counted, target_config(s.get(ScanTarget, plan.target_id))) if permanent else None
+    next_step = _next_step(plan.status, plan.id, any(o.permanent for o in ops), phrase,
+                           acc.masked and any(o.op in ("mkdir", "rename") for o in ops), acc.masked)
+    if n := sum(o.status == "cancelled" for o in ops):  # 只看 succeeded 會以為全部做完了
+        next_step = "。".join(filter(None, [next_step, f"使用者核准時取消了 {n} 個操作（status 為 cancelled），那些不會執行；"
+                                                   "請告訴使用者哪些沒有做，不要自行重新提出"]))
     view = {
         "plan_id": plan.id, "status": plan.status, "title": plan.title, "rationale": plan.rationale,
         "mode": plan.mode_at_submit, "created": dt_to_iso(plan.created_at),
-        "next_step": _next_step(plan.status, plan.id, any(o.permanent for o in ops), phrase,
-                                acc.masked and any(o.op in ("mkdir", "rename") for o in ops), acc.masked),
+        "next_step": next_step,
         "ops": items, "count": len(items),
     }
     if permanent:

@@ -272,7 +272,8 @@ class Executor:
     def _execute(self, s: Session, plan: Plan, hold: _Hold) -> str:
         plan_id = plan.id
         target = s.get(ScanTarget, plan.target_id)
-        ops = list(s.scalars(select(PlanOp).where(PlanOp.plan_id == plan.id).order_by(PlanOp.seq)))
+        ops = list(s.scalars(select(PlanOp).where(PlanOp.plan_id == plan.id, PlanOp.status != "cancelled")
+                             .order_by(PlanOp.seq)))
         try:
             ctx = _Context(s, self._settings, target, plan, hold)
             self._check_mode(ctx, ops)
@@ -544,7 +545,7 @@ class Executor:
     @staticmethod
     def _settle(s: Session, plan: Plan) -> None:
         """依各操作的狀態重算 Plan 狀態（單步 undo 與中斷復原之後）。"""
-        statuses = {o.status for o in s.scalars(select(PlanOp).where(PlanOp.plan_id == plan.id))}
+        statuses = {o.status for o in s.scalars(select(PlanOp).where(PlanOp.plan_id == plan.id))} - {"cancelled"}
         if "done" in statuses:
             plan.status = "partially_done" if statuses - {"done"} else "succeeded"
         elif "undone" in statuses:

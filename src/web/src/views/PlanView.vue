@@ -50,13 +50,14 @@ const commands = computed<{ text: string; cmd: string }[]>(() => {
   }
 })
 
+const planned = computed(() => p.value?.ops.filter((o) => o.status !== 'cancelled') ?? []) // 使用者取消的不會執行
 const opCounts = computed(() => {
   const out: Record<string, number> = {}
-  for (const o of p.value?.ops ?? []) out[opKey(o)] = (out[opKey(o)] ?? 0) + 1
+  for (const o of planned.value) out[opKey(o)] = (out[opKey(o)] ?? 0) + 1
   return out
 })
 const removeCount = computed(() => opCounts.value.remove ?? 0)
-const replaceCount = computed(() => p.value?.ops.filter((o) => o.replace).length ?? 0)
+const replaceCount = computed(() => planned.value.filter((o) => o.replace).length)
 const permanentCount = computed(() => opCounts.value.remove_permanent ?? 0)
 // 還沒執行：刪除都還沒發生，後端算得出會刪除幾個檔案
 const undecided = computed(() => ['suggested', 'pending_approval', 'approved'].includes(p.value?.status ?? ''))

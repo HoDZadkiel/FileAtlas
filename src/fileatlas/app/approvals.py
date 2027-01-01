@@ -15,7 +15,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 
 from sqlalchemy import select
@@ -60,16 +60,19 @@ def _lines(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", lines).strip()
 
 
-def plan_detail(s: Session, plan_id: int) -> dict:
-    """以真實路徑顯示（只給這台電腦的使用者看）；核准後也用它查詢執行結果。"""
+def plan_detail(s: Session, plan_id: int, skip: Collection[int] = ()) -> dict:
+    """以真實路徑顯示（只給這台電腦的使用者看）；核准後也用它查詢執行結果。
+    skip：使用者在畫面上取消的步驟（D64）。數量、警告與問題只算還會執行的步驟，畫面不自己推算。"""
     plan, target, ops = _get(s, plan_id)
     entries = {e.id: e for e in s.scalars(select(Entry).join(PlanOp, PlanOp.entry_id == Entry.id)
                                           .where(PlanOp.plan_id == plan_id))}
     pending = plan.status == "pending_approval"
     # 資料夾內不在索引中的檔案會一起移走，但不在 files 的數量內；unindexed_complete=False 表示沒有數完，至少這麼多
-    unindexed, complete = plan_admin.unindexed_files(s, target, ops) if pending else (0, True)
+    kept, blocked = plan_admin.without(target, ops, skip) if pending else (
+        [o for o in ops if o.status != "cancelled"], {})
+    unindexed, complete = plan_admin.unindexed_files(s, target, kept) if pending else (0, True)
     links = plan_admin.link_targets(s, target, ops) if pending else {}
-    removal, permanent = plan_admin.removal_summary(s, ops), plan_admin.permanent_summary(s, ops)
+    removal, permanent = plan_admin.removal_summary(s, kept), plan_admin.permanent_summary(s, kept)
 
     alive = worker_running(s)
     # 清單是掃描當時的檔案：之後新增的不會列在計畫裡，核准前要知道
@@ -94,27 +97,30 @@ def plan_detail(s: Session, plan_id: int) -> dict:
         "removal": {"files": removal.files, "bytes": removal.bytes,
                     "unindexed": unindexed, "unindexed_complete": complete},
         "folder_removal": any(o.op == "remove" and not o.permanent and o.entry_id in entries
-                              and entries[o.entry_id].kind == "dir" for o in ops),
+                              and entries[o.entry_id].kind == "dir" for o in kept),
         "permanent_files": permanent.files, "permanent": any(o.permanent for o in ops),
-        "problems": [visible(p) for p in plan_admin.check_preconditions(s, target, ops)] if pending else [],
-        "service_running": alive, "index": index,
+        "problems": [visible(p) for p in plan_admin.check_preconditions(s, target, kept)] if pending else [],
+        "service_running": alive, "index": index, "skip": sorted(skip),
         "ops": [{"seq": o.seq, "op": o.op, "source": source(o),
                  "dest": shown(o.dst_rel_path) if o.op != "remove" else None,
                  "size": size(o), "permanent": bool(o.permanent), "replace": o.replace_entry_id is not None,
+                 "blocked_by": blocked.get(o.seq),  # 因為這一步被取消，所以也做不了
                  "status": o.status, "error": o.error and visible(o.error, prose=True)} for o in ops],
     }
 
 
-def approve(s: Session, plan_id: int, files: int) -> dict:
-    """files：畫面上顯示的移入隔離區檔案數。與現在的數量不同（資料夾內容變了）就不能核准，要重新看過。"""
+def approve(s: Session, plan_id: int, files: int, skip: Collection[int] = ()) -> dict:
+    """files：畫面上顯示的移入隔離區檔案數。與現在的數量不同（資料夾內容變了）就不能核准，要重新看過。
+    skip：畫面上沒有勾選的步驟（D64）。"""
     _, target, ops = _get(s, plan_id)
     if any(o.permanent for o in ops):
         raise ControlError(Message("server.plan_permanent_cli", command=f"fileatlas plan approve {plan_id}"))
+    ops, _ = plan_admin.without(target, ops, skip)
     if plan_admin.removal_summary(s, ops).files != files:
         raise ControlError(Message("server.plan_changed"))
     cfg = target_config(target)
     try:  # 視窗列出數量並由使用者按下按鈕，取代在 CLI 輸入 REMOVE <數量>（D27）
-        plan_admin.approve(s, plan_id, plan_admin.required_phrase(s, ops, cfg), cfg)
+        plan_admin.approve(s, plan_id, plan_admin.required_phrase(s, ops, cfg), cfg, skip)
     except plan_admin.PlanStateError as exc:
         raise ControlError(str(exc)) from exc
     return {"ok": True}

@@ -31,7 +31,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import Cookie, FastAPI, HTTPException, Request, Response
+from fastapi import Cookie, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -71,6 +71,7 @@ from fileatlas.services.auth import (
     set_key_disabled,
 )
 from fileatlas.services.errors import BadRequest, ServiceError
+from fileatlas.services.plans import MAX_OPS
 from fileatlas.services.shaping import dt_to_iso, parse_iso
 from fileatlas.store.audit import key_name, list_audit
 from fileatlas.store.models import ApiKey, AuditLog, Entry, Plan, ScanRun, ScanTarget
@@ -273,6 +274,7 @@ OPTION_NAMES = set(TargetOptions.model_fields) - {"sensitive_extra", "confirm_op
 
 class ApproveIn(BaseModel):
     files: int  # 畫面上顯示的移入隔離區檔案數
+    skip: list[int] = Field(default=[], max_length=MAX_OPS)  # 沒有勾選、不要執行的步驟（D64）
 
 
 class ClaimIn(BaseModel):
@@ -1062,11 +1064,12 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
                 return plan_approvals.list_pending(s)
 
         @app.get("/api/approvals/{plan_id}")
-        def approvals_detail(plan_id: int, fa_app: Sess = None) -> dict:
+        def approvals_detail(plan_id: int, skip: Annotated[str, Query(pattern=r"^(\d{1,6}(,\d{1,6})*)?$")] = "",
+                             fa_app: Sess = None) -> dict:
             require(fa_app)
             with sf() as s:
                 try:
-                    return plan_approvals.plan_detail(s, plan_id)
+                    return plan_approvals.plan_detail(s, plan_id, {int(x) for x in skip.split(",") if x})
                 except ControlError as exc:
                     raise HTTPException(404, detail=exc.args[0]) from exc
 
@@ -1076,9 +1079,9 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
 
             def run() -> dict:
                 with sf() as s:
-                    return plan_approvals.approve(s, plan_id, body.files)
+                    return plan_approvals.approve(s, plan_id, body.files, set(body.skip))
 
-            return act("plan.approve", {"plan_id": plan_id, "files": body.files}, run)
+            return act("plan.approve", {"plan_id": plan_id, "files": body.files, "skip": sorted(set(body.skip))}, run)
 
         @app.post("/api/approvals/{plan_id}/reject")
         def approvals_reject(plan_id: int, fa_app: Sess = None) -> dict:

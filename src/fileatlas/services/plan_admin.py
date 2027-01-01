@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import time
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 
 from sqlalchemy import case, func, select, update
@@ -299,6 +299,28 @@ def check_preconditions(s: Session, target: ScanTarget, ops: list[PlanOp]) -> li
     return problems
 
 
+def without(target: ScanTarget, ops: list[PlanOp], skip: Collection[int]) -> tuple[list[PlanOp], dict[int, int]]:
+    """核准時取消 skip 這幾步（D64）後，還會執行的步驟，以及因此也做不了的步驟 {seq: 它需要的那一步}：
+    目的地在沒有建立的資料夾底下，或要用的名稱沒有騰出來。需要的那一步一定在前面（PlanBuilder），依序看一次就夠。"""
+    def key(rel: str) -> str:
+        return rel if target.case_sensitive else rel.lower()
+
+    kept: list[PlanOp] = []
+    gone: list[tuple[int, str]] = []  # (seq, 不會建立的資料夾，或不會騰出來的名稱)
+    blocked: dict[int, int] = {}
+    for op in ops:
+        dst = key(op.dst_rel_path) if op.op != "remove" and op.dst_rel_path else None
+        if op.seq not in skip:
+            need = next((seq for seq, rel in gone if dst is not None and (dst == rel or dst.startswith(rel + "/"))), None)
+            if need is None:
+                kept.append(op)
+                continue
+            blocked[op.seq] = need
+        left = dst if op.op == "mkdir" else key(op.src_rel_path)
+        gone.append((op.seq, left))
+    return kept, blocked
+
+
 def _decide(s: Session, plan: Plan, status: str, action: str, **values) -> None:
     """只有狀態仍與檢查時相同才寫入：檢查期間，同一份 Plan 可能已在別處核准、拒絕或開始執行。不 commit。"""
     seen = plan.status
@@ -311,12 +333,22 @@ def _decide(s: Session, plan: Plan, status: str, action: str, **values) -> None:
         raise PlanStateError(f"plan {plan.id} 的狀態已變成 {now}，不能{action}")
 
 
-def approve(s: Session, plan_id: int, typed: str | None = None, cfg: TargetConfig | None = None) -> Plan:
+def approve(s: Session, plan_id: int, typed: str | None = None, cfg: TargetConfig | None = None,
+            skip: Collection[int] = ()) -> Plan:
     """typed：使用者輸入的確認字串，需要時必須與 required_phrase 相同。
-    cfg：判斷移除門檻用的設定（CLI 傳入 YAML 的內容）；省略時用 DB 中的副本。"""
+    cfg：判斷移除門檻用的設定（CLI 傳入 YAML 的內容）；省略時用 DB 中的副本。
+    skip：使用者取消的步驟（D64），必須包含因此做不了的步驟：呼叫端要先把它們顯示給使用者看。"""
     plan, target, ops = get_plan(s, plan_id)
     if plan.status != "pending_approval":
         raise PlanStateError(f"plan {plan_id} 狀態為 {plan.status}，不能核准")
+    every = ops
+    if unknown := set(skip) - {op.seq for op in every}:
+        raise PlanStateError(f"plan {plan_id} 沒有第 {min(unknown)} 步，不能核准")
+    ops, blocked = without(target, every, skip)
+    if blocked:
+        raise PlanStateError("有步驟需要已取消的步驟，要一起取消：" + "、".join(f"#{a} 需要 #{b}" for a, b in blocked.items()))
+    if not ops:
+        raise PlanStateError("所有步驟都取消了，請改用拒絕")
     phrase = required_phrase(s, ops, cfg or target_config(target))
     if phrase and (typed or "").strip() != phrase:
         why = "含永久移除" if any(o.permanent for o in ops) else "的移除量超過門檻"
@@ -329,6 +361,9 @@ def approve(s: Session, plan_id: int, typed: str | None = None, cfg: TargetConfi
     for op in ops:
         if op.seq in links:  # 核准的是指向這裡的連結；執行前改指向別處就不算數
             op.seal = {**(op.seal or {}), "kind": "symlink", "to": links[op.seq]}
+    for op in every:
+        if op.seq in skip:
+            op.status = "cancelled"
     notify_work(s)
     s.commit()
     s.refresh(plan)

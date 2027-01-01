@@ -15,7 +15,7 @@
 - 平台：Windows、Linux 必須支援，且**整個專案都要能不靠 Docker 原生執行**；macOS 原生執行已於 M14 實作（實機驗收未完成），寫程式時不要做出只能在 Windows/Linux 跑的假設
 - 部署矩陣（D32，最終版本）：NAS 共享由使用者自行掛載到個人電腦（權限由掛載用的 NAS 帳號決定；Docker CIFS 直連與 M11 已於 2026-12-13 取消）；Linux 本機用 Docker compose＋bind mount，或 x64 免安裝版（`src/scripts/build_linux.sh`，2026-12-24）；macOS 原生執行；Windows 安裝程式（Inno Setup，`deploy/inno/`）與免安裝 exe。不做程式碼簽章與 Apple 公證；SMB 帳密不寫進 `config/`
 - 跨平台套件選型與理由見 `docs/package-research.html`；Windows 上不擷取檔案擁有者（owner 欄位為 NULL）
-- **動手實作前必讀 `docs/architecture.md`**：它是架構、部件職責、設計決策（D1~D63；D37～D42 已於 M15a 實作，D43 已於 M15b 實作，D44 已於 M16 實作，D45 已於 M17 實作）與工作流程的正式依據。修改架構時，`architecture.md`、`architecture.html`、`architecture.drawio` 三者必須同步；改了 `architecture.drawio` 要一起改 `docs/architecture.i18n.json`，再執行 `src/scripts/export_architecture.py`
+- **動手實作前必讀 `docs/architecture.md`**：它是架構、部件職責、設計決策（D1~D64；D37～D42 已於 M15a 實作，D43 已於 M15b 實作，D44 已於 M16 實作，D45 已於 M17 實作）與工作流程的正式依據。修改架構時，`architecture.md`、`architecture.html`、`architecture.drawio` 三者必須同步；改了 `architecture.drawio` 要一起改 `docs/architecture.i18n.json`，再執行 `src/scripts/export_architecture.py`
 
 ## 資料夾用途
 
@@ -60,6 +60,7 @@ FileAtlas/
 - 由 agent 安裝與連線（D61，使用者 2026-12-30 決定）：`apikey connect` 建立的 key 固定 observe、必須指定 target，不得加入放寬權限的選項；key 不得顯示或寫進紀錄；不得覆蓋 agent 既有的設定。`docs/agent-setup.md` 必須先讓使用者在對話中同意免責說明全文，才能用安靜模式安裝
 - 資料時間與過期警告（D62，使用者 2026-12-31 決定）：只能讀資料庫，查詢不得觸發掃描；`index` 只能放時間、代碼與固定文字，不得放路徑、名稱、掃描備註或錯誤訊息；新增查詢工具時要一起附上（`INDEXED_TOOLS`）
 - 只列清單與補讀內容（D63，使用者 2026-12-31 決定）：使用者沒有要求的掃描（補掃、agent 觸發）不得在電腦有人使用時全速讀檔；無法判斷時當成有人在用、限速讀
+- 核准時取消部分步驟（D64，使用者 2027-01-01 決定）：只能在計畫確認視窗與 CLI，不得加到設定 App、REST、MCP、`/ui`；數量與連帶取消的步驟由後端計算並顯示後才能核准，後端不得自行多取消或少取消；取消的步驟必須讓 agent 查得到，不能回報成全部完成
 - 計畫確認視窗（D54，使用者 2026-12-26 決定）：`serve` 在 agent 提出計畫後跳出，由使用者按「同意執行」。核准端點只能存在於這個視窗（`create_admin_app(approvals=True)`），不得加到設定 App、REST、MCP、`/ui`；含永久移除的 Plan 不能在視窗核准；不得做成由 agent 轉達使用者同意；鍵盤觸發要先勾選，不能讓 Enter 直接核准。`plan watch`（終端機版）只接受終端機輸入，不得加入 `--yes` 之類略過詢問的選項；永久移除仍要輸入 `DELETE <數量>`
 - 執行前是否先詢問（D55，使用者 2026-12-26 決定）：`ask_before_run: false` 時權限內的 Plan 直接執行。預設必須是 `true`，只能由使用者在設定 App（後端要求確認）或 YAML 關閉，REST、MCP、`/ui` 不得修改；永久移除與 masked 的 mkdir／rename 不受影響，一律要核准
 - 本機設定 App（`fileatlas app`，D43）是唯一能改 API key 權限、白名單與服務模式的圖形介面：管理端點只能綁 127.0.0.1、檢查 Host 標頭、用一次性 token 換 cookie，REST／MCP／`/ui` 都不能呼叫它；不得加入 Plan 核准、purge、立即全量掃描、檔案內容；每個寫入都要寫 audit_log（`interface=app`）

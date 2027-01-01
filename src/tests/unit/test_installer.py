@@ -240,9 +240,17 @@ def test_upgrade_checks_read_the_record_of_this_installer():
 
 
 def test_direct_upgrade_reopens_the_settings_window():
-    """安靜安裝不會執行完成頁的項目：少了這一行，按下升級後 FileAtlas 就消失了。"""
-    assert re.search(r"^Filename: \"\{app\}\\fileatlasw\.exe\"; Parameters: \"app\"; Flags: nowait skipifnotsilent; "
-                     r"Check: HasParam\('/REOPEN'\)$", ISS, re.MULTILINE)
+    """安靜安裝不會執行完成頁的項目：沒有另外開啟的話，按下升級後 FileAtlas 就消失了。
+    要等資料庫升級完才開啟：新版讀不懂舊的資料庫，只會跳出版本錯誤（[Run] 在 ssPostInstall 之前執行，不能寫在那裡）。"""
+    run = ISS[ISS.index("\n[Run]"):ISS.index("\n[Code]")]
+    entries = [line for line in run.splitlines() if line.startswith("Filename:")]
+    assert entries and all("postinstall" in line and "skipifsilent" in line for line in entries)
+    finish = ISS[ISS.index("procedure CurStepChanged"):ISS.index("procedure DeinitializeSetup")]
+    assert finish.index("RunCli('db migrate'") < finish.index("  StartTask;\n  ReopenSettings;")
+    restore = ISS[ISS.index("procedure DeinitializeSetup"):ISS.index("// ---- 移除 ----")]
+    assert restore.index("RestoreOldVersion;") < restore.index("ReopenSettings;")
+    reopen = ISS[ISS.index("procedure ReopenSettings"):ISS.index("procedure CurStepChanged")]
+    assert "HasParam('/REOPEN')" in reopen and "'fileatlasw.exe', 'app'" in reopen
     source = (INNO.parents[1] / "src" / "fileatlas" / "app" / "update.py").read_text(encoding="utf-8")
     assert '"/REOPEN"' in source
 

@@ -273,7 +273,9 @@ export interface PlanDetail extends PendingPlan {
   problems: string[]
   service_running: boolean
   index: IndexInfo | null // 只在等待核准時有：檔案清單可能少了較新的檔案（D62）
-  ops: { seq: number; op: string; source: string | null; dest: string | null; size: number | null; permanent: boolean; replace: boolean; status: string; error: string | null }[]
+  skip: number[] // 數量、警告與問題沒有算進去的步驟：使用者取消勾選的（D64）
+  // blocked_by：需要的那一步被取消，所以也不會執行
+  ops: { seq: number; op: string; source: string | null; dest: string | null; size: number | null; permanent: boolean; replace: boolean; blocked_by: number | null; status: string; error: string | null }[]
 }
 
 export interface AuditItem {

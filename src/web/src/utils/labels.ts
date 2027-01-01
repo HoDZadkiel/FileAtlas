@@ -55,6 +55,7 @@ export const OP_STATUS = table('opStatus', {
   failed: 'danger',
   skipped: 'muted',
   undone: 'muted',
+  cancelled: 'muted', // 使用者核准時取消（D64）
 })
 
 export const OPS = table('ops', {

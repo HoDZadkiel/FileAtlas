@@ -62,7 +62,8 @@
       "succeeded": "Done",
       "failed": "Failed",
       "skipped": "Skipped",
-      "undone": "Undone"
+      "undone": "Undone",
+      "cancelled": "Canceled"
     },
     "ops": {
       "mkdir": "Create folder",

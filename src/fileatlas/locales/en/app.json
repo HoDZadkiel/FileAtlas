@@ -552,6 +552,7 @@
     "ops": "Changes",
     "items": "{n} item | {n} items",
     "col": {
+      "pick": "Run",
       "op": "Action",
       "file": "File",
       "size": "Size"
@@ -566,7 +567,16 @@
     "keyboard": "I have reviewed this Plan and want to run it",
     "closeIn": "Closes in {n} second | Closes in {n} seconds",
     "nextIn": "Next Plan in {n} second | Next Plan in {n} seconds",
-    "none": "No Plans are waiting for approval"
+    "none": "No Plans are waiting for approval",
+    "name": "Plan #{id}, named by the agent",
+    "problemsPick": "Some files changed after this Plan was proposed, so it can't run. Clear those items, or reject the Plan and ask the agent to propose it again:",
+    "skipped": "One item was not run, as you chose. | {n} items were not run, as you chose.",
+    "picked": "{n} of {total} selected",
+    "pickAll": "Select all",
+    "pickNone": "Clear all",
+    "pick": "Run #{n}: {name}",
+    "blocked": "Needs #{n}, so it won't run either",
+    "noneLeft": "Nothing is selected. To run none of this Plan, choose Reject."
   },
   "update": {
     "title": "Version and updates",

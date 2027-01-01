@@ -62,7 +62,8 @@
       "succeeded": "完了",
       "failed": "失敗",
       "skipped": "スキップ",
-      "undone": "元に戻し済み"
+      "undone": "元に戻し済み",
+      "cancelled": "取り消し"
     },
     "ops": {
       "mkdir": "フォルダーの作成",

@@ -857,8 +857,10 @@ def _size(n: int) -> str:
 def plan_approve(
     ctx: typer.Context, plan_id: int,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="略過確認（超過移除門檻時仍必須輸入確認字串）")] = False,
+    skip: Annotated[list[int] | None, typer.Option("--skip", help="不執行這一步（清單中的 #序號），可以重複指定")] = None,
 ) -> None:
-    """核准 Plan（organize / full 模式），之後由 Executor 執行。請先用 plan show 檢查。"""
+    """核准 Plan（organize / full 模式），之後由 Executor 執行。請先用 plan show 檢查。
+    --skip 可以只執行一部分；需要那一步的其他步驟會一起取消。"""
     with _sessions(ctx.obj)() as s:
         try:
             plan, target, ops = plan_admin.get_plan(s, plan_id)
@@ -867,6 +869,14 @@ def plan_approve(
         if plan.status != "pending_approval":  # 先檢查再列出移除摘要，免得看起來像要動檔案了
             raise _Refused(f"plan {plan_id} 狀態為 {plan.status}，不能核准")
         _echo_plan(plan, target, ops, limit=20)
+        off = set(skip or [])
+        ops, blocked = plan_admin.without(target, ops, off)
+        off |= blocked.keys()
+        if off:
+            typer.secho("不會執行：" + "、".join(f"#{n}" + (f"（需要 #{blocked[n]}）" if n in blocked else "")
+                                              for n in sorted(off)), fg="yellow", bold=True)
+            if not ops:
+                raise _Refused(f"所有步驟都取消了，請改用 fileatlas plan reject {plan_id}", plan=plan)
         problems = plan_admin.check_preconditions(s, target, ops)
         if problems:  # 先檢查，免得輸入確認字串之後才說不能核准；approve() 會再檢查一次
             raise _Refused("索引與 Plan 不符，不能核准（請拒絕後讓 agent 重新提出）：\n"
@@ -884,7 +894,7 @@ def plan_approve(
         elif not yes:
             typer.confirm(f"要核准 plan {plan_id} 嗎？核准後 Executor 會實際改動檔案", abort=True)
         try:
-            plan_admin.approve(s, plan_id, phrase, cfg)
+            plan_admin.approve(s, plan_id, phrase, cfg, off)
         except plan_admin.PlanStateError as exc:
             raise _Refused(str(exc), plan=s.get(Plan, plan_id)) from exc
     typer.secho(f"plan {plan_id} 已核准", fg="green", bold=True)
@@ -998,7 +1008,7 @@ def _watch_result(sf, plan_id: int) -> None:  # noqa: ANN001
     if plan.status == "succeeded":
         typer.secho("已完成", fg="green", bold=True)
         typer.echo(f"還原：fileatlas plan undo {plan_id}（永久刪除的檔案無法還原）" if any(
-            o.permanent for o in _plan_ops(sf, plan_id)) else f"還原：fileatlas plan undo {plan_id}")
+            o.permanent and o.status != "cancelled" for o in _plan_ops(sf, plan_id)) else f"還原：fileatlas plan undo {plan_id}")
         return
     typer.secho(f"沒有全部完成（{PLAN_STATUS.get(plan.status, plan.status)}）", fg="red", bold=True)
     _echo_plan_notes(plan)

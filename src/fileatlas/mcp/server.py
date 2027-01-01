@@ -341,7 +341,8 @@ def create_actions(svc: AtlasService) -> FastMCP:
     @mcp.tool(annotations=read_only)
     async def get_plan(target: Target, plan_id: Annotated[int, Field(description="propose_plan 回傳的 plan_id")]) -> dict:
         """查詢你提交的計畫目前的狀態（suggested / pending_approval / approved / rejected / executing /
-        succeeded / failed / partially_done / undone）與每個操作的結果。只能查詢自己提交的計畫。"""
+        succeeded / failed / partially_done / undone）與每個操作的結果；操作的 status 為 cancelled 是使用者核准時取消的，
+        不會執行，計畫仍會是 succeeded。只能查詢自己提交的計畫。"""
         return await run("get_plan", target=target, plan_id=plan_id)
 
     @mcp.tool(annotations=read_only)

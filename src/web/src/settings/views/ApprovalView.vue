@@ -13,7 +13,7 @@ import NameText from '@/components/NameText.vue'
 import StatusChip from '@/components/StatusChip.vue'
 import { t } from '@/i18n'
 import { formatBytes, formatNumber } from '@/utils/format'
-import { label, opKey, OPS, PLAN_STATUS } from '@/utils/labels'
+import { label, OP_STATUS, opKey, OPS, PLAN_STATUS } from '@/utils/labels'
 import { visible } from '@/utils/visible'
 import { api, type PendingPlan, type PlanDetail } from '../api'
 
@@ -37,18 +37,29 @@ const list = ref<HTMLElement | null>(null)
 const note = ref<HTMLElement | null>(null)
 const noteLong = ref(false) // 說明超出限制的高度：要讓使用者知道還有內容
 const noteOpen = ref(false)
+const title = ref<HTMLElement | null>(null)
+const off = ref<number[]>([]) // 使用者取消勾選的步驟（D64）
+let asked = 0 // 最後一次查詢：較早的回應不能蓋掉剛改的勾選
 
 const waiting = computed(() => plan.value?.status === 'pending_approval')
 const others = computed(() => pending.value.filter((p) => p.id !== plan.value?.id))
 const running = computed(() => ['approved', 'executing'].includes(plan.value?.status ?? ''))
 const failedOps = computed(() => plan.value?.ops.filter((o) => o.error) ?? [])
+type Op = PlanDetail['ops'][number]
+const picking = computed(() => waiting.value && !plan.value!.permanent && plan.value!.ops.length > 1) // 只有一步時，取消就是拒絕
+/** 不會執行（或沒有執行）的步驟。blocked_by：需要的那一步取消了，由後端判斷。 */
+const dropped = (o: Op): boolean => o.status === 'cancelled' || (waiting.value && (off.value.includes(o.seq) || o.blocked_by !== null))
+const kept = computed(() => plan.value?.ops.filter((o) => !dropped(o)) ?? [])
+/** 數量與警告由後端依勾選重新計算；還沒收到這次勾選的結果時不能核准。 */
+const counted = computed(() => [...off.value].sort((a, b) => a - b).join() === plan.value?.skip.join())
 /** 由系統計算的操作摘要，放在 agent 的說明之前。 */
 const summary = computed(() => {
   const out: Record<string, number> = {}
-  for (const o of plan.value?.ops ?? []) for (const k of o.replace ? [opKey(o), 'replace'] : [opKey(o)]) out[k] = (out[k] ?? 0) + 1
+  for (const o of kept.value) for (const k of o.replace ? [opKey(o), 'replace'] : [opKey(o)]) out[k] = (out[k] ?? 0) + 1
   return Object.entries(out)
 })
 const columns = computed<Column[]>(() => [
+  ...(picking.value ? [{ key: 'pick', label: t('app.approve.col.pick') }] : []),
   { key: 'op', label: t('app.approve.col.op') },
   { key: 'source', label: t('app.approve.col.file'), primary: true },
   { key: 'size', label: t('app.approve.col.size'), num: true },
@@ -66,7 +77,7 @@ watch(() => loaded.value && plan.value?.id, () => {
   readyTimer = setTimeout(() => (ready.value = true), READY_MS)
   void nextTick(() => { // 先收合，再量高度
     // 捲動位置不能留給下一份計畫：它的警告與操作會一開始就在畫面外
-    for (const box of [page.value, list.value, note.value]) if (box) box.scrollTop = 0
+    for (const box of [page.value, list.value, note.value, title.value]) if (box) box.scrollTop = 0
     noteLong.value = !!note.value && note.value.scrollHeight > note.value.clientHeight
   })
 }, { flush: 'post' })
@@ -85,11 +96,28 @@ watch(() => [plan.value?.id, plan.value?.status], () => {
 })
 
 async function open(id: number): Promise<void> {
-  const next = await api.get<PlanDetail>(`/approvals/${id}`)
   const changed = plan.value?.id !== id
+  const skip = changed ? [] : off.value
+  const turn = ++asked
+  const next = await api.get<PlanDetail>(`/approvals/${id}`, skip.length ? { skip: skip.join() } : undefined)
+  if (turn !== asked) return
   plan.value = next
-  if (changed) actionError.value = null
+  if (!changed) return
+  actionError.value = null
+  off.value = []
 }
+
+/** 改變勾選後，立刻請後端重新計算數量、警告與一起取消的步驟。 */
+async function pick(seqs: number[]): Promise<void> {
+  off.value = seqs
+  try {
+    await open(plan.value!.id)
+    loadError.value = null
+  } catch (err) {
+    loadError.value = message(err)
+  }
+}
+const toggle = (o: Op) => pick(off.value.includes(o.seq) ? off.value.filter((n) => n !== o.seq) : [...off.value, o.seq])
 
 async function refresh(): Promise<void> {
   try {
@@ -117,7 +145,7 @@ async function act(run: () => Promise<unknown>): Promise<void> {
   await refresh()
 }
 
-const approve = (p: PlanDetail) => act(() => api.post(`/approvals/${p.id}/approve`, undefined, { files: p.removal.files }))
+const approve = (p: PlanDetail) => act(() => api.post(`/approvals/${p.id}/approve`, undefined, { files: p.removal.files, skip: p.ops.filter(dropped).map((o) => o.seq) }))
 
 /** 鍵盤觸發的 click，detail 是 0：可能是正在別處打字的 Enter 或空白鍵，所以要先勾選才算。 */
 async function onApprove(e: MouseEvent, p: PlanDetail): Promise<void> {
@@ -177,6 +205,11 @@ onBeforeUnmount(() => {
         <StatusChip :label="label(PLAN_STATUS, plan.status)" size="lg" />
       </div>
       <div class="stack-sm">
+        <!-- 名稱是 agent 取的：要寫明，高度也有限制，不能冒充系統的訊息或把警告推到畫面外 -->
+        <div class="approve-title">
+          <span id="h-title" class="small muted">{{ t('app.approve.name', { id: plan.id }) }}</span>
+          <div ref="title" class="approve-title-text" tabindex="0" role="region" aria-labelledby="h-title">{{ plan.title }}</div>
+        </div>
         <div class="row approve-summary">
           <span v-for="[op, n] in summary" :key="op" class="chip chip-lg" :class="`tone-${label(OPS, op).tone}`">{{ label(OPS, op).text }} {{ formatNumber(n) }}</span>
         </div>
@@ -188,13 +221,13 @@ onBeforeUnmount(() => {
         <div v-if="plan.removal.files || plan.folder_removal" class="alert alert-warning" role="note"><Icon name="alert" :size="16" /><span><strong>{{ t('app.approve.removal', { count: plan.removal.files, size: formatBytes(plan.removal.bytes) }) }}</strong>{{ ' ' }}{{ t('app.approve.removalNote') }}{{ plan.folder_removal ? ` ${t('app.approve.unindexed')}` : '' }}{{ plan.removal.unindexed || !plan.removal.unindexed_complete ? ` ${t(plan.removal.unindexed_complete ? 'app.approve.unindexedFound' : 'app.approve.unindexedAtLeast', { count: plan.removal.unindexed })}` : '' }}</span></div>
         <div v-if="plan.problems.length" class="alert alert-danger" role="alert">
           <Icon name="alert" :size="16" />
-          <div class="stack-sm"><span>{{ t('app.approve.problems') }}</span><span v-for="p in plan.problems.slice(0, 5)" :key="p" class="path"><NameText :text="p" /></span></div>
+          <div class="stack-sm"><span>{{ t(picking ? 'app.approve.problemsPick' : 'app.approve.problems') }}</span><span v-for="p in plan.problems.slice(0, 5)" :key="p" class="path"><NameText :text="p" /></span></div>
         </div>
         <IndexNotice :index="plan.index" />
         <CommandBox v-if="plan.permanent" :command="`fileatlas plan approve ${plan.id}`" />
       </template>
       <div v-else-if="running" class="alert alert-info" role="status"><Icon name="clock" :size="16" /><span>{{ t(plan.service_running ? 'app.approve.running' : 'app.approve.noService') }}</span></div>
-      <div v-else-if="plan.status === 'succeeded'" class="alert alert-info" role="status"><Icon name="check" :size="16" /><span>{{ t('app.approve.done') }}{{ ' ' }}{{ plan.permanent ? '' : t('app.approve.undo', { command: `fileatlas plan undo ${plan.id}` }) }}</span></div>
+      <div v-else-if="plan.status === 'succeeded'" class="alert alert-info" role="status"><Icon name="check" :size="16" /><span>{{ t('app.approve.done') }}{{ ' ' }}{{ kept.length < plan.ops.length ? `${t('app.approve.skipped', { count: plan.ops.length - kept.length })} ` : '' }}{{ plan.permanent ? '' : t('app.approve.undo', { command: `fileatlas plan undo ${plan.id}` }) }}</span></div>
       <div v-else-if="plan.status === 'rejected'" class="alert alert-neutral" role="status"><Icon name="info" :size="16" /><span>{{ t('app.approve.rejected') }}</span></div>
       <div v-else class="alert alert-danger" role="alert">
         <Icon name="alert" :size="16" />
@@ -202,27 +235,30 @@ onBeforeUnmount(() => {
       </div>
       <div v-if="actionError || loadError" class="alert alert-danger" role="alert"><Icon name="alert" :size="16" /><span>{{ actionError ?? loadError }}</span></div>
 
-      <!-- 標題與說明都是 agent 寫的：高度有限制，不能把上面的警告與下面的清單推到畫面外 -->
-      <section class="approve-note" aria-labelledby="h-note">
+      <!-- 說明是 agent 寫的：高度有限制，不能把上面的警告與下面的清單推到畫面外 -->
+      <section v-if="plan.rationale" class="approve-note" aria-labelledby="h-note">
         <h2 id="h-note">{{ t('app.approve.note') }}</h2>
         <div id="note-text" ref="note" class="approve-note-text" :class="{ open: noteOpen }" tabindex="0" role="region" aria-labelledby="h-note">
-          <p class="prewrap"><strong><span class="mono">#{{ plan.id }}</span> {{ plan.title }}</strong></p>
-          <p v-if="plan.rationale" class="prewrap">{{ plan.rationale }}</p>
+          <p class="prewrap">{{ plan.rationale }}</p>
         </div>
         <button v-if="noteLong" type="button" class="btn btn-ghost btn-sm" aria-controls="note-text" :aria-expanded="noteOpen" @click="noteOpen = !noteOpen">{{ t(noteOpen ? 'app.approve.noteLess' : 'app.approve.noteMore') }}</button>
       </section>
 
       <section class="card approve-list" aria-labelledby="h-ops">
-        <div class="card-head"><h2 id="h-ops">{{ t('app.approve.ops') }}</h2><span class="meta">{{ t('app.approve.items', { count: plan.ops.length }) }}</span></div>
+        <div class="card-head"><h2 id="h-ops">{{ t('app.approve.ops') }}</h2><span class="meta">{{ kept.length < plan.ops.length ? t('app.approve.picked', { n: formatNumber(kept.length), total: formatNumber(plan.ops.length) }) : t('app.approve.items', { count: plan.ops.length }) }}</span>
+          <button v-if="picking" type="button" class="btn btn-ghost btn-sm" @click="pick(off.length ? [] : plan.ops.map((o) => o.seq))">{{ t(off.length ? 'app.approve.pickAll' : 'app.approve.pickNone') }}</button></div>
         <div ref="list" class="approve-ops" tabindex="0" role="region" aria-labelledby="h-ops">
-          <DataTable :columns="columns" :rows="plan.ops" :row-key="(o) => o.seq" :caption="t('app.approve.ops')">
+          <DataTable :columns="columns" :rows="plan.ops" :row-key="(o) => o.seq" :row-class="(o) => (dropped(o) ? 'op-off' : undefined)" :caption="t('app.approve.ops')">
+            <template #cell-pick="{ row }"><label class="check"><input type="checkbox" :checked="!dropped(row)" :disabled="row.blocked_by !== null" :aria-label="t('app.approve.pick', { n: row.seq, name: row.source ?? row.dest ?? '' })" @change="toggle(row)" />#{{ row.seq }}</label></template>
             <template #cell-op="{ row }">
               <StatusChip :label="label(OPS, opKey(row))" />
               <StatusChip v-if="row.replace" :label="label(OPS, 'replace')" />
+              <StatusChip v-if="row.status === 'cancelled'" :label="label(OP_STATUS, 'cancelled')" />
             </template>
             <template #cell-source="{ row }">
               <span class="path"><NameText :text="row.source ?? row.dest ?? '—'" /></span>
               <template v-if="row.source && row.dest"><span class="arrow">→</span><span class="path"><NameText :text="row.dest" /></span></template>
+              <div v-if="row.blocked_by !== null" class="small">{{ t('app.approve.blocked', { n: row.blocked_by }) }}</div>
             </template>
             <template #cell-size="{ row }">{{ row.size === null ? '—' : formatBytes(row.size) }}</template>
           </DataTable>
@@ -237,11 +273,11 @@ onBeforeUnmount(() => {
       <div class="approve-bar">
         <template v-if="waiting">
           <label v-if="keyboard" class="check approve-check"><input ref="checkbox" v-model="checked" type="checkbox" />{{ t('app.approve.keyboard') }}</label>
-          <span v-else class="small muted">{{ t(plan.permanent ? 'app.approve.closeNote' : 'app.approve.rejectNote') }}</span>
+          <span v-else class="small muted">{{ t(plan.permanent ? 'app.approve.closeNote' : kept.length ? 'app.approve.rejectNote' : 'app.approve.noneLeft') }}</span>
           <button type="button" class="btn btn-secondary" :disabled="busy || !ready" @click="reject(plan)">{{ t('app.approve.reject') }}</button>
           <!-- 永久刪除要到 CLI 核准：只有「拒絕」的話，沒辦法留著計畫離開 -->
           <button v-if="plan.permanent" type="button" class="btn btn-secondary" :disabled="busy" @click="close">{{ t('app.approve.close') }}</button>
-          <button v-if="!plan.permanent" type="button" class="btn" :disabled="busy || !ready || plan.problems.length > 0" @click="onApprove($event, plan)">{{ t('app.approve.approve') }}</button>
+          <button v-if="!plan.permanent" type="button" class="btn btn-confirm" :disabled="busy || !ready || !counted || !kept.length || plan.problems.length > 0" @click="onApprove($event, plan)">{{ t('app.approve.approve') }}</button>
         </template>
         <template v-else>
           <span v-if="closing !== null" class="small muted">{{ t(others.length ? 'app.approve.nextIn' : 'app.approve.closeIn', { count: closing }) }}</span>

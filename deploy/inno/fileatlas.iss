@@ -99,8 +99,7 @@ Name: "{userprograms}\{cm:CommandShortcut}"; Filename: "{cmd}"; Parameters: "/k 
 [Run]
 Filename: "{app}\fileatlasw.exe"; Parameters: "app"; Description: "{cm:OpenSettingsFirst}"; Flags: nowait postinstall skipifsilent; Check: IsFirstInstall
 Filename: "{app}\fileatlasw.exe"; Parameters: "app"; Description: "{cm:LaunchSettings}"; Flags: nowait postinstall skipifsilent; Check: not IsFirstInstall
-; 設定 App 直接升級時以安靜模式執行（D58）：完成後把視窗開回來
-Filename: "{app}\fileatlasw.exe"; Parameters: "app"; Flags: nowait skipifnotsilent; Check: HasParam('/REOPEN')
+; 設定 App 直接升級後重新開啟視窗（/REOPEN）不寫在這裡：這一段在 ssPostInstall 之前執行，資料庫還沒升級
 
 #include "lang\shortcuts.iss"
 
@@ -1263,6 +1262,17 @@ begin
       + #13#10#13#10 + SetupMessage(msgClickFinish);
 end;
 
+// 設定 App 直接升級時以安靜模式執行（D58）：完成或還原後把視窗開回來
+procedure ReopenSettings;
+var
+  Code: Integer;
+begin
+  if not WizardSilent or not HasParam('/REOPEN') then
+    Exit;
+  if not Exec(AddBackslash(InstallDir) + 'fileatlasw.exe', 'app', InstallDir, SW_SHOWNORMAL, ewNoWait, Code) then
+    Log('無法重新開啟設定視窗：' + SysErrorMessage(Code));
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   OtherWasRunning: Boolean;
@@ -1286,13 +1296,13 @@ begin
     RunCli('service install --icon-only', 'ServiceFailed');  // 舊版開啟的常駐沒有系統匣圖示（D56）
   if RestartTask then
     StartTask;
+  ReopenSettings;  // 放在最後：資料庫升級前開啟只會看到版本錯誤
 end;
 
 // 升級中途取消或失敗：還原舊版，再把停掉的服務啟動回來
 procedure DeinitializeSetup;
 var
   Restored: Boolean;
-  Code: Integer;
 begin
   Restored := BackedUp;
   if BackedUp then
@@ -1300,8 +1310,8 @@ begin
   RemoveNewDirs;  // 只會刪掉空的：安裝完成時不受影響
   if RestartTask then
     StartTask;
-  if Restored and HasParam('/REOPEN') then
-    Exec(AddBackslash(InstallDir) + 'fileatlasw.exe', 'app', InstallDir, SW_SHOWNORMAL, ewNoWait, Code);
+  if Restored then
+    ReopenSettings;
 end;
 
 // ---- 移除 ----
