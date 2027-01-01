@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from fileatlas.extractors import pdf_process
 from fileatlas.extractors.plugins import content, office, pdf
 from fileatlas.extractors.plugins.content import ContentExtractor
 from fileatlas.extractors.plugins.image import ImageExtractor
@@ -26,6 +27,12 @@ from tests.unit.test_security_extract import pdf as plain_pdf
 
 CORE = "http://schemas.openxmlformats.org/package/2006/metadata/core-properties"
 DC = "http://purl.org/dc/elements/1.1/"
+
+
+@pytest.fixture(autouse=True)
+def parse_here(monkeypatch):
+    """這裡要量時間與記憶體、並縮小上限，所以不經過 PDF 子程序（由 test_pdf_process.py 測試）。"""
+    monkeypatch.setattr(pdf_process, "parse", lambda op, reader, here: here(reader))
 
 
 def timed(fn):

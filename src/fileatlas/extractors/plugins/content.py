@@ -12,6 +12,7 @@ import time
 
 from pypdf.errors import LimitReachedError
 
+from fileatlas.extractors import pdf_process
 from fileatlas.extractors.base import MIB, ExtractOptions, ExtractResult, FileMeta
 from fileatlas.extractors.plugins.office import XmlParser, open_part, open_zip
 from fileatlas.extractors.plugins.pdf import PdfTimeout, open_pdf
@@ -77,7 +78,7 @@ def _pdf(reader: BoundedReader, deadline: float) -> tuple[str | None, bool]:
                     if content is None or not TEXT_OPERATOR.search(content.get_data()):
                         continue  # 沒有文字的頁（掃描影像、向量圖）不必解析
                     t = page.extract_text(visitor_operand_before=check) or ""
-                except LimitReachedError:
+                except (LimitReachedError, MemoryError):
                     skipped = True  # 內容過大的頁略過，但要標示內文不完整
                     continue
                 except Exception:  # noqa: BLE001, S112 — 單頁壞掉不影響其他頁
@@ -87,6 +88,14 @@ def _pdf(reader: BoundedReader, deadline: float) -> tuple[str | None, bool]:
     except PdfTimeout:
         return "\n".join(parts), True
     return "\n".join(parts), skipped
+
+
+def read_pdf_text(reader: BoundedReader) -> tuple[str | None, bool]:
+    raw, truncated = _pdf(reader, time.thread_time() + MAX_CPU_S)
+    if raw is None:
+        return None, False
+    text = _clean(raw)
+    return text[:MAX_CHARS], truncated or len(text) > MAX_CHARS
 
 
 class _Lines:
@@ -167,7 +176,7 @@ class ContentExtractor:
         if kind == "text":
             raw, truncated = _plain(reader)
         elif kind == "pdf":
-            raw, truncated = _pdf(reader, deadline)
+            raw, truncated = pdf_process.parse("text", reader, read_pdf_text)
         else:
             raw, truncated = _ooxml(reader, kind, deadline)
         if raw is None:

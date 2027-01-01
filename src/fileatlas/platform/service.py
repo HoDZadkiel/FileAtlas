@@ -117,14 +117,19 @@ def _is_console_exe(path: Path) -> bool:
         return False
 
 
-def mcp_command() -> Command:
-    """agent 啟動 stdio MCP 用的指令。要用有主控台的執行檔：無視窗版的 stdin／stdout 不能通訊。"""
+def console_command(*args: str) -> Command:
+    """以標準輸出入通訊的子程序用的指令。要用有主控台的執行檔：無視窗版的 stdin／stdout 不能通訊。"""
     exe = Path(sys.executable)
     frozen = getattr(sys, "frozen", False)
     if sys.platform == "win32":
         console = exe.with_name("fileatlas.exe" if frozen else "python.exe")
         exe = console if console.is_file() else exe
-    return Command(str(exe), ("mcp",) if frozen else (*RUN_MODULE, "mcp"))
+    return Command(str(exe), args if frozen else (*RUN_MODULE, *args))
+
+
+def mcp_command() -> Command:
+    """agent 啟動 stdio MCP 用的指令。"""
+    return console_command("mcp")
 
 
 def shared_program_warning() -> Message | None:

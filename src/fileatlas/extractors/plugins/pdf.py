@@ -1,4 +1,4 @@
-"""PDF：頁數、標題、作者。"""
+"""PDF：頁數、標題、作者。解析在另一個程序進行（pdf_process.py）。"""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from pypdf import PdfReader, apply_configuration
 from pypdf.errors import LimitReachedError
 from pypdf.generic import IndirectObject, PdfObject, StreamObject
 
+from fileatlas.extractors import pdf_process
 from fileatlas.extractors.base import MIB, ExtractOptions, ExtractResult, FileMeta
 from fileatlas.extractors.reader import BoundedReader
 
@@ -19,6 +20,7 @@ MAX_CPU_S = 30  # 每檔的處理時間上限（CPU 時間）
 SHARED_CPU_S = 5  # 超過這個時間的檔案一次只處理一個：記憶體用量隨處理時間增加，不能讓每個擷取執行緒同時累積
 MAX_STREAM = 16 * MIB  # 單一資料流解壓後的上限；頁面內容與交叉參照表用，圖片不解壓
 MAX_OBJECT_STREAM = 4 * MIB  # 物件串流會整個解析成 Python 物件；一般每個幾十 KB
+MAX_INFO = 10_000  # 標題與作者從子程序傳回時保留的字數；存入資料庫時還會再縮短
 _heavy = threading.Lock()
 
 
@@ -87,7 +89,7 @@ def _clean(v: object) -> str | None:
     if v is None:
         return None
     s = str(v).strip()
-    return s or None
+    return s[:MAX_INFO] or None
 
 
 def _info(pdf: PdfReader) -> dict:
@@ -106,6 +108,14 @@ def _info(pdf: PdfReader) -> dict:
     }
 
 
+def read_info(reader: BoundedReader) -> dict:
+    try:
+        with open_pdf(reader, time.thread_time() + MAX_CPU_S) as (pdf, _):
+            return _info(pdf)
+    except PdfTimeout as exc:
+        raise ValueError(str(exc)) from None
+
+
 class PdfExtractor:
     name = "pdf"
     version = 2  # 2：過長的標題與作者截短
@@ -115,8 +125,4 @@ class PdfExtractor:
         return meta.matches(meta.mime == "application/pdf", meta.ext == "pdf")
 
     def extract(self, reader: BoundedReader, meta: FileMeta, opts: ExtractOptions) -> ExtractResult:
-        try:
-            with open_pdf(reader, time.thread_time() + MAX_CPU_S) as (pdf, _):
-                return ExtractResult(data=_info(pdf))
-        except PdfTimeout as exc:
-            raise ValueError(str(exc)) from None
+        return ExtractResult(data=pdf_process.parse("info", reader, read_info))

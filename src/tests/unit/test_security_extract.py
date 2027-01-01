@@ -20,6 +20,7 @@ from PIL import Image, ImageFile
 from PIL.TiffImagePlugin import ImageFileDirectory_v2
 from pypdf import PdfWriter
 
+from fileatlas.extractors import pdf_process
 from fileatlas.extractors.base import ExtractOptions, ExtractResult, FileMeta
 from fileatlas.extractors.pipeline import Job, run_job
 from fileatlas.extractors.plugins import content, office
@@ -34,6 +35,12 @@ from tests import doc_samples
 
 MIB = 1024 * 1024
 A, W = doc_samples.A, doc_samples.W
+
+
+@pytest.fixture(autouse=True)
+def parse_here(monkeypatch):
+    """這裡要量時間與記憶體、並縮小上限，所以不經過 PDF 子程序（由 test_pdf_process.py 測試）。"""
+    monkeypatch.setattr(pdf_process, "parse", lambda op, reader, here: here(reader))
 
 
 def run(path: Path, extractor):
