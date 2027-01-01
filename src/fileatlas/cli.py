@@ -20,7 +20,7 @@ from yaml import YAMLError
 
 from fileatlas import connect
 from fileatlas.config import Settings, config_error, load_settings, unknown_keys, used_config_path
-from fileatlas.store.db import create_db_engine, migration_status, session_factory, upgrade
+from fileatlas.store.db import create_db_engine, newer_database, not_ready, session_factory, upgrade
 from fileatlas.executor.export import export_script
 from fileatlas.executor.paths import own_paths
 from fileatlas.i18n import SOURCE
@@ -169,9 +169,8 @@ def _write_audit(state: _State, action: str, params: dict, status: str, error: s
 def _sessions(state: _State):
     url = state.settings.database_url
     engine = create_db_engine(url)
-    current, head = migration_status(engine, url)
-    if current != head:
-        typer.echo(f"資料庫版本 {current or '(未初始化)'} 落後於 {head}，請先執行：fileatlas db migrate", err=True)
+    if problem := not_ready(engine, url):
+        typer.echo(problem, err=True)
         raise typer.Exit(2)
     return session_factory(engine)
 
@@ -183,6 +182,14 @@ def _sessions(state: _State):
 def db_migrate(ctx: typer.Context) -> None:
     """把資料庫升級到最新版本。"""
     url = ctx.obj.settings.database_url
+    engine = create_db_engine(url)
+    try:
+        problem = newer_database(engine, url)
+    finally:
+        engine.dispose()
+    if problem:
+        typer.echo(problem, err=True)
+        raise typer.Exit(2)
     upgrade(url)
     typer.echo(f"已升級到最新版本：{url.split('@')[-1]}")
 
@@ -1098,7 +1105,8 @@ def plan_recover(
         typer.echo("沒有卡在 executing 的 Plan")
         return
     for report, target in reports:
-        _echo_rows("", _clean(report, prose=True))
+        for line in report.split("\n"):  # 一步一行；名稱與錯誤訊息裡的換行在 recover 已寫成代碼
+            _echo_rows("", _clean(line, prose=True))
         if target is None:
             continue
         with sf() as s:

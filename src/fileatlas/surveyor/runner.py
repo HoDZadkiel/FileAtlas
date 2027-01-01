@@ -807,12 +807,17 @@ class _Scan:
                 if e.kind == "file" and e.inode and not (e.is_sensitive or e.is_placeholder or e.needs_recheck)}
         if not want:
             return set()
-        inodes = sorted({k[1] for k in want})
+        by_device: dict[str | None, set[str]] = {}
+        for device, inode, *_ in want:
+            by_device.setdefault(device, set()).add(inode)
+        # 每個有新檔案的資料夾都查一次：要指定 device 才用得到索引，否則每次都讀過整個 target
+        chunks = [(device, sorted(inodes)[i : i + DELETE_CHUNK]) for device, inodes in by_device.items()
+                  for i in range(0, len(inodes), DELETE_CHUNK)]
         reused: set[int] = set()
-        for i in range(0, len(inodes), DELETE_CHUNK):
+        for device, inodes in chunks:
             for src in self.s.execute(select(Entry.id, Entry.device, Entry.inode, Entry.size, Entry.mtime_ns,
                                              Entry.ext, *(getattr(Entry, k) for k in ENTRY_FIELDS)).where(
-                Entry.target_id == self.target.id, Entry.inode.in_(inodes[i : i + DELETE_CHUNK]),
+                Entry.target_id == self.target.id, Entry.device == device, Entry.inode.in_(inodes),
                 Entry.kind == "file", Entry.extract_sig == self.sig, Entry.hash_xx.is_not(None),
                 Entry.is_sensitive.is_(False), Entry.needs_recheck.is_(False),
             ).order_by(Entry.id)).mappings():  # 舊列優先：本輪新增的列可能稍後被併掉，不能當複製來源

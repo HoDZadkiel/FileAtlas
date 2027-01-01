@@ -22,6 +22,9 @@ from fileatlas.store.search import ensure_search_index
 
 log = logging.getLogger("fileatlas.db")
 
+CACHE_MIB = 64  # 每個 SQLite 連線使用期間的快取上限，用完就釋放。預設 2 MiB 時，10 萬個檔案的統計要反覆重讀同一批資料頁，慢 4～8 倍
+WAL_LIMIT = 64 * 1024 * 1024  # SQLite 的 WAL 檔在忙碌時會長大，寫回資料庫之後縮回這個大小以內
+
 
 def restrict_to_owner(*paths: Path | str) -> None:
     """Linux、macOS：拿掉其他帳號的存取權（索引含檔名與內文）。舊版以預設權限建立的也一併收緊。
@@ -85,7 +88,15 @@ def create_db_engine(url: str) -> Engine:
             cur.execute("PRAGMA journal_mode=WAL")
             cur.execute("PRAGMA foreign_keys=ON")
             cur.execute("PRAGMA synchronous=NORMAL")
+            cur.execute(f"PRAGMA cache_size=-{CACHE_MIB * 1024}")
+            cur.execute(f"PRAGMA journal_size_limit={WAL_LIMIT}")
             cur.close()
+
+        @event.listens_for(engine, "checkin")
+        def _free_cache(dbapi_conn, _record) -> None:  # noqa: ANN001
+            # 連線池會留著用過的連線：不釋放的話，常駐行程在幾個人查過統計之後就一直占用幾百 MB
+            if dbapi_conn is not None:  # None：連線已失效
+                dbapi_conn.execute("PRAGMA shrink_memory")
 
         return engine
     engine = create_engine(url, pool_pre_ping=True, hide_parameters=True)
@@ -138,3 +149,21 @@ def migration_status(engine: Engine, url: str) -> tuple[str | None, str | None]:
     with engine.connect() as conn:
         current = MigrationContext.configure(conn).get_current_revision()
     return current, head
+
+
+def newer_database(engine: Engine, url: str) -> str | None:
+    """資料庫已由較新的程式升級過時，回傳給使用者的說明：這時 db migrate 沒有用。"""
+    current, head = migration_status(engine, url)
+    known = {r.revision for r in ScriptDirectory.from_config(alembic_config(url)).walk_revisions()}
+    if current is None or current in known:
+        return None
+    return (f"資料庫版本 {current} 比這個程式支援的 {head} 新：它已由較新的 FileAtlas 升級過，"
+            "請改用最新版的 FileAtlas")
+
+
+def not_ready(engine: Engine, url: str) -> str | None:
+    """資料庫版本與程式不同時，回傳給使用者的說明；相同時回傳 None。"""
+    current, head = migration_status(engine, url)
+    if current == head:
+        return None
+    return newer_database(engine, url) or f"資料庫版本 {current or '(未初始化)'} 落後於 {head}，請先執行：fileatlas db migrate"

@@ -4,6 +4,7 @@
 - Linux 桌面：systemd-logind 的 IdleHint，由桌面環境在沒有鍵盤滑鼠輸入一段時間後設定（GNOME 預設 5 分鐘；
   播放影片時桌面環境通常不會設定）。沒有桌面的主機與容器是 None。
 - Windows：目前登入的使用者 5 分鐘沒有操作，而且沒有程式要求螢幕保持開啟（播放影片、簡報、視訊會議）。
+  螢幕一直保持開啟、但 30 分鐘沒有操作時是 None：可能在看影片，也可能只是某個程式忘了放開。
   畫面切換到別的使用者、遠端桌面已中斷，或不是由登入的使用者執行時是 None：看不到別人有沒有在操作。
 - macOS 是 None。
 只讀狀態，不改變任何設定。
@@ -25,6 +26,7 @@ log = logging.getLogger("fileatlas.activity")
 
 CHECK_SECONDS = 15  # 多久重新判斷一次；有人回來之後最慢這麼久就會降速
 IDLE_MS = 5 * 60 * 1000  # Windows：這麼久沒有鍵盤、滑鼠、觸控輸入才算閒置
+DISPLAY_HELD_MS = 30 * 60 * 1000  # Windows：有程式要求螢幕保持開啟時，這麼久沒有輸入就當成無法判斷
 _GRAPHICAL = ("x11", "wayland", "mir")
 _POWER = Path("/sys/class/power_supply")
 
@@ -122,7 +124,11 @@ def _windows_idle(read: Callable[[], WinState]) -> bool | None:
     st = read()
     if not st.session_active:
         return None
-    return st.since_input_ms >= IDLE_MS and not st.display_required and not st.on_battery
+    if st.on_battery or st.since_input_ms < IDLE_MS:
+        return False
+    if st.display_required:
+        return None if st.since_input_ms >= DISPLAY_HELD_MS else False
+    return True
 
 
 def detect(run: Run = _run, platform: str = sys.platform, power: Path = _POWER,

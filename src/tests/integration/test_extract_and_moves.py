@@ -501,6 +501,20 @@ def test_moved_files_are_not_reread_and_keep_features_and_text(tree, make_atlas,
     assert not [h for h in history(atlas, run.id) if h.change_type == "modified"]
 
 
+def test_moved_files_without_a_device_number_are_still_recognised(tree, make_atlas, monkeypatch):
+    """有些檔案系統不提供裝置編號（記成 NULL）：一樣不必重讀。"""
+    from fileatlas.platform import fs
+
+    real = fs._to_entry
+    monkeypatch.setattr(fs, "_to_entry", lambda *a: dataclasses.replace(real(*a), device=None))
+    atlas = make_atlas(tree)
+    atlas.scan()
+    assert atlas.entry("readme.txt").device is None
+    os.rename(tree / "readme.txt", tree / "docs" / "readme.txt")
+    jobs = count_jobs(monkeypatch)
+    assert atlas.scan().moved == 1 and jobs == []
+
+
 def test_hard_link_reuses_content_and_keeps_both_entries(tree, make_atlas, monkeypatch):
     atlas = make_atlas(tree)
     atlas.scan()
@@ -524,6 +538,22 @@ def test_reextracts_when_reuse_is_not_safe(tree, make_atlas, monkeypatch):
     run = atlas.scan()
     assert sorted(jobs) == ["docs/a.md", "p1.jpg"]
     assert run.moved == 1  # a.md 仍認得出是搬移；p1.jpg 內容已變，照既有規則記成刪除 + 新增
+
+
+def test_looking_for_moved_files_does_not_read_the_whole_index(tree, make_atlas):
+    """每個有新檔案的資料夾都查一次：讀過整個 target 的話，檔案越多，首次掃描就越慢。"""
+    atlas = make_atlas(tree)
+    if atlas.engine.dialect.name != "sqlite":
+        pytest.skip("資料少時 PostgreSQL 一律循序讀取")
+    seen = []
+    event.listen(atlas.engine, "before_cursor_execute", lambda c, cur, sql, params, *a: seen.append((sql, params)))
+    atlas.scan()
+    lookups = [(sql, p) for sql, p in seen if "entries.extract_sig = ?" in sql and "entries.inode IN" in sql]
+    assert lookups
+    with atlas.engine.connect() as c:
+        for sql, p in lookups:
+            plan = str(c.exec_driver_sql(f"EXPLAIN QUERY PLAN {sql}", p).all())
+            assert "ix_entries_target_inode (target_id=? AND device=? AND inode=?)" in plan
 
 
 def test_full_scan_and_unstable_inodes_do_not_reuse(tree, make_atlas, monkeypatch):

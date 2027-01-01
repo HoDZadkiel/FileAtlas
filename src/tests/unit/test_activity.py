@@ -8,7 +8,7 @@ import sys
 import pytest
 
 from fileatlas.extractors.reader import BackgroundThrottle
-from fileatlas.platform.activity import CHECK_SECONDS, IDLE_MS, Activity, WinState, _windows_state, detect
+from fileatlas.platform.activity import CHECK_SECONDS, DISPLAY_HELD_MS, IDLE_MS, Activity, WinState, _windows_state, detect
 
 
 def logind(*sessions: dict):
@@ -74,6 +74,10 @@ AWAY = WinState(session_active=True, since_input_ms=IDLE_MS, display_required=Fa
     (AWAY, True),
     (AWAY._replace(since_input_ms=IDLE_MS - 1), False),
     (AWAY._replace(display_required=True), False),  # 在看影片或開會：沒有碰鍵盤滑鼠，但人在
+    # 螢幕一直保持開啟，可能只是某個程式忘了放開：很久沒有操作就當成無法判斷，限速讀
+    (AWAY._replace(display_required=True, since_input_ms=DISPLAY_HELD_MS - 1), False),
+    (AWAY._replace(display_required=True, since_input_ms=DISPLAY_HELD_MS), None),
+    (AWAY._replace(display_required=True, since_input_ms=DISPLAY_HELD_MS, on_battery=True), False),
     (AWAY._replace(on_battery=True), False),
     # 切換到別的使用者之後，這個工作階段一直沒有輸入，但電腦正在被別人使用
     (AWAY._replace(session_active=False), None),

@@ -62,6 +62,7 @@ from fileatlas.platform.names import normalize_name, restore_name, split_ext, st
 from fileatlas.services.auth import key_perms
 from fileatlas.services.plan_admin import replace_allowed
 from fileatlas.services.scope import Scope, resolve_paths
+from fileatlas.services.shaping import visible
 from fileatlas.store.audit import record_blocked, record_op
 from fileatlas.store.models import (
     ApiKey,
@@ -576,7 +577,7 @@ class Executor:
                         s.execute(update(Plan).where(Plan.id == pid, Plan.status == "executing", Plan.holder == claim)
                                   .values(holder=None, heartbeat_at=None).execution_options(synchronize_session=False))
                         s.commit()
-                        reports.append((f"plan {pid}：未處理，{storable(str(exc))}", None))
+                        reports.append((f"plan {pid}：未處理，{visible(storable(str(exc)), prose=True)}", None))
                         continue
                     try:
                         # 接手之前就失敗的也要先取得持有權：同一時間可能已有別的行程在處理
@@ -595,7 +596,7 @@ class Executor:
                         reports.append((f"plan {pid}（{name}）→ {status}：無法復原，需要人工確認", name))
                     except Exception as again:  # noqa: BLE001 — 多半是資料庫無法使用；維持 executing，下次再試
                         s.rollback()
-                        reports.append((f"plan {pid}：未處理，{_error_text(again)}", None))
+                        reports.append((f"plan {pid}：未處理，{visible(_error_text(again), prose=True)}", None))
         return reports
 
     def _recover(self, s: Session, plan_id: int, force: bool, claim: str) -> tuple[str, str | None]:
@@ -614,7 +615,7 @@ class Executor:
         try:
             ctx.check_mounts()
         except ExecutorError as exc:
-            return f"plan {plan.id}：未處理，{exc}", None
+            return f"plan {plan.id}：未處理，{visible(str(exc), prose=True)}", None
         # 條件更新：判斷之後心跳又動了代表還活著；兩個行程同時復原時只有一個能接手，原本的行程也不能再動檔案
         q = update(Plan).where(Plan.id == plan_id, Plan.status == "executing",
                                Plan.holder.is_(None) if holder is None else Plan.holder == holder)
@@ -670,7 +671,8 @@ class Executor:
         self._settle(s, plan)
         plan.notes = (plan.notes or "") + "｜執行中斷後已復原"
         s.commit()
-        return (f"plan {plan.id}（{target.name}）→ {plan.status}" + "".join(f"\n  {x}" for x in lines), target.name)
+        steps = "".join(f"\n  {visible(x, prose=True)}" for x in lines)  # 一步一行：檔名裡的換行不能冒充另一步
+        return f"plan {plan.id}（{target.name}）→ {plan.status}{steps}", target.name
 
 
 @dataclass(frozen=True, slots=True)

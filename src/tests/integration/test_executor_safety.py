@@ -475,3 +475,16 @@ def test_worker_does_not_hijack_an_undo_in_progress(ws, monkeypatch):
 def _beat(atlas, pid):
     with atlas.sf() as s:
         return runner_mod._aware(s.get(Plan, pid).heartbeat_at)
+
+
+def test_recover_command_prints_one_line_per_step(cli, monkeypatch):
+    """每一步各一行才看得懂；檔名裡的換行不能冒充另一步的結果。"""
+    atlas, root, plan, ex, run = cli
+    pid = plan([{"op": "move", "source": "inbox/a.txt", "dest_dir": ""}])
+    crash_at(monkeypatch, runner_mod._Context, "_reindex_move")
+    run_until_crash(ex, pid)
+    monkeypatch.undo()
+    monkeypatch.setattr(runner_mod._Context, "recover_op", lambda self, op: ("done", "x\n  #2 remove：已完成"))
+    out = run("plan", "recover", str(pid), "--force").output.splitlines()
+    assert out[0] == f"plan {pid}（t）→ succeeded"
+    assert out[1].startswith("  #1 move：x<U+000A>") and not any(line.startswith("  #2") for line in out)
