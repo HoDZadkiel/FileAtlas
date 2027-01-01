@@ -151,7 +151,7 @@ FileAtlas/
 | [docs/agent-setup.md](docs/agent-setup.md) | AI agent が実行するセットアップ手順 |
 | [docs/nas-mount.md](docs/nas-mount.md) | NAS 共有のマウント方法と実機検証のチェックリスト |
 | [docs/architecture.html](docs/architecture.html) | アーキテクチャとワークフロー（図付き、人が読む用） |
-| [docs/architecture.md](docs/architecture.md) | アーキテクチャと設計上の決定 D1～D61（正式な基準） |
+| [docs/architecture.md](docs/architecture.md) | アーキテクチャと設計上の決定 D1～D63（正式な基準） |
 | [docs/ui-guidelines.md](docs/ui-guidelines.md) | Web 画面のデザインガイドライン |
 | [docs/package-research.html](docs/package-research.html) | パッケージの調査とクロスプラットフォーム対応の選定 |
 | [CLAUDE.md](CLAUDE.md) | AI agent 向けのプロジェクト指示 |

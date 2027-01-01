@@ -85,9 +85,9 @@ export const SCAN_STATUS = table('scanStatus', {
   skipped: 'muted',
 })
 
-export const SCAN_MODE = table('scanMode', { incremental: 'neutral', full: 'accent' })
+export const SCAN_MODE = table('scanMode', { list: 'neutral', incremental: 'neutral', full: 'accent' })
 
-export const SCAN_TRIGGER = table('scanTrigger', { cron: 'neutral', manual: 'neutral', executor: 'neutral' })
+export const SCAN_TRIGGER = table('scanTrigger', { cron: 'neutral', manual: 'neutral', executor: 'neutral', agent: 'neutral', catchup: 'neutral' })
 
 export function label(map: Record<string, Label>, key: string | null | undefined): Label {
   if (!key) return { text: '—', tone: 'muted' }

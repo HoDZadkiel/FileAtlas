@@ -1,5 +1,8 @@
 """掃描佇列與全量掃描策略（service 的 trigger_scan 與 worker 的排程共用）。
 
+掃描有三種（D63），後面的涵蓋前面的：list 只列清單，不讀檔案內容；incremental 列清單並讀新增與變更的檔案；
+full 重讀所有檔案內容。
+
 觸發只負責排入佇列；全量掃描真正何時執行由 worker 依 target 的 full_policy 決定：
 - 距上次成功的全量未滿 min_interval_hours：改做增量（索引仍會更新，只是不重讀所有內容）
 - 不在 window 時段內：狀態改為 deferred，時段開始後才執行；期間增量掃描照常進行
@@ -22,6 +25,13 @@ from fileatlas.store.notify import notify_work
 from fileatlas.surveyor.lease import release_interrupted_scans
 
 PENDING = ("queued", "running", "deferred")
+SCAN_MODES = ("list", "incremental", "full")  # 由輕到重
+# 使用者不是在等結果的掃描：讀檔案內容時，電腦有人在用（或無法判斷）就限速，見 surveyor/content.py
+BACKGROUND_TRIGGERS = ("agent", "catchup")
+
+
+def covers(mode: str, wanted: str) -> bool:
+    return SCAN_MODES.index(mode) >= SCAN_MODES.index(wanted)
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,8 +47,10 @@ def lock_target(s: Session, target_id: int) -> None:
               .execution_options(synchronize_session=False))
 
 
-def enqueue(s: Session, target_id: int, trigger: str, full: bool = False) -> Enqueued:
-    """排入一次掃描並 commit；已有可涵蓋這次請求的排程就直接回傳那筆。全量涵蓋增量，反之不然。"""
+def enqueue(s: Session, target_id: int, trigger: str, full: bool = False, mode: str | None = None) -> Enqueued:
+    """排入一次掃描並 commit；已有可涵蓋這次請求的排程就直接回傳那筆，排隊中而較輕的直接升級。
+    沒有給 mode 時依 full 決定是全量或增量。"""
+    mode = mode or ("full" if full else "incremental")
     release_interrupted_scans(s, target_id)  # 已中斷的 running 不能算「已有排程」
     lock_target(s, target_id)  # 查詢與新增之間不能有別的請求也看到「沒有排程」而重複排入
     pending = s.scalars(
@@ -47,22 +59,27 @@ def enqueue(s: Session, target_id: int, trigger: str, full: bool = False) -> Enq
     ).all()
     queued = next((r for r in pending if r.status == "queued"), None)
     running = next((r for r in pending if r.status == "running"), None)
-    if full:
+    if queued is not None and queued.trigger in BACKGROUND_TRIGGERS and trigger not in BACKGROUND_TRIGGERS:
+        queued.trigger = trigger  # 使用者自己也要掃描：不再當成背景工作限速
+    if mode == "full":
         existing = next((r for r in pending if r.mode == "full"), None)
         if existing is not None:
             s.commit()
             return Enqueued(existing, True)
-        if queued is not None:  # 排隊中的增量直接升級
+        if queued is not None:  # 排隊中較輕的直接升級
             queued.mode = "full"
             notify_work(s)
             s.commit()
             return Enqueued(queued, True)
     else:
-        existing = queued or running  # 延後中的全量不涵蓋增量：增量照常排
+        # 延後中的全量不涵蓋其他兩種：照常排。已經在執行的只列清單不能升級，另外排一筆
+        existing = queued or (running if running is not None and covers(running.mode, mode) else None)
         if existing is not None:
+            if not covers(existing.mode, mode):
+                existing.mode = mode
             s.commit()
             return Enqueued(existing, True)
-    run = ScanRun(target_id=target_id, trigger=trigger, mode="full" if full else "incremental",
+    run = ScanRun(target_id=target_id, trigger=trigger, mode=mode,
                   status="queued", queued_at=utcnow())
     s.add(run)
     notify_work(s)
@@ -117,7 +134,8 @@ def apply_full_policy(s: Session, run: ScanRun, policy: FullScanPolicy, now: dat
         run.status, run.notes = "deferred", note
     else:
         other = s.scalar(select(ScanRun.id).where(
-            ScanRun.target_id == run.target_id, ScanRun.status == "queued", ScanRun.id != run.id))
+            ScanRun.target_id == run.target_id, ScanRun.status == "queued", ScanRun.id != run.id,
+            ScanRun.mode != "list"))
         if other is not None:  # 已有增量在排隊，這筆就不必再跑
             run.status, run.finished_at, run.notes = "skipped", now, note
         else:

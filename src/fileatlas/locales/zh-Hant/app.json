@@ -180,7 +180,7 @@
     "weekday": "星期",
     "time": "時間",
     "cronHelp": "分 時 日 月 星期；星期請用 mon～sun",
-    "scheduleNote": "只在常駐服務執行時自動掃描；臨時服務要按「立即掃描」。",
+    "scheduleNote": "只在常駐服務執行時自動掃描；當時電腦沒開的話，開機後會先補上檔案清單。臨時服務要按「立即掃描」。",
     "level": "AI 最多能做什麼",
     "levelObserve": "只能查詢與建議（observe）",
     "levelOrganize": "可以整理：搬移、改名、建立資料夾（organize）",

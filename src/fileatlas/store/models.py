@@ -12,6 +12,7 @@ from sqlalchemy import (
     JSON,
     BigInteger,
     Boolean,
+    ColumnElement,
     DateTime,
     ForeignKey,
     Index,
@@ -21,6 +22,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     false,
+    literal_column,
     text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -56,13 +58,23 @@ class ScanTarget(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+# entries.extract_sig 的特殊值：只列清單的掃描（mode=list，D63）看到新增或變更，內容留到之後才讀。
+# 和實際的簽章不同，所以之後任何一次增量掃描都會讀它；None 是「沒有擷取結果」（例如開檔失敗），不會主動去讀
+CONTENT_PENDING = "pending"
+
+
+def pending_content(target_id: int) -> ColumnElement[bool]:
+    """還沒讀內容的檔案。寫成固定文字而不是參數，資料庫才會使用 ix_entries_pending。"""
+    return (Entry.target_id == target_id) & (Entry.extract_sig == literal_column(f"'{CONTENT_PENDING}'"))
+
+
 class ScanRun(Base):
     __tablename__ = "scan_runs"
 
     id: Mapped[int] = mapped_column(PK, primary_key=True)
     target_id: Mapped[int] = mapped_column(ForeignKey("scan_targets.id"))
-    trigger: Mapped[str] = mapped_column(String(10))  # cron / manual / executor
-    # incremental：只重讀大小或 mtime 有變的檔案；full：重讀所有檔案內容（抓出 mtime 沒變的內容變更）
+    trigger: Mapped[str] = mapped_column(String(10))  # cron / manual / executor / agent（trigger_scan）/ catchup（補掃）
+    # list：只列清單，不讀檔案內容（D63）；incremental：只重讀大小或 mtime 有變的檔案；full：重讀所有檔案內容（抓出 mtime 沒變的內容變更）
     mode: Mapped[str] = mapped_column(String(12), default="incremental", server_default="incremental")
     scope: Mapped[str | None] = mapped_column(Text)
     # queued / deferred（全量依策略延後）/ running / succeeded / failed / suspicious / skipped
@@ -157,6 +169,9 @@ class Entry(Base):
         Index("ix_entries_hash_size", "hash_xx", "size"),
         Index("ix_entries_target_ext", "target_id", "ext"),
         Index("ix_entries_target_mtime", "target_id", "mtime_ns"),
+        # 待讀內容（D63）：查詢與 worker 經常要知道還有沒有，大多數時候是空的
+        Index("ix_entries_pending", "target_id", "last_changed_run_id", "id",
+              sqlite_where=text("extract_sig = 'pending'"), postgresql_where=text("extract_sig = 'pending'")),
         Index("ix_entries_target_inode", "target_id", "device", "inode"),  # 搬移預配對
     )
 

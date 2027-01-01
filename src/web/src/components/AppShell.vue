@@ -9,10 +9,11 @@ import Icon, { type IconName } from './Icon.vue'
 import LanguageSelect from './LanguageSelect.vue'
 import TargetPicker from './TargetPicker.vue'
 import EmptyState from './EmptyState.vue'
+import IndexNotice from './IndexNotice.vue'
 
 const route = useRoute()
 const router = useRouter()
-const { state, masked, logout, selectTarget } = useSession()
+const { state, masked, logout, selectTarget, leavePage } = useSession()
 const navOpen = ref(false)
 const logoutError = ref<string | null>(null)
 
@@ -33,6 +34,7 @@ const sidebar = ref<HTMLElement | null>(null)
 const menuBtn = ref<HTMLElement | null>(null)
 const mainEl = ref<HTMLElement | null>(null)
 const { close: closeNav } = useShellFocus(route, navOpen, { sidebar, menuBtn, main: mainEl })
+watch(() => route.fullPath, leavePage, { flush: 'sync' }) // 要在新頁面送出查詢之前
 watch(title, (t) => (document.title = t ? `${t} · FileAtlas` : 'FileAtlas'), { immediate: true })
 
 async function onLogout(): Promise<void> {
@@ -108,9 +110,12 @@ function onTarget(name: string): void {
         <div v-if="!state.target" class="card">
           <EmptyState icon="database" :title="t('ui.shell.noTarget')" :text="t('ui.shell.noTargetHelp')" />
         </div>
-        <RouterView v-else v-slot="{ Component, route: r }">
-          <component :is="Component" :key="`${state.target}|${r.fullPath}`" />
-        </RouterView>
+        <template v-else>
+          <IndexNotice :index="state.index" />
+          <RouterView v-slot="{ Component, route: r }">
+            <component :is="Component" :key="`${state.target}|${r.fullPath}`" />
+          </RouterView>
+        </template>
       </main>
     </div>
   </div>

@@ -272,17 +272,8 @@ def test_sensitive_files_outside_include_are_still_recognised():
 
 
 def test_deep_folders_do_not_repeat_the_work_for_every_level(monkeypatch):
-    calls, real = [], rules_mod._compile
-
-    class Counting:
-        def __init__(self, patterns, flags):
-            self.m = real(patterns, flags)
-
-        def match(self, rel_path):
-            calls.append(rel_path)
-            return self.m.match(rel_path)
-
-    monkeypatch.setattr(rules_mod, "_compile", Counting)
+    calls, real = [], rules_mod._match
+    monkeypatch.setattr(rules_mod, "_match", lambda *a: calls.append(a) or real(*a))
     r = rules()
     path = "d"
     for _ in range(300):

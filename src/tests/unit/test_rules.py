@@ -76,3 +76,22 @@ def test_builtin_patterns_do_not_look_at_the_whole_path():
 
     r = rules()
     assert not r.positional and not _split(tuple(r._exclude))[1] and not _split(tuple(r._include))[1]
+
+
+def test_combined_patterns_match_the_same_names_as_one_by_one():
+    """名稱樣式合成一個正規表示式比對：結果要和逐一比對相同，否則敏感檔會漏掉。"""
+    from wcmatch import glob
+
+    from fileatlas.config import BUILTIN_EXCLUDE, DEFAULT_SENSITIVE
+    from fileatlas.surveyor.rules import _match
+
+    patterns = [*BUILTIN_EXCLUDE, *DEFAULT_SENSITIVE, "[ab]*", "é*", "a|b", "{a,b}", "!(a)", "\\*a", "*.txt", "?", "K"]
+    names = ["a", "A", "é", "É", ".env", ".ENV.local", "id_rsa", "X.KEY", "a|b", "{a,b}", "*a", "b\n", "x.key\n", "ſ", "K",
+             "k", "~$a", "Thumbs.db", "node_modules", "c.TXT", "[a]", ".", "..", "a b"]
+    base = glob.GLOBSTAR | glob.DOTGLOB | glob.MATCHBASE | glob.FORCEUNIX
+    for flags in (base, base | glob.IGNORECASE):
+        for name in names:
+            for p in patterns:
+                one = glob.globmatch(name, p.removeprefix("**/"), flags=flags)
+                assert bool(_match(name, (p,), flags)) == one, (name, p)
+                assert bool(_match(f"x/{name}", ("zz", p, "yy*"), flags)) == one, (name, p)

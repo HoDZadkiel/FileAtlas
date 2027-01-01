@@ -24,7 +24,7 @@ def test_trigger_scan_is_processed_by_worker(env):
     assert done["scans"] == 1
     with atlas.sf() as s:
         run = s.get(ScanRun, queued["run_id"])  # 接手同一筆 run，而不是另開一筆
-        assert run.status == "succeeded" and run.trigger == "manual"
+        assert (run.status, run.trigger, run.mode) == ("succeeded", "agent", "list")
 
 
 def test_enqueue_does_not_duplicate_pending_scans(env):
@@ -109,7 +109,7 @@ def test_full_scan_outside_window_waits_while_incremental_scans_continue(env):
     assert w.tick(now=NOON)["scans"] == 0
     assert _run(atlas, full).status == "deferred" and "01:00-06:00" in _run(atlas, full).notes
     # 延後的全量不擋增量；重複的全量請求回傳同一筆
-    inc = svc.invoke("trigger_scan", k, "test", target="t")
+    inc = svc.invoke("trigger_scan", k, "test", target="t", mode="incremental")
     assert inc["run_id"] != full and inc["already_pending"] is False
     assert svc.invoke("trigger_scan", k, "test", target="t", full=True)["run_id"] == full
     assert w.tick(now=NOON)["scans"] == 1 and _run(atlas, inc["run_id"]).mode == "incremental"
@@ -136,7 +136,7 @@ def test_deferred_full_scan_is_dropped_when_incremental_already_queued_and_inter
     full = svc.invoke("trigger_scan", k, "test", target="t", full=True)["run_id"]
     w.apply_full_policy(NOON)
     atlas.scan(full=True)  # 這段期間有人手動做了全量
-    inc = svc.invoke("trigger_scan", k, "test", target="t")["run_id"]
+    inc = svc.invoke("trigger_scan", k, "test", target="t", mode="incremental")["run_id"]
     w.apply_full_policy(NIGHT)
     assert _run(atlas, full).status == "skipped" and _run(atlas, inc).status == "queued"
 

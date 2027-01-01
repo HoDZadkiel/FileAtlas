@@ -132,7 +132,7 @@ def test_trigger_scan_requires_permission_and_is_idempotent(env):
     second = call(svc, "trigger_scan", k, target="t")
     assert first["status"] == "queued" and second["already_pending"] and second["run_id"] == first["run_id"]
     with atlas.sf() as s:
-        assert s.get(ScanRun, first["run_id"]).trigger == "manual"
+        assert s.get(ScanRun, first["run_id"]).trigger == "agent"
 
 
 def test_unknown_parameter_is_bad_request_not_crash(env):

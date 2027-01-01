@@ -88,13 +88,16 @@
       "skipped": "跳过"
     },
     "scanMode": {
+      "list": "只列清单",
       "incremental": "增量",
       "full": "全量"
     },
     "scanTrigger": {
       "cron": "定时",
       "manual": "手动",
-      "executor": "Plan 执行后"
+      "executor": "Plan 执行后",
+      "agent": "agent",
+      "catchup": "补上错过的定时扫描"
     },
     "removeLevel": {
       "none": "不可移除",
@@ -279,5 +282,17 @@
       "execute": "执行：{op}",
       "undo": "还原：{op}"
     }
+  },
+  "index": {
+    "never_scanned": "这个文件夹还没有扫描过，看不到文件不代表没有文件。",
+    "first_scan_running": "正在进行第一次扫描，结果还不完整。",
+    "scan_failed": "最近一次扫描失败，这是 {time} 的数据，之后的更改还没有更新进来。",
+    "scan_failed_first": "这个文件夹扫描失败，还没有完整的数据。",
+    "overdue": "这是 {time} 的数据，已经错过预定的更新，之后的更改还看不到。",
+    "deletions_pending": "上次扫描发现大量文件不见。在主机上确认之前，这里可能还列着已经删除的文件。",
+    "scan_running": "正在扫描，结果可能同时有新旧数据。",
+    "path_unread": "上次扫描读不到这个位置，这里的数据没有更新。",
+    "content_pending": "有文件还没读取内容，重复文件与内容搜索的结果可能不完整；电脑空闲时会自动补上。",
+    "rescan": "要更新的话，请在这台主机的 FileAtlas 设置中点击“立即扫描”。"
   }
 }

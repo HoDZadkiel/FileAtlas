@@ -78,6 +78,20 @@ def test_one_click_approves_a_large_removal_and_it_runs(ws):
         assert (row.interface, row.status, row.params["plan_id"]) == ("app", "ok", pid)
 
 
+def test_stale_index_is_shown_before_deciding(ws):
+    """計畫只會列出掃描當時的檔案：過期時要在核准前讓使用者知道，決定之後就不用。"""
+    from tests.integration.test_index_warning import age
+
+    atlas, _, propose, client, _ = ws
+    pid, c = propose()["plan_id"], client()
+    assert c.get(f"/api/approvals/{pid}").json()["index"].keys() == {"as_of"}
+    age(atlas, days=3)
+    index = c.get(f"/api/approvals/{pid}").json()["index"]
+    assert index["codes"] == ["overdue"] and "warning" not in index  # 文字由畫面依語言顯示
+    c.post(f"/api/approvals/{pid}/reject", headers=POST)
+    assert c.get(f"/api/approvals/{pid}").json()["index"] is None
+
+
 def test_what_the_user_saw_must_still_be_what_runs(ws):
     atlas, _, propose, client, _ = ws
     pid, c = propose()["plan_id"], client()

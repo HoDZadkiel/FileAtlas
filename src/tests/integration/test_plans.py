@@ -15,6 +15,7 @@ from sqlalchemy import func, select
 from fileatlas.executor.export import export_script
 from fileatlas.services import plan_admin
 from fileatlas.services.errors import BadRequest, Forbidden, NotFound
+from fileatlas.services.shaping import estimate_tokens
 from fileatlas.store.models import AuditLog, Plan
 from tests.conftest import OLD_NS, write_file
 from tests.integration.test_service import SECRETS, env  # noqa: F401 — env 是 fixture
@@ -216,6 +217,8 @@ def _outcome(svc, k, ops, guess):
         r = propose(svc, k, ops)
     except (BadRequest, NotFound, Forbidden) as exc:
         return type(exc).__name__, str(exc).replace(guess, "G")
+    # 估計的 token 數由回傳內容本身算出，會隨 agent 自己填的猜測長度改變：確認沒有別的來源後去掉
+    assert r.pop("estimated_tokens") == estimate_tokens(r)
     r.pop("created")
     for op in r["ops"]:
         op.pop("template", None)

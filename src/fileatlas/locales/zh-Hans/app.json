@@ -180,7 +180,7 @@
     "weekday": "星期",
     "time": "时间",
     "cronHelp": "分 时 日 月 星期；星期请用 mon～sun",
-    "scheduleNote": "只在常驻服务运行时自动扫描；临时服务要点“立即扫描”。",
+    "scheduleNote": "只在常驻服务运行时自动扫描；当时电脑没开的话，开机后会先补上文件清单。临时服务要点击“立即扫描”。",
     "level": "AI 最多能做什么",
     "levelObserve": "只能查询与建议（observe）",
     "levelOrganize": "可以整理：移动、重命名、创建文件夹（organize）",

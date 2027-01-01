@@ -180,7 +180,7 @@
     "weekday": "Weekday",
     "time": "Time",
     "cronHelp": "minute hour day month weekday; use mon to sun for weekday",
-    "scheduleNote": "Automatic scans run only while the always-on service is running. With the temporary service, click \"Scan now\".",
+    "scheduleNote": "Scans run automatically only while the always-on service is running. If the computer was off at the scheduled time, the file list is updated after it starts. With the temporary service, click \"Scan now\".",
     "level": "What the AI may do at most",
     "levelObserve": "Search and suggest only (observe)",
     "levelOrganize": "Organize: move, rename, create folders (organize)",

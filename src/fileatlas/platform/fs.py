@@ -138,11 +138,15 @@ def _kind(st: os.stat_result) -> str:
     return "other"
 
 
+def is_placeholder(st: os.stat_result) -> bool:
+    """內容只在雲端：讀取會觸發下載。"""
+    return bool((getattr(st, "st_file_attributes", 0) or 0) & WIN_PLACEHOLDER_ATTRS
+                or (getattr(st, "st_flags", 0) or 0) & SF_DATALESS)
+
+
 def _to_entry(os_name: str, st: os.stat_result, kind: str) -> FsEntry:
     n = normalize_name(os_name)
     win_attrs = getattr(st, "st_file_attributes", None)
-    flags = getattr(st, "st_flags", 0) or 0
-    placeholder = bool(win_attrs and win_attrs & WIN_PLACEHOLDER_ATTRS) or bool(flags & SF_DATALESS)
     uid = None if IS_WINDOWS else st.st_uid
     return FsEntry(
         os_name=os_name,
@@ -162,7 +166,7 @@ def _to_entry(os_name: str, st: os.stat_result, kind: str) -> FsEntry:
         owner=owner_name(uid) if uid is not None else None,
         mode=st.st_mode,
         win_attrs=win_attrs,
-        is_placeholder=placeholder,
+        is_placeholder=is_placeholder(st),
     )
 
 

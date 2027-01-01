@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -24,7 +23,7 @@ from wcmatch import glob
 from fileatlas.store.models import Entry, EntryHistory, ScanRun, ScanTarget
 from fileatlas.store.targets import target_config
 from fileatlas.surveyor.queue import lock_target
-from fileatlas.surveyor.rules import Rules
+from fileatlas.surveyor.rules import Rules, any_pattern
 
 BATCH = 10_000
 MAX_INLINE_IDS = 500  # 更多時改用一個 JSON 參數：SQLite 與 PostgreSQL 都限制一次查詢的參數數量
@@ -35,11 +34,6 @@ def rules_key(rules: Rules) -> str:
     """規則的指紋：會改變「哪些項目排除、哪些敏感」的設定都要列入。"""
     parts = [rules._include, rules._exclude, rules._sensitive, sorted(rules._quarantine), rules._flags]
     return hashlib.sha1(json.dumps(parts).encode()).hexdigest()
-
-
-def _any(patterns: list[str], flags: int):  # noqa: ANN202
-    pos, _ = glob.translate(patterns, flags=flags)
-    return re.compile("|".join(f"(?:{p})" for p in pos)).match
 
 
 class _Matcher:
@@ -53,10 +47,10 @@ class _Matcher:
         self._fold = bool(flags & glob.IGNORECASE)
         self._plain = {self._key(p) for p in plain}
         base = flags & ~glob.MATCHBASE
-        self._name = _any(sorted(names), base) if names else None  # 名稱含非 ASCII 字元時，大小寫規則以它為準
-        self._glob = _any(sorted(names - plain), base) if names - plain else None
+        self._name = any_pattern(sorted(names), base) if names else None  # 名稱含非 ASCII 字元時，大小寫規則以它為準
+        self._glob = any_pattern(sorted(names - plain), base) if names - plain else None
         # 依位置的樣式：最後一段不符合的先排除，不用比對整個路徑
-        self._paths = [(None if "[" in p or p.endswith(("/", "**")) else _any([p.rpartition("/")[2]], base), _any([p], flags))
+        self._paths = [(None if "[" in p or p.endswith(("/", "**")) else any_pattern([p.rpartition("/")[2]], base), any_pattern([p], flags))
                        for p in patterns if "/" in p.removeprefix("**/")]
 
     def _key(self, name: str) -> str:

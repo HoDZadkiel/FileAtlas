@@ -32,6 +32,8 @@ def storable(text: str, limit: int | None = None) -> str:
 
 
 def normalize_name(original: str) -> NormalizedName:
+    if original.isascii():  # 大多數的名稱；以下的檢查都不會改變它
+        return NormalizedName(original, None, True)
     encoding_ok = not _has_surrogate(original)
     display = original if encoding_ok else original.encode("utf-8", "backslashreplace").decode("utf-8")
     display = unicodedata.normalize("NFC", display)

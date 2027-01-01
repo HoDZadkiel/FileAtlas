@@ -3,6 +3,7 @@
 
 import { markSeen, readKey, saveKey } from '@/api/key'
 import { currentLanguage, t } from '@/i18n'
+import type { IndexInfo } from './types'
 
 export class HttpError extends Error {
   readonly status: number
@@ -32,6 +33,13 @@ let unauthorizedHandler: ((message: string | null) => void) | null = null
 /** 任何 API（登入除外）回 401 時呼叫：session 失效、閒置逾時都會走到這裡。 */
 export function onUnauthorized(fn: (message: string | null) => void): void {
   unauthorizedHandler = fn
+}
+
+let indexHandler: ((target: string, index: IndexInfo) => void) | null = null
+
+/** 每個查詢結果都附有資料時間與狀況（D62）：集中在這裡取出，新增頁面時不會漏掉。 */
+export function onIndex(fn: (target: string, index: IndexInfo) => void): void {
+  indexHandler = fn
 }
 
 const BASE = 'api'
@@ -72,6 +80,9 @@ async function request<T>(method: 'GET' | 'POST', path: string, params?: Params,
     throw new HttpError(res.status, msg)
   }
   markSeen()
+  const target = /^\/targets\/([^/]+)\//.exec(path)?.[1]
+  const index = (data as { index?: IndexInfo } | null)?.index
+  if (target && index) indexHandler?.(decodeURIComponent(target), index)
   return data as T
 }
 

@@ -40,6 +40,25 @@ class Throttle:
             time.sleep(start - now)
 
 
+BUSY_BYTES_PER_S = 5 * 1024 * 1024  # 有人在用電腦（或無法判斷）時的讀取速度
+
+
+class BackgroundThrottle(Throttle):
+    """有人在用（或無法判斷）時限速，閒置時用 idle_rate（None = 不限）。讀到一半有人回來也會跟著降速。"""
+
+    def __init__(self, idle: Callable[[], bool | None], idle_rate: float | None, busy_rate: float = BUSY_BYTES_PER_S) -> None:
+        super().__init__(busy_rate)
+        self._idle, self._idle_rate = idle, idle_rate
+        self._busy_rate = min(busy_rate, idle_rate) if idle_rate else busy_rate
+
+    def consume(self, n: int) -> None:
+        rate = self._idle_rate if self._idle() is True else self._busy_rate
+        if rate is None:
+            return
+        self._rate = rate
+        super().consume(n)
+
+
 class BoundedReader(io.RawIOBase):
     def __init__(self, f: BinaryIO, size: int, limit: int, throttle: Throttle | None = None) -> None:
         super().__init__()

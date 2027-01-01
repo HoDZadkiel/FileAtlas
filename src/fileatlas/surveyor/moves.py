@@ -29,6 +29,7 @@ class Rec:
     hash_xx: str | None
     device: str | None
     inode: str | None
+    pending: bool = False  # 只列清單的掃描：是一般檔案，只是還沒讀內容、所以沒有 hash（D63）
 
     @property
     def parent(self) -> str:
@@ -100,8 +101,9 @@ def match_moves(deleted: list[Rec], added: list[Rec], use_inode: bool,
     files_under: Counter[str] = Counter()
     votes: dict[str, dict[int, int]] = {}  # 新資料夾 -> {舊資料夾在 old_dirs 的位置: 票數}
     for n in all_new:
-        # 沒有 hash 又沒配到的檔案（敏感檔、雲端檔）無從投票，也不計入分母
-        if n.kind != "file" or (not n.hash_xx and n.id not in pairs):
+        # 沒有 hash 又沒配到的檔案（敏感檔、雲端檔）無從投票，也不計入分母。還沒讀內容的要計入：
+        # 不計的話比例會被高估，把只是有幾個檔案搬進來的新資料夾當成整個搬過來的
+        if n.kind != "file" or (not n.hash_xx and not n.pending and n.id not in pairs):
             continue
         if n.parent not in new_dirs:
             continue

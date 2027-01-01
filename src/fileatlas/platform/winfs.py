@@ -140,11 +140,11 @@ def _error(status: int, shown: str) -> OSError:
 
 
 def _object(name: str, parent: int | None, shown: str) -> _ObjectAttributes:
-    buf = ctypes.create_unicode_buffer(name)
-    size = ctypes.sizeof(buf) - 2
+    buf = (name + "\0").encode("utf-16-le", "surrogatepass")
+    size = len(buf) - 2
     if size > 0xFFFC:
         raise OSError(0, ctypes.FormatError(206), shown, 206)
-    text = _UnicodeString(size, size, ctypes.addressof(buf))
+    text = _UnicodeString(size, size, ctypes.cast(buf, ctypes.c_void_p).value)
     case_insensitive = 0x40  # 和一般開檔相同；設成區分大小寫的資料夾仍會區分
     obj = _ObjectAttributes(ctypes.sizeof(_ObjectAttributes), None if parent is None else _handle(parent),
                             ctypes.addressof(text), case_insensitive, None, None)
@@ -453,14 +453,18 @@ def _listed(info: _DirEntryInfo) -> WinStat:
     return WinStat(_mode(attrs, tag), info.EndOfFile, _ns(info.LastWriteTime), _ns(info.CreationTime), attrs, tag)
 
 
+@functools.cache
+def _query_by_name():  # noqa: ANN202 — 每個檔案都要查一次，不重複找函式
+    return getattr(_nt(), "NtQueryInformationByName", None)
+
+
 def _stat_by_name(folder: int, name: str) -> WinStat | int:
     """不開啟檔案就取得 metadata（Windows 11 24H2 起、本機磁碟）；不行時回傳錯誤碼。"""
-    query = getattr(_nt(), "NtQueryInformationByName", None)
+    query = _query_by_name()
     if query is None:
         return _NOT_SUPPORTED
     info, iosb, stat_basic_info = _StatBasicInfo(), _IoStatusBlock(), 77
-    status = query(ctypes.byref(_object(name, folder, name)), ctypes.byref(iosb), ctypes.byref(info),
-                   ctypes.sizeof(info), stat_basic_info)
+    status = query(_object(name, folder, name), iosb, ctypes.byref(info), ctypes.sizeof(info), stat_basic_info)
     if status:
         return status
     attrs, tag = info.FileAttributes, info.ReparseTag

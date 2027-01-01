@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -23,6 +24,14 @@ from fileatlas.config import BUILTIN_EXCLUDE, LEGACY_QUARANTINE_DIRS, QUARANTINE
 def _compile(patterns: tuple[str, ...], flags: int):  # noqa: ANN202
     """globmatch 每次呼叫都會重新解析所有樣式；掃描時每個項目要比對兩三次，所以先編譯好重複使用。"""
     return glob.compile(patterns, flags=flags)
+
+
+def any_pattern(patterns: tuple[str, ...], flags: int):  # noqa: ANN202
+    """把所有樣式合成一個正規表示式，一次比對完；逐一比對時，檔案很多的資料夾時間大半花在這裡。"""
+    return re.compile("|".join(f"(?:{p})" for p in glob.translate(patterns, flags=flags)[0])).match
+
+
+_compile_names = lru_cache(maxsize=256)(any_pattern)
 
 
 def positional(pattern: str) -> bool:
@@ -40,7 +49,7 @@ def _split(patterns: tuple[str, ...]) -> tuple[tuple[str, ...], tuple[str, ...]]
 def _match(rel_path: str, patterns: tuple[str, ...], flags: int) -> bool:
     """只看名稱的樣式只比對最後一段：每個樣式都比對完整路徑的話，時間隨路徑長度增加，長路徑會慢上百倍。"""
     by_name, by_position = _split(patterns)
-    return bool(by_name) and _compile(by_name, flags).match(rel_path.rpartition("/")[2]) \
+    return bool(by_name) and _compile_names(by_name, flags)(rel_path.rpartition("/")[2]) is not None \
         or bool(by_position) and _compile(by_position, flags).match(rel_path)
 
 
@@ -57,6 +66,7 @@ class Rules:
             flags |= glob.IGNORECASE
         self._flags = flags
         self._include = target.include or ["**"]
+        self._all_files = "**" in self._include  # 預設值：每個檔案都符合，不用比對
         self._exclude = (list(BUILTIN_EXCLUDE) if target.builtin_exclude else []) + list(target.exclude)
         self._sensitive = tuple(target.sensitive)
         self._sensitive_dirs: dict[str, bool] = {}  # 資料夾本身或任一上層是否敏感；同目錄的項目共用
@@ -96,7 +106,7 @@ class Rules:
     def evaluate(self, rel_path: str, kind: str) -> Verdict:
         if self._in_quarantine(rel_path) or self.matches(rel_path, self._exclude):
             return Verdict(excluded=True)
-        if kind == "file" and not self.matches(rel_path, self._include):
+        if kind == "file" and not self._all_files and not self.matches(rel_path, self._include):
             # 沒列入索引的敏感檔仍要認得出來：所在的資料夾不能成為 Plan 的操作對象（D14）
             return Verdict(excluded=True, sensitive=self.is_sensitive(rel_path))
         return Verdict(excluded=False, sensitive=self.is_sensitive(rel_path))

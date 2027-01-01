@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -43,7 +43,8 @@ def create_app(svc: AtlasService) -> FastAPI:
             return await calls.invoke(svc, tool, key, "rest", **{k: v for k, v in params.items() if v is not None})
         except ServiceError as exc:
             headers = {"WWW-Authenticate": "Bearer"} if exc.http_status == 401 else None
-            raise HTTPException(exc.http_status, detail=str(exc), headers=headers) from exc
+            note = f"（{exc.index['warning']}）" if exc.index and "warning" in exc.index else ""
+            raise HTTPException(exc.http_status, detail=f"{exc}{note}", headers=headers) from exc
 
     @app.get("/healthz", tags=["ops"])
     def healthz() -> dict:
@@ -97,8 +98,10 @@ def create_app(svc: AtlasService) -> FastAPI:
         return await run("get_scan_status", creds, target=target)
 
     @app.post("/targets/{target}/scan", tags=["admin"], status_code=202)
-    async def trigger_scan(creds: Creds, target: str, full: bool = False) -> dict:
-        return await run("trigger_scan", creds, target=target, full=full)
+    async def trigger_scan(creds: Creds, target: str, mode: Literal["list", "incremental", "full"] | None = None,
+                           full: bool = False) -> dict:
+        """mode 省略時是 list：只列清單，不讀檔案內容（D63）。full=true 是舊寫法，等於 mode=full。"""
+        return await run("trigger_scan", creds, target=target, mode=mode, full=full)
 
     @app.post("/targets/{target}/plans", tags=["plans"], status_code=201)
     async def propose_plan(creds: Creds, target: str, body: PlanIn) -> dict:

@@ -88,13 +88,16 @@
       "skipped": "Skipped"
     },
     "scanMode": {
+      "list": "List only",
       "incremental": "Incremental",
       "full": "Full"
     },
     "scanTrigger": {
       "cron": "Scheduled",
       "manual": "Manual",
-      "executor": "After Plan run"
+      "executor": "After Plan run",
+      "agent": "Agent",
+      "catchup": "Missed schedule"
     },
     "removeLevel": {
       "none": "No removal",
@@ -279,5 +282,17 @@
       "execute": "Run: {op}",
       "undo": "Undo: {op}"
     }
+  },
+  "index": {
+    "never_scanned": "This folder hasn't been scanned yet, so files may exist even if none are shown.",
+    "first_scan_running": "The first scan is still running, so the results are incomplete.",
+    "scan_failed": "The latest scan failed. This is data from {time}, and later changes are not included yet.",
+    "scan_failed_first": "Scanning this folder failed, so there is no complete data yet.",
+    "overdue": "This is data from {time}. The scheduled update was missed, so later changes are not shown.",
+    "deletions_pending": "The last scan found many files missing. Until this is reviewed on the host, files that were already deleted may still be listed here.",
+    "scan_running": "A scan is running, so results may mix old and new data.",
+    "path_unread": "The last scan couldn't read this location, so its data was not updated.",
+    "content_pending": "Some files haven't been read yet, so duplicate and full-text results may be incomplete. They are read automatically when the computer is idle.",
+    "rescan": "To update, click \"Scan now\" in FileAtlas Settings on the host."
   }
 }
