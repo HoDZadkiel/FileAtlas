@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import errno
+import io
 import os
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from fileatlas.app import approvals
 from fileatlas.executor import fsops, quarantine, seal
 from fileatlas.executor import runner as runner_mod
 from fileatlas.executor.runner import Executor, OpFailed
+from fileatlas.extractors.base import ExtractOptions
 from fileatlas.services import plan_admin
 from fileatlas.services.atlas import AtlasService
 from fileatlas.services.auth import create_key, set_key_disabled
@@ -309,6 +311,96 @@ def test_undo_of_a_folder_move_compares_the_files_inside(ws):  # noqa: F811
     assert ex.undo(pid) == "partially_done" and not (root / "inbox" / "sub").exists()
     write_file(root / "sub" / "c.txt", "c")
     assert ex.undo(pid) == "undone" and (root / "inbox" / "sub" / "c.txt").exists()
+
+
+def collide(monkeypatch, good: bytes, evil: bytes) -> None:
+    """xxh3 不是密碼學雜湊，可以刻意做出 hash 相同的兩份內容：這裡讓 evil 的 xxh3 等於 good 的。"""
+    real = runner_mod.content_hash
+    xx = {d: real(io.BytesIO(d), len(d), ExtractOptions(), partial=False)[0] for d in (good, evil)}
+
+    def fake(*args, **kwargs):
+        h, sha, partial = real(*args, **kwargs)
+        return xx[good] if h == xx[evil] else h, sha, partial
+
+    monkeypatch.setattr(runner_mod, "content_hash", fake)
+
+
+def swap(path: Path, content: bytes, in_place: bool) -> None:
+    """換掉內容，大小與修改時間都和原本相同。"""
+    st = path.stat()
+    assert len(content) == st.st_size
+    if not in_place:
+        path.rename(path.with_name("old"))
+    path.write_bytes(content)
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+    if not in_place:
+        path.with_name("old").unlink()
+
+
+@pytest.mark.parametrize("in_place", [True, False])
+@pytest.mark.parametrize("op", [{"op": "move", "source": "inbox/a.txt", "dest_dir": ""},
+                                {"op": "rename", "source": "inbox/a.txt", "name": "new.txt"},
+                                {"op": "move", "source": "inbox/sub", "dest_dir": ""}])
+def test_undo_notices_a_file_made_to_have_the_same_hash(ws, monkeypatch, op, in_place):  # noqa: F811
+    atlas, root, plan, ex = ws
+    source = root / op["source"]
+    good = (source / "c.txt" if source.is_dir() else source).read_bytes()
+    evil = b"#" * len(good)
+    pid = plan([op])
+    ex.execute(pid)
+    moved = source.with_name(op["name"]) if "name" in op else root / source.name
+    swap(moved / "c.txt" if moved.is_dir() else moved, evil, in_place)
+    collide(monkeypatch, good, evil)
+    assert ex.undo(pid) == "partially_done" and "--accept-unverified" in error_of(atlas, pid)
+    assert not source.exists()
+
+
+def test_undo_of_a_file_without_a_hash_in_the_index_compares_its_content(ws):  # noqa: F811
+    atlas, root, plan, ex = ws
+    with atlas.sf() as s:  # 只列清單、還沒補讀內容時就是這樣
+        s.scalar(select(Entry).where(Entry.rel_path == "inbox/a.txt")).hash_xx = None
+        s.commit()
+    pid = plan([{"op": "move", "source": "inbox/a.txt", "dest_dir": ""}])
+    ex.execute(pid)
+    good = (root / "a.txt").read_bytes()
+    swap(root / "a.txt", b"#" * len(good), in_place=True)
+    assert ex.undo(pid) == "partially_done" and "--accept-unverified" in error_of(atlas, pid)
+    swap(root / "a.txt", good, in_place=True)
+    assert ex.undo(pid) == "undone" and (root / "inbox" / "a.txt").read_bytes() == good
+
+
+@pytest.mark.parametrize("folder", [False, True])
+def test_undo_of_a_large_file_asks_first(ws, folder):  # noqa: F811
+    """大檔搬移時只讀三段，其他部分改過看不出來；大小與修改時間都可以改回原樣，所以還原要由使用者確認。"""
+    atlas, root, plan, _ = ws
+    atlas.reconfigure(max_mode="full", partial_hash_threshold_mib=1, partial_hash_chunk_mib=1)
+    big = root / "inbox" / "sub" / "big.bin"
+    big.write_bytes(bytes(8 * 1024**2))
+    atlas.scan()
+    ex = Executor(atlas.sf, atlas.settings)
+    pid = plan([{"op": "move", "source": "inbox/sub" if folder else "inbox/sub/big.bin", "dest_dir": ""}])
+    ex.execute(pid)
+    moved = root / "sub" / "big.bin" if folder else root / "big.bin"
+    st = moved.stat()
+    with moved.open("r+b") as f:  # 頭、中、尾各 1 MiB 以外的位置
+        f.seek(2 * 1024**2)
+        f.write(b"#")
+    os.utime(moved, ns=(st.st_atime_ns, st.st_mtime_ns))
+    assert ex.undo(pid) == "partially_done" and "無法確認有沒有被換過" in error_of(atlas, pid)
+    assert not big.exists()
+    assert ex.undo(pid, accept_unverified=True) == "undone" and big.exists()
+
+
+def test_undo_of_a_move_recorded_by_an_older_version_asks_first(ws):  # noqa: F811
+    atlas, root, plan, ex = ws
+    pid = plan([{"op": "move", "source": "inbox/a.txt", "dest_dir": ""}, {"op": "move", "source": "inbox/sub", "dest_dir": ""}])
+    ex.execute(pid)
+    with atlas.sf() as s:
+        for op in s.scalars(select(PlanOp).where(PlanOp.plan_id == pid)):
+            op.seal = {k: op.seal[k] for k in ("kind", "ino")}
+        s.commit()
+    assert ex.undo(pid) == "partially_done" and "無法確認有沒有被換過" in error_of(atlas, pid)
+    assert ex.undo(pid, accept_unverified=True) == "undone"
 
 
 @pytest.mark.parametrize("source", ["inbox/a.txt", "inbox/sub"])

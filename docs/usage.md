@@ -63,7 +63,7 @@ uv run fileatlas api                          # REST，預設 http://127.0.0.1:8
 uv run fileatlas mcp --transport http         # MCP over HTTP，預設 http://127.0.0.1:8766/mcp
 ```
 
-**MCP 接入（網址，建議）**：連到執行中的 `fileatlas serve`（建議設為常駐；臨時模式閒置後會結束，結束後就連不上）。沒有有效的 key 時連不上（401）。多人共用電腦時請改用下面的 stdio：其他帳號的程式也能占用這個埠，冒充服務收到你的 key。`apikey connect` 在埠被無法確認的程式占用時會停止，不建立 key。設定 App 的「使用教學」會產生各 agent 的設定，以 Claude Code 為例：
+**MCP 接入（網址，建議）**：連到執行中的 `fileatlas serve`（建議設為常駐；臨時模式閒置後會結束，結束後就連不上）。沒有有效的 key 時連不上（401）。多人共用電腦時請改用下面的 stdio：其他帳號的程式也能占用這個埠，冒充服務收到你的 key。`apikey connect` 在埠上有程式、但無法確認是你的 FileAtlas 時會停止，不建立 key；服務剛啟動或正忙時請稍後再試。設定 App 的「使用教學」會產生各 agent 的設定，以 Claude Code 為例：
 
 ```powershell
 claude mcp add --transport http fileatlas http://127.0.0.1:8765/mcp -s user --header "Authorization: Bearer PASTE_KEY_HERE"
@@ -219,7 +219,7 @@ uv run fileatlas quarantine restore <id>          # 搬回原路徑並重新掃�
 uv run fileatlas quarantine purge --expired       # 真正刪除，無法復原；須輸入項目數，檔案刪除前比對 hash
 ```
 
-還原時內容和移入時不同會被拒絕，請自行搬回。0.1.3 以前移入、超過 8 GiB（或 20,000 個檔案），或多了 `desktop.ini` 這類檔案的項目無法完整比對：請先檢查內容，再加 `--accept-unverified`。`plan undo` 相同；搬移或改名後改過的檔案也要這樣確認。已經手動刪除的項目，執行 purge 會把紀錄標為已清除。資料夾停用時仍可還原，重新啟用並掃描後才會回到索引；已從設定檔移除的資料夾要先加回設定，才能還原或清除它的項目。Linux、macOS 的隔離資料夾只有執行 FileAtlas 的帳號能進入；既有的隔離資料夾屬於別的帳號時，移除與取代會失敗。匯出的 PowerShell 腳本新建的隔離資料夾，只有執行的人、SYSTEM 與系統管理員能存取（網路磁碟除外）。隔離資料夾屬於別的帳號，或在 Linux、macOS 上其他帳號進得去時，腳本會停止。
+還原時內容和移入時不同會被拒絕，請自行搬回。0.1.3 以前移入、超過 8 GiB（或 20,000 個檔案），或多了 `desktop.ini` 這類檔案的項目無法完整比對：請先檢查內容，再加 `--accept-unverified`。`plan undo` 相同；搬移或改名後改過的檔案、超過 256 MiB（`partial_hash_threshold_mib`）的檔案、含有這種大檔的資料夾，以及升級前執行的搬移與改名，也要這樣確認。已經手動刪除的項目，執行 purge 會把紀錄標為已清除。資料夾停用時仍可還原，重新啟用並掃描後才會回到索引；已從設定檔移除的資料夾要先加回設定，才能還原或清除它的項目。Linux、macOS 的隔離資料夾只有執行 FileAtlas 的帳號能進入；既有的隔離資料夾屬於別的帳號時，移除與取代會失敗。匯出的 PowerShell 腳本新建的隔離資料夾，只有執行的人、SYSTEM 與系統管理員能存取（網路磁碟除外）。隔離資料夾屬於別的帳號，或在 Linux、macOS 上其他帳號進得去時，腳本會停止。
 
 真正刪除檔案的只有 `quarantine purge` 與[永久移除](#永久移除)。purge 前會比對內容，與移入隔離區時不同就拒絕：檔案重算 hash；資料夾比對底下所有項目的路徑、大小與修改時間（不重算 hash，並略過 `Thumbs.db`、`.DS_Store` 這類系統自動產生的檔案）。資料夾被拒絕時，請先把要保留的檔案移走，再手動刪除。舊版移入的資料夾沒有紀錄可以比對，確認畫面會註明，執行前請先看過。
 

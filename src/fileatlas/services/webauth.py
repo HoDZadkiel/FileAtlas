@@ -19,6 +19,7 @@ import hmac
 import logging
 import math
 import os
+import re
 import secrets
 import threading
 import time
@@ -179,15 +180,24 @@ class LoginLimiter:
                             self._used[k] -= window / n
 
 
-def _known_browser(user: WebUser, nonce: str) -> str:
-    return f"{nonce}.{hmac.new(user.password_hash.encode(), f'known-browser:{nonce}'.encode(), hashlib.sha256).hexdigest()}"
+_KNOWN_BROWSER = re.compile(r"[A-Za-z0-9_-]{22}\.[0-9a-f]{64}")
+
+
+def _known_browser(password_hash: str, nonce: str) -> str:
+    return f"{nonce}.{hmac.new(password_hash.encode(), f'known-browser:{nonce}'.encode(), hashlib.sha256).hexdigest()}"
 
 
 def is_known_browser(s: Session, name: str, value: str) -> bool:
-    """這個瀏覽器曾以這個帳號登入過嗎？以密碼雜湊計算，改密碼後就失效。"""
-    row = s.scalar(select(WebUser).where(WebUser.name == name))
-    return (row is not None and row.password_hash != NO_PASSWORD
-            and hmac.compare_digest(_known_browser(row, value.partition(".")[0]).encode(), value.encode()))
+    """這個瀏覽器曾以這個帳號登入過嗎？以密碼雜湊計算，改密碼後就失效。
+
+    這項檢查在次數限制之前，可以一直重試，所以不論帳號是否存在，都做同樣的查詢與計算；長度由對方決定的話，
+    計算時間的差別可以放大，因此格式不對的先拒絕。"""
+    if not _KNOWN_BROWSER.fullmatch(value):
+        return False
+    found = select(WebUser.password_hash).where(WebUser.name == name).scalar_subquery()
+    stored = s.scalar(select(func.coalesce(func.nullif(found, NO_PASSWORD), _DUMMY_HASH)))
+    same = hmac.compare_digest(_known_browser(stored, value.partition(".")[0]), value)
+    return same and stored != _DUMMY_HASH
 
 
 def remember_browser(s: Session, name: str, value: str | None) -> str:
@@ -195,7 +205,7 @@ def remember_browser(s: Session, name: str, value: str | None) -> str:
     不能代替密碼；已經有的沿用，次數才不會重新計算。"""
     if value and is_known_browser(s, name, value):
         return value
-    return _known_browser(_user(s, name), secrets.token_urlsafe(16))
+    return _known_browser(_user(s, name).password_hash, secrets.token_urlsafe(16))
 
 
 def _check_password(password: str) -> None:

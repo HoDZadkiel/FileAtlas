@@ -952,12 +952,18 @@ class _Context:
             self.items = self._list(src, e.rel_path)
             hashes = None
             if not op.permanent:  # 永久移除由 _check_tree 逐一比對
-                hashes = self._check_contents(e, self.items, read_all=op.op == "remove")
-            op.seal = folder_seal(st, self.items if op.op == "remove" else None, hashes)
+                hashes = self._check_contents(e, self.items, read_all=self._seal_contents(
+                    op, [i.st.st_size for i in self.items if st_mod.S_ISREG(i.st.st_mode)]))
+            op.seal = folder_seal(st, self.items, hashes)
         elif kind == "file":
-            sha = self._check_hash(src, st, op.expect_hash, e, e.rel_path, read_all=op.op == "remove")
+            sha = self._check_hash(src, st, op.expect_hash, e, e.rel_path,
+                                   read_all=self._seal_contents(op, [st.st_size]))
             op.seal = file_seal(st, sha)
         return e, src, st
+
+    def _seal_contents(self, op: PlanOp, sizes: list[int]) -> bool:
+        """要不要記下完整內容的 SHA-256。移入隔離區一定要；搬移與改名只在沒有大檔時（見 seal.py）。"""
+        return op.op == "remove" or all(n <= self.opts.partial_hash_threshold for n in sizes)
 
     def _kind(self, path: str, st: os.stat_result) -> tuple[str, bool]:
         """（類型, 是不是連結）。跟隨連結的 target 把 junction 當成資料夾（與掃描相同）；其他連結是 symlink。"""
@@ -1055,7 +1061,7 @@ class _Context:
 
     def _check_contents(self, e: Entry, items: list[FolderItem], read_all: bool) -> dict[str, str] | None:
         """資料夾的內容和索引相同，索引有 hash 的檔案也重算比對（D28）。讀取量超過上限（seal.HASH_BYTES）時
-        不讀內容，改為確認 inode 沒有換過。read_all：一併計算每個檔案的 SHA-256（移入隔離區用），
+        不讀內容，改為確認 inode 沒有換過。read_all：一併計算每個檔案的 SHA-256（記進 seal），
         沒有全部讀過時回傳 None。"""
         files, _ = self._match_index(e, items)
         hashed = [(i, x) for i, x in files if x is not None and x.hash_xx]
@@ -1148,7 +1154,7 @@ class _Context:
     def _check_hash(self, path: str, st: os.stat_result, expect: str | None, by: Entry, rel: str,
                     read_all: bool = False) -> str | None:
         """大小與修改時間相同、但內容被保留 mtime 的工具改寫時，只有 hash 看得出來（D28）。
-        read_all：一併回傳 SHA-256（移入隔離區用）；檔案太大、是雲端佔位檔或讀不到時為 None。"""
+        read_all：一併回傳 SHA-256（記進 seal）；檔案太大、是雲端佔位檔或讀不到時為 None。"""
         read_all = read_all and affordable([st.st_size]) and not is_placeholder(st)
         if not expect and not read_all:
             return None
@@ -1186,9 +1192,12 @@ class _Context:
         op.replace_seal = file_seal(st, self._check_hash(path, st, op.replace_hash, old, old.rel_path, read_all=True))
         return old, path, st
 
-    def _same_source(self, op: PlanOp, e: Entry) -> Callable[[str], bool] | None:
+    def _same_source(self, op: PlanOp, e: Entry, st: os.stat_result) -> Callable[[str], bool] | None:
         """確認 path 是這一步搬走的檔案；不是檔案時為 None。"""
-        return (lambda path: self._same_content(path, op.expect_size, op.expect_hash, e)) if e.kind == "file" else None
+        if e.kind != "file":
+            return None
+        return self._same_file(st, op.seal) or (
+            lambda path: self._same_content(path, op.expect_size, op.expect_hash, e))
 
     def _same_file(self, st: os.stat_result, seal: dict | None) -> Callable[[str], bool] | None:
         """確認 path 是 seal 記下的那個檔案；沒有記下內容時為 None。"""
@@ -1260,7 +1269,7 @@ class _Context:
         if op.replace_entry_id is None:
             self._check_dest(dst, src)
             self._save_seals()
-            self.move(src, dst, st, self.items, self._same_source(op, e))
+            self.move(src, dst, st, self.items, self._same_source(op, e, st))
         else:
             old, old_path, old_st = self._check_replaced(op)
             # 可取代規則與提出時一樣看 DB 中的設定：這個行程的設定可能是修改之前載入的
@@ -1273,7 +1282,7 @@ class _Context:
             self._quarantine_parents(q_path)
             self._save_seals()
             self.move(old_path, q_path, old_st, same=self._same_file(old_st, op.replace_seal))  # 先把舊檔移入隔離區；搬入失敗時由 put_back 放回
-            self.move(src, dst, st, same=self._same_source(op, e))
+            self.move(src, dst, st, same=self._same_source(op, e, st))
             self._record_quarantine(op, old, "replace")
         self._reindex_done(op, e, parent)
 
@@ -1340,7 +1349,7 @@ class _Context:
         self._quarantine_parents(dst)
         self._save_seals()
         # 逐檔比對可能花很久：move 會在刪除前確認移進來的就是比對過的內容，不同就放回原位
-        self.move(src, dst, st, self.items, self._same_source(op, e))
+        self.move(src, dst, st, self.items, self._same_source(op, e, st))
         self._purge_now(op, e)
 
     def _purge_now(self, op: PlanOp, e: Entry) -> None:
@@ -1461,7 +1470,7 @@ class _Context:
             replaced = self._quarantined(op, "replace") if op.replace_entry_id is not None else None
             if op.replace_entry_id is not None:
                 check_restorable(self, replaced)  # 先確認舊檔放得回來，再動檔案
-            st = self._check_moved(op, e, src)
+            st = self._check_moved(op, src)
             self.move(src, dst, st, self.items)
             if op.replace_entry_id is not None:
                 restore_item(self, replaced)  # 被取代的舊檔放回原位；失敗時由 put_back 回到執行後的狀態
@@ -1472,9 +1481,10 @@ class _Context:
             return True
         raise OpFailed(f"不支援還原 {op.op}")
 
-    def _check_moved(self, op: PlanOp, e: Entry, path: str) -> os.stat_result:
+    def _check_moved(self, op: PlanOp, path: str) -> os.stat_result:
         """還原 move／rename 之前，確認那裡仍是當初搬過去的項目：能寫入目的地的人不一定能寫入原位置。
-        使用者自己後來也可能改過內容，所以內容不同時由使用者確認；換成另一種類型一律拒絕。"""
+        使用者自己後來也可能改過內容，所以內容不同時由使用者確認；換成另一種類型一律拒絕。
+        只和執行前記下的 SHA-256 比對：xxh3 可以刻意做出相同的，大小、修改時間與 inode 在原地改寫後也能和原本一樣。"""
         try:
             st = os.lstat(path)
         except FileNotFoundError as exc:
@@ -1485,28 +1495,32 @@ class _Context:
         self.items = None
         if self.accept_unverified:
             return st
-        inode = same_inode(op.seal, st, self.cfg.inode_stable)
+        seal, detail = op.seal or {}, None
+        unread = Unverified(f"沒有 {op.dst_rel_path} 搬動前的完整內容紀錄，無法確認有沒有被換過")
         if linked:
-            if not op.seal or "to" not in op.seal:
+            if "to" not in seal:
                 raise Unverified(f"沒有 {op.dst_rel_path} 原本指向哪裡的紀錄")
-            same = os.readlink(path) == op.seal["to"]
+            same = os.readlink(path) == seal["to"]
         elif kind == "dir":
-            same = tree_matches(self.s, e, op.expect_hash)  # 不看資料夾的 inode（見 _rows），下面會逐一比對內容
-            if same:
-                try:
-                    self.items = self._list(path, op.dst_rel_path)
-                    self._check_contents(e, self.items, read_all=False)
-                except OpFailed as exc:
-                    raise Unverified(f"{op.dst_rel_path} 的內容與執行時不同，或有讀不到的部分", exc.detail) from exc
-        elif op.expect_hash:
-            same = st.st_size == op.expect_size and e.hash_xx == op.expect_hash \
-                and self.file_hash(path, st.st_size, e) == op.expect_hash
-            if e.hash_partial:  # 只取樣三段：其他部分改過時看不出來
-                same = same and inode is not False and clamp_ns(st.st_mtime_ns) == op.expect_mtime_ns
+            if not seal.get("hashed"):
+                raise unread
+            try:
+                self.items = self._list(path, op.dst_rel_path)
+                found = compare_folder(seal, self.items, lambda i: self.file_sha256(i.full, i.st.st_size))
+            except (OpFailed, OSError) as exc:
+                if isinstance(exc, OSError) and classify_os_error(exc) == "network":
+                    raise
+                raise Unverified(f"{op.dst_rel_path} 的內容與執行時不同，或有讀不到的部分",
+                                 exc.detail if isinstance(exc, OpFailed) else str(exc)) from exc
+            same = found is None
+            if found == "extra":
+                detail = "只有系統自動產生的項目（例如 desktop.ini）和執行時不同"
         else:
-            same = inode is not False and (st.st_size, clamp_ns(st.st_mtime_ns)) == (op.expect_size, op.expect_mtime_ns)
+            if not seal.get("sha256"):
+                raise unread
+            same = st.st_size == op.expect_size and self.file_sha256(path, st.st_size) == seal["sha256"]
         if not same:
-            raise Unverified(f"{op.dst_rel_path} 的內容在執行後改變了，或已換成另一個項目")
+            raise Unverified(f"{op.dst_rel_path} 的內容在執行後改變了，或已換成另一個項目", detail)
         return st
 
     def _quarantined(self, op: PlanOp, reason: str) -> QuarantineItem | None:

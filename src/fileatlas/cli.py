@@ -438,14 +438,17 @@ def apikey_connect(
     target_list = _split(targets)
     if not target_list:  # 空的會變成「全部 target」
         raise _Refused("請用 --targets 指定至少一個 target")
-    from fileatlas.app.control import Controller
+    from fileatlas.app.control import Controller, port_free
 
     name, port = name or agent, ctx.obj.settings.port
     try:
         connect.check(agent)
-        if Controller(_config_path(ctx.obj), port, sf=_sessions(ctx.obj)).holder()[1]:
+        version, foreign = Controller(_config_path(ctx.obj), port, sf=_sessions(ctx.obj)).holder()
+        # 沒有回應時 holder 可能當成自己的服務還在啟動；也可能是它搶不到埠而一直重新啟動，所以埠上有程式就不建立
+        if foreign or version is None and not port_free(port):
             raise connect.ConnectError(f"埠 {port} 正由另一個程式使用，而且無法確認它是你的 FileAtlas，沒有建立 API key；"
-                                       "agent 會把 key 送到這個埠。請先停止那個程式，或在設定 App 換一個埠")
+                                       "agent 會把 key 送到這個埠。服務剛啟動或正忙時請稍後再試；否則請先停止那個程式，"
+                                       "或在設定 App 換一個埠")
         with _sessions(ctx.obj)() as s:
             row, plaintext = create_key(s, name, target_list, "observe", "clear", False)
             try:

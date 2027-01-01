@@ -28,7 +28,7 @@ def run(env, tmp_path, monkeypatch):
     def go(*args):
         return CliRunner().invoke(app, ["-c", str(cfg), "apikey", "connect", *args])
 
-    go.atlas, go.svc, go.toml = atlas, svc, tmp_path / "codex" / "config.toml"
+    go.atlas, go.svc, go.toml, go.cfg = atlas, svc, tmp_path / "codex" / "config.toml", cfg
     return go
 
 

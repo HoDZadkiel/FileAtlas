@@ -183,6 +183,43 @@ def test_a_remembered_browser_has_its_own_limit_and_still_needs_the_password(web
             assert not webauth.is_known_browser(s, "alice", value)
 
 
+@pytest.mark.parametrize("state", ["active", "disabled", "no_password"])
+def test_checking_a_remembered_browser_does_the_same_work_for_every_name(web, monkeypatch, state):  # noqa: F811
+    """這項檢查在次數限制之前，可以無限次重試：查詢、計算的次數或長度只要不同，就能從時間看出帳號是否存在。"""
+    atlas, svc, _, user, _ = web
+    user("alice")
+    with atlas.sf() as s:
+        row = s.scalar(select(WebUser).where(WebUser.name == "alice"))
+        if state == "disabled":
+            webauth.set_disabled(s, "alice", True)
+        elif state == "no_password":
+            row.password_hash = webauth.NO_PASSWORD
+            s.commit()
+    work = []
+    real = webauth.hmac.new
+    monkeypatch.setattr(webauth.hmac, "new", lambda key, msg, algo: work.append((len(key), len(msg))) or real(key, msg, algo))
+
+    def executed(_conn, _cur, sql, params, _ctx, _many):  # noqa: ANN001
+        work.append((sql, len(params)))
+
+    def check(name: str, value: str) -> list:
+        work.clear()
+        with atlas.sf() as s:
+            assert not webauth.is_known_browser(s, name, value)
+            assert not list(s.identity_map)  # 讀出整列、建立物件也要時間
+        return list(work)
+
+    event.listen(atlas.engine, "before_cursor_execute", executed)
+    try:
+        forged = f"{'n' * 22}.{'0' * 64}"
+        assert check("alice", forged) == check("nobody", forged) != []
+        # 長度由對方決定的話，計算時間的差別可以放大；格式不對的不必查就知道不是
+        for value in ("n" * 50_000 + "." + "0" * 64, "x.y", forged + "0", forged.upper().replace("N", "é")):
+            assert check("alice", value) == check("nobody", value) == []
+    finally:
+        event.remove(atlas.engine, "before_cursor_execute", executed)
+
+
 def test_parallel_logins_cannot_exceed_the_limit(web):  # noqa: F811
     """檢查次數與計算雜湊之間有空檔的話，同時送出的登入全部都會通過檢查。"""
     _, svc, _, user, _ = web

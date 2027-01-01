@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import socket
 import subprocess
 import sys
 import tomllib
@@ -51,6 +52,21 @@ def fake_claude(tmp_path, monkeypatch):
     monkeypatch.delenv("NoDefaultCurrentDirectoryInExePath", raising=False)  # 有些工具會設，設了就測不出來
     monkeypatch.setenv("PATH", os.pathsep.join([".", "", str(installed)]))
     return here, installed
+
+
+@pytest.mark.parametrize("state", ["activating", "active", "Running", None])
+def test_no_key_is_created_while_something_unproven_holds_the_port(run, monkeypatch, state):  # noqa: F811
+    """別的帳號先占用埠時，自己的服務會一直重新啟動，狀態看起來像在執行；占用的程式只要不回應 /healthz，就不會被要求
+    證明身分。key 會送到這個埠，所以無法確認時一律不建立。"""
+    monkeypatch.setattr(Controller, "resident_state", lambda self: state)
+    with socket.create_server(("127.0.0.1", 0)) as squatter:
+        monkeypatch.setattr("fileatlas.connect.check", lambda _agent: None)
+        cfg = run.cfg
+        cfg.write_text(cfg.read_text(encoding="utf-8").replace("9123", str(squatter.getsockname()[1])), encoding="utf-8")
+        r = run("codex", "--targets", "t")
+        assert r.exit_code == 1 and "沒有建立 API key" in r.output
+        assert _keys(run.atlas) == [] and not run.toml.exists()
+    assert run("codex", "--targets", "t").exit_code == 0  # 埠空出來就可以，不必先啟動服務
 
 
 @WINDOWS

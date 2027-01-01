@@ -4,12 +4,13 @@
 與 xxh3，換過的內容就可能被放回原位。所以在來源端計算，並在搬動之前先寫進資料庫，中斷復原時也用同一份。
 
 內容用 SHA-256。成本有上限（HASH_BYTES、HASH_FILES）：超過、有讀不到的檔案、有雲端佔位檔（讀取會觸發下載）或
-敏感檔（不擷取內容特徵）時只記大小、時間與連結目標（hashed=False），還原時由使用者確認。
+敏感檔（不擷取內容特徵）時只記大小、時間與連結目標（hashed=False），還原時由使用者確認。搬移與改名時，超過
+partial_hash_threshold 的檔案也不記：那種大小只取樣比對，為了記下來而整個讀取會讓搬移變慢。
 
 存放的格式（JSON）：
 - 檔案：{"kind": "file", "ino", "sha256": 十六進位或 null}
 - 連結：{"kind": "symlink", "ino", "to": 指向的位置}
-- 資料夾：{"kind": "dir", "ino"}；移入隔離區的再加 meta（items_digest）、hashed、count、bytes、main、all
+- 資料夾：{"kind": "dir", "ino"}；再加 meta（舊版只有移入隔離區的才加）：items_digest、hashed、count、bytes、main、all
   main 是一般項目的指紋，all 再包含系統自動產生的項目：只有後者不同時，多出來的可能只是打開資料夾的結果，也可能不是
 只記 inode，不記 device：device 編號在重新掛載後可能改變。
 """
@@ -53,7 +54,7 @@ def link_seal(path: str, st: os.stat_result) -> dict:
 
 
 def folder_seal(st: os.stat_result, items: list[FolderItem] | None = None, hashes: dict[str, str] | None = None) -> dict:
-    """items：移入隔離區時的內容；hashes：每個檔案的 SHA-256（rel → 十六進位），None＝沒有全部讀過。"""
+    """items：搬動前的內容；hashes：每個檔案的 SHA-256（rel → 十六進位），None＝沒有全部讀過。"""
     seal = {"kind": "dir", "ino": _ino(st)}
     if items is None:
         return seal
