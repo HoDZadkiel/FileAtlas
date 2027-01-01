@@ -340,6 +340,21 @@ def test_status_asks_the_system_and_the_port_at_the_same_time(tmp_path, monkeypa
     assert ctl.status().resident == "Running"
 
 
+def test_about_page_opens_only_the_fixed_project_page_and_reports_the_running_version(app_env, monkeypatch):
+    from fileatlas import __version__
+
+    atlas, client, _ = app_env
+    opened = []
+    monkeypatch.setattr("fileatlas.app.server.webbrowser.open", lambda url: opened.append(url) or True)
+    assert client.post("/api/open-project", headers=POST).status_code == 401 and not opened
+    login(client)
+    # 網址不能由畫面或網路上的內容決定，否則會變成「替別人開啟任意網址」的端點
+    assert client.post("/api/open-project", headers=POST, json={"url": "https://example.com"}).json() == {"ok": True}
+    assert opened == ["https://github.com/HoDZadkiel/FileAtlas"]
+    assert [a.status for a in audits(atlas, "app.project.open")] == ["ok"]
+    assert client.get("/api/update").json()["current"] == __version__
+
+
 def test_open_web_page_needs_a_running_service_and_keeps_the_link_secret(app_env, monkeypatch):
     atlas, client, ctl = app_env
     opened = []

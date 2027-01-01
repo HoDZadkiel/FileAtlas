@@ -1,6 +1,6 @@
 # FileAtlas 網頁介面設計準則
 
-> 最後更新：2027-01-01（計畫確認視窗的勾選、名稱與 `--confirm` 按鈕、資料時間與過期提示 `IndexNotice`、`NameText`、名稱中看不見的字元、登入狀態、計畫確認視窗換份時的位置）。對象：之後修改 `/ui` 與本機設定 App 的人與 AI agent。
+> 最後更新：2027-01-01（設定 App 的「關於」頁、計畫確認視窗的勾選、名稱與 `--confirm` 按鈕、資料時間與過期提示 `IndexNotice`、`NameText`、名稱中看不見的字元、登入狀態、計畫確認視窗換份時的位置）。對象：之後修改 `/ui` 與本機設定 App 的人與 AI agent。
 > 修改網頁介面前先讀本檔；本檔與 `CLAUDE.md` 的禁止事項、`docs/architecture.md` D30／D31 衝突時，以後兩者為準。
 
 本檔記錄 M9 介面採用的規則，讓之後新增或修改畫面時有一致的依據。M15b 的本機設定 App 共用同一套 token、元件與詞彙，但功能範圍不同，見 §14。實作在 `src/web/`：設計 token 與元件樣式在 `src/web/src/styles/app.css`，狀態詞彙在 `src/web/src/utils/labels.ts`，共用元件在 `src/web/src/components/`。
@@ -260,7 +260,7 @@
 `fileatlas app` 的設定視窗（`src/web/app.html`、`src/web/src/settings/`，產物在 `src/fileatlas/app/static`）。它**不是** `/ui`：只在本機、由管理端點 `src/fileatlas/app/server.py` 提供，所以 §2 的「全站唯讀」不適用；其餘規則（CSP、不載入外部資源、禁止 `v-html`、token、元件、文案、無障礙、三態）全部照舊。
 
 - **功能範圍固定**：資料夾（新增、修改、停用、立即掃描；D45）、服務（常駐／臨時切換）、API key（建立、修改 rename／remove／顯示與白名單、重新產生、停用／啟用、撤銷）、agent 紀錄（每頁 50 筆，預設只看 REST 與 MCP；篩選、匯出 CSV）、使用教學（設定步驟與進度、各 agent 的連線設定（預設網址，可切換 stdio）、選用的 skill、計畫的核准指令；只有說明，不能在這裡核准）、設定（語言、登入時自動啟動、埠、區域網路、服務與紀錄；D53）。不得加入核准／拒絕／執行／還原 Plan、purge、立即全量掃描、檔案內容、開啟永久移除；新增頁面或功能要先和專案擁有者確認（`CLAUDE.md` 禁止事項）
-- **版型**：與 `AppShell` 相同的側邊欄＋頂列，但用自己的 `SettingsApp.vue`（6 個選單項目、頂列顯示「本機設定」），不共用 `/ui` 的 session、`TargetPicker` 或登入頁；側邊欄底部要說明核准在另外跳出的確認視窗
+- **版型**：與 `AppShell` 相同的側邊欄＋頂列，但用自己的 `SettingsApp.vue`（7 個選單項目、頂列顯示「本機設定」），不共用 `/ui` 的 session、`TargetPicker` 或登入頁；側邊欄底部要說明核准在另外跳出的確認視窗
 - **視窗按鈕**（`components/WindowControls.vue`，D57）：Windows 的設定視窗沒有標題列，頂列（含側邊欄上方）用來拖曳，右側放最小化、最大化、關閉。用一般的 `btn btn-ghost btn-icon`，和商標、頂列標題在同一條中線；圖示右緣對齊內容右緣。頂列新增連結、按鈕以外的可操作元件時，要加 `app-region: no-drag`，否則點不到。瀏覽器模式不顯示；相關樣式都在 `.own-title-bar` 底下
 - **常駐狀態**：系統回報的狀態（`Running`、`active` 等）用 `ServiceView.vue` 的 `RESIDENT` 對應成介面文字；常駐關閉時顯示「未開啟」，不寫「沒有安裝」，以免誤會成 FileAtlas 沒裝好
 - **API**：只用 `src/settings/api.ts`（同源、POST 帶 `X-FileAtlas-App: 1`）；錯誤沿用 `HttpError`，直接顯示後端的 `detail`
@@ -279,6 +279,7 @@
 - **視窗關到系統匣**：頁面不會重新載入，也收不到 `visibilitychange`；用 `settings/away.ts` 的 `away` 判斷。關閉時清掉成功訊息、暫停定期查詢，重新打開時馬上更新
 - **長表單的結果**：錯誤放在按鈕旁，或把訊息捲到看得見的位置；不能只出現在頁首
 - **使用教學頁**：「連接 agent」只看 agent（REST、MCP）的成功呼叫，設定 App 自己的操作不算；連線設定由 `src/settings/connect.ts` 產生，格式要和 `docs/usage.md` 一致；改格式時要用該 agent 的 CLI 實際加入並連線。剛建立 key 時，同一份設定（`components/ConnectGuide.vue`）會帶入明文，關閉後就消失。「避免 agent 繞過 FileAtlas」要說清楚隱藏位置不等於擋住存取，步驟與 `docs/usage.md` 一致
+- **關於頁**：簡介、試用提醒、目前版本、作者與授權。版本取自 `/update`（只讀狀態，不連線），不寫在前端；查不到時其他資訊照常顯示。專案頁由後端以固定網址開啟（`/open-project`），前端不傳網址。檢查更新仍只在「設定」頁
 - **`CommandBox`**：指令太長時換行，要看得到全文；設定檔內容等長文字只捲動文字，複製按鈕固定在右上角；設定檔內容或文字用 `config`，不顯示 `$`
 - **建立 key**：target 不預設成「全部」，要使用者自己選；「可以觸發掃描」屬於權限區
 - **白名單目錄樹**（`components/ScopeNode.vue`）：`.scope-box` 內的 `.scope-tree`，展開時才向後端讀子資料夾；勾選上層後，子資料夾顯示為已勾選且停用（代表已涵蓋）；沒有子資料夾的列以 `.scope-spacer`（與 `.btn-icon` 同寬 36px）對齊

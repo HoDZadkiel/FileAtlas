@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 設定 App 的框架：側邊欄（資料夾、服務、API key、agent 紀錄、使用教學、設定）＋頂列。只在本機執行，核准 Plan 仍只在 CLI。
+// 設定 App 的框架：側邊欄（資料夾、服務、API key、agent 紀錄、使用教學、設定、關於）＋頂列。只在本機執行，核准 Plan 仍只在 CLI。
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { t } from '@/i18n'
@@ -16,6 +16,7 @@ const NAV: { name: string; label: string; icon: IconName }[] = [
   { name: 'audit', label: 'app.nav.audit', icon: 'history' },
   { name: 'guide', label: 'app.nav.guide', icon: 'book' },
   { name: 'settings', label: 'app.nav.settings', icon: 'sliders' },
+  { name: 'about', label: 'app.nav.about', icon: 'info' },
 ]
 const title = computed(() => (route.meta.title ? t(route.meta.title as string) : ''))
 const sidebar = ref<HTMLElement | null>(null)

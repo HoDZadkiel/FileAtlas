@@ -54,7 +54,7 @@ from fileatlas.app.targets import (
     permission_changes,
     pick,
 )
-from fileatlas.app.update import PAGE, Updater
+from fileatlas.app.update import PAGE, PROJECT, Updater
 from fileatlas.config import DEFAULT_SENSITIVE, FileMatch, Settings, TagRule, TargetConfig, clean_pattern, default_config_path
 from fileatlas.i18n import LOCALES, Message, languages, localize, request_language, system_language, text
 from fileatlas.platform.service import mcp_command, shared_program_warning
@@ -861,6 +861,12 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
     def update_page(fa_app: Sess = None) -> dict:
         require(fa_app)
         return act("app.update.page", {}, lambda: {"ok": webbrowser.open(PAGE)})
+
+    @app.post("/api/open-project")
+    def open_project(fa_app: Sess = None) -> dict:
+        """「關於」頁的專案網址：固定的位置，不接受畫面傳來的網址。"""
+        require(fa_app)
+        return act("app.project.open", {}, lambda: {"ok": webbrowser.open(PROJECT)})
 
     @app.post("/api/open-web")
     def open_web(fa_app: Sess = None) -> dict:

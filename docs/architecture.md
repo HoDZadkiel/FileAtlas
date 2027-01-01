@@ -104,7 +104,7 @@
 | MCP HTTP | 給遠端 agent 使用；key 以 `Authorization: Bearer` 傳入 | 同上 |
 | 唯讀網頁（M8；M9 改 Vue 3） | `/ui`：靜態頁面（M9 起為 Vue 3 建置產物，D31；`/ui/assets/*` 檔名含 hash、長期快取）＋`/ui/api/*`（帳密登入、session cookie），轉給 AtlasService（interface=`web`） | 寫入任何東西、提出／核准 Plan、回傳檔案內容、接受 API key |
 | CLI (typer) | 使用者與管理指令：`serve`、`api`、`mcp`、`scan`、`runs`（list / show / approve / reject）、`plan`（list / show / approve / reject / export / execute / undo / recover）、`oplog`、`quarantine`（list / restore / purge）、`history prune`、`audit list`、`apikey`（create / connect / edit / list / revoke）、`user`（網頁帳號）、`index rebuild`、`db migrate`、`targets`（sync / list）、`service`（install / uninstall / status，D36）、`app`（開啟設定 App，D43） | 查詢指令同樣要走 Service 層 |
-| 本機設定 App（M15b，D43） | `fileatlas app`：切換服務與修改埠、管理掃描資料夾與立即掃描（D45）、管理 API key 與白名單、檢視 agent 紀錄、使用教學與 agent 連線設定；管理端點只綁 127.0.0.1、一次性 token 換 cookie，寫入都記 audit（interface=`app`） | 核准 Plan、purge、全量掃描、回傳檔案內容、開啟永久移除 |
+| 本機設定 App（M15b，D43） | `fileatlas app`：切換服務與修改埠、管理掃描資料夾與立即掃描（D45）、管理 API key 與白名單、檢視 agent 紀錄、使用教學與 agent 連線設定、關於（版本與授權）；管理端點只綁 127.0.0.1、一次性 token 換 cookie，寫入都記 audit（interface=`app`） | 核准 Plan、purge、全量掃描、回傳檔案內容、開啟永久移除 |
 | 計畫確認視窗（D54） | `fileatlas app --approvals`（由 `serve` 啟動）：列出待核准 Plan 的內容，核准或拒絕 | 核准永久移除、提出 Plan、直接改動檔案 |
 
 ### 3.2 服務層

@@ -15,7 +15,8 @@
     "keys": "API key",
     "audit": "Agent log",
     "guide": "Guide",
-    "settings": "Settings"
+    "settings": "Settings",
+    "about": "About"
   },
   "saving": "Saving…",
   "save": "Save",
@@ -598,5 +599,22 @@
     "cancel": "Not now",
     "downloading": "Downloading: {done} of {size}",
     "installing": "Installing. This window will close and reopen by itself."
+  },
+  "about": {
+    "intro": "FileAtlas indexes your folders so AI agents can look up files in the index instead of accessing the files directly.",
+    "point": {
+      "index": "Agents can see details such as file names, sizes and dates, but not file contents.",
+      "plan": "To rename, move or remove files, an agent can only propose a Plan. By default, you decide whether it runs.",
+      "local": "The index is kept in the database you choose, which is on this computer by default."
+    },
+    "trial": "This is still a trial version. Keep separate backups of important files.",
+    "info": "Version and license",
+    "version": "Current version",
+    "author": "Author",
+    "license": "License",
+    "project": "Project page",
+    "warranty": "This software is provided \"as is\", without warranty of any kind.",
+    "update": "To update to a new version, go to [Settings](settings) and choose Check for updates.",
+    "open": "Open project page"
   }
 }

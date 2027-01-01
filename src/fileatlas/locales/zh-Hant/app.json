@@ -15,7 +15,8 @@
     "keys": "API key",
     "audit": "agent 紀錄",
     "guide": "使用教學",
-    "settings": "設定"
+    "settings": "設定",
+    "about": "關於"
   },
   "saving": "儲存中…",
   "save": "儲存",
@@ -598,5 +599,22 @@
     "cancel": "先不要",
     "downloading": "下載中：{done}／{size}",
     "installing": "正在安裝，這個視窗會自動關閉再重新開啟。"
+  },
+  "about": {
+    "intro": "FileAtlas 為你的資料夾建立索引，讓 AI 透過索引查詢檔案，不必直接存取檔案。",
+    "point": {
+      "index": "AI 查得到檔名、大小、時間等資訊，看不到檔案內容。",
+      "plan": "AI 想改名、搬移或移除檔案時，只能提出計畫，預設由你決定是否執行。",
+      "local": "索引存在你選擇的資料庫，預設就在這台電腦上。"
+    },
+    "trial": "目前仍在試用階段，重要的檔案請另外備份。",
+    "info": "版本與授權",
+    "version": "目前版本",
+    "author": "作者",
+    "license": "授權",
+    "project": "專案頁",
+    "warranty": "本軟體按「現狀」提供，不附任何保證。",
+    "update": "要更新到新版本，請到[設定](settings)按「檢查更新」。",
+    "open": "開啟專案頁"
   }
 }

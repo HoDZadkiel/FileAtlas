@@ -18,6 +18,7 @@ const router = createRouter({
     { path: '/audit', name: 'audit', component: () => import('./views/AuditView.vue'), meta: { title: 'app.nav.audit' } },
     { path: '/guide', name: 'guide', component: () => import('./views/GuideView.vue'), meta: { title: 'app.nav.guide' } },
     { path: '/settings', name: 'settings', component: () => import('./views/SettingsView.vue'), meta: { title: 'app.nav.settings' } },
+    { path: '/about', name: 'about', component: () => import('./views/AboutView.vue'), meta: { title: 'app.nav.about' } },
     { path: '/:pathMatch(.*)*', redirect: '/folders' },
   ],
   scrollBehavior: () => ({ top: 0 }),

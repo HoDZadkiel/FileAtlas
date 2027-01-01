@@ -33,7 +33,8 @@ from fileatlas.i18n import Message
 REPO = "HoDZadkiel/FileAtlas"
 LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
 DOWNLOAD = f"https://github.com/{REPO}/releases/download/"
-PAGE = f"https://github.com/{REPO}/releases/latest"
+PROJECT = f"https://github.com/{REPO}"
+PAGE = f"{PROJECT}/releases/latest"
 SUMS = "SHA256SUMS.txt"  # 與 src/scripts/release.py 相同
 MAX_SIZE = 500 * 1024 * 1024
 CHUNK = 256 * 1024

@@ -15,7 +15,8 @@
     "keys": "API key",
     "audit": "agent 记录",
     "guide": "使用教程",
-    "settings": "设置"
+    "settings": "设置",
+    "about": "关于"
   },
   "saving": "保存中…",
   "save": "保存",
@@ -598,5 +599,22 @@
     "cancel": "先不要",
     "downloading": "下载中：{done}／{size}",
     "installing": "正在安装，这个窗口会自动关闭再重新打开。"
+  },
+  "about": {
+    "intro": "FileAtlas 为你的文件夹建立索引，让 AI 通过索引查询文件，不必直接访问文件。",
+    "point": {
+      "index": "AI 查得到文件名、大小、时间等信息，看不到文件内容。",
+      "plan": "AI 想重命名、移动或移除文件时，只能提出计划，默认由你决定是否执行。",
+      "local": "索引保存在你选择的数据库，默认就在这台电脑上。"
+    },
+    "trial": "目前仍处于试用阶段，重要的文件请另外备份。",
+    "info": "版本与授权",
+    "version": "当前版本",
+    "author": "作者",
+    "license": "授权",
+    "project": "项目页",
+    "warranty": "本软件按“现状”提供，不附带任何保证。",
+    "update": "要更新到新版本，请到[设置](settings)点击“检查更新”。",
+    "open": "打开项目页"
   }
 }

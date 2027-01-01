@@ -2750,9 +2750,15 @@
 - 核准時可以取消部分步驟（D64）：確認視窗每一步有勾選框，CLI 用 `plan approve <id> --skip <序號>`；需要已取消步驟的項目一起取消；數量、警告與確認字串依勾選重新計算；取消的步驟標成 `cancelled`，agent 用 `get_plan` 查得到（`plan_admin.py`、`runner.py`、`approvals.py`、`server.py`、`cli.py`、`ApprovalView.vue`）
 - 確認視窗：計畫名稱移到最上方並標明由 AI 取；「同意執行」改成黃色（新 token `--confirm`），「拒絕」不變
 - 安裝程式：`/REOPEN` 改成資料庫升級、服務啟動之後才開啟設定視窗（`fileatlas.iss`）
+- 「FileAtlas 設定」新增「關於」頁：簡介、目前版本、作者與授權；專案頁由後端以固定網址開啟（`AboutView.vue`、`server.py`）
 - 版本改為 0.1.5，發行說明改名為 `docs/release-notes-0.1.5.md`；0.1.4 不另外發行；README 與專案頁仍是 0.1.3，公開時才改
 - 同步更新 `architecture.md`／`.html`、`ui-guidelines.md`、`usage.md`、`CLAUDE.md`；元件與流程沒有增減，架構圖不用改
 
 ### 問題與解法（Problems & Solutions）
 - 升級後設定視窗顯示資料庫版本錯誤：Inno Setup 的 `[Run]` 在 `ssPostInstall`（執行 `db migrate`）之前執行；0.1.3 以前沒有新的 migration，所以沒有出現過。改在 `CurStepChanged` 的最後開啟，並加上檢查順序的測試
 - 有檔案在計畫提出後變動時，原本只能整份拒絕；現在取消那一項就能執行其餘的
+- Linux 全套測試有 2 項失敗：`test_sec2_net.py` 在測試程序內執行服務指令後沒有還原日誌設定，影響同一組較後面的測試；和測試檔的分組有關，產品沒有問題。還原機制移到 `conftest.py` 共用
+
+### 驗證 — 0.1.5
+- 加上「關於」頁之前，全套測試：Windows 2177 項通過、94 項略過；Linux（SQLite＋PostgreSQL 16）3264 項通過、225 項略過，2 項失敗修正後重跑通過
+- 在瀏覽器以暫存資料核准部分步驟：只執行勾選的項目；深色、淺色與英文畫面正常
