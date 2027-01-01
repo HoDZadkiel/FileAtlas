@@ -36,7 +36,7 @@ class FakeController(Controller):
     """不安裝系統服務、不啟動行程：只記錄呼叫。"""
 
     def __init__(self, config, resident=None, responding=None):  # noqa: ANN001
-        super().__init__(config, 8765, prober=lambda _port: responding)
+        super().__init__(config, 8765, prober=lambda _port: responding, listening=lambda _port: False)
         self.resident, self.calls = resident, []
 
     def resident_state(self):  # noqa: ANN201
@@ -70,7 +70,8 @@ def app_env(tmp_path, make_atlas):
 def login(client: TestClient) -> TestClient:
     r = client.get("/auth", params={"t": "one-time-token"}, follow_redirects=False)
     assert r.status_code == 303
-    client.headers["X-FileAtlas-Key"] = client.post("/api/session", headers=POST).json()["key"]
+    claim = r.headers["location"].partition("#claim=")[2].removesuffix("/approve")
+    client.headers["X-FileAtlas-Key"] = client.post("/api/session", json={"claim": claim}, headers=POST).json()["key"]
     return client
 
 
@@ -90,6 +91,12 @@ def audits(atlas, tool_prefix: str) -> list[AuditLog]:
 def _chinese_system(monkeypatch):
     """沒有選過語言時依作業系統；測試比對中文訊息，不能受執行的電腦影響。"""
     monkeypatch.setattr("fileatlas.app.server.system_language", lambda: "zh-Hant")
+
+
+@pytest.fixture(autouse=True)
+def _own_log(monkeypatch, tmp_path):
+    """啟動臨時服務會寫日誌，不能寫進執行測試的人的資料目錄。"""
+    monkeypatch.setattr("fileatlas.platform.service.data_dir", lambda: tmp_path / "data")
 
 
 def test_the_launch_token_works_once_and_everything_else_needs_the_cookie(app_env):
@@ -559,6 +566,7 @@ def test_ephemeral_child_runs_serve_in_ephemeral_mode_and_refuses_a_busy_port(tm
 
     busy = Controller(config, 9000, popen=popen, prober=lambda _p: "0.1.0")
     busy.resident_state = lambda: None  # type: ignore[method-assign]
+    busy._genuine = lambda: True  # type: ignore[method-assign]
     with pytest.raises(ControlError, match="已經有 FileAtlas"):
         busy.start_ephemeral()
 
@@ -612,7 +620,9 @@ def test_resident_is_refused_while_another_fileatlas_answers_on_the_port(tmp_pat
     monkeypatch.setattr(control, "service_platform", lambda: "linux")
     monkeypatch.setattr(control.service, "systemd_install", lambda cmd, start, **kw: installed.append(cmd))
     with pytest.raises(ControlError, match="埠 9001 上已經有 FileAtlas"):
-        Controller(config, 9001, prober=lambda _p: "0.1.0").enable_resident()
+        ctl = Controller(config, 9001, prober=lambda _p: "0.1.0")
+        ctl._genuine = lambda: True  # type: ignore[method-assign]
+        ctl.enable_resident()
     assert installed == []
 
 
@@ -676,11 +686,12 @@ def test_launcher_serves_the_built_page_on_loopback_and_the_token_is_single_use(
         jar = http.cookiejar.CookieJar()
         opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
         with opener.open(server.launch_url, timeout=5) as r:  # 303 → / （app.html）
-            page = r.read().decode("utf-8")
+            page, claim = r.read().decode("utf-8"), r.url.partition("#claim=")[2]
             assert r.headers["Content-Security-Policy"].startswith("default-src 'self'")
         assert "<div id=\"app\"></div>" in page and "<script type=\"module\"" in page
         base = f"http://127.0.0.1:{server.port}"
-        with opener.open(urllib.request.Request(f"{base}/api/session", b"", POST), timeout=5) as r:
+        with opener.open(urllib.request.Request(
+                f"{base}/api/session", json.dumps({"claim": claim}).encode(), {**POST, "Content-Type": "application/json"}), timeout=5) as r:
             key = json.load(r)["key"]
         with opener.open(urllib.request.Request(f"{base}/api/keys", headers={"X-FileAtlas-Key": key}), timeout=5) as r:
             assert r.status == 200
@@ -897,7 +908,7 @@ def test_an_unusable_port_changes_nothing(app_env):
 def test_port_is_not_changed_under_a_service_the_app_does_not_manage(app_env):
     _, client, ctl = app_env
     login(client)
-    ctl._probe = lambda _p: "0.1.0"
+    ctl._probe, ctl._genuine = lambda _p: "0.1.0", lambda: True
     r = set_port(client, unused_port())
     assert r.status_code == 400 and "不是從這個 App 啟動" in r.json()["detail"] and ctl.port == 8765
 
@@ -1104,10 +1115,12 @@ def test_turning_off_the_question_needs_confirmation_and_applies_at_once(app_env
 def test_lan_is_not_changed_under_a_service_the_app_does_not_manage(app_env):
     _, client, ctl = app_env
     login(client)
-    ctl._probe = lambda _p: "0.1.0"
     before = ctl.config.read_bytes()
-    r = set_lan(client, True, confirm=True)
-    assert r.status_code == 400 and "不是從這個 App 啟動" in r.json()["detail"] and ctl.config.read_bytes() == before
+    ctl._probe = lambda _p: "0.1.0"
+    for genuine, reason in ((True, "不是從這個 App 啟動"), (False, "無法證明")):  # 後者也可能是升級前啟動的服務
+        ctl._genuine = lambda genuine=genuine: genuine
+        r = set_lan(client, True, confirm=True)
+        assert r.status_code == 400 and reason in r.json()["detail"] and ctl.config.read_bytes() == before
 
 
 def test_errors_are_chinese_without_a_language_header_and_with_zh_hant(app_env):
@@ -1352,11 +1365,19 @@ def test_an_incomplete_rule_says_which_one(app_env, tmp_path):
 def test_the_cookie_alone_is_not_enough(app_env):
     """cookie 不分埠：瀏覽器也會把它送給本機其他埠上的程式，拿到 cookie 不能等於拿到管理權限。"""
     _, client, _ = app_env
-    login(client)
+    r = client.get("/auth", params={"t": "one-time-token"}, follow_redirects=False)
+    claim = r.headers["location"].removeprefix("/#claim=")
     thief = TestClient(client.app, base_url=HOST, cookies=dict(client.cookies))
+    # 頁面還沒領取時就搶先也不行：領取憑證只在轉址的 # 之後，瀏覽器不會送給任何伺服器
+    for body in ({}, {"claim": ""}, {"claim": "x" * 43}, {"claim": client.cookies["fa_app"]}):
+        r = thief.post("/api/session", json=body, headers=POST)
+        assert r.status_code in (401, 422) and claim not in r.text, body
+    r = client.post("/api/session", json={"claim": claim}, headers=POST)
+    client.headers["X-FileAtlas-Key"] = r.json()["key"]
+    assert client.get("/api/keys").status_code == 200
     assert thief.get("/api/keys").status_code == 401
     assert thief.post("/api/keys", json={"name": "x"}, headers=POST).status_code == 401
-    assert thief.post("/api/session", headers=POST).status_code == 401  # 頁面已經領走了，只給一次
+    assert thief.post("/api/session", json={"claim": claim}, headers=POST).status_code == 401  # 瀏覽紀錄裡的已經用過了
     assert thief.get("/api/audit.csv").status_code == 401
     assert client.get("/api/audit.csv").status_code == 401  # 下載連結不帶標頭，要用 ticket
     ticket = client.post("/api/audit/ticket", headers=POST).json()["ticket"]
@@ -1368,16 +1389,16 @@ def test_the_cookie_alone_is_not_enough(app_env):
 
 
 def test_the_service_proves_it_is_the_same_fileatlas(app_env):
-    """真正的服務答得出來；換一個埠答案就不同，冒充的程式不能把問題轉給它。"""
+    """真正的服務答得出來；換一個埠或位址答案就不同，冒充的程式不能把問題轉給它。"""
     from fileatlas.services import webauth
     from fileatlas.web import build_web_app
 
     atlas, _, ctl = app_env
     web = build_web_app(build_service(atlas.settings, atlas.sf), mcp=False)
 
-    def ask(listening: int):  # noqa: ANN202
+    def ask(listening: int, host: str = "127.0.0.1"):  # noqa: ANN202
         def _ask(_port: int, ticket_id: int, nonce: str) -> str | None:
-            with TestClient(web, base_url=f"http://127.0.0.1:{listening}") as c:
+            with TestClient(web, base_url=f"http://{host}:{listening}") as c:
                 return c.get("/ui/open/check", params={"id": ticket_id, "nonce": nonce}).json()["proof"]
         return _ask
 
@@ -1387,6 +1408,9 @@ def test_the_service_proves_it_is_the_same_fileatlas(app_env):
     assert ctl.verify(atlas.sf, ticket)
     ctl._ask = ask(9000)
     assert not ctl.verify(atlas.sf, ticket)
+    for elsewhere in ("127.0.0.2", "192.168.1.20"):  # 服務聽 0.0.0.0 或另一個位址，127.0.0.1 是別的程式
+        ctl._ask = ask(8765, elsewhere)
+        assert not ctl.verify(atlas.sf, ticket)
     with atlas.sf() as s:  # 登入後的 session 不能拿來問
         token, _ = webauth.redeem_ticket(s, ticket)
         sid, _ = webauth.ticket_challenge(s, token, "n" * 16, 8765)

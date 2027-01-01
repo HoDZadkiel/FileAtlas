@@ -1,3 +1,4 @@
+import './opened'
 import { createApp } from 'vue'
 import App from './App.vue'
 import { startI18n } from './i18n'

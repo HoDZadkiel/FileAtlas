@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import functools
+import os
 import shutil
+import socket
 import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import click
 import typer
@@ -56,6 +58,9 @@ from fileatlas.surveyor.runner import ScanRunner
 from fileatlas.surveyor.runs import RunStateError, approve_run, pending_paths, reject_run
 from fileatlas.surveyor.tags import recompute_rule_tags
 
+if TYPE_CHECKING:
+    from starlette.types import ASGIApp
+
 app = typer.Typer(no_args_is_help=True, help="FileAtlas：目錄測繪與索引系統")
 db_app = typer.Typer(no_args_is_help=True, help="資料庫管理")
 targets_app = typer.Typer(no_args_is_help=True, help="掃描目標")
@@ -85,7 +90,8 @@ class _Refused(typer.Exit):
     """印出原因後結束；原因也寫入 audit_log，所以不可含使用者輸入的內容。masked 的 Plan 不記原因（可能含真實路徑）。"""
 
     def __init__(self, reason: str, code: int = 1, plan: Plan | None = None) -> None:
-        typer.secho("\n".join(map(_clean, reason.split("\n"))), fg="red", err=True)
+        for line in reason.split("\n"):
+            _echo_rows("", _clean(line, prose=True), err=True, fg="red")
         super().__init__(code)
         self.reason = "(masked)" if plan is not None and plan.display_at_submit == "masked" else reason
 
@@ -237,12 +243,12 @@ def audit_list(
         rows = list_audit(s, since_dt, until_dt, key, tool, status, interface, limit)
         for r in rows:
             count = "" if r.result_count is None else f"\t{r.result_count} 筆"
-            err = f"\t{_clean(r.error[:200])}" if r.error else ""
+            err = f"\t{_clean(r.error[:200], prose=True)}" if r.error else ""
             key_text = key_name(r)
             who = f"{_clean(key_text or '-')}\t{_clean('-' if key_text else r.caller or '-')}"
-            typer.echo(f"{r.ts:%Y-%m-%d %H:%M:%S}\t{r.interface}\t{who}\t{_clean(r.tool)}\t{r.status}{count}{err}")
+            _echo_rows("", f"{r.ts:%Y-%m-%d %H:%M:%S}\t{r.interface}\t{who}\t{_clean(r.tool)}\t{r.status}{count}{err}", tsv=True)
             if params and r.params:
-                typer.echo("    " + _clean(json.dumps(r.params, ensure_ascii=False)))
+                _echo_rows("    ", _clean(json.dumps(r.params, ensure_ascii=False), prose=True), tsv=True)
     if not rows:
         typer.echo("沒有符合的紀錄")
 
@@ -333,7 +339,7 @@ def _print_run(r: ScanRun) -> None:
         f"｜刪除 {r.deleted}｜待核准刪除 {r.pending_deletions}｜錯誤 {r.errors}｜途中消失 {r.vanished}"
     )
     if r.notes:
-        typer.echo(f"  {_clean(r.notes)}")
+        _echo_rows("  ", _clean(r.notes, prose=True))
 
 
 @runs_app.command("list")
@@ -368,12 +374,12 @@ def runs_show(ctx: typer.Context, run_id: int, limit: int = 20) -> None:
         if n_err:
             typer.echo(f"錯誤（前 {limit} 筆，共 {n_err}）：")
             for e in s.scalars(select(ScanError).where(ScanError.run_id == run_id).limit(limit)):
-                typer.echo(f"  [{e.error_type}] {_clean(e.rel_path)}：{_clean(e.message)}")
+                _echo_rows(f"  [{e.error_type}] ", f"{_clean(e.rel_path)}：{_clean(e.message, prose=True)}")
         pending = pending_paths(s, run_id)
         if pending:
             typer.echo(f"待核准刪除（最上層 {len(pending)} 項，前 {limit} 項）：")
             for p in pending[:limit]:
-                typer.echo(f"  {_clean(p)}")
+                _echo_rows("  ", _clean(p))
 
 
 @runs_app.command("approve")
@@ -410,7 +416,7 @@ def apikey_create(
     target_list = _optional_targets(targets)
     with _sessions(ctx.obj)() as s:
         try:
-            scope_map = parse_scope(_split(scope), target_list) if scope else None
+            scope_map = _optional_scope(scope, target_list)
             row, plaintext = create_key(s, name, target_list, mode, display, can_trigger_scan, rename, remove,
                                         scope_map)
         except ServiceError as exc:
@@ -432,13 +438,18 @@ def apikey_connect(
     target_list = _split(targets)
     if not target_list:  # 空的會變成「全部 target」
         raise _Refused("請用 --targets 指定至少一個 target")
-    name = name or agent
+    from fileatlas.app.control import Controller
+
+    name, port = name or agent, ctx.obj.settings.port
     try:
         connect.check(agent)
+        if Controller(_config_path(ctx.obj), port, sf=_sessions(ctx.obj)).holder()[1]:
+            raise connect.ConnectError(f"埠 {port} 正由另一個程式使用，而且無法確認它是你的 FileAtlas，沒有建立 API key；"
+                                       "agent 會把 key 送到這個埠。請先停止那個程式，或在設定 App 換一個埠")
         with _sessions(ctx.obj)() as s:
             row, plaintext = create_key(s, name, target_list, "observe", "clear", False)
             try:
-                connect.write(agent, f"http://127.0.0.1:{ctx.obj.settings.port}/mcp", plaintext)
+                connect.write(agent, f"http://127.0.0.1:{port}/mcp", plaintext)
             except BaseException:  # 沒寫成功的 key 沒有人能用，留著只會佔用名稱
                 s.delete(row)
                 s.commit()
@@ -464,10 +475,20 @@ def _optional_targets(value: str | None) -> list[str] | None:
     return names
 
 
+def _optional_scope(value: str | None, targets: list[str] | None) -> dict[str, list[str]] | None:
+    """省略 = 不限制；有寫但沒有指定資料夾（例如腳本的變數沒有值）就拒絕，不能當成整個 target。"""
+    if value is None:
+        return None
+    scope = parse_scope(_split(value), targets)
+    if not scope or any("" in paths for paths in scope.values()):
+        raise _Refused("--scope 沒有指定資料夾；要開放整個 target 時請不要把它列在 --scope")
+    return scope
+
+
 def _scope_text(row: ApiKey) -> str:
     if not row.scope:
         return ""
-    return "｜白名單 " + "; ".join(f"{t}: {', '.join(p or '/' for p in paths)}" for t, paths in sorted(row.scope.items()))
+    return "｜白名單 " + "; ".join(f"{t}: {', '.join(_clean(p or '/') for p in paths)}" for t, paths in sorted(row.scope.items()))
 
 
 def _warn_downgrade(s, row: ApiKey) -> None:  # noqa: ANN001
@@ -493,12 +514,12 @@ def apikey_edit(
     with _sessions(ctx.obj)() as s:
         try:
             existing = s.scalar(select(ApiKey).where(ApiKey.name == name))
-            scope_map = parse_scope(_split(scope), existing.allowed_targets if existing else None) if scope else None
+            scope_map = _optional_scope(scope, existing.allowed_targets if existing else None)
             row = edit_key(s, name, mode, rename, remove, display, scope_map, clear_scope)
         except ServiceError as exc:
             typer.echo(str(exc), err=True)
             raise typer.Exit(1) from exc
-        typer.echo(f"{row.name}：{key_perms(row).describe()} display={row.display_mode}{_scope_text(row)}")
+        _echo_rows("", f"{_clean(row.name)}：{key_perms(row).describe()} display={row.display_mode}{_scope_text(row)}")
         _warn_downgrade(s, row)
 
 
@@ -510,7 +531,7 @@ def apikey_list(ctx: typer.Context) -> None:
             state = "已撤銷" if k.revoked_at else "已停用" if k.disabled_at else "有效"
             targets = ",".join(k.allowed_targets) if k.allowed_targets else "全部"
             scan = "｜可觸發掃描" if k.can_trigger_scan else ""
-            typer.echo(f"{k.name}\t{k.key_prefix}…\t{state}\ttargets={targets}\t{key_perms(k).describe()}/{k.display_mode}{scan}{_scope_text(k)}")
+            _echo_rows("", f"{_clean(k.name)}\t{k.key_prefix}…\t{state}\ttargets={targets}\t{key_perms(k).describe()}/{k.display_mode}{scan}{_scope_text(k)}", tsv=True)
             if not k.revoked_at:
                 _warn_downgrade(s, k)
 
@@ -683,7 +704,7 @@ def plan_list(
             q = q.where(Plan.status == status)
         for p, name in s.execute(q):
             n = s.scalar(select(func.count()).select_from(PlanOp).where(PlanOp.plan_id == p.id))
-            _echo_rows(f"plan {p.id} ", f"[{p.status}] {name}｜{n} 個操作｜{_clean(p.caller or '-')}｜{_clean(p.title)}")
+            _echo_rows(f"plan {p.id} ", f"[{p.status}] {name}｜{n} 個操作｜{_clean(p.caller or '-')}｜{_clean(p.title, prose=True)}")
 
 
 @plan_app.command("show")
@@ -717,14 +738,19 @@ PLAN_STATUS = {
 OPEN_STATUSES = ("suggested", "pending_approval", "approved")
 
 
-def _echo_rows(head: str, text: str, mark: str = "  │ ", **style) -> None:  # noqa: ANN003
+def _echo_rows(head: str, text: str, mark: str = "  │ ", err: bool = False, tsv: bool = False, **style) -> None:  # noqa: ANN003
     """印出 head 與含有 agent 文字或檔名的 text；依終端機寬度折行，接續的每一行都以「│」開頭。
-    讓終端機自己折行的話，下一行從最左邊開始，可以排成 FileAtlas 自己的訊息或假的操作清單。"""
+    讓終端機自己折行的話，下一行從最左邊開始，可以排成 FileAtlas 自己的訊息或假的操作清單。
+    tsv：以定位字元分欄、可能交給其他程式處理的清單。它與錯誤訊息（可能寫進服務紀錄）導向檔案或管線時
+    維持一筆一行，除非以 COLUMNS 指定寬度。"""
+    if (tsv or err) and not (sys.stderr if err else sys.stdout).isatty() and "COLUMNS" not in os.environ:
+        typer.echo(head + typer.style(text, **style), err=err)
+        return
     columns = max(shutil.get_terminal_size().columns - 1, 20)
-    first, *rest = wrap_cells(text, columns - cell_width(mark), first=columns - cell_width(head))
-    typer.echo(head + typer.style(first, **style))
+    first, *rest = wrap_cells(text, columns - cell_width(mark), first=columns - cell_width(head), edge=columns)
+    typer.echo(head + typer.style(first, **style), err=err)
     for row in rest:
-        typer.echo(mark + typer.style(row, **style))
+        typer.echo(mark + typer.style(row, **style), err=err)
 
 
 def _echo_plan(plan: Plan, target: ScanTarget, ops: list[PlanOp], limit: int | None = None) -> None:
@@ -735,22 +761,22 @@ def _echo_plan(plan: Plan, target: ScanTarget, ops: list[PlanOp], limit: int | N
             typer.secho("【永久刪除｜無法復原】", fg="white", bg="red", bold=True)
         elif any(o.op == "remove" or o.replace_entry_id for o in ops):
             typer.secho("【移入隔離區｜可以還原】", fg="black", bg="yellow", bold=True)
-    _echo_rows("", f"Plan {plan.id}　{_clean(plan.title)}", bold=True)
+    _echo_rows("", f"Plan {plan.id}　{_clean(plan.title, prose=True)}", bold=True)
     typer.echo(f"  狀態　{PLAN_STATUS.get(plan.status, plan.status)}（{plan.status}）")
     typer.echo(f"  位置　{target.name}｜{_clean(target.root_path)}")
     _echo_rows("  提出　", f"{_clean(plan.caller or '-')}（{plan.mode_at_submit}）")
     if plan.rationale:
         typer.echo("  AI 的說明")
         for line in plan.rationale.replace("\r\n", "\n").strip().split("\n"):  # 每行都有「│」：不能偽裝成 FileAtlas 的訊息
-            _echo_rows("  │ ", _clean(line))
+            _echo_rows("  │ ", _clean(line, prose=True))
     _echo_plan_notes(plan)
     typer.echo()
     typer.secho(f"操作（{len(ops)} 個）", bold=True)
     for o in ops[:limit]:
         tpl = f"（樣板 {_clean(o.rename_template)}）" if o.rename_template else ""
         state = "" if o.status == "pending" and plan.status in OPEN_STATUSES else f"[{o.status}] "
-        error = f"｜{_clean(o.error)}" if o.error else ""
-        _echo_rows(f"  #{o.seq} {state}", _clean(_describe_op(o)) + tpl + error,
+        error = f"｜{_clean(o.error, prose=True)}" if o.error else ""
+        _echo_rows(f"  #{o.seq} {state}", _describe_op(o) + tpl + error,
                    fg="red" if o.permanent or o.error else None)
     if limit is not None and len(ops) > limit:
         typer.echo(f"  …還有 {len(ops) - limit} 個，完整清單：fileatlas plan show {plan.id}")
@@ -760,11 +786,12 @@ def _echo_plan(plan: Plan, target: ScanTarget, ops: list[PlanOp], limit: int | N
 def _echo_plan_notes(plan: Plan) -> None:
     """Plan 層級的說明：沒有執行的原因、拒絕理由、中斷與還原的紀錄。"""
     if plan.notes:
-        _echo_rows("說明：", _clean(plan.notes.lstrip("｜")))
+        _echo_rows("說明：", _clean(plan.notes.lstrip("｜"), prose=True))
 
 
 def _echo_impact(s, ops: list[PlanOp]) -> None:  # noqa: ANN001
     """會移走或刪除哪些檔案。放在操作清單之後、輸入確認之前，清單再長也看得到。"""
+    _echo_links(s, ops)
     summary = plan_admin.removal_summary(s, ops)
     if summary.files:
         typer.secho(f"會移入隔離區 {summary.files} 個檔案，共 {_size(summary.bytes)}", fg="black", bg="yellow",
@@ -781,6 +808,16 @@ def _echo_impact(s, ops: list[PlanOp]) -> None:  # noqa: ANN001
         amount = f"{unindexed} 個" if complete else f"至少 {unindexed} 個（沒有數完）"
         typer.secho(f"資料夾內另有 {amount}檔案不在索引中（被排除、讀不到或掃描後才出現），上面的數量沒有計入，"
                     "會跟著資料夾一起移走", fg="yellow", bold=True)
+
+
+def _echo_links(s, ops: list[PlanOp]) -> None:  # noqa: ANN001
+    """要操作的連結指向哪裡：核准的是這個連結，執行前改指向別處就不會執行。"""
+    if not ops:
+        return
+    target = s.get(ScanTarget, s.get(Plan, ops[0].plan_id).target_id)
+    sources = {o.seq: o.src_rel_path for o in ops}
+    for seq, to in plan_admin.link_targets(s, target, ops).items():
+        _echo_rows(f"  #{seq} 是連結　", _clean(f"{sources[seq]} ⇢ {to}"))
 
 
 def _echo_files(files: list[tuple[str, int]], total: int) -> None:
@@ -957,7 +994,7 @@ def _watch_result(sf, plan_id: int) -> None:  # noqa: ANN001
     _echo_plan_notes(plan)
     for o in _plan_ops(sf, plan_id):
         if o.error:
-            typer.echo(f"  #{o.seq} {o.op} [{o.status}]｜{_clean(o.error)}")
+            _echo_rows(f"  #{o.seq} {o.op} [{o.status}]｜", _clean(o.error, prose=True))
 
 
 def _plan_ops(sf, plan_id: int) -> list[PlanOp]:  # noqa: ANN001
@@ -1026,10 +1063,16 @@ def plan_export(
             data = export_script(s, plan_id, fmt, root, cfg, own_paths(ctx.obj.settings))
         except plan_admin.PlanStateError as exc:
             raise _Refused(str(exc), plan=s.get(Plan, plan_id)) from exc
-        if out.exists():
+        try:
+            # 一定要是新建立的檔案，而且只有自己能改：這是使用者接著要執行的腳本，不能經由連結寫到別處
+            if os.path.lexists(out):  # Windows 建立檔案時會跟隨指向不存在位置的連結
+                raise FileExistsError
+            fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
+        except FileExistsError:
             typer.echo(f"{out} 已存在，請指定其他 --out", err=True)
-            raise typer.Exit(1)
-        out.write_bytes(data)
+            raise typer.Exit(1) from None
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
         s.get(Plan, plan_id).exported_at = utcnow()
         s.commit()
     run_hint = f"powershell -ExecutionPolicy Bypass -File {out}" if fmt == "ps1" else f"sh {out}"
@@ -1052,7 +1095,7 @@ def plan_recover(
         typer.echo("沒有卡在 executing 的 Plan")
         return
     for report, target in reports:
-        typer.echo(_clean(report))
+        _echo_rows("", _clean(report, prose=True))
         if target is None:
             continue
         with sf() as s:
@@ -1092,6 +1135,8 @@ def plan_undo(
     plan_id: int,
     op: Annotated[int | None, typer.Option("--op", help="只還原這一步（oplog 中的 #序號）")] = None,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="略過確認")] = False,
+    accept_unverified: Annotated[bool, typer.Option(
+        "--accept-unverified", help="執行後改過，或沒有完整內容紀錄的項目也還原（請先自行檢查內容）")] = False,
 ) -> None:
     """逆序還原已執行的操作（mkdir 建立的資料夾會保留）；--op 只還原單一步。
     有步驟沒有還原成功時結束碼為 1。"""
@@ -1102,7 +1147,7 @@ def plan_undo(
         typer.confirm(f"確認還原 plan {plan_id} {what}？", abort=True)
     sf = _sessions(ctx.obj)
     try:
-        status = Executor(sf, ctx.obj.settings).undo(plan_id, op_seq=op)
+        status = Executor(sf, ctx.obj.settings).undo(plan_id, op_seq=op, accept_unverified=accept_unverified)
     except ExecutorError as exc:
         with sf() as s:
             raise _Refused(str(exc), plan=s.get(Plan, plan_id)) from exc
@@ -1119,8 +1164,7 @@ def _print_plan_result(sf, plan_id: int, status: str) -> None:  # noqa: ANN001
     with sf() as s:
         _echo_plan_notes(s.get(Plan, plan_id))
         for o in s.scalars(select(PlanOp).where(PlanOp.plan_id == plan_id).order_by(PlanOp.seq)):
-            err = f"｜{_clean(o.error)}" if o.error else ""
-            typer.echo(f"  #{o.seq} {o.op:<6} [{o.status}]{err}")
+            _echo_rows(f"  #{o.seq} {o.op:<6} [{o.status}]", f"｜{_clean(o.error, prose=True)}" if o.error else "")
 
 
 # ---- quarantine ---------------------------------------------------------
@@ -1139,13 +1183,18 @@ def quarantine_list(
         for item, name in quarantine.list_items(s, target, include_done=all_):
             state = ("已還原" if item.restored_at else "已清除" if item.purged_at
                      else "已到期" if quarantine.is_expired(item) else "保留中")
-            typer.echo(f"#{item.id} [{state}] {name}：{_clean(item.original_rel_path)}（plan {item.plan_id}，"
+            _echo_rows(f"#{item.id} [{state}] ", f"{name}：{_clean(item.original_rel_path)}（plan {item.plan_id}，"
                        f"{item.size or 0} bytes，到期 {item.expires_at:%Y-%m-%d}）")
 
 
 @quarantine_app.command("restore")
 @_audit("quarantine.restore")
-def quarantine_restore(ctx: typer.Context, item_id: int) -> None:
+def quarantine_restore(
+    ctx: typer.Context,
+    item_id: int,
+    accept_unverified: Annotated[bool, typer.Option(
+        "--accept-unverified", help="沒有完整內容紀錄的項目也還原（請先自行檢查內容）")] = False,
+) -> None:
     """把隔離項目搬回原路徑（原路徑已有東西時中止），並重新掃描。"""
     from fileatlas.executor import quarantine
     from fileatlas.executor.runner import OpFailed
@@ -1153,8 +1202,10 @@ def quarantine_restore(ctx: typer.Context, item_id: int) -> None:
 
     sf = _sessions(ctx.obj)
     try:
-        quarantine.restore(sf, ctx.obj.settings, item_id)
+        quarantine.restore(sf, ctx.obj.settings, item_id, accept_unverified)
     except (OpFailed, OSError) as exc:
+        if detail := getattr(exc, "detail", None):
+            typer.echo(_clean(detail), err=True)
         with sf() as s:
             item = s.get(QuarantineItem, item_id)
             raise _Refused(str(exc), plan=s.get(Plan, item.plan_id) if item else None) from exc
@@ -1190,7 +1241,8 @@ def quarantine_purge(
         typer.echo()
         typer.secho("【永久刪除｜無法復原】", fg="white", bg="red", bold=True)
         for i in items:
-            typer.echo(f"  {_size(i.size or 0):>10}  {_clean(i.original_rel_path)}（#{i.id}）"
+            _echo_rows(f"  {_size(i.size or 0):>10}  {'資料夾' if i.kind == 'dir' else '檔案'}｜",
+                       f"{_clean(i.original_rel_path)}（#{i.id}）"
                        + ("｜沒有移入時的內容紀錄，無法比對，請先確認裡面的檔案" if i.kind == "dir" and not i.hash else ""))
         typer.echo()
         typer.secho(f"會永久刪除以上 {len(items)} 個項目，無法復原。", fg="red", bold=True)
@@ -1203,7 +1255,7 @@ def quarantine_purge(
                            f"#{i.id} 在隔離區中已經不存在（可能已手動刪除），紀錄標為已清除")
             except (OpFailed, OSError) as exc:
                 failed += 1
-                typer.secho(f"#{i.id} 刪除失敗：{_clean(str(exc))}", fg="red", err=True)
+                _echo_rows(f"#{i.id} 刪除失敗：", _clean(str(exc), prose=True), err=True, fg="red")
         if failed:
             raise _Refused(f"{len(items)} 個項目中有 {failed} 個沒有刪除")
 
@@ -1235,17 +1287,19 @@ def oplog(
         return
     for o, p, name, at in rows:
         stamp = f"{at:%Y-%m-%d %H:%M:%S}" if at else "-" * 19
-        typer.echo(f"{stamp}  {name}  plan {p.id} #{o.seq} {o.op:<6} [{o.status}] {_clean(_describe_op(o))}"
-                   f"｜核准 {p.decided_by or '自動'}" + (f"｜{_clean(o.error)}" if o.error else ""))
+        _echo_rows(f"{stamp}  ", f"{name}  plan {p.id} #{o.seq} {o.op:<6} [{o.status}] {_describe_op(o)}"
+                   f"｜核准 {p.decided_by or '自動'}" + (f"｜{_clean(o.error, prose=True)}" if o.error else ""))
 
 
 def _describe_op(o: PlanOp) -> str:
+    """名稱先各自處理再組成一句：組好之後就看不出名稱結尾有沒有空白。"""
+    src, dst = _clean(o.src_rel_path or ""), _clean(o.dst_rel_path or "")
     if o.op == "mkdir":
-        return f"建立資料夾 {o.dst_rel_path}"
+        return f"建立資料夾 {dst}"
     if o.op == "remove":
-        return f"永久刪除（無法復原） {o.src_rel_path}" if o.permanent else f"移到隔離區 {o.src_rel_path}"
+        return f"永久刪除（無法復原） {src}" if o.permanent else f"移到隔離區 {src}"
     replaced = "（取代既有檔案，舊檔移到隔離區）" if o.replace_entry_id else ""
-    return f"{o.src_rel_path} → {o.dst_rel_path}{replaced}"
+    return f"{src} → {dst}{replaced}"
 
 
 # ---- 服務 --------------------------------------------------------------
@@ -1259,6 +1313,33 @@ def _service(state: _State):
         raise typer.Exit(2) from exc
 
 
+def _listen(host: str, port: int) -> list[socket.socket]:
+    """開始監聽；埠已被其他程式使用時結束，不能讓 agent 連到別的程式。"""
+    import logging
+
+    from fileatlas.listen import bind
+
+    log = logging.getLogger("fileatlas.serve")
+    try:
+        socks = bind(host, port)
+    except OSError as exc:
+        log.error("無法監聽 %s:%s，可能已被其他程式使用：%s", host, port, exc)
+        raise typer.Exit(1) from exc
+    log.info("開始監聽：http://%s:%s（Ctrl+C 結束）", host, port)
+    return socks
+
+
+def _run_http(state: _State, app: ASGIApp, host: str, port: int) -> None:
+    from fileatlas import listen
+    from fileatlas.logs import uvicorn_kwargs
+
+    socks = _listen(host, port)
+    try:
+        listen.server(app, host, port, **uvicorn_kwargs(state.settings.log)).run(sockets=socks)
+    except KeyboardInterrupt:
+        pass
+
+
 @app.command("api")
 def serve_api(
     ctx: typer.Context,
@@ -1266,13 +1347,11 @@ def serve_api(
     port: Annotated[int | None, typer.Option(help="預設取設定檔的 port（8765）")] = None,
 ) -> None:
     """啟動 REST API（Authorization: Bearer <API key>）。"""
-    import uvicorn
-
-    from fileatlas.api.app import create_app
-    from fileatlas.logs import configure_logging, uvicorn_kwargs
+    from fileatlas.logs import configure_logging
+    from fileatlas.web import build_api_app
 
     configure_logging(ctx.obj.settings.log)
-    uvicorn.run(create_app(_service(ctx.obj)), host=host, port=port or ctx.obj.settings.port, **uvicorn_kwargs(ctx.obj.settings.log))
+    _run_http(ctx.obj, build_api_app(_service(ctx.obj)), host, port or ctx.obj.settings.port)
 
 
 @app.command("mcp")
@@ -1283,20 +1362,20 @@ def serve_mcp(
     port: int = 8766,
 ) -> None:
     """啟動 MCP server；服務（serve 的 worker）執行中才能查詢。stdio 從環境變數 FILEATLAS_API_KEY 取 key；http 從 Authorization 標頭取。"""
-    from fileatlas.logs import configure_logging, uvicorn_kwargs
+    from fileatlas.logs import configure_logging
     from fileatlas.mcp.server import create_mcp
     from fileatlas.surveyor.lease import worker_running
 
     configure_logging(ctx.obj.settings.log)
     svc = _service(ctx.obj)
     svc.service_running = worker_running
-    mcp = create_mcp(svc)
     if transport == "stdio":
         # 隨 agent 結束（stdin 關閉）。不能因閒置自行結束：Codex 等 agent 不會重新啟動它，之後的呼叫全部失敗（D37）
-        mcp.run(transport="stdio", show_banner=False)
+        create_mcp(svc).run(transport="stdio", show_banner=False)
     elif transport == "http":
-        mcp.run(transport="http", host=host, port=port, show_banner=False,
-                uvicorn_config=uvicorn_kwargs(ctx.obj.settings.log))
+        from fileatlas.web import build_mcp_app
+
+        _run_http(ctx.obj, build_mcp_app(svc), host, port)
     else:
         typer.echo("transport 需為 stdio 或 http", err=True)
         raise typer.Exit(1)
@@ -1453,32 +1532,34 @@ def serve(
                  f"{settings.ephemeral_idle_minutes:g}")
     try:
         if parts & {"api", "mcp"}:
-            import uvicorn
-
+            from fileatlas import listen
             from fileatlas.web import LanGuard, build_web_app
 
             svc = build_service(settings, sf)
             if watcher is not None:
                 svc.on_activity = watcher.touch
+            if "api" in parts:
+                svc.end_web_sessions()
             app = build_web_app(svc, rest="api" in parts, mcp="mcp" in parts)
             if host is None and settings.lan_access:
                 host, app = "0.0.0.0", LanGuard(app)
                 log.info("已開放區域網路：其他電腦可以使用 /mcp（連線沒有加密）")
-            server = uvicorn.Server(uvicorn.Config(app, host=host or "127.0.0.1", port=port, **uvicorn_kwargs(settings.log)))
+            host = host or "127.0.0.1"
+            socks = _listen(host, port)
+            server = listen.server(app, host, port, **uvicorn_kwargs(settings.log))
             stoppers.append(lambda: setattr(server, "should_exit", True))
             if watcher is not None:
                 watcher.start()
-            server.run()
+            server.run(sockets=socks)
         else:
-            import uvicorn
-
+            from fileatlas import listen
             from fileatlas.web import build_metrics_app
 
             host = host or "127.0.0.1"
-            http = uvicorn.Config(build_metrics_app(build_service(settings, sf)), host=host, port=metrics_port,
-                                  access_log=False, **uvicorn_kwargs(settings.log))
-            sock = http.bind_socket()  # 埠被佔用時在這裡就結束
-            threading.Thread(target=uvicorn.Server(http).run, args=([sock],), name="fileatlas-metrics", daemon=True).start()
+            http = listen.server(build_metrics_app(build_service(settings, sf)), host, metrics_port,
+                                 access_log=False, **uvicorn_kwargs(settings.log))
+            socks = _listen(host, metrics_port)
+            threading.Thread(target=http.run, args=(socks,), name="fileatlas-metrics", daemon=True).start()
             log.info("worker 執行中；metrics：http://%s:%s/metrics（Ctrl+C 結束）", host, metrics_port)
             if watcher is not None:
                 watcher.start()
@@ -1562,8 +1643,8 @@ def service_install(
                     if icon is not None:
                         service.windows_install_icon(icon, Path(tmp), start)
                     return
-                service.windows_install(cmd, Path(tmp), start, icon=icon)
-            typer.echo(f"已建立排程工作「{service.TASK_NAME}」：登入時啟動")
+                name = service.windows_install(cmd, Path(tmp), start, icon=icon)
+            typer.echo(f"已建立排程工作「{name}」：登入時啟動")
             typer.echo(f"日誌：{service.log_path()}")
         elif plat == "macos":
             path = service.launchd_install(cmd, start)

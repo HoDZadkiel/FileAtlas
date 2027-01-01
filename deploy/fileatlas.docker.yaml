@@ -1,6 +1,9 @@
 # 容器內使用的設定範例：root 是「容器內」的路徑，對應 docker-compose.yml 的 volume 掛載點。
 # 資料庫連線與 mask secret 由環境變數提供，不寫在這裡。
 profile: linux-docker
+web:
+  # 同一個 Docker 網路的其他容器（例如 Prometheus）以服務名稱連線；經過反向代理時加上它的網域。IP 與 localhost 不用列出
+  allowed_hosts: [web, worker]
 targets:
   - name: photos
     root: /targets/photos  # 唯讀掛載，只給掃描用

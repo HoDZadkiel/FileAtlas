@@ -12,6 +12,7 @@ import EntryLink from '@/components/EntryLink.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import Icon from '@/components/Icon.vue'
 import LoadingBlock from '@/components/LoadingBlock.vue'
+import NameText from '@/components/NameText.vue'
 import SizeMap from '@/components/SizeMap.vue'
 import { useLoader } from '@/composables/useLoader'
 import { useSession } from '@/composables/useSession'
@@ -45,7 +46,7 @@ const columns = computed<Column[]>(() => [
   <div class="page-head">
     <div class="grow stack-sm">
       <Breadcrumb :root="target" :path="path" :map="map" />
-      <h1 class="entry-title">{{ visible(path.split('/').pop() || target) }}</h1>
+      <h1 class="entry-title"><NameText :text="path.split('/').pop() || target" /></h1>
     </div>
     <nav class="segmented" :aria-label="t('ui.browse.view')">
       <RouterLink id="view-list" :to="{ name: 'browse', query: here }" :aria-current="map ? undefined : 'true'">{{ t('ui.browse.viewList') }}</RouterLink>

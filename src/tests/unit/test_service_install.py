@@ -3,8 +3,10 @@ src/tests/integration/test_service_register.py（marker service，只在 CI 執�
 
 from __future__ import annotations
 
+import base64
 import os
 import plistlib
+import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -32,6 +34,9 @@ class FakeRun:
         key = " ".join(cmd[:2])
         code = 1 if self.fail and key.startswith(self.fail) else 0
         return subprocess.CompletedProcess(cmd, code, self.stdout.get(cmd[0], ""), "拒絕存取" if code else "")
+
+    def schtasks(self) -> list[list[str]]:
+        return [c for c in self.calls if c[0] == "schtasks"]
 
 
 def _cmd(program: str = r"C:\Apps\File Atlas\fileatlasw.exe") -> service.Command:
@@ -119,8 +124,8 @@ def test_windows_install_registers_from_a_utf16_xml_and_cleans_it_up(tmp_path, m
         return run(cmd)
 
     service.windows_install(_cmd(), tmp_path, start=True, run=spy)
-    assert [c[1] for c in run.calls] == ["/Create", "/Run"]
-    assert "/F" in run.calls[0]  # 重複安裝時覆蓋
+    assert [c[1] for c in run.schtasks()] == ["/Create", "/Run"]
+    assert "/F" in run.schtasks()[0]  # 重複安裝時覆蓋
     assert seen["xml"].startswith(b"\xff\xfe")  # schtasks 要求 UTF-16（含 BOM），宣告與實際編碼要一致
     assert not list(tmp_path.iterdir())
 
@@ -130,7 +135,7 @@ def test_windows_install_failure_is_reported_and_nothing_is_started(tmp_path, mo
     run = FakeRun(fail="schtasks /Create")
     with pytest.raises(service.ServiceError, match="拒絕存取"):
         service.windows_install(_cmd(), tmp_path, start=True, run=run)
-    assert len(run.calls) == 1
+    assert {c[1] for c in run.schtasks()} == {"/Create"}
 
 
 def test_windows_state_is_a_name_not_the_number_windows_uses():
@@ -149,15 +154,98 @@ def test_windows_uninstall_does_nothing_when_not_installed():
 def test_windows_uninstall_stops_then_deletes():
     run = FakeRun(stdout={"powershell": "Running\n"})
     assert service.windows_uninstall(run) is True
-    assert [(c[1], c[3]) for c in run.calls[1:]] == [
-        ("/Query", "FileAtlas Icon"), ("/Delete", "FileAtlas Icon"), ("/End", "FileAtlas"), ("/Delete", "FileAtlas")]
+    assert [(c[1], c[3]) for c in run.schtasks()] == [
+        ("/Delete", "FileAtlas Icon"), ("/End", "FileAtlas"), ("/Delete", "FileAtlas")]
     # 圖示只刪除、不 /End：使用者可能正從這個圖示開著設定視窗，按下關閉時視窗會跟著消失
 
 
+class FakeTasks(FakeRun):
+    """根資料夾裡的工作：名稱 → 目前使用者的（True）、別人的但讀得到（False）、別人的而且讀不到（None）。"""
+
+    def __init__(self, **tasks: bool | None) -> None:
+        super().__init__()
+        self.tasks = {k.replace("_", " "): v for k, v in tasks.items()}
+
+    def __call__(self, cmd):  # noqa: ANN001, ANN204
+        res = super().__call__(cmd)
+        if cmd[0] == "powershell":
+            base = "FileAtlas Icon" if "FileAtlas\\ Icon" in cmd[-1] else "FileAtlas"
+            mine = [n for n, own in self.tasks.items() if own and re.fullmatch(rf"{base}( \([0-9a-f]{{8}}\))?", n)]
+            res.stdout = f"3\n{mine[0]}\n" if mine else "taken\n" if self.tasks.get(base) is False else ""
+        elif cmd[1] == "/Create":
+            if self.tasks.get(cmd[3], True) is not True:
+                res.returncode, res.stderr = 1, "拒絕存取"
+            else:
+                self.tasks[cmd[3]] = True
+        elif cmd[1] == "/Delete":
+            assert self.tasks.pop(cmd[3])
+        return res
+
+
 def test_uninstall_works_when_an_older_version_never_created_the_icon():
-    run = FakeRun(fail="schtasks /Query", stdout={"powershell": "Ready\n"})
+    run = FakeTasks(FileAtlas=True)
     assert service.windows_uninstall(run) is True
-    assert [c[1] for c in run.calls[1:]] == ["/Query", "/End", "/Delete"]
+    assert [c[1] for c in run.schtasks()] == ["/End", "/Delete"]
+
+
+def test_uninstall_removes_an_icon_left_without_its_service():
+    """使用者在工作排程器只刪了服務：圖示的工作留著，每次登入都會執行原本位置的程式。"""
+    run = FakeTasks(FileAtlas_Icon=True)
+    assert service.windows_uninstall(run) is False  # 服務本來就沒有安裝
+    assert run.tasks == {}
+
+
+@pytest.mark.parametrize("theirs", [False, None])
+def test_two_accounts_on_one_computer_can_both_start_at_logon(theirs, tmp_path, monkeypatch):
+    """根資料夾由所有帳號共用：名稱被另一個帳號用掉時改用別的名稱，而且不能動到對方的工作。"""
+    monkeypatch.setenv("USERNAME", "bob")
+    run = FakeTasks(FileAtlas=theirs, FileAtlas_Icon=theirs)
+    assert service.windows_state(run) is None and service.windows_uninstall(run) is False
+    icon = service.Command("w.exe", ("app",))
+    name = service.windows_install(_cmd(), tmp_path, start=True, run=run, icon=icon)
+    assert re.fullmatch(r"FileAtlas \([0-9a-f]{8}\)", name)
+    assert ["schtasks", "/Run", "/TN", name] in run.calls
+    assert service.windows_state(run) == "Ready"
+    # 再安裝一次會覆蓋同一個，不會越來越多
+    assert service.windows_install(_cmd(), tmp_path, start=True, run=run, icon=icon) == name and len(run.tasks) == 4
+    assert service.windows_uninstall(run) is True
+    assert run.tasks == {"FileAtlas": theirs, "FileAtlas Icon": theirs}
+
+
+def test_an_existing_install_keeps_its_task_name(tmp_path, monkeypatch):
+    monkeypatch.setenv("USERNAME", "alice")
+    run = FakeTasks(FileAtlas=True)
+    assert service.windows_install(_cmd(), tmp_path, start=False, run=run) == "FileAtlas"
+    assert run.tasks == {"FileAtlas": True}
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="以真正的 PowerShell 執行")
+@pytest.mark.parametrize(("owner", "expected"), [("me", ("Running", "FileAtlas (0a1b2c3d)")), ("other", (None, "new")),
+                                                 ("group", (None, "new")), ("nobody", (None, "FileAtlas"))])
+def test_only_tasks_running_as_this_user_count(owner, expected):
+    """用假的 Schedule.Service 執行真正的查詢：不能建立排程工作，也要驗證得到比對帳號的那一段。"""
+    fake = """
+function New-Object { $o = [pscustomobject]@{}
+  $o | Add-Member ScriptMethod Connect {}
+  $o | Add-Member ScriptMethod GetFolder { $f = [pscustomobject]@{}
+    $f | Add-Member ScriptMethod GetTasks { $script:tasks }; $f } -PassThru }
+$me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+function T($name, $who) { [pscustomobject]@{ Name = $name; State = 4; Xml = '<Task xmlns="http://schemas.microsoft.com/' +
+  'windows/2004/02/mit/task"><Triggers><LogonTrigger><UserId>' + $me + '</UserId></LogonTrigger></Triggers>' +
+  "<Principals><Principal>$who</Principal></Principals></Task>" } }
+"""
+    who = {"me": "<UserId>$me</UserId>", "other": "<UserId>S-1-5-21-1-2-3-1001</UserId>",
+           "group": "<GroupId>S-1-5-32-545</GroupId>", "nobody": ""}[owner]
+    name = "FileAtlas (0a1b2c3d)" if owner == "me" else "FileAtlas"
+    listed = f'(T "{name}" "{who}")' if owner != "nobody" else '(T "FileAtlas Settings" "<UserId>$me</UserId>")'
+    fake += f'$script:tasks = @((T "FileAtlas Icon" "<UserId>$me</UserId>"), {listed})\n'
+
+    def run(cmd):  # noqa: ANN001, ANN202
+        script = base64.b64encode((fake + cmd[-1]).encode("utf-16-le")).decode()
+        return service._run([*cmd[:-2], "-EncodedCommand", script])
+
+    state, found = service._find_task("FileAtlas", run)
+    assert (state, "new" if re.fullmatch(r"FileAtlas \([0-9a-f]{8}\)", found) and state is None else found) == expected
 
 
 def test_the_icon_is_its_own_task_and_the_service_comes_first(tmp_path, monkeypatch):
@@ -165,8 +253,8 @@ def test_the_icon_is_its_own_task_and_the_service_comes_first(tmp_path, monkeypa
     run = FakeRun()
     icon = service.Command(r"C:\Apps\fileatlasw.exe", ("--config", "c.yaml", "app", "--background"))
     service.windows_install(_cmd(), tmp_path, start=True, run=run, icon=icon)
-    assert [(c[1], c[3]) for c in run.calls] == [("/Create", "FileAtlas"), ("/Run", "FileAtlas"),
-                                                 ("/Create", "FileAtlas Icon"), ("/Run", "FileAtlas Icon")]
+    assert [(c[1], c[3]) for c in run.schtasks()] == [("/Create", "FileAtlas"), ("/Run", "FileAtlas"),
+                                                      ("/Create", "FileAtlas Icon"), ("/Run", "FileAtlas Icon")]
 
 
 # ---- systemd --user ---------------------------------------------------------------

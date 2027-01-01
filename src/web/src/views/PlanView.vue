@@ -12,6 +12,7 @@ import EmptyState from '@/components/EmptyState.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import Icon from '@/components/Icon.vue'
 import LoadingBlock from '@/components/LoadingBlock.vue'
+import NameText from '@/components/NameText.vue'
 import StatusChip from '@/components/StatusChip.vue'
 import { useLoader } from '@/composables/useLoader'
 import { useSession } from '@/composables/useSession'
@@ -95,7 +96,7 @@ const rowClass = (o: PlanOpView) => (o.op === 'remove' ? 'op-remove' : undefined
       <div class="grow stack-sm">
         <RouterLink :to="{ name: 'plans' }" class="small"><Icon name="chevronLeft" :size="14" />{{ t('ui.plan.back') }}</RouterLink>
         <div class="row">
-          <h1><span class="mono muted">#{{ p.plan_id }}</span> <span :class="{ muted: masked }">{{ visible(p.title) }}</span></h1>
+          <h1><span class="mono muted">#{{ p.plan_id }}</span> <span :class="{ muted: masked }">{{ visible(p.title, true) }}</span></h1>
           <StatusChip :label="label(PLAN_STATUS, p.status)" size="lg" />
         </div>
       </div>
@@ -166,14 +167,14 @@ const rowClass = (o: PlanOpView) => (o.op === 'remove' ? 'op-remove' : undefined
           </span>
           <span v-if="row.replace" class="chip tone-warning"><Icon name="alert" :size="13" />{{ label(OPS, 'replace').text }}</span>
         </template>
-        <template #cell-source="{ row }"><span class="path">{{ visible(row.source || '—') }}</span></template>
+        <template #cell-source="{ row }"><span class="path"><NameText :text="row.source || '—'" /></span></template>
         <template #cell-dest="{ row }">
           <span v-if="row.op === 'remove'" class="small muted">{{ row.permanent ? t('ui.plan.destNone') : t('ui.plan.destQuarantine') }}</span>
-          <span v-else class="path">{{ visible(row.dest || '—') }}</span>
+          <span v-else class="path"><NameText :text="row.dest || '—'" /></span>
         </template>
         <template #cell-status="{ row }">
           <StatusChip :label="label(OP_STATUS, row.status)" />
-          <div v-if="row.error" class="err-text">{{ visible(row.error) }}</div>
+          <div v-if="row.error" class="err-text prewrap">{{ visible(row.error, true) }}</div>
         </template>
       </DataTable>
     </section>

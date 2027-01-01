@@ -156,15 +156,13 @@ def test_followed_links_and_a_root_reached_through_a_link_still_work(tmp_path, s
         assert f.read() == b"fine"
 
 
-def test_unknown_final_path_falls_back_to_checking_every_level(swapped, monkeypatch):
-    """有些檔案系統問不到實際路徑：改成逐層檢查，結論要一樣。"""
+def test_links_are_refused_where_the_real_path_is_unknown(swapped, monkeypatch):
+    """有些檔案系統問不到實際路徑：檢查不靠它，結論要一樣。"""
     monkeypatch.setattr(fs, "_final_path", lambda _fd: None)
-    fs._final_root.cache_clear()
     with fs.open_readonly(os.path.join(swapped, "ok", "a.txt"), swapped) as f:
         assert f.read() == b"fine"
     with pytest.raises(OSError):
         fs.open_readonly(os.path.join(swapped, "d", "s.txt"), swapped)
-    fs._final_root.cache_clear()
 
 
 @pytest.mark.parametrize("scan_via_link", [False, True])

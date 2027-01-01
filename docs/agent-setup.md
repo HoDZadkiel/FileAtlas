@@ -124,7 +124,7 @@ fileatlas apikey connect claude-code --targets <名稱>   # Claude Code，只限
 fileatlas apikey connect codex --targets <名稱>         # Codex
 ```
 
-它會建立只能查詢與提出建議的 key，直接寫進你的 MCP 設定，不顯示內容。已經有 `fileatlas` 的設定時會拒絕：停下來詢問使用者，不要自己移除舊的設定。
+它會建立只能查詢與提出建議的 key，直接寫進你的 MCP 設定，不顯示內容。已經有 `fileatlas` 的設定時會拒絕：停下來詢問使用者，不要自己移除舊的設定。埠被無法確認的程式占用時也會停止，不建立 key：把訊息告訴使用者，不要自己結束那個程式。
 
 **由使用者自己建立**：使用者不同意、使用其他 agent，或上面的指令不能用時，請對方：
 

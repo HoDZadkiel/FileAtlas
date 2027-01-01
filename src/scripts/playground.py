@@ -24,8 +24,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+from fileatlas.platform.service import RUN_MODULE
+from fileatlas.store.db import restrict_to_owner
+
 SRC = Path(__file__).resolve().parents[1]
-FA = [sys.executable, "-c", "from fileatlas.cli import app; app()"]  # cli.py 沒有 __main__，不能用 -m
+FA = [sys.executable, *RUN_MODULE]  # 含 -P：agent 在使用者的專案裡啟動 MCP，不能從那裡匯入套件
 HOME = SRC / "sandbox" / "playground"
 TREE, CFG, DB, CRED = HOME / "tree", HOME / "fileatlas.yaml", HOME / "atlas.db", HOME / "credentials.env"
 
@@ -40,8 +43,15 @@ def cli(*args: str, stdin: str | None = None) -> str:
     return r.stdout
 
 
+def write_private(path: Path, content: str) -> None:
+    """有 key 或密碼的檔案：一建立就只有自己能讀。"""
+    restrict_to_owner(path)  # 舊版建立的
+    with open(path, "w", encoding="utf-8", opener=lambda p, flags: os.open(p, flags, 0o600)) as f:
+        f.write(content)
+
+
 def build() -> dict[str, str]:
-    HOME.mkdir(parents=True, exist_ok=True)
+    HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
     subprocess.run([sys.executable, str(SRC / "scripts" / "make_sample_tree.py"), str(TREE), "--force"],
                    check=True, capture_output=True)
     CFG.write_text(
@@ -60,20 +70,23 @@ def build() -> dict[str, str]:
     last = lambda out: out.strip().splitlines()[-1].strip()  # apikey create 最後一行是明文 key
     creds = {
         "FILEATLAS_API_KEY": last(cli("apikey", "create", "--name", "playground-agent", "--mode", "full",
-                                      "--can-trigger-scan")),
+                                      "--targets", "sample", "--can-trigger-scan")),
         "FILEATLAS_API_KEY_MASKED": last(cli("apikey", "create", "--name", "playground-masked",
-                                             "--display", "masked")),
+                                             "--targets", "sample", "--display", "masked")),
         "WEB_USER": "demo",
         "WEB_PASSWORD": secrets.token_urlsafe(12),
     }
-    cli("user", "add", "demo", "--password-stdin", stdin=creds["WEB_PASSWORD"] + "\n")
-    CRED.write_text("# 試玩環境專用的測試憑證（src/sandbox/ 不入版控）\n"
-                    + "".join(f"{k}={v}\n" for k, v in creds.items()), encoding="utf-8")
+    cli("user", "add", "demo", "--targets", "sample", "--password-stdin", stdin=creds["WEB_PASSWORD"] + "\n")
+    write_private(CRED, "# 試玩環境專用的測試憑證（src/sandbox/ 不入版控）\n"
+                  + "".join(f"{k}={v}\n" for k, v in creds.items()))
+    return creds
+
+
+def write_mcp(creds: dict[str, str]) -> None:
     mcp = {"mcpServers": {"fileatlas-playground": {
         "command": FA[0], "args": [*FA[1:], "-c", str(CFG), "mcp", "--transport", "stdio"],
         "env": {"FILEATLAS_API_KEY": creds["FILEATLAS_API_KEY"]}}}}
-    (HOME / "mcp.json").write_text(json.dumps(mcp, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return creds
+    write_private(HOME / "mcp.json", json.dumps(mcp, ensure_ascii=False, indent=2) + "\n")
 
 
 def load_creds() -> dict[str, str]:
@@ -91,6 +104,8 @@ def main(argv: list[str] | None = None) -> int:
         assert HOME.parent.name == "sandbox", HOME  # 只刪 sandbox 底下的 playground
         shutil.rmtree(HOME)
     creds = load_creds() if CRED.exists() else build()
+    restrict_to_owner(HOME, CRED)  # 舊版建立的
+    write_mcp(creds)  # 每次重寫：舊版寫的指令會從 agent 目前的資料夾匯入
 
     print(f"試玩環境：{HOME}")
     print(f"  假資料      {TREE}")

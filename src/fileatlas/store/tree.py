@@ -35,36 +35,45 @@ def _sum_sqlite(element, compiler, **kw):  # noqa: ANN001, ANN003, ANN202
     return f"CAST(TOTAL({compiler.process(element.clauses, **kw)}) AS BIGINT)"
 
 
-def _tree_rows(s: Session, e: Entry) -> list:
-    return list(s.execute(select(Entry.rel_path, Entry.kind, Entry.size, Entry.mtime_ns, Entry.hash_xx).where(
-        Entry.target_id == e.target_id, under(Entry.rel_path, e.rel_path))))
-
-
-def _digest(e: Entry, rows: list, hashes: bool = True) -> str:
-    items = sorted([p[len(e.rel_path) + 1:], k, *(() if k == "dir" else (size, mtime, h) if hashes else (size, mtime))]
-                   for p, k, size, mtime, h in rows)  # 在 Python 排序：各資料庫的字串排序規則不同
-    return hashlib.sha256(json.dumps(items).encode()).hexdigest()
+def _digests(s: Session, e: Entry) -> tuple[str, str, bool]:
+    """（含 hash 的指紋, 不含 hash 的指紋, 是否每個檔案都有 hash）。指紋＝依路徑排序的 [路徑, 類型, 大小, mtime, hash]
+    清單的 JSON 的 sha256。逐列計算，不把整棵子樹留在記憶體：資料夾底下可能有上百萬個項目。"""
+    path = Entry.rel_path
+    if s.get_bind().dialect.name == "postgresql":
+        path = path.collate("C")  # 依位元組排序，與 SQLite、Python 的順序相同；預設的排序規則依語言而定
+    rows = s.execute(select(Entry.rel_path, Entry.kind, Entry.size, Entry.mtime_ns, Entry.hash_xx).where(
+        Entry.target_id == e.target_id, under(Entry.rel_path, e.rel_path)).order_by(path)
+        .execution_options(yield_per=1000))
+    full, plain, hashed, sep = hashlib.sha256(b"["), hashlib.sha256(b"["), True, ""
+    for p, k, size, mtime, h in rows:
+        item = [p[len(e.rel_path) + 1:], k, *(() if k == "dir" else (size, mtime))]
+        plain.update((sep + json.dumps(item)).encode())
+        full.update((sep + json.dumps(item if k == "dir" else [*item, h])).encode())
+        hashed = hashed and (k != "file" or h is not None)
+        sep = ", "
+    full.update(b"]")
+    plain.update(b"]")
+    return full.hexdigest(), plain.hexdigest(), hashed
 
 
 def tree_digest(s: Session, e: Entry) -> str:
     """索引中 e 底下所有項目（路徑、類型，以及檔案的大小、mtime、hash）的 sha256。
     資料夾的 mtime 不列入：增減檔案已反映在項目清單裡，而有些檔案系統會自行更新它。"""
-    return _digest(e, _tree_rows(s, e))
+    return _digests(s, e)[0]
 
 
 def tree_fingerprint(s: Session, e: Entry) -> str:
     """提出 Plan 時記下的資料夾內容指紋。有檔案還沒有 hash（尚未擷取）時不計 hash：
     否則之後補上 hash，內容沒變也會被當成已變更。"""
-    rows = _tree_rows(s, e)
-    return _digest(e, rows, hashes=all(h is not None for _, k, _, _, h in rows if k == "file"))
+    full, plain, hashed = _digests(s, e)
+    return full if hashed else plain
 
 
 def tree_matches(s: Session, e: Entry, expect: str | None) -> bool:
     """e 底下的內容仍與 tree_fingerprint 記下的相同；沒有紀錄（舊版提出的 Plan）視為不同。"""
     if not expect:
         return False
-    rows = _tree_rows(s, e)
-    return expect in (_digest(e, rows), _digest(e, rows, hashes=False))
+    return expect in _digests(s, e)[:2]
 
 
 def tree_files(s: Session, e: Entry) -> tuple[int, int]:

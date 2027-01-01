@@ -1,4 +1,4 @@
-"""變更計畫（Plan）的驗證與建立。只寫 DB，不碰檔案系統。
+"""變更計畫（Plan）的驗證與建立。只寫 DB；檔案系統只在一種情況下讀取名稱：要直接執行的資料夾移除（見 propose）。
 
 語意（agent 與人看到的規則相同）：
 - Plan 中的路徑一律指「Plan 執行前」的狀態；只有 dest_dir 可以指向同一份 Plan 裡 mkdir 新建的資料夾
@@ -12,7 +12,10 @@
   資料夾底下以路徑排除的項目也不能因為搬移或改名變成可見
 - 資料夾操作記下提出時的內容指紋，核准與執行前內容不同就拒絕
 - masked 的 key：結果取決於真名的檢查（撞名、名稱沒有改變、代入後不合法、路徑過長、排除規則）都不在提出時回報，
-  否則 agent 可以用自訂的名稱逐一猜出真名；改在核准前由 plan_admin.check_preconditions 告訴使用者
+  否則 agent 可以用自訂的名稱逐一猜出真名；改在核准前由 plan_admin.check_preconditions 告訴使用者。
+  新增、搬移與改名也一律等使用者核准：狀態與執行成敗同樣會透露結果
+- 提出計畫的成本有上限：先做不必讀資料夾內容的檢查，來源互不重疊才往下做，所以一份 Plan 最多讀一次索引；
+  另外限制目的地的長度、同一把 key 同時處理與等待核准的份數，以及一段時間內的總數
 """
 
 from __future__ import annotations
@@ -21,39 +24,55 @@ import os
 import re
 import string
 import sys
+import threading
 import unicodedata
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from fileatlas.config import TargetConfig
 from fileatlas.i18n import Message
 from fileatlas.services.auth import AuthContext, TargetAccess
-from fileatlas.services.errors import BadRequest, Forbidden, NotFound
+from fileatlas.services.errors import BadRequest, Forbidden, NotFound, TooManyRequests
 from fileatlas.services.masking import Masker, visible_ext
 from fileatlas.platform.names import split_ext
 from fileatlas.services.shaping import dt_to_iso, is_db_id, ns_to_dt
-from fileatlas.services.plan_admin import permanent_summary, required_phrase, rule_problem
-from fileatlas.store.models import Entry, Feature, Plan, PlanOp, ScanTarget
+from fileatlas.services.plan_admin import (
+    permanent_summary, replace_allowed, required_phrase, rule_problem, unindexed_files,
+)
+from fileatlas.store.models import ApiKey, Entry, Feature, Plan, PlanOp, ScanTarget
 from fileatlas.store.notify import notify_work
 from fileatlas.store.paths import under
 from fileatlas.store.targets import asks_before_run, target_config
 from fileatlas.store.tree import NameLookup, sensitive_inside, tree_files, tree_fingerprint
 from fileatlas.surveyor.rules import Rules
-from fileatlas.surveyor.tags import match_rule
+from fileatlas.surveyor.runner import DEFAULT_MAX_DEPTH
 
 MAX_OPS = 1000
 MAX_PATH_CHARS = 32767  # Windows 長路徑的上限
+# 一份 Plan 能要求的工作量。目的地可以是同一份 Plan 剛新增的資料夾，不受磁碟上實際路徑的限制；
+# 更深的位置掃描不到（DEFAULT_MAX_DEPTH）
+MAX_DEST_CHARS = 4096
+MAX_TOTAL_DEST_CHARS = 1_000_000
+# 每把 key 的份數上限。等待核准的份數以 target 分開計算；其他是所有 target 合計
+MAX_RUNNING = 4  # 同時處理中的提案（同一個行程內）
+MAX_PENDING = 50
+PLAN_LIMITS = ((timedelta(minutes=10), 60), (timedelta(days=1), 500))
+MAX_DAILY_OPS = 100_000
+UNINDEXED_SECONDS = 2.0  # 直接執行的資料夾移除：最多花多久確認有沒有索引以外的檔案
 SCOPE_DENIED = "來源或目的地不在這把 key 的目錄白名單內"
 TEMPLATE_FIELDS = {"name", "ext", "seq", "mtime", "exif_date", "parent"}
 # 寬度與精確度最多三位數：格式由 agent 填寫，不限制的話一個欄位就能產生數 GB 的字串
-TEXT_SPEC = re.compile(r"(?:[^{}]?[<>^=])?0?\d{0,3}(?:\.\d{1,3})?s?")
-SEQ_SPEC = re.compile(r"(?:[^{}]?[<>^=])?[-+ ]?#?0?\d{0,3}[,_]?(?:\.\d{1,3})?[a-zA-Z%]?")
+# 填補字元不能是路徑分隔字元：補幾個由真名的長度決定，masked 提出時看不出來
+TEXT_SPEC = re.compile(r"(?:[^{}/\\]?[<>^=])?0?\d{0,3}(?:\.\d{1,3})?s?")
+SEQ_SPEC = re.compile(r"(?:[^{}/\\]?[<>^=])?[-+ ]?#?0?\d{0,3}[,_]?(?:\.\d{1,3})?[a-zA-Z%]?")
 DATE_SPEC = re.compile(r"(?:[^%]|%[-#]?[a-zA-Z%])*")  # % 之後不能有數字：glibc 會當成寬度
 HIDDEN_NAME = "\x7f"  # masked 檢查樣板時代替真名的字元；和一個英文字母一樣長，不會出現在正常的樣板中
 WIN_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
@@ -61,6 +80,7 @@ BAD_CHARS = set('<>:"/\\|?*')
 # POSIX 完整路徑的上限（位元組，含結尾 NUL）：Executor 以完整路徑操作，超過就失敗，所以提出時就拒絕。
 # 掃描端逐層以資料夾 fd 開啟，仍能索引這些項目。Windows 以 \\?\ 前綴處理長路徑，不限制
 PATH_MAX = 0 if sys.platform == "win32" else 1024 if sys.platform == "darwin" else 4096
+ROOT_RESERVE = 4  # 提出時替根目錄預留 PATH_MAX 的幾分之一，見 PlanBuilder._check_length
 PLAN_ID_RESERVE = 10  # 隔離區路徑 <quarantine_dir>/<plan id>/<rel> 中 plan id 預留的位數（提出時還沒有 id）
 
 
@@ -170,18 +190,47 @@ def leaks_into_ext(s: Session, e: Entry, template: str, new_name: str) -> bool:
     return visible_ext(split_ext(new_name)) not in ("", visible_ext(e.ext or ""))
 
 
+def rename_problems(s: Session, op: PlanOp, e: Entry | None, masked: bool) -> list[str]:
+    """改名的結果有什麼問題；masked 提出時沒有檢查，核准前要列給使用者看。結果含真名，只能給人看。"""
+    parent, _, new = op.dst_rel_path.rpartition("/")
+    problems = []
+    try:
+        validate_name(new)
+    except BadRequest as exc:
+        problems.append(str(exc))
+    if parent != _parent(op.src_rel_path):
+        problems.append(f"改名後會移到別的資料夾：{op.dst_rel_path}")
+    if op.dst_rel_path == op.src_rel_path:
+        problems.append(f"名稱沒有改變：{op.src_rel_path}")
+    if masked and op.rename_template and e is not None:
+        try:
+            if leaks_into_ext(s, e, op.rename_template, new):
+                problems.append(f"原本名稱的一部分會變成副檔名，讓 AI 看到：{op.dst_rel_path}")
+        except BadRequest as exc:  # 樣板用到的資料（例如拍攝日期）在提出之後消失
+            problems.append(f"無法再套用樣板：{exc}")
+    return problems
+
+
+def _root_bytes(cfg: TargetConfig) -> int:
+    # root 與 exec_root 都會被 Executor 用到（D33 逐項比對時兩邊都 stat），以較長的為準
+    return max(len(os.fsencode(str(r))) for r in (cfg.root, cfg.write_root))
+
+
+def _operated_bytes(cfg: TargetConfig, rel: str, quarantine: bool) -> int:
+    """Executor 要操作的路徑在根目錄以下的長度；quarantine=True 是移入隔離區後的路徑。"""
+    return len(os.fsencode(f"{cfg.quarantine_dir}/{'9' * PLAN_ID_RESERVE}/{rel}" if quarantine else rel))
+
+
 def path_too_long(cfg: TargetConfig, rel: str, quarantine: bool = False) -> bool:
     """Executor 要操作的完整路徑是否超過 PATH_MAX（POSIX）。quarantine=True 時檢查移入隔離區後的路徑。"""
     if not PATH_MAX:
         return False
-    full = f"{cfg.quarantine_dir}/{'9' * PLAN_ID_RESERVE}/{rel}" if quarantine else rel
-    # root 與 exec_root 都會被 Executor 用到（D33 逐項比對時兩邊都 stat），以較長的為準
-    root = max(len(os.fsencode(str(r))) for r in (cfg.root, cfg.write_root))
-    return root + 1 + len(os.fsencode(full)) >= PATH_MAX
+    return _root_bytes(cfg) + 1 + _operated_bytes(cfg, rel, quarantine) >= PATH_MAX
 
 
 def deepest(s: Session, e: Entry) -> str:
-    rels = s.scalars(select(Entry.rel_path).where(Entry.target_id == e.target_id, under(Entry.rel_path, e.rel_path)))
+    rels = s.scalars(select(Entry.rel_path).where(Entry.target_id == e.target_id, under(Entry.rel_path, e.rel_path))
+                     .execution_options(yield_per=1000))
     return max(rels, key=lambda r: len(os.fsencode(r)), default=e.rel_path)
 
 
@@ -211,13 +260,13 @@ class PlanBuilder:
         self.vacated: set[str] = set()  # 這份 Plan 會騰出的路徑
         self.planned_dirs: set[tuple[str, str]] = set()  # (既有的上層資料夾, 完整路徑)
         self.touched: set[int] = set()
+        self.picked: dict[int, Entry] = {}  # seq → 來源（見 pick）
         self.sources: list[tuple[int, str]] = []  # (seq, 被搬移 / 改名 / 移除的來源路徑)
         self.dest_dirs: list[tuple[int, str]] = []
         self.template_seq = 0
-        self.hold = False  # masked：有不能告訴 agent 的問題，或自動執行的成敗會透露真名；一律由使用者核准
+        self.hold = False  # 有不能告訴 agent 的問題（masked：取決於真名；其他：取決於根目錄的長度）；由使用者核准時看
         self.lookup = NameLookup(s, acc.target_id, case_sensitive)
         self.masked_dirs: dict[int, dict[str, Entry]] = {}  # 資料夾 id → {假名: 子資料夾}
-        self.named: set[tuple[str, int | None]] | None = None  # 見 _agent_named，用到時才讀
 
     def key(self, rel: str) -> str:
         return rel if self.case_sensitive else rel.lower()
@@ -263,6 +312,8 @@ class PlanBuilder:
             child = self._child(cur, seg) if cur is not None else None
             if child is not None and self.acc.scope is not None and not self.acc.scope.visible(child.rel_path):
                 child = None  # 白名單外的資料夾對這把 key 不存在（D39），與真的不存在回同樣的錯誤
+            if child is not None and self.acc.rules is not None and self.acc.rules.excludes(child.rel_path, "dir"):
+                child = None  # 剛被排除、還沒重新掃描的資料夾也一樣
             if child is not None:
                 cur, rel = child, child.rel_path
                 real = rel
@@ -276,7 +327,10 @@ class PlanBuilder:
 
     # ---- 單一操作 -----------------------------------------------------
 
-    def _source(self, seq: int, o: PlanOpIn) -> Entry:
+    def pick(self, seq: int, o: PlanOpIn) -> None:
+        """找出來源，只做不必讀資料夾內容的檢查。所有操作的來源都找到、確認互不重疊之後，才開始 build。"""
+        if o.op == "mkdir":
+            return
         if (o.source is None) == (o.source_id is None):
             raise BadRequest(f"{o.op} 需要 source 或 source_id（擇一）")
         e = self.resolve(o.source, o.source_id)
@@ -287,13 +341,17 @@ class PlanBuilder:
             raise Forbidden(SCOPE_DENIED)
         if e.is_sensitive:
             raise Forbidden("敏感檔不能成為 Plan 的操作對象")
-        if e.kind == "dir" and sensitive_inside(self.s, e):
-            raise Forbidden(f"{self._show(e.rel_path)} 內有敏感檔，整個資料夾不能成為 Plan 的操作對象")
-        self._check_idle(e)
         if e.id in self.touched:
             raise BadRequest("同一個項目只能出現在一個操作中")
         self.touched.add(e.id)
         self.sources.append((seq, e.rel_path))
+        self.picked[seq] = e
+
+    def _source(self, seq: int) -> Entry:
+        e = self.picked[seq]
+        if e.kind == "dir" and sensitive_inside(self.s, e):
+            raise Forbidden(f"{self._show(e.rel_path)} 內有敏感檔，整個資料夾不能成為 Plan 的操作對象")
+        self._check_idle(e)
         return e
 
     def _check_hashed(self, e: Entry) -> None:
@@ -323,11 +381,18 @@ class PlanBuilder:
                              "可能有人正在使用，暫時不能操作")
 
     def _check_length(self, rel: str, quarantine: bool = False, shown: str | None = None) -> None:
-        """Executor 要操作的完整路徑超過上限時拒絕（path_too_long）。"""
-        if path_too_long(self.cfg, rel, quarantine):
-            if self.acc.masked:  # 長度取決於真名
-                self.hold = True
-                return
+        """Executor 要操作的完整路徑超過上限時不能執行（path_too_long）。
+
+        只有相對路徑本身就超過時才告訴 agent；剛好多長會超過取決於根目錄，等於說出根目錄有多長（D46）。
+        所以替根目錄預留固定的長度，用到這一段就交給使用者核准，不論實際上有沒有超過；真的超過時核准前會列出。"""
+        if not PATH_MAX:
+            return
+        if self.acc.masked:  # 長度取決於真名
+            self.hold = self.hold or path_too_long(self.cfg, rel, quarantine)
+            return
+        used = _operated_bytes(self.cfg, rel, quarantine)
+        self.hold = self.hold or used >= PATH_MAX - PATH_MAX // ROOT_RESERVE or path_too_long(self.cfg, rel, quarantine)
+        if used >= PATH_MAX:
             where = "移入隔離區後的" if quarantine else "的"
             raise BadRequest(f"{self._show(shown or rel)} {where}完整路徑超過系統上限 {PATH_MAX} 位元組，Executor 無法操作；"
                              "可先改短上層資料夾的名稱")
@@ -338,6 +403,9 @@ class PlanBuilder:
             op.expect_size, op.expect_mtime_ns, op.expect_hash = e.size, e.mtime_ns, e.hash_xx
         elif e.kind == "dir":
             op.expect_hash = tree_fingerprint(self.s, e)
+        elif e.kind == "symlink":  # 指向哪裡不在索引中，核准時才記下（plan_admin.approve）
+            op.expect_size, op.expect_mtime_ns = e.size, e.mtime_ns
+            op.seal = {"kind": "symlink", "ino": e.inode}
 
     def _check_rules(self, dst: str, kind: str, e: Entry | None = None) -> None:
         problem = rule_problem(self.s, self.cfg, self.rules, dst, kind, e)
@@ -357,33 +425,14 @@ class PlanBuilder:
             self.vacated.add(self.key(src))
 
     def _claim_masked_move(self, dst: str, real: str, e: Entry, replace: PlanOp | None) -> None:
-        """masked 搬進既有資料夾：撞名等於告訴 agent 裡面有同名的項目，所以不回報，改由使用者在核准前看到。
-        名稱由 agent 決定過的項目，連自動執行的成敗都能用來比對名稱，一律要核准。"""
+        """masked 搬進既有資料夾：撞名等於告訴 agent 裡面有同名的項目，所以不回報，改由使用者在核准前看到。"""
         self._claim_unchecked(dst, real, src=e.rel_path)
-        if self.occupied(dst):
-            self.hold = True
-            if replace is not None:
-                try:
-                    self._replace(dst, replace, e)
-                except (BadRequest, Forbidden):
-                    pass  # 不能取代：核准前會列出「目的地已存在」
+        if replace is not None and self.occupied(dst):
+            try:
+                self._replace(dst, replace, e)
+            except (BadRequest, Forbidden):
+                pass  # 不能取代：核准前會列出「目的地已存在」
         self.created.add(self.key(dst))
-        self.hold = self.hold or self._agent_named(e, real)
-
-    def _agent_named(self, e: Entry, dest: str) -> bool:
-        """e 或目的資料夾中的某個項目，名稱是否由 masked 的 Plan 決定（新增的資料夾，或沒有保留完整原名的改名）。"""
-        if self.named is None:
-            self.named = set()
-            for i, parent_id, template in self.s.execute(
-                    select(Entry.id, Entry.parent_id, PlanOp.rename_template).distinct()
-                    .select_from(PlanOp).join(Plan, Plan.id == PlanOp.plan_id)
-                    .join(Entry, or_(Entry.id == PlanOp.entry_id, Entry.rel_path == PlanOp.dst_rel_path))
-                    .where(Plan.target_id == self.acc.target_id, Plan.display_at_submit == "masked",
-                           PlanOp.op.in_(("mkdir", "rename")), Entry.target_id == self.acc.target_id)):
-                if template is None or not any(
-                        field == "name" and not spec for _, field, spec, _ in string.Formatter().parse(template)):
-                    self.named |= {("item", i), ("inside", parent_id)}
-        return ("item", e.id) in self.named or any(("inside", i) in self.named for i in self.lookup.find(dest))
 
     def _claim(self, dst: str, src: str | None = None, replace: tuple[PlanOp, Entry] | None = None) -> None:
         if self.acc.scope is not None and not self.acc.scope.contains(dst):
@@ -412,11 +461,12 @@ class PlanBuilder:
         self._check_idle(old)
         if old.id in self.touched:
             raise BadRequest("要被取代的檔案也在同一份 Plan 的其他操作中")
-        # 部分 hash 只取樣三段，相同不代表內容相同
+        # 部分 hash 只取樣三段，相同不代表內容相同。xxh3 可以刻意做出相同的值：有 SHA-256 時也要相同；
+        # 沒有時只是初步篩選，Executor 取代前（或匯出腳本時）會逐位元組比對
         identical = (self.cfg.replace_identical and old.hash_xx and old.hash_xx == src.hash_xx
-                     and not old.hash_partial and not src.hash_partial)
-        if not identical and not any(match_rule(r, self.rules, old.rel_path, old.ext or "", old.mime)
-                                     for r in self.cfg.replaceable):
+                     and not old.hash_partial and not src.hash_partial
+                     and (None in (old.hash_sha256, src.hash_sha256) or old.hash_sha256 == src.hash_sha256))
+        if not identical and not replace_allowed(self.cfg, self.rules, old):
             raise BadRequest(f"目的地的既有檔案不在可取代規則內，不能取代：{self._show(dst)}")
         if not self.acc.masked:  # masked：之後的操作或移除上限不能透露有沒有取代，改在核准前檢查
             self.touched.add(old.id)
@@ -447,7 +497,7 @@ class PlanBuilder:
             op.kind, op.dst_rel_path = "dir", dst
             return _Built(op, {"dest": dst if not self.acc.masked else _join(o.dest_dir or "", o.name)})
 
-        e = self._source(seq, o)
+        e = self._source(seq)
         self._expect(op, e)
         self._check_length(e.rel_path)
         if o.op == "remove":
@@ -520,18 +570,79 @@ class PlanBuilder:
             display["replace"] = True
         return _Built(op, display)
 
-    def check_ancestors(self) -> None:
-        """來源之間、以及目的資料夾與來源之間，不能有上下層關係（語意會變得不明確）。"""
-        srcs = [(seq, self.key(p)) for seq, p in self.sources]
-        for seq, path in srcs + [(seq, self.key(d)) for seq, d in self.dest_dirs]:
-            for s_seq, s in srcs:
-                if path != s and path.startswith(s + "/"):
-                    raise BadRequest(f"第 {s_seq}、{seq} 個操作：同一份 Plan 不能同時操作某個資料夾與它底下的項目"
+    def check_overlap(self) -> None:
+        """來源之間、以及（build 之後）目的資料夾與來源之間，不能有上下層關係（語意會變得不明確）。"""
+        srcs = {self.key(p): seq for seq, p in self.sources}
+        for seq, path in self.sources + self.dest_dirs:
+            above = _parent(self.key(path))
+            while above:
+                if above in srcs:
+                    raise BadRequest(f"第 {srcs[above]}、{seq} 個操作：同一份 Plan 不能同時操作某個資料夾與它底下的項目"
                                      "（含把它當目的地）")
+                above = _parent(above)
         for seq, d in self.dest_dirs:
-            for s_seq, s in srcs:
-                if self.key(d) == s:
-                    raise BadRequest(f"第 {s_seq}、{seq} 個操作：目的資料夾本身也在這份 Plan 中被搬移、改名或移除")
+            if (s_seq := srcs.get(self.key(d))) is not None:
+                raise BadRequest(f"第 {s_seq}、{seq} 個操作：目的資料夾本身也在這份 Plan 中被搬移、改名或移除")
+
+
+@contextmanager
+def _numbered(seq: int, o: PlanOpIn) -> Iterator[None]:
+    try:
+        yield
+    except (BadRequest, NotFound, Forbidden) as exc:
+        raise type(exc)(f"第 {seq} 個操作（{o.op}）：{exc}") from exc
+
+
+def _check_dest_size(ops: list[PlanOpIn]) -> None:
+    """目的地的長度與層數。只看 agent 自己寫的內容，masked 也能照實回報。"""
+    total = 0
+    for i, o in enumerate(ops, start=1):
+        dest = o.dest_dir or ""
+        total += len(dest) + len(o.name or "")
+        with _numbered(i, o):
+            if len(dest) > MAX_DEST_CHARS:
+                raise BadRequest(f"目的資料夾的路徑不能超過 {MAX_DEST_CHARS} 個字元")
+            if sum(1 for p in re.split(r"[/\\]", dest) if p) > DEFAULT_MAX_DEPTH:
+                raise BadRequest(f"目的資料夾不能超過 {DEFAULT_MAX_DEPTH} 層")
+    if total > MAX_TOTAL_DEST_CHARS:
+        raise BadRequest(f"目的地路徑合計不能超過 {MAX_TOTAL_DEST_CHARS} 個字元；請分成多份 Plan")
+
+
+_running: Counter[int | None] = Counter()
+_running_lock = threading.Lock()
+
+
+@contextmanager
+def _slot(key_id: int | None) -> Iterator[None]:
+    """同一把 key 同時處理的提案數。超過就請它稍後再試，不排隊：等待的請求會一直佔用資料庫連線。"""
+    with _running_lock:
+        if _running[key_id] >= MAX_RUNNING:
+            raise TooManyRequests(f"這把 API key 已有 {MAX_RUNNING} 份計畫正在處理，請等前面的回應後再提出")
+        _running[key_id] += 1
+    try:
+        yield
+    finally:
+        with _running_lock:
+            _running[key_id] -= 1
+            if not _running[key_id]:
+                del _running[key_id]
+
+
+def _check_quota(s: Session, ctx: AuthContext, target_id: int, new_ops: int) -> None:
+    """這把 key 還能不能提出計畫。沒有上限的話，確認視窗會一直跳出來，重要的計畫也會埋在其中。"""
+    mine = select(func.count()).select_from(Plan).where(Plan.api_key_id == ctx.key_id)
+    if s.scalar(mine.where(Plan.target_id == target_id, Plan.status == "pending_approval")) >= MAX_PENDING:
+        raise TooManyRequests(f"這個 target 已有 {MAX_PENDING} 份你提出的計畫在等使用者決定；"
+                              "請使用者先核准或拒絕，再提出新的")
+    now = datetime.now(UTC)
+    for period, limit in PLAN_LIMITS:
+        if s.scalar(mine.where(Plan.created_at >= now - period)) >= limit:
+            raise TooManyRequests(f"這把 API key 提出的計畫已達上限（{period.total_seconds() / 60:g} 分鐘 {limit} 份），"
+                                  f"請稍後再試；一份計畫最多可以放 {MAX_OPS} 個操作")
+    used = s.scalar(select(func.count()).select_from(PlanOp).join(Plan, Plan.id == PlanOp.plan_id).where(
+        Plan.api_key_id == ctx.key_id, Plan.created_at >= now - timedelta(days=1)))
+    if used + new_ops > MAX_DAILY_OPS:
+        raise TooManyRequests(f"這把 API key 一天內提出的操作數已達上限（{MAX_DAILY_OPS} 個），請稍後再試")
 
 
 def propose(s: Session, ctx: AuthContext, acc: TargetAccess, masker: Masker, title: str, rationale: str | None,
@@ -543,6 +654,7 @@ def propose(s: Session, ctx: AuthContext, acc: TargetAccess, masker: Masker, tit
         raise BadRequest("rationale 不超過 2000 字")
     if not 1 <= len(ops) <= MAX_OPS:
         raise BadRequest(f"操作數需介於 1 ~ {MAX_OPS}")
+    _check_dest_size(ops)
     disallowed = {o.op for o in ops if not acc.perms.allows(o.op)}
     if any(o.permanent for o in ops):
         if any(o.permanent and o.op != "remove" for o in ops):
@@ -552,17 +664,26 @@ def propose(s: Session, ctx: AuthContext, acc: TargetAccess, masker: Masker, tit
             disallowed.add("permanent remove")
     if disallowed:
         raise Forbidden(f"目前的權限（{acc.perms.describe()}）不允許：{', '.join(sorted(disallowed))}")
+    _check_quota(s, ctx, acc.target_id, len(ops))
+    with _slot(ctx.key_id):
+        return _propose(s, ctx, acc, masker, title, rationale, ops, display_paths, resolve)
 
+
+def _propose(s: Session, ctx: AuthContext, acc: TargetAccess, masker: Masker, title: str, rationale: str | None,
+             ops: list[PlanOpIn], display_paths: Callable[[list[Entry]], dict[int, str]],
+             resolve: Callable[[str | None, int | None], Entry]) -> dict:
     target = s.get(ScanTarget, acc.target_id)
     cfg = target_config(target)
     builder = PlanBuilder(s, acc, masker, target.case_sensitive, resolve, cfg)
+    for i, o in enumerate(ops, start=1):
+        with _numbered(i, o):
+            builder.pick(i, o)
+    builder.check_overlap()
     built = []
     for i, o in enumerate(ops, start=1):
-        try:
+        with _numbered(i, o):
             built.append(builder.build(i, o))
-        except (BadRequest, NotFound, Forbidden) as exc:
-            raise type(exc)(f"第 {i} 個操作（{o.op}）：{exc}") from exc
-    builder.check_ancestors()
+    builder.check_overlap()
     if acc.scope is not None:  # D39：來源與目的地都要在白名單內（上層資料夾只能瀏覽，不能當來源或目的地）
         for b in built:
             for rel in (b.op.src_rel_path, b.op.dst_rel_path):
@@ -572,8 +693,8 @@ def propose(s: Session, ctx: AuthContext, acc: TargetAccess, masker: Masker, tit
         raise BadRequest(f"這份 Plan 會移入隔離區 {builder.removal} 個檔案（移除 + 取代），"
                          f"超過上限 {cfg.max_remove_per_plan}；請分成多份 Plan")
 
-    # masked 的自訂名稱沒有在提出時檢查，也不能自動執行：執行成敗同樣會透露有沒有猜中
-    unchecked = acc.masked and any(o.op in ("mkdir", "rename") for o in ops)
+    # masked 的目的地沒有在提出時檢查，也不能自動執行：狀態與執行成敗同樣會透露有沒有猜中、有沒有同名的項目
+    unchecked = acc.masked and any(o.op != "remove" for o in ops)
     if acc.perms.suggest_only:
         status = "suggested"
     elif unchecked or builder.hold or any(b.op.permanent for b in built):  # 不受 ask_before_run 影響（D42、D55）
@@ -583,6 +704,20 @@ def propose(s: Session, ctx: AuthContext, acc: TargetAccess, masker: Masker, tit
         status = "pending_approval"
     else:
         status = "approved"
+        # 沒有人會看到確認畫面：資料夾裡有索引以外的檔案（不在 max_remove_per_plan 的數量內）或無法確認時，改由使用者
+        # 核准。原因與數量不告訴 agent
+        found, complete = unindexed_files(s, target, [b.op for b in built], UNINDEXED_SECONDS, os_junk=False)
+        if found or not complete:
+            status = "pending_approval"
+    # 計算過程可能很久，期間別的請求也可能提出計畫：鎖住這把 key 再算一次。不改變內容的 UPDATE：SQLite 因此取得
+    # 寫入鎖，PostgreSQL 只鎖住這把 key
+    s.execute(update(ApiKey).where(ApiKey.id == ctx.key_id).values(name=ApiKey.name)
+              .execution_options(synchronize_session=False))
+    try:
+        _check_quota(s, ctx, acc.target_id, len(ops))
+    except TooManyRequests:
+        s.rollback()
+        raise
     plan = Plan(
         target_id=acc.target_id, api_key_id=ctx.key_id, caller=ctx.caller, mode_at_submit=acc.op_mode,
         rename_at_submit=acc.perms.rename, remove_at_submit=acc.perms.remove,
@@ -599,12 +734,15 @@ def propose(s: Session, ctx: AuthContext, acc: TargetAccess, masker: Masker, tit
     return plan_view(s, plan, acc, masker, display_paths, extra={b.op.seq: b.display for b in built})
 
 
-def _next_step(status: str, plan_id: int, phrase: str | None, unchecked: bool = False) -> str:
-    """phrase：含永久移除時，使用者核准要輸入的確認字串。unchecked：masked 且含自訂名稱。"""
-    typed = f"，並輸入「{phrase}」確認永久刪除（無法復原）" if phrase else ""
+def _next_step(status: str, plan_id: int, permanent: bool, phrase: str | None, unchecked: bool = False,
+               masked: bool = False) -> str:
+    """phrase：含永久移除時，使用者核准要輸入的確認字串；None＝不能告訴這把 key。unchecked：masked 且含自訂名稱。"""
+    typed = f"，並輸入「{phrase}」確認永久刪除（無法復原）" if phrase else "，並輸入畫面上的確認字串"
+    if masked and phrase:
+        typed += "；實際字串以核准時顯示的為準"
     note = "。masked 模式提出時不檢查新名稱是否撞名或不合法，使用者核准前才會看到" if unchecked else ""
     command = f"在 FileAtlas 命令列執行 `fileatlas plan approve {plan_id}`"
-    how = f"含永久刪除，使用者要{command}{typed}" if phrase else (
+    how = f"含永久刪除，使用者要{command}{typed}" if permanent else (
         f"使用者要在電腦上跳出的 FileAtlas 確認視窗按「同意執行」；沒有跳出視窗時，{command}，或用 `fileatlas plan watch` 逐份決定")
     steps = {
         "suggested": f"observe 模式：請使用者以 `fileatlas plan export {plan_id}` 匯出腳本，檢查後自行執行{note}",
@@ -645,14 +783,17 @@ def plan_view(s: Session, plan: Plan, acc: TargetAccess, masker: Masker,
         if o.error:
             item["error"] = acc.public_text(o.error) if not acc.masked else "(masked)"
         items.append(item)
-    permanent = permanent_summary(s, ops) if any(o.permanent for o in ops) else None
-    # 與核准時要輸入的字串同一個來源（D42）；門檻用 DB 中的設定副本
-    phrase = required_phrase(s, ops, target_config(s.get(ScanTarget, plan.target_id))) if permanent else None
+    # 資料夾已不在這把 key 的白名單內（白名單縮小）：目前的檔案數不能再讓它看到
+    in_scope = acc.scope is None or all(acc.scope.contains(r) for o in ops for r in (o.src_rel_path, o.dst_rel_path) if r)
+    permanent = permanent_summary(s, ops) if in_scope and any(o.permanent for o in ops) else None
+    # 與核准時要輸入的字串同一個來源（D42）；門檻用 DB 中的設定副本。masked：取代的檔案數會透露撞名，不計入
+    counted = [o for o in ops if o.replace_entry_id is None] if acc.masked else ops
+    phrase = required_phrase(s, counted, target_config(s.get(ScanTarget, plan.target_id))) if permanent else None
     view = {
         "plan_id": plan.id, "status": plan.status, "title": plan.title, "rationale": plan.rationale,
         "mode": plan.mode_at_submit, "created": dt_to_iso(plan.created_at),
-        "next_step": _next_step(plan.status, plan.id, phrase,
-                                acc.masked and any(o.op in ("mkdir", "rename") for o in ops)),
+        "next_step": _next_step(plan.status, plan.id, any(o.permanent for o in ops), phrase,
+                                acc.masked and any(o.op in ("mkdir", "rename") for o in ops), acc.masked),
         "ops": items, "count": len(items),
     }
     if permanent:

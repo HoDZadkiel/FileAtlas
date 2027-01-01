@@ -10,8 +10,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from fileatlas.config import Settings
 from fileatlas.executor import fsops
-from fileatlas.executor.paths import folder_digest
-from fileatlas.executor.runner import ExecutorError, OpFailed, _Context, check_quarantined, restore_item
+from fileatlas.executor.paths import FolderItem
+from fileatlas.executor.runner import ExecutorError, OpFailed, _Context, check_quarantined, keep_rest, restore_item
 from fileatlas.store.models import Plan, QuarantineItem, ScanTarget, utcnow
 
 
@@ -42,8 +42,9 @@ def _ctx(s: Session, settings: Settings, item: QuarantineItem) -> _Context:
     return ctx
 
 
-def restore(sf: sessionmaker[Session], settings: Settings, item_id: int) -> str:
-    """搬回原路徑（原路徑已有東西時中止），再重新掃描該 target 讓它回到索引。"""
+def restore(sf: sessionmaker[Session], settings: Settings, item_id: int, accept_unverified: bool = False) -> str:
+    """搬回原路徑（原路徑已有東西時中止），再重新掃描該 target 讓它回到索引。
+    accept_unverified：使用者已自行確認，沒有完整內容紀錄的項目也還原。"""
     from fileatlas.surveyor.runner import ScanRunner
 
     with sf() as s:
@@ -51,6 +52,7 @@ def restore(sf: sessionmaker[Session], settings: Settings, item_id: int) -> str:
         if item is None:
             raise OpFailed(f"找不到隔離項目 {item_id}")
         ctx = _ctx(s, settings, item)
+        ctx.accept_unverified = accept_unverified
         try:
             restore_item(ctx, item)
             s.commit()
@@ -68,8 +70,11 @@ def restore(sf: sessionmaker[Session], settings: Settings, item_id: int) -> str:
     return target.name
 
 
-def verify(s: Session, settings: Settings, item: QuarantineItem) -> None:
-    check_quarantined(_ctx(s, settings, item), item, "刪除")
+def verify(s: Session, settings: Settings, item: QuarantineItem) -> list[FolderItem] | None:
+    """確認內容與移入時相同；回傳比對過的資料夾內容（沒有紀錄可以比對，或不是資料夾時為 None）。"""
+    ctx = _ctx(s, settings, item)
+    check_quarantined(ctx, item, "刪除")
+    return ctx.items if item.hash else None
 
 
 def purge(s: Session, settings: Settings, item: QuarantineItem) -> bool:
@@ -88,15 +93,17 @@ def purge(s: Session, settings: Settings, item: QuarantineItem) -> bool:
             item.purged_at = utcnow()
             s.commit()
             return False
-        verify(s, settings, item)
-        fsops.purge_path(path, ctx.path(f"{root_rel}/{item.plan_id}"), root)
+        st = os.lstat(path)  # 比對之前取得：刪除的必須是比對過的那一個
+        before = verify(s, settings, item)
+        try:
+            fsops.purge_path(path, ctx.path(f"{root_rel}/{item.plan_id}"), root, st, ctx.cfg.inode_stable)
+        except (fsops.FsOpError, OSError):
+            if before is not None:  # 可能已刪除一部分
+                keep_rest(item, path, before)
+                s.commit()
+            raise
     except fsops.FsOpError as exc:
         raise OpFailed(f"#{item.id} {exc}") from exc
-    except OSError:
-        if item.kind == "dir" and item.hash and os.path.isdir(path):  # 可能已刪除一部分：以剩下的為準，才能重試
-            item.hash = folder_digest(path)
-            s.commit()
-        raise
     item.purged_at = utcnow()
     s.commit()
     return True

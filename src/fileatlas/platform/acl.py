@@ -27,16 +27,21 @@ TRUSTED = {_sid(5, 18), _sid(5, 32, 544), _sid(3, 4),
 
 
 def _security(path: Path) -> bytes | None:
-    """擁有者與 DACL（self-relative security descriptor）；讀不到時為 None。"""
+    """擁有者與 DACL（self-relative security descriptor）；path 不存在時為 None，讀不到時拋出 OSError。"""
     import ctypes
     from ctypes import wintypes
 
-    get = ctypes.WinDLL("advapi32").GetFileSecurityW
+    get = ctypes.WinDLL("advapi32", use_last_error=True).GetFileSecurityW
     get.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, ctypes.c_char_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD))
     size = wintypes.DWORD()
     get(str(path), 0x5, None, 0, ctypes.byref(size))  # OWNER | DACL
     buf = ctypes.create_string_buffer(size.value)
-    return buf.raw if size.value and get(str(path), 0x5, buf, size, ctypes.byref(size)) else None
+    if size.value and get(str(path), 0x5, buf, size, ctypes.byref(size)):
+        return buf.raw
+    error, file_not_found, path_not_found = ctypes.get_last_error(), 2, 3
+    if error in (file_not_found, path_not_found):
+        return None
+    raise ctypes.WinError(error)
 
 
 def _current_user() -> bytes:
@@ -89,7 +94,8 @@ def _others_have(sd: bytes, rights: int, trusted: set[bytes]) -> bool:
 
 
 def replaceable_by_others(paths: Iterable[Path]) -> Path | None:
-    """第一個能被其他一般帳號改寫或整個換掉的位置（連同所有上層資料夾）；沒有、或不是 Windows 時為 None。"""
+    """第一個能被其他一般帳號改寫或整個換掉的位置（連同所有上層資料夾）；沒有、或不是 Windows 時為 None。
+    連權限都不讓目前的使用者讀取的位置，是由別的帳號控制的，也算在內。"""
     if sys.platform != "win32":
         return None
     trusted = TRUSTED | {_current_user()}
@@ -99,7 +105,10 @@ def replaceable_by_others(paths: Iterable[Path]) -> Path | None:
         for parent in path.parents:  # 磁碟的根目錄不能刪除或改名
             todo.setdefault(parent, REPLACE if parent.parent != parent else REPLACE & ~DELETE)
     for path, rights in todo.items():
-        sd = _security(path)
+        try:
+            sd = _security(path)
+        except OSError:
+            return path
         if sd is not None and _others_have(sd, rights, trusted):
             return path
     return None

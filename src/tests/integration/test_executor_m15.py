@@ -302,7 +302,8 @@ def test_failed_delete_leaves_a_restorable_quarantine_item(pws, monkeypatch, sou
     with atlas.sf() as s:
         first = s.scalar(select(PlanOp).where(PlanOp.plan_id == pid, PlanOp.seq == 1))
         item = s.scalar(select(QuarantineItem).where(QuarantineItem.plan_id == pid))
-        assert first.status == "failed" and "quarantine purge" in first.error and "in use" in first.error
+        assert first.status == "failed" and "quarantine purge" in first.error and "沒有權限" in first.error
+        assert "in use" in s.get(Plan, pid).notes  # 系統的訊息可能含隱藏項目的路徑，只給使用者看
         assert item.purged_at is None and item.reason == "delete"
         item_id = item.id
     quarantine.restore(atlas.sf, atlas.settings, item_id)

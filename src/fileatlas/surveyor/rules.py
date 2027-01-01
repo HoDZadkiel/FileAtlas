@@ -25,6 +25,25 @@ def _compile(patterns: tuple[str, ...], flags: int):  # noqa: ANN202
     return glob.compile(patterns, flags=flags)
 
 
+def positional(pattern: str) -> bool:
+    """是否依位置判斷。只看名稱的樣式（包括 **/名稱）不受上層資料夾搬移或改名影響。"""
+    return "/" in pattern.removeprefix("**/")
+
+
+@lru_cache(maxsize=256)
+def _split(patterns: tuple[str, ...]) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """（只看名稱的樣式, 依位置判斷的樣式）。"""
+    by_name = tuple(n for p in patterns if not positional(p) and (n := p.removeprefix("**/")))
+    return by_name, tuple(p for p in patterns if positional(p) or p == "**/")
+
+
+def _match(rel_path: str, patterns: tuple[str, ...], flags: int) -> bool:
+    """只看名稱的樣式只比對最後一段：每個樣式都比對完整路徑的話，時間隨路徑長度增加，長路徑會慢上百倍。"""
+    by_name, by_position = _split(patterns)
+    return bool(by_name) and _compile(by_name, flags).match(rel_path.rpartition("/")[2]) \
+        or bool(by_position) and _compile(by_position, flags).match(rel_path)
+
+
 @dataclass(frozen=True, slots=True)
 class Verdict:
     excluded: bool
@@ -45,19 +64,19 @@ class Rules:
         dirs = {target.quarantine_dir, QUARANTINE_DIR, *LEGACY_QUARANTINE_DIRS}
         self._quarantine = tuple(d.casefold() for d in dirs) if self._fold else tuple(dirs)
         self.case_sensitive = not self._fold
-        # 有沒有依位置判斷的樣式：只看名稱的樣式（包括 **/名稱）不受上層資料夾搬移或改名影響
-        self.positional = any("/" in p.removeprefix("**/")
-                              for p in (*self._include, *self._exclude, target.quarantine_dir))
+        self.positional = any(map(positional, (*self._include, *self._exclude, target.quarantine_dir)))
+        self._placed_exclude = tuple(filter(positional, self._exclude))
+        self._placed_include = any(map(positional, self._include))
 
     def matches(self, rel_path: str, patterns: list[str]) -> bool:
         """rel_path 是否符合任一樣式（語法與大小寫規則同 include / exclude）。"""
-        return bool(patterns) and _compile(tuple(patterns), self._flags).match(rel_path)
+        return _match(rel_path, tuple(patterns), self._flags)
 
     def is_sensitive(self, rel_path: str) -> bool:
         """rel_path 或它的任一層上層資料夾是否符合敏感規則。"""
         if not self._sensitive:
             return False
-        match = _compile(self._sensitive, self._flags | glob.IGNORECASE).match
+        flags = self._flags | glob.IGNORECASE
         parent, pending = rel_path.rpartition("/")[0], []
         while parent and parent not in self._sensitive_dirs:
             pending.append(parent)
@@ -66,15 +85,16 @@ class Rules:
         if len(self._sensitive_dirs) > 4096:
             self._sensitive_dirs.clear()
         for d in reversed(pending):
-            inside = inside or match(d)
+            inside = inside or _match(d, self._sensitive, flags)
             self._sensitive_dirs[d] = inside
-        return inside or match(rel_path)
+        return inside or _match(rel_path, self._sensitive, flags)
+
+    def _in_quarantine(self, rel_path: str) -> bool:
+        rel = rel_path.casefold() if self._fold else rel_path
+        return any(rel == q or rel.startswith(q + "/") for q in self._quarantine)
 
     def evaluate(self, rel_path: str, kind: str) -> Verdict:
-        rel = rel_path.casefold() if self._fold else rel_path
-        if any(rel == q or rel.startswith(q + "/") for q in self._quarantine):
-            return Verdict(excluded=True)
-        if self.matches(rel_path, self._exclude):
+        if self._in_quarantine(rel_path) or self.matches(rel_path, self._exclude):
             return Verdict(excluded=True)
         if kind == "file" and not self.matches(rel_path, self._include):
             # 沒列入索引的敏感檔仍要認得出來：所在的資料夾不能成為 Plan 的操作對象（D14）
@@ -85,4 +105,15 @@ class Rules:
         """放在 rel_path 會不會被掃描略過。任何一層都不能用隔離區的名稱當資料夾名：之後搬到根目錄就會消失。"""
         name = rel_path.rpartition("/")[2]
         return (kind == "dir" and (name.casefold() if self._fold else name) in self._quarantine) \
-            or self.evaluate(rel_path, kind).excluded
+            or self._in_quarantine(rel_path) or self.matches(rel_path, self._exclude) \
+            or (kind == "file" and not self.matches(rel_path, self._include))
+
+    def hides_place(self, rel_path: str, kind: str) -> bool:
+        """同 hides，連上層資料夾一起看：使用者收緊規則後、重新掃描前，被排除的資料夾還在索引中。"""
+        parts = rel_path.split("/")
+        return any(self.hides("/".join(parts[:i]), "dir") for i in range(1, len(parts))) or self.hides(rel_path, kind)
+
+    def hides_by_position(self, rel_path: str, kind: str) -> bool:
+        """同 hides，但不看只比對名稱的排除樣式：已在索引中的項目隨上層資料夾搬移時，那些結果不會改變。"""
+        return self._in_quarantine(rel_path) or _match(rel_path, self._placed_exclude, self._flags) \
+            or (kind == "file" and self._placed_include and not self.matches(rel_path, self._include))

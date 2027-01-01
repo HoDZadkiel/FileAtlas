@@ -125,6 +125,7 @@ targets:
 
 - Windows 上建立隔離區資料夾時會設成隱藏，但這只是檔案總管預設不顯示，不是權限。
 - 名稱以 `.` 開頭的資料夾，macOS 與 Linux 預設也不顯示，同樣不是權限。
+- Linux、macOS 本機磁碟上，隔離區只有執行 FileAtlas 的帳號能進入；換執行帳號時要一起改擁有者。
 - 要真正擋住其他人：把 `quarantine_dir` 設到一個子資料夾（例如 `_fileatlas/quarantine`），在 NAS 上讓 `_fileatlas` 只有 `fileatlas-rw` 能讀寫。隔離區必須和被管理的檔案在同一個共享裡，因為搬移不跨磁碟。
 - 移入隔離區的項目只有 `fileatlas quarantine purge` 會真正刪除；到期只會提醒。（另有預設關閉的永久移除，見 [usage.md](usage.md#永久移除)。）
 

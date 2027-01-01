@@ -51,9 +51,10 @@ def test_serve_listens_on_the_lan_only_when_enabled(tmp_path, monkeypatch, lan, 
     config.write_text(f"database_url: sqlite:///{(tmp_path / 'a.db').as_posix()}\nlan_access: {str(lan).lower()}\n",
                       encoding="utf-8")
     seen = {}
-    monkeypatch.setattr(uvicorn.Server, "run", lambda self: seen.update(host=self.config.host, app=self.config.app))
+    monkeypatch.setattr("fileatlas.listen.bind", lambda host, port: seen.update(bound=host) or [])
+    monkeypatch.setattr(uvicorn.Server, "run", lambda self, sockets: seen.update(app=self.config.app))
     runner = CliRunner()
     assert runner.invoke(app, ["-c", str(config), "db", "migrate"]).exit_code == 0
     r = runner.invoke(app, ["-c", str(config), "serve", "--only", "api,mcp", *args])
     assert r.exit_code == 0, r.output
-    assert seen["host"] == host and isinstance(seen["app"], LanGuard) is guarded
+    assert seen["bound"] == host and isinstance(seen["app"], LanGuard) is guarded

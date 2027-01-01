@@ -559,21 +559,17 @@ def test_target_missing_from_the_config_does_not_stop_the_batch(ws, tmp_path, mo
     assert r.exit_code != 0 and "加回設定" in r.output and not isinstance(r.exception, KeyError)
 
 
-def test_read_only_files_are_retried_on_windows(tmp_path, monkeypatch):
-    """Windows 不能刪除唯讀檔：清掉唯讀屬性再試一次；其他錯誤照樣拋出。"""
-    f = tmp_path / "ro.txt"
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows 的唯讀屬性")
+def test_read_only_files_can_be_deleted_on_windows(tmp_path):
+    """Windows 不能刪除唯讀檔：先清掉唯讀屬性；使用中的檔案照樣拋出錯誤，屬性也不變。"""
+    f = tmp_path / "q" / "ro.txt"
     write_file(f, "x")
     f.chmod(0o444)
-    denied = PermissionError(13, "Access is denied")
-    with pytest.raises(PermissionError):
-        monkeypatch.setattr(fsops.sys, "platform", "linux")
-        fsops._retry_writable(os.unlink, str(f), denied)
-    assert f.exists()
-    monkeypatch.setattr(fsops.sys, "platform", "win32")
-    fsops._retry_writable(os.unlink, str(f), denied)
+    with open(f, "rb"), pytest.raises(PermissionError):
+        fsops.purge_path(str(f), str(tmp_path / "q"), str(tmp_path))
+    assert not f.stat().st_mode & stat.S_IWRITE
+    fsops.purge_path(str(f), str(tmp_path / "q"), str(tmp_path))
     assert not f.exists()
-    with pytest.raises(PermissionError):
-        fsops._retry_writable(os.scandir, str(tmp_path), denied)
 
 
 # ---- 匯出腳本 --------------------------------------------------------------------
@@ -662,5 +658,5 @@ def test_ps1_script_uses_the_link_kind(suggest):  # noqa: F811
     pid = plan([{"op": "move", "source": "inbox/ln", "dest_dir": "out"}])
     with atlas.sf() as s:
         text = export_script(s, pid, "ps1", root="C:\\data").decode("utf-8-sig")
-    steps = [ln for ln in text.splitlines() if ln.strip().startswith(("Assert-FaSource $", "Move-FaItem $"))]
+    steps = [ln for ln in text.splitlines() if ln.startswith(("Assert-FaSource $", "Move-FaItem $"))]
     assert steps and all("'link'" in ln for ln in steps)

@@ -153,6 +153,29 @@ it('系統算的警告與摘要排在 agent 的文字前面：再長的說明也
   expect(el.querySelector('.approve-note-text')!.textContent).toContain('建立資料夾') // 標題也是 agent 寫的，一起限制高度
 })
 
+it('來源與目的地分開顯示：箭頭是獨立的元素，名稱中看不出來的空白與字元都有標示', async () => {
+  await mount({ ...base, ops: [{ ...base.ops[0]!, op: 'move', source: 'a → b.pdf', dest: ' Reports/גיבוי/2024' as unknown as null }] })
+  const cell = el.querySelector('td.primary')!
+  expect([...cell.children].map((x) => [x.className, x.textContent])).toEqual([['path', 'a → b.pdf'], ['arrow', '→'], ['path', '<U+0020>Reports/גיבוי/2024']])
+  expect(cell.querySelector('bdi')!.textContent).toBe('גיבוי')
+})
+
+it('換成另一份計畫時從最上面開始看：警告不能留在畫面外', async () => {
+  await mount(base)
+  const other = { ...base, id: 2, title: '第二份' }
+  get.mockImplementation(async (path: string) => (path === '/approvals' ? { items: [base, other] } : path.endsWith('/2') ? other : base))
+  await vi.advanceTimersByTimeAsync(2000)
+  const boxes = ['.approve-page', '.approve-ops', '.approve-note-text'].map((s) => el.querySelector(s)!)
+  for (const box of boxes) box.scrollTop = 300
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(boxes.map((b) => b.scrollTop)).toEqual([300, 300, 300]) // 同一份計畫只是更新內容，不能跳走
+  expect(el.querySelector('.approve-others')!.textContent).toContain('第二份')
+  click('第二份')
+  await vi.advanceTimersByTimeAsync(0)
+  expect(el.querySelector('.approve-note-text')!.textContent).toContain('第二份')
+  expect(boxes.map((b) => b.scrollTop)).toEqual([0, 0, 0])
+})
+
 it('移除資料夾時說明沒有索引的內容也會一起移動，只移除檔案時不說', async () => {
   await mount({ ...base, folder_removal: true })
   expect(el.textContent).toContain('沒有被索引')

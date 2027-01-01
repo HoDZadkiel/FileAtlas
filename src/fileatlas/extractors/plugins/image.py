@@ -25,8 +25,10 @@ DATETIME = 306
 WIDTH, HEIGHT, ORIENTATION = 256, 257, 274
 TIFF_PREFIXES = (b"MM\x00\x2a", b"II\x2a\x00", b"MM\x2a\x00", b"II\x00\x2a", b"MM\x00\x2b", b"II\x2b\x00")
 ICO_PREFIX = b"\x00\x00\x01\x00"
+EXIF_PREFIX = b"Exif\x00\x00"
 PNG_PREFIX = b"\x89PNG\r\n\x1a\n"
 MAX_PNG_CHUNKS = 100_000
+MAX_EXIF = 1 * MIB  # JPEG 的 EXIF 最多 64 KiB；PNG 的區塊長度由檔案宣告
 EXIF_DATE = re.compile(rb"(\d{4})[:/-](\d\d)[:/-](\d\d)[ T](\d\d):(\d\d):(\d\d)")  # 沒有時區資訊
 
 
@@ -86,10 +88,11 @@ class _Tiff:
 
 
 def _exif_date(raw: bytes) -> str | None:
-    while raw.startswith(b"Exif\x00\x00"):
-        raw = raw[6:]
+    raw, at = raw[:MAX_EXIF], 0
+    while raw.startswith(EXIF_PREFIX, at):  # 有些工具會重複寫；最後才切一次，不要每次都複製剩下的內容
+        at += len(EXIF_PREFIX)
     try:
-        return _Tiff(io.BytesIO(raw)).taken()
+        return _Tiff(io.BytesIO(raw[at:])).taken()
     except (ValueError, struct.error, OverflowError):
         return None  # EXIF 壞掉不影響解析度
 
@@ -104,7 +107,7 @@ def _png_exif(reader: BoundedReader) -> bytes:
             break
         size, kind = struct.unpack(">I4s", head)
         if kind == b"eXIf":
-            return reader.read(size)
+            return reader.read(min(size, MAX_EXIF))
         if kind == b"IEND":
             break
         at += size + 12

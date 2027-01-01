@@ -15,6 +15,7 @@ from fileatlas.services.errors import BadRequest, ServiceError
 from fileatlas.services.masking import visible_ext
 from fileatlas.store.models import Entry, Feature, PlanOp, ScanTarget
 from tests.conftest import OLD_NS, write_file
+from tests.integration.test_approvals import ask_before_run
 from tests.integration.test_executor import ws  # noqa: F401 — ws 是 fixture
 from tests.integration.test_plans import propose
 from tests.integration.test_service import env  # noqa: F401 — env 是 fixture
@@ -172,9 +173,8 @@ def test_rules_changed_after_approval_still_stop_the_executor(ws):
     assert (root / "keep.txt").exists() and not (root / "later").exists()
 
 
-@pytest.mark.parametrize(("exclude", "refused_at"), [("inbox/private", "propose"), ("inbox/private/**", "propose"),
-                                                     ("*/private/*.txt", "execute"), ("**/inbox/private", "execute")])
-def test_moving_a_parent_folder_does_not_expose_excluded_items(ws, exclude, refused_at):
+@pytest.mark.parametrize("exclude", ["inbox/private", "inbox/private/**", "*/private/*.txt", "**/inbox/private"])
+def test_moving_a_parent_folder_does_not_expose_excluded_items(ws, exclude):
     """以路徑排除的項目，上層資料夾改名後就不再符合規則；使用者不想讓 AI 看到的內容會進入索引。"""
     atlas, root, plan, _ = ws
     write_file(root / "inbox" / "private" / "secret.txt")
@@ -186,13 +186,13 @@ def test_moving_a_parent_folder_does_not_expose_excluded_items(ws, exclude, refu
         write_file(root / "deep" / "x.txt")
         atlas.scan()
         op = [{"op": "move", "source": "inbox", "dest_dir": "deep"}]
-    if refused_at == "propose":
-        with pytest.raises(BadRequest, match="排除規則"):
-            plan(op)
-    else:
-        pid = plan(op)
-        assert Executor(atlas.sf, atlas.settings).execute(pid) == "failed"
-        assert "排除" in (error := op_error(atlas, pid)) and "private" not in error  # agent 看得到這則訊息
+    with pytest.raises(BadRequest, match="排除規則"):
+        plan(op)
+    atlas.reconfigure(max_mode="full")  # 核准之後才加上規則：由 Executor 比對磁碟上的項目
+    pid = plan(op)
+    atlas.reconfigure(max_mode="full", exclude=[exclude])
+    assert Executor(atlas.sf, atlas.settings).execute(pid) == "failed"
+    assert "排除" in (error := op_error(atlas, pid)) and "private" not in error  # agent 看得到這則訊息
     assert (root / "inbox" / "private" / "secret.txt").exists()
 
 
@@ -369,25 +369,21 @@ def test_masked_move_does_not_tell_whether_the_name_exists(env):
             assert plan_admin.approve(s, seen[1][2]).status == "approved"
 
 
-def test_masked_move_of_an_item_the_agent_named_always_needs_approval(env):
-    """名稱由 agent 取的檔案，自動搬移的成敗就能測試別的資料夾有沒有同名檔案；沒有取過名的照設定自動核准。"""
+@pytest.mark.parametrize("ask", [True, False])
+def test_masked_move_always_needs_approval(env, ask):
+    """自動執行的話，狀態與執行成敗都會說出目的資料夾有沒有同名的項目；所以有沒有撞名都要等使用者核准。"""
     atlas, svc, key = env
+    write_file(atlas.root / "g" / "readme.txt")
     write_file(atlas.root / "h" / "other.txt")
-    atlas.reconfigure(max_mode="organize", auto_approve_organize=True)
+    atlas.reconfigure(max_mode="organize", auto_approve_organize=ask)
+    ask_before_run(atlas, ask)
     atlas.scan()
-    k = key("m", mode="organize", display="masked")
-    img0, img1, img2 = (atlas.entry(f"public/img{i}.jpg").id for i in range(3))
-    h = pseudonym(svc, atlas, "h")
-    assert propose(svc, k, [{"op": "move", "source_id": img1, "dest_dir": h}])["status"] == "approved"
-    pid = propose(svc, k, [{"op": "rename", "source_id": img0, "template": "{name:.0}guess{ext}"}])["plan_id"]
-    with atlas.sf() as s:
-        plan_admin.approve(s, pid)
-    assert Executor(atlas.sf, atlas.settings).execute(pid) == "succeeded"
-    assert propose(svc, k, [{"op": "move", "source_id": img0, "dest_dir": h}])["status"] == "pending_approval"
-    # 反過來也一樣：目的資料夾裡有 agent 取過名的項目
-    public = pseudonym(svc, atlas, "public")
-    other = atlas.entry("h/other.txt").id
-    assert propose(svc, k, [{"op": "move", "source_id": other, "dest_dir": public}])["status"] == "pending_approval"
+    k, src = key("m", mode="organize", display="masked"), atlas.entry("public/readme.txt").id
+    for d in ("g", "h"):
+        r = propose(svc, k, [{"op": "move", "source_id": src, "dest_dir": pseudonym(svc, atlas, d)}])
+        assert r["status"] == "pending_approval"
+        assert svc.invoke("get_plan", k, "test", target="t", plan_id=r["plan_id"])["status"] == "pending_approval"
+    assert propose(svc, key("c", mode="organize"), [{"op": "mkdir", "name": "x"}])["status"] == "approved"
 
 
 def test_masked_key_is_not_told_that_a_real_path_matches_the_exclude_rules(env):

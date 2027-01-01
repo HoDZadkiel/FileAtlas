@@ -123,6 +123,17 @@ def uninstall(*extra: str, app: Path = APP) -> None:
     wait_for(lambda: not app.exists(), "安裝資料夾已刪除", 30)  # 移除程式最後才刪掉自己
 
 
+def closed_to_others(folder: Path) -> bool:
+    """Users 只有讀取，也沒有 Authenticated Users、Everyone 的權限。"""
+    script = ("(Get-Acl -LiteralPath $env:FA_DIR).Access | ForEach-Object { "
+              "$_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value + ' ' + [int]$_.FileSystemRights }")
+    res = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                         capture_output=True, text=True, check=True, env={**os.environ, "FA_DIR": str(folder)})
+    rights = dict(line.split() for line in res.stdout.splitlines() if line.strip())
+    write = 0x2 | 0x4 | 0x40 | 0x10000 | 0x40000 | 0x80000
+    return not int(rights.get("S-1-5-32-545", 0)) & write and not {"S-1-5-11", "S-1-1-0"} & set(rights)
+
+
 def add_tray_setting(name: str, exe: Path) -> str:
     path = rf"{NOTIFY_KEY}\{name}"
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, path) as k:
@@ -272,6 +283,23 @@ def main() -> None:
         uninstall("/DELETEDATA", app=custom)
         check_removed()
         check(not data.exists(), "設定與資料已刪除")
+
+        step("使用者資料夾以外的位置：只有自己可以修改；上層會被別人換掉時擋下")
+        outside = Path(os.environ["SystemDrive"] + "\\") / f"fileatlas-smoke-{os.getpid()}"
+        check(not outside.exists(), f"{outside} 還不存在")
+        custom = outside / "FileAtlas"
+        install(setup, f"/DIR={custom}")
+        for folder in (outside, custom, custom / "_internal"):
+            check(closed_to_others(folder), f"其他帳號不能修改 {folder}")
+        install(setup)
+        check((custom / "fileatlas.exe").is_file(), "升級留在原位置")
+        uninstall("/DELETEDATA", app=custom)
+        check_removed()
+        wait_for(lambda: not outside.exists(), "一起建立的上層資料夾也刪除了", 30)
+        outside.mkdir()  # 直接建立的資料夾，所有登入的帳號都能修改
+        install(setup, f"/DIR={custom}", expect=1)
+        check(not custom.exists() and not data.exists(), "被擋下時沒有寫入任何檔案")
+        outside.rmdir()
         for tmp in (sample, base):  # 失敗時留著，方便查看
             shutil.rmtree(tmp)
     finally:

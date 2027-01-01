@@ -1,6 +1,6 @@
 # FileAtlas 網頁介面設計準則
 
-> 最後更新：2026-12-30（頂列底色、常駐狀態的文字、登入頁的分頁標題）。對象：之後修改 `/ui` 與本機設定 App 的人與 AI agent。
+> 最後更新：2027-01-01（`NameText`、名稱中看不見的字元、登入狀態、計畫確認視窗換份時的位置）。對象：之後修改 `/ui` 與本機設定 App 的人與 AI agent。
 > 修改網頁介面前先讀本檔；本檔與 `CLAUDE.md` 的禁止事項、`docs/architecture.md` D30／D31 衝突時，以後兩者為準。
 
 本檔記錄 M9 介面採用的規則，讓之後新增或修改畫面時有一致的依據。M15b 的本機設定 App 共用同一套 token、元件與詞彙，但功能範圍不同，見 §14。實作在 `src/web/`：設計 token 與元件樣式在 `src/web/src/styles/app.css`，狀態詞彙在 `src/web/src/utils/labels.ts`，共用元件在 `src/web/src/components/`。
@@ -40,7 +40,7 @@
 
 - **狀態先於裝飾**：每個列表與詳情頁的第一眼要回答「現在是什麼狀態」（KPI、狀態標籤、警示）。
 - **文字＋色調並列**：狀態永遠有文字，顏色只是輔助（色盲、黑白列印、螢幕閱讀器都要看得懂）。
-- **路徑是一等公民**：路徑與檔名用等寬字型、允許任意位置換行（`.path`、`.entry-title`），不截斷主要路徑；次要欄位（MIME 等）才用 `.clip` 截斷並以 `title` 提供全文。
+- **路徑是一等公民**：路徑與檔名用等寬字型、允許任意位置換行（`.path`、`.entry-title`），不截斷主要路徑；次要欄位（MIME 等）才用 `.clip` 截斷並以 `title` 提供全文。檔名與路徑一律用 `NameText` 顯示。
 - **引導到 CLI，而不是假裝能做**：網頁做不到的事，以說明文字或 `CommandBox` 指引，不放停用中的按鈕。
 - **危險操作要顯眼**：Plan 中的 remove 一律使用 danger 色調＋警示圖示，並分清楚兩種後果：安全移除寫「移入隔離區」，永久刪除（`permanent`）寫「永久刪除、不經過隔離區、無法復原」與核准時要輸入的字串（用 API 的 `approval_phrase`，不要自己組），兩者不得混用；搬移／改名帶 `replace` 時標示「取代既有檔案」並說明舊檔會移入隔離區。警告放在標題正下方、任何可複製的指令之前。
 - **空、載入、錯誤三態都要設計**：每個資料區塊都要有 `LoadingBlock`（骨架）、`EmptyState`（含下一步提示）、`ErrorState`（可重試）。
@@ -138,8 +138,9 @@
 | `TargetPicker` | target 切換卡；只有一個 target 時下拉停用但仍顯示 |
 | `DataTable` | 所有表格。欄位以 `columns` 定義（`num` 的表頭與內容都靠右、欄名為 `#` 時手機不顯示欄名、`primary` 為手機卡片標題、`hideMobile`），儲存格內容用 `#cell-<key>` slot；危險列用 `rowClass`（例：`op-remove`） |
 | `Pager` | cursor 式分頁只有「載入更多」，不做總頁數與跳頁；全部載完且有總數時顯示「已顯示全部 N 筆」 |
-| `Breadcrumb` | 以 target 名稱為根，每段可點；最後一段 `aria-current="page"` |
-| `EntryLink` | 檔案→檔案詳情、資料夾→瀏覽；顯示後端給的名稱／路徑，不自行組字串 |
+| `Breadcrumb` | 以 target 名稱為根，每段可點；最後一段 `aria-current="page"`；名稱用 `NameText` |
+| `EntryLink` | 檔案→檔案詳情、資料夾→瀏覽；顯示後端給的名稱／路徑，不自行組字串；名稱用 `NameText` |
+| `NameText` | 檔名與路徑的文字：先經過 `visible()`，再把由右至左的文字各自放進 `<bdi>`，兩個不同的路徑才不會畫成一樣。沒有外層元素，放在 `.path`、`.name-link`、`.entry-title` 裡；父元素是 flex 時要多包一層 `<span>` |
 | `StatusChip` | 所有狀態標籤；只吃 `labels.ts` 的 `Label`，不在頁面中自行決定文字與色調 |
 | `EmptyState` | 空狀態：圖示＋標題＋一句下一步（例「試著選擇更長的期間」） |
 | `LoadingBlock` | 骨架載入（`aria-busy`）；不用整頁轉圈 |
@@ -199,8 +200,9 @@
 
 - 繁體中文、台灣用語；全形標點（，。：；（）「」），中英文之間不強制加空格，但英文術語前後保留原本的空格（例：`masked 模式`）。
 - 產品術語保留英文：target、Plan、masked、clear、hash、MIME、observe／organize／full；指令與參數用 `code`。
-- 檔名、路徑與 agent 寫的文字（標題、理由）一律經過 `utils/visible.ts` 顯示：控制字元、改變書寫方向與看不見的字元寫成 `<U+202E>` 這樣的代碼，emoji 組合與一般多語文字不變；多行文字用 `visibleLines()`（連續空行壓成一行）。只用在顯示，連結與查詢要用原值。規則與後端 `services/shaping.py` 的 `visible()` 相同，要一起改；計畫確認視窗的資料已由後端處理。
+- 檔名與路徑用 `NameText`（內含 `visible()`）：控制字元、改變書寫方向與看不見的字元，以及每一段開頭、結尾與連續的空白（含全形空格）寫成 `<U+202E>` 這樣的代碼；有作用的 emoji 樣式與組合、一般多語文字不變。標題、錯誤訊息用 `visible(text, true)`，多行文字用 `visibleLines()`：不標空白，並加 `.prewrap`。只用在顯示，連結與查詢要用原值。規則與後端 `services/shaping.py` 相同，要一起改，兩邊共用 `src/tests/data/visible_cases.json`；計畫確認視窗的資料已由後端處理。
 - 登出只有在伺服器確認（或回 401）後才顯示「已登出」；失敗時留在原畫面，用 `alert-danger` 說明仍然是登入狀態。
+- 其他分頁登出、換帳號或閒置時，頁面自動回到登入頁；頁面的 key 只能經 `api/key.ts` 存取，不放進網址。
 - 語氣直述、簡短，說明「為什麼不能」與「要去哪裡做」：例「核准、拒絕、執行、還原都要在主機上用 CLI」，不寫「抱歉」。
 - 錯誤訊息直接顯示後端的 `detail`（登入失敗不區分帳號或密碼錯誤，由後端保證）；連不上服務與登入逾時由 `api/client.ts` 給中文說明，不顯示瀏覽器的英文訊息。登入逾時、已登出是說明，用 `alert-neutral`，不是錯誤。
 - 數字：千分位（`formatNumber`）；容量用二進位單位 B／KB／MB／GB／TB（`formatBytes`，小於 10 保留一位小數）；時間 `YYYY-MM-DD HH:mm`（使用者本地時區，`formatTime`）；「多久以前」用 `formatRelative`（剛剛／N 分鐘前／N 小時前／N 天前，超過 30 天改顯示日期）。
@@ -297,3 +299,4 @@
 - 核准後在同一個畫面顯示執行結果與還原方式，成功時倒數 5 秒自動關閉（還有別份計畫就換下一份），失敗時不自動關閉；「拒絕」等於關閉，不顯示結果頁，拒絕失敗時才留著
 - 沒有標題列、大小固定（D57）：最上面的 `.approve-head` 用來拖曳，裡面不放按鈕；清單（`.approve-list`）填滿中間並自己捲動，展開說明後才整頁捲動，不能出現橫向捲軸。每一種畫面都要有「拒絕」或「關閉」，否則視窗關不掉；含永久刪除時兩個都要有
 - 驗收：`src/tests/integration/test_approvals.py`、`ApprovalView.test.ts`；畫面以 `serve` 加上實際提出的計畫檢查
+- 換成另一份計畫時，整頁、操作清單與說明都回到最上方；其他等待中的計畫放在 `.approve-others`（高度有限制、自己捲動）。來源與目的地各自一個 `.path`，中間用 `.arrow`。

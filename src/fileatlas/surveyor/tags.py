@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from fnmatch import fnmatchcase
 
 from sqlalchemy import bindparam, delete, insert, select
@@ -18,6 +19,7 @@ from fileatlas.store.models import Entry, EntryTag, ScanTarget
 from fileatlas.surveyor.rules import Rules
 
 RULE_SOURCES = ("type", "path")
+WRITE_CHUNK = 1000
 
 
 def match_rule(rule: FileMatch, rules: Rules, rel_path: str, ext: str, mime: str | None) -> bool:
@@ -29,9 +31,11 @@ def match_rule(rule: FileMatch, rules: Rules, rel_path: str, ext: str, mime: str
     return not rule.glob or rules.matches(rel_path, rule.glob)
 
 
-def recompute_rule_tags(s: Session, target_id: int, cfg: TargetConfig) -> int:
-    """依目前的規則重算規則標籤（不動 LLM 標籤），回傳變動筆數。呼叫端負責 commit。"""
-    rules = Rules(cfg, s.get(ScanTarget, target_id).case_sensitive)
+def recompute_rule_tags(s: Session, target_id: int, cfg: TargetConfig, rules: Rules | None = None,
+                        step: Callable[[], object] | None = None) -> int:
+    """依目前的規則重算規則標籤（不動 LLM 標籤），回傳變動筆數。呼叫端負責 commit。
+    rules：掃描傳入開始時的規則，掃描途中改了設定也不受影響。step：每寫一段呼叫一次，掃描用它分段 commit。"""
+    rules = rules or Rules(cfg, s.get(ScanTarget, target_id).case_sensitive)
     want: set[tuple[int, str, str]] = set()
     if cfg.tag_rules:
         files = s.execute(select(Entry.id, Entry.rel_path, Entry.ext, Entry.mime)
@@ -46,10 +50,12 @@ def recompute_rule_tags(s: Session, target_id: int, cfg: TargetConfig) -> int:
     )}
     stale = [{"e": e, "t": t, "src": src} for e, t, src in have - want]
     tbl = EntryTag.__table__  # 批次寫入走 Core（ORM 不支援 executemany 的 DELETE）
-    if stale:
-        s.connection().execute(delete(tbl).where(tbl.c.entry_id == bindparam("e"), tbl.c.tag == bindparam("t"),
-                                                 tbl.c.source == bindparam("src")), stale)
+    drop = delete(tbl).where(tbl.c.entry_id == bindparam("e"), tbl.c.tag == bindparam("t"),
+                             tbl.c.source == bindparam("src"))
     new = [{"entry_id": e, "tag": t, "source": src} for e, t, src in want - have]
-    if new:
-        s.connection().execute(insert(tbl), new)
+    for stmt, rows in ((drop, stale), (insert(tbl), new)):
+        for i in range(0, len(rows), WRITE_CHUNK):
+            s.connection().execute(stmt, rows[i : i + WRITE_CHUNK])
+            if step is not None:
+                step()
     return len(stale) + len(new)

@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import io
 import os
+import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -209,39 +211,78 @@ def _icon_task() -> str:
     return f"{TASK_NAME} Icon"
 
 
-def _windows_create(name: str, xml_text: str, workdir: Path, run: Runner) -> None:
+def _spare_name(base: str) -> str:
+    return f"{base} ({secrets.token_hex(4)})"
+
+
+def _find_task(base: str, run: Runner) -> tuple[str | None, str]:
+    """目前使用者的工作：（狀態, 名稱）；沒有時狀態為 None，名稱是可以用來建立的。
+
+    工作排程器的根資料夾由這台電腦的所有帳號共用，所以同名的工作不一定是自己的，只認以目前使用者身分執行的。
+    名稱被別人用掉時改用後面加上代號的（deploy/inno/fileatlas.iss 的 IsTaskName 也認得）；沒有衝突就維持原名，
+    既有的安裝不必移轉。"""
+    # 直接用 COM：Get-ScheduledTask 要先載入模組，慢約三倍，設定 App 的「服務」頁會等它
+    res = run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+               "$s = New-Object -ComObject Schedule.Service; $s.Connect(); "
+               "$me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; $taken = $false; "
+               "foreach ($t in $s.GetFolder('\\').GetTasks(1)) { "
+               f"if ($t.Name -notmatch '^{re.escape(base)}( \\([0-9a-f]{{8}}\\))?$') {{ continue }}; "
+               # 用 XML 裡的 SID：Principal.UserId 只有帳號名稱，不同網域可能同名
+               "if (([xml]$t.Xml).Task.Principals.Principal.UserId -eq $me) { [int]$t.State; $t.Name; exit }; "
+               f"if ($t.Name -eq '{base}') {{ $taken = $true }} }}; "
+               "if ($taken) { 'taken' }"])
+    lines = (res.stdout or "").split("\n")
+    state, name = lines[0].strip(), (lines[1].strip() if len(lines) > 1 else "")
+    if state == "taken":
+        return None, _spare_name(base)
+    return _TASK_STATES.get(state, state) or None, name or base
+
+
+def _windows_create(base: str, xml_text: str, workdir: Path, run: Runner) -> str:
+    """建立或覆蓋目前使用者的工作；回傳實際的名稱。"""
+    state, name = _find_task(base, run)
     xml = workdir / "fileatlas-task.xml"
     xml.write_text(xml_text, encoding="utf-16")
     try:
-        _check(run(["schtasks", "/Create", "/TN", name, "/XML", str(xml), "/F"]), Message("server.service_step.task_create"))
+        res = run(["schtasks", "/Create", "/TN", name, "/XML", str(xml), "/F"])
+        if res.returncode != 0 and state is None and name == base:
+            # 別人的工作通常讀不到，看起來像沒有這個名稱，建立時才會被拒絕
+            name = _spare_name(base)
+            res = run(["schtasks", "/Create", "/TN", name, "/XML", str(xml), "/F"])
+        _check(res, Message("server.service_step.task_create"))
     finally:
         xml.unlink(missing_ok=True)
+    return name
 
 
-def windows_install(cmd: Command, workdir: Path, start: bool, run: Runner = _run, icon: Command | None = None) -> None:
-    _windows_create(TASK_NAME, windows_task_xml(cmd, _windows_user()), workdir, run)
+def windows_install(cmd: Command, workdir: Path, start: bool, run: Runner = _run, icon: Command | None = None) -> str:
+    """回傳服務的工作名稱。"""
+    name = _windows_create(TASK_NAME, windows_task_xml(cmd, _windows_user()), workdir, run)
     if start:
-        _check(run(["schtasks", "/Run", "/TN", TASK_NAME]), Message("server.service_step.task_start"))
+        _check(run(["schtasks", "/Run", "/TN", name]), Message("server.service_step.task_start"))
     if icon is not None:
         windows_install_icon(icon, workdir, start, run)
+    return name
 
 
 def windows_install_icon(icon: Command, workdir: Path, start: bool, run: Runner = _run) -> None:
     """系統匣圖示的排程工作（D56）。設定 App 已經開著時，start 啟動的那一個會自己結束，不會有兩個圖示。"""
-    _windows_create(_icon_task(), windows_task_xml(icon, _windows_user(), "在系統匣放圖示", 5), workdir, run)
+    name = _windows_create(_icon_task(), windows_task_xml(icon, _windows_user(), "在系統匣放圖示", 5), workdir, run)
     if start:
-        _check(run(["schtasks", "/Run", "/TN", _icon_task()]), Message("server.service_step.task_start"))
+        _check(run(["schtasks", "/Run", "/TN", name]), Message("server.service_step.task_start"))
 
 
 def windows_uninstall(run: Runner = _run) -> bool:
-    """回傳是否有移除；本來就沒有安裝時回傳 False。"""
-    if not windows_state(run):
+    """回傳是否有移除服務；本來就沒有安裝時回傳 False。"""
+    # 服務的工作可能已經被使用者刪掉：圖示的仍要移除，否則每次登入都會執行原本位置的程式
+    icon, name = _find_task(_icon_task(), run)
+    if icon:  # 只刪除、不結束：使用者可能正從這個圖示開著設定視窗操作
+        _check(run(["schtasks", "/Delete", "/TN", name, "/F"]), Message("server.service_step.task_delete"))
+    state, name = _find_task(TASK_NAME, run)
+    if not state:
         return False
-    # 只刪除、不結束：使用者可能正從這個圖示開著設定視窗操作
-    if run(["schtasks", "/Query", "/TN", _icon_task()]).returncode == 0:
-        _check(run(["schtasks", "/Delete", "/TN", _icon_task(), "/F"]), Message("server.service_step.task_delete"))
-    run(["schtasks", "/End", "/TN", TASK_NAME])  # 沒在執行時會失敗，不影響移除
-    _check(run(["schtasks", "/Delete", "/TN", TASK_NAME, "/F"]), Message("server.service_step.task_delete"))
+    run(["schtasks", "/End", "/TN", name])  # 沒在執行時會失敗，不影響移除
+    _check(run(["schtasks", "/Delete", "/TN", name, "/F"]), Message("server.service_step.task_delete"))
     return True
 
 
@@ -250,12 +291,7 @@ _TASK_STATES = {"0": "Unknown", "1": "Disabled", "2": "Queued", "3": "Ready", "4
 
 def windows_state(run: Runner = _run) -> str | None:
     """排程工作的狀態（Ready／Running／Disabled 等，不受系統語言影響）；沒有安裝時回傳 None。"""
-    # 直接用 COM：Get-ScheduledTask 要先載入模組，慢約三倍，設定 App 的「服務」頁會等它
-    res = run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
-               "$s = New-Object -ComObject Schedule.Service; $s.Connect(); "
-               f"try {{ $s.GetFolder('\\').GetTask('{TASK_NAME}').State }} catch {{}}"])
-    state = (res.stdout or "").strip()
-    return _TASK_STATES.get(state, state) or None
+    return _find_task(TASK_NAME, run)[0]
 
 
 # ---- Linux：systemd 使用者服務 -------------------------------------------------

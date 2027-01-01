@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import re
 import time
-import xml.etree.ElementTree as ET
 
-from pypdf import PdfReader
+from pypdf.errors import LimitReachedError
 
 from fileatlas.extractors.base import MIB, ExtractOptions, ExtractResult, FileMeta
-from fileatlas.extractors.plugins.office import NoDoctype, open_part, open_zip
+from fileatlas.extractors.plugins.office import XmlParser, open_part, open_zip
+from fileatlas.extractors.plugins.pdf import PdfTimeout, open_pdf
 from fileatlas.extractors.plugins.text import TEXT_EXTS, TEXT_MIMES, detect
 from fileatlas.extractors.reader import BoundedReader
 
@@ -24,7 +24,6 @@ MAX_PART = 16 * MIB  # OOXML 單一 XML 部件上限（防 zip bomb）
 MAX_PARTS = 64 * MIB  # 每檔解壓的 XML 合計上限
 MAX_SLIDES = 2000
 MAX_PAGES = 5000  # PDF 最多看幾頁；沒有文字的頁也算
-MAX_DEPTH = 1000  # XML 巢狀層數；正常文件不到一百層
 MAX_CPU_S = 30  # 每檔的處理時間上限。算 CPU 時間：網路磁碟慢或限速讀取（D35）不算在內
 XML_CHUNK = 64 * 1024
 
@@ -60,61 +59,52 @@ def _plain(reader: BoundedReader) -> tuple[str | None, bool]:
 TEXT_OPERATOR = re.compile(rb"T[jJ]|Do|['\"]")  # PDF 頁面內容中會輸出文字（或引用表單）的運算子
 
 
-class _Timeout(BaseException):
-    """pypdf 會吞掉表單內的 Exception，所以繼承 BaseException；只在 _pdf 內使用。"""
-
-
 def _pdf(reader: BoundedReader, deadline: float) -> tuple[str | None, bool]:
-    def check(*_: object) -> None:
-        if time.thread_time() > deadline:
-            raise _Timeout
+    parts, total, skipped = [], 0, False
+    try:
+        with open_pdf(reader, deadline) as (pdf, check):
+            if pdf.is_encrypted:
+                try:
+                    pdf.decrypt("")  # 只處理沒有使用者密碼的加密檔
+                except Exception:  # noqa: BLE001
+                    return None, False
+            for i, page in enumerate(pdf.pages):
+                if i >= MAX_PAGES or total > MAX_CHARS:
+                    return "\n".join(parts), True
+                try:
+                    check()
+                    content = page.get_contents()
+                    if content is None or not TEXT_OPERATOR.search(content.get_data()):
+                        continue  # 沒有文字的頁（掃描影像、向量圖）不必解析
+                    t = page.extract_text(visitor_operand_before=check) or ""
+                except LimitReachedError:
+                    skipped = True  # 內容過大的頁略過，但要標示內文不完整
+                    continue
+                except Exception:  # noqa: BLE001, S112 — 單頁壞掉不影響其他頁
+                    continue
+                parts.append(t)
+                total += len(t)
+    except PdfTimeout:
+        return "\n".join(parts), True
+    return "\n".join(parts), skipped
 
-    pdf = PdfReader(reader, strict=False)
-    if pdf.is_encrypted:
-        try:
-            pdf.decrypt("")  # 只處理沒有使用者密碼的加密檔
-        except Exception:  # noqa: BLE001
-            return None, False
-    parts, total = [], 0
-    for i, page in enumerate(pdf.pages):
-        if i >= MAX_PAGES or total > MAX_CHARS:
-            return "\n".join(parts), True
-        try:
-            check()
-            content = page.get_contents()
-            if content is None or not TEXT_OPERATOR.search(content.get_data()):
-                continue  # 沒有文字的頁（掃描影像、向量圖）不必解析
-            t = page.extract_text(visitor_operand_before=check) or ""
-        except _Timeout:
-            return "\n".join(parts), True
-        except Exception:  # noqa: BLE001, S112 — 單頁壞掉不影響其他頁
-            continue
-        parts.append(t)
-        total += len(t)
-    return "\n".join(parts), False
 
-
-class _Lines(NoDoctype):
-    """XMLParser 的 target：只收集段落文字，每段一行，不建立整棵樹。巢狀段落（例如文字方塊）的文字只算一次。"""
+class _Lines:
+    """XmlParser 的 target：只收集段落文字，每段一行，不建立整棵樹。巢狀段落（例如文字方塊）的文字只算一次。"""
 
     def __init__(self, p_tag: str, t_tag: str) -> None:
         self.p_tag, self.t_tag = p_tag, t_tag
         self.pieces: list[str] = []
         self.chars = 0
-        self.depth = 0
         self.in_text = False
 
-    def start(self, tag: str, attrib: dict) -> None:
-        self.depth += 1
-        if self.depth > MAX_DEPTH:
-            raise ValueError("XML 巢狀層數過多")
+    def start(self, tag: str) -> None:
         if tag == self.t_tag:
             self.in_text = True
         elif tag == self.p_tag and self.pieces[-1:] != ["\n"]:
             self.pieces.append("\n")
 
     def end(self, tag: str) -> None:
-        self.depth -= 1
         if tag == self.t_tag:
             self.in_text = False
         elif tag == self.p_tag and self.pieces[-2:] != ["\n", "\n"]:  # 連續的空段落只留一行空行
@@ -143,7 +133,7 @@ def _ooxml(reader: BoundedReader, kind: str, deadline: float) -> tuple[str, bool
             part = open_part(z, name)
             if part is None:
                 continue
-            parser, size = ET.XMLParser(target=lines), 0
+            parser, size = XmlParser(lines, (lines.p_tag, lines.t_tag)), 0
             with part:
                 while chunk := part.read(XML_CHUNK):
                     parser.feed(chunk)

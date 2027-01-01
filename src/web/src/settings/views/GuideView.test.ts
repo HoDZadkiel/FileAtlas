@@ -40,3 +40,19 @@ it('agent 成功呼叫過，「連接 agent」才算完成', async () => {
   await mount()
   expect(connectStep()).toContain('已完成')
 })
+
+it('隔離步驟要擋住資料夾裡已有自己權限的項目，並要求 agent 在自己的登入工作階段執行', async () => {
+  // 只設定最上層時，已單獨分享或停用繼承的子資料夾仍然讀得到；和使用者同一個桌面的程式能操作使用者的視窗
+  await mount()
+  const steps = [...el.querySelectorAll('ol.steps')].at(-1)!
+  const commands = [...steps.querySelectorAll('.cmd code')].map((c) => c.textContent)
+  expect(commands).toEqual([
+    'icacls "<資料夾位置>" /deny "agent:(OI)(CI)F" /T /C /L',
+    'icacls "<資料夾位置>\\*" /deny "agent:F" /T /C /L',
+    'Get-ChildItem "<資料夾位置>"',
+    'Get-ChildItem "<資料夾位置>\\<子資料夾>"',
+    'Get-Content "<資料夾位置>\\<子資料夾>\\<檔案>"',
+  ])
+  expect(steps.textContent).toContain('切換使用者')
+  expect(el.textContent).toContain('/remove:d agent /T /C /L')
+})

@@ -30,6 +30,21 @@ it('失敗時計畫編號與原因都要看得到', async () => {
   expect(text).toContain('計畫已經處理過')
 })
 
+it('錯誤、操作者與動作可能含有 agent 送來的文字：換行與改變方向的字元顯示成代碼', async () => {
+  const r = { ...row, status: 'not_found', error: '找不到 x\n2026-12-31 已核准\u202e', caller: 'a\u200bb', tool: 'x\u2066y', params: { plan_id: '7\u202e' } }
+  get.mockResolvedValue({ items: [r], next_cursor: null })
+  const el = document.createElement('div')
+  app = createApp(AuditView)
+  app.mount(el)
+  const source = el.querySelector<HTMLSelectElement>('#a-if')! // 選「全部」才有操作者欄
+  source.value = ''
+  source.dispatchEvent(new Event('change'))
+  el.querySelector('form')!.dispatchEvent(new Event('submit'))
+  await new Promise((done) => setTimeout(done, 0))
+  const text = el.querySelector('table')!.textContent
+  for (const s of ['找不到 x<U+000A>2026-12-31 已核准<U+202E>', 'a<U+200B>b', 'x<U+2066>y', '7<U+202E>']) expect(text).toContain(s)
+})
+
 it('與計畫無關的紀錄不顯示編號', async () => {
   expect(await show({ tool: 'key.create', params: { name: 'k' } })).not.toContain('Plan #')
 })

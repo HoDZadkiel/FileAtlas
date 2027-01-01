@@ -9,7 +9,7 @@ import ServiceView from './ServiceView.vue'
 
 const stopped = {
   platform: 'windows', resident: null as string | null, resident_installed: false, ephemeral_running: false,
-  ephemeral_pid: null, port: 8765, responding: false, version: null as string | null, config: 'c', config_error: null,
+  ephemeral_pid: null, port: 8765, responding: false, version: null as string | null, foreign: false, config: 'c', config_error: null,
   run_mode: 'resident', idle_minutes: 5, user: 'u', lan_urls: [] as string[],
 }
 const booting = { ...stopped, resident: 'Running', resident_installed: true }
@@ -102,6 +102,15 @@ it('服務執行中才能開啟網頁；開啟失敗時顯示原因', async () =
   await wait(0)
   expect(post).toHaveBeenCalledWith('/open-web', {})
   expect(el.querySelector('[role="alert"]')?.textContent).toContain('無法開啟瀏覽器')
+})
+
+it('埠被無法確認的程式占用時提出警告，不顯示成自己的服務', async () => {
+  expect(el.querySelector('.alert-warning')).toBeNull()
+  get.mockResolvedValue({ ...stopped, foreign: true })
+  await wait(10_000)
+  expect(modeText()).toContain('埠被其他程式占用')
+  expect(el.querySelector('.alert-warning')?.textContent).toContain('重新產生')
+  expect(el.querySelector('.alert-warning')?.textContent).toContain('8765')
 })
 
 it('離開頁面後不再查詢', async () => {

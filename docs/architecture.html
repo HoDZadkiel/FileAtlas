@@ -104,7 +104,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>權限模型</td><td>API key 綁定 target 清單、操作權限、顯示模式、是否可觸發掃描與選用的目錄白名單；生效權限 = key 與 target 上限逐項取較嚴者</td></tr>
 <tr><td>操作模式</td><td>observe / organize / full（見下一節）；target 在 YAML 設定 <code>max_mode</code>，預設 observe</td></tr>
 <tr><td>顯示模式</td><td>clear / masked；target 在 YAML 設定 <code>min_display</code>，預設 clear</td></tr>
-<tr><td>核准</td><td>預設 <code>remove</code> 需要人工核准（可用 <code>ask_before_run: false</code> 關閉，D55；永久移除不受影響）；mkdir、move、rename 依 target 的 <code>auto_approve_organize</code>（預設需要核准）；masked 的 key 含 mkdir 或 rename 時一律需要核准</td></tr>
+<tr><td>核准</td><td>預設 <code>remove</code> 需要人工核准（可用 <code>ask_before_run: false</code> 關閉，D55；永久移除不受影響）；mkdir、move、rename 依 target 的 <code>auto_approve_organize</code>（預設需要核准）；masked 的 key 含 mkdir、move 或 rename 時一律需要核准</td></tr>
 <tr><td>搜尋後端（M6）</td><td>不使用 Elasticsearch；SQLite 用 FTS5 trigram，PG 用 pg_trgm，中日韓文字不需斷詞</td></tr>
 <tr><td>內文擷取（M6）</td><td>依 target 開啟（預設關閉），存在 <code>entry_text</code>，只供索引與 LLM 使用，不回傳給 API／MCP；敏感檔與雲端檔不擷取</td></tr>
 <tr><td>LLM（M6）</td><td>可插拔：本機或內網的 OpenAI 相容端點，或 Claude API；依 target 開啟，雲端 provider 需另外設定 <code>allow_cloud</code>；掃描後由 worker 排程，有每輪上限</td></tr>
@@ -128,7 +128,8 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>移除語意</td><td>搬到 <code>&lt;root&gt;/.fileatlasdelete/</code>（D41；舊的 <code>.fileatlas-quarantine</code> 照舊可還原），保留 30 天可還原；真正刪除只有人執行 <code>quarantine purge</code>，或經 CLI 人工核准的永久移除（D42）</td></tr>
 <tr><td>掃描模式</td><td>增量＋全量混合：增量（<code>cron</code>）只重讀有變的檔案；全量（<code>full_cron</code> 或 <code>scan --full</code>）重讀所有內容，抓出 mtime 沒變的內容變更或位元損壞。agent 也能請求全量，但只是排程：worker 依 <code>full_policy</code> 決定執行、延後到允許時段（deferred），或因距上次全量太近改做增量；人工 <code>scan --full</code> 不受限</td></tr>
 <tr><td>Windows owner</td><td>不擷取（NULL）</td></tr>
-<tr><td>安全強化（2026-12-29）</td><td>Executor 逐層固定上層資料夾，途中有任何連結就拒絕；目的地不能是掃描會略過的位置；內容擷取有大小、頁數與時間上限；內文搜尋依資料夾開啟（預設關閉，關閉時回錯誤），agent 的內文搜尋每把 key 限次數；masked 只顯示像副檔名的副檔名；<code>/metrics</code> 帶不受限的 key 才列出各 target；目錄深度預設最多 256 層、相對路徑 8192 位元組</td></tr>
+<tr><td>安全強化（2026-12-29）</td><td>Executor 逐層固定上層資料夾，途中有任何連結就拒絕；目的地不能是掃描會略過的位置；內容擷取有大小、頁數與時間上限；內文搜尋依資料夾開啟（預設關閉，關閉時回錯誤），內文搜尋每把 key 與網頁帳號限次數；masked 只顯示像副檔名的副檔名；<code>/metrics</code> 帶不受限的 key 才列出各 target；目錄深度預設最多 256 層、相對路徑 8192 位元組</td></tr>
+<tr><td>安全強化（2027-01-01）</td><td>Executor 在搬動前記下內容的參考值，搬移後、還原與中斷復原時都和它比對；沒有人核准過的 Plan 在執行前重新確認設定與 key；排除與敏感檔規則改了之後立即對查詢生效；掃描分段寫入，讀檔太久時讓給其他工作；沒有有效 key 時 MCP 連不上；登入 session 分成 cookie 與頁面的 key 兩半，服務重新啟動就失效；資料夾根目錄改指向別處時停止掃描與 Plan</td></tr>
 <tr><td>敏感檔</td><td>只記錄存在，也不能成為 Plan 的操作對象（含有敏感檔的資料夾也不能整個搬移、改名或移除）；預設規則包含 <code>.env*</code> <code>*.key</code> <code>*.pem</code> <code>id_rsa*</code> <code>*.kdbx</code> <code>*.pfx</code> 等；樣式不分大小寫，敏感資料夾底下全部算敏感</td></tr>
 <tr><td>Symlink</td><td>預設不跟隨 symlink 與 junction</td></tr>
 </table></div>
@@ -190,7 +191,7 @@ ol.steps ul{margin:4px 0 0;padding-left:20px;font-size:.92rem}
 <tr><td>Executor：Quarantine</td><td><code>remove</code> 時把檔案搬進隔離區；負責還原；清除只由 CLI 觸發，且只能刪除隔離區底下的路徑</td></tr>
 <tr><td>Executor → 索引</td><td>直接改寫索引而不重新掃描：搬移沿用原 entry id、整棵子樹改寫路徑，歷史記為 moved（executor）。檔案系統寫入集中在 <code>executor/fsops.py</code>，是專案中唯一會改動被管理目錄的模組</td></tr>
 <tr><td>Runner</td><td>管理 run 的生命週期：鎖、根目錄檢查、統計、收尾</td></tr>
-<tr><td>Walker</td><td>Posix 與 Windows 各一種實作，處理長路徑（Windows 用 <code>\\?\</code> 前綴；Posix 超過 PATH_MAX 時逐層以目錄 fd 開啟；Executor 不支援，提出 Plan 時就拒絕）、深度、symlink 與 junction</td></tr>
+<tr><td>Walker</td><td>Posix 與 Windows 各一種實作，Posix 一律從根目錄逐層以目錄 fd 開啟，Windows 以已確認的資料夾 handle 列舉；支援長路徑（Executor 不支援，提出 Plan 時就拒絕）、深度、symlink 與 junction</td></tr>
 <tr><td>Rules</td><td>include / exclude / 敏感檔規則（wcmatch）與雲端佔位檔偵測</td></tr>
 <tr><td>Reconciler</td><td>增量比對，判定新增、修改、只改 metadata、未變、刪除候選，並負責移動配對</td></tr>
 <tr><td>SafetyValve</td><td>擋下異常的大量刪除</td></tr>

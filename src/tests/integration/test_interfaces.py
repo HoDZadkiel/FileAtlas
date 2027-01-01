@@ -251,10 +251,10 @@ def test_mcp_command_exits_when_the_agent_closes(env, tmp_path):
 
 
 def test_oversized_request_is_refused_before_it_is_parsed(env):
-    """不需要 key 就能送出請求：內容大小要在解析與寫入紀錄之前就擋下。"""
-    atlas, svc, _ = env
+    """內容大小要在解析與寫入紀錄之前就擋下。"""
+    atlas, svc, key = env
     body = json.dumps({"title": "t", "ops": [{"op": "remove", "source": "x" * 5_000_000}]}).encode()
-    client = TestClient(build_web_app(svc))
+    client = TestClient(build_web_app(svc), headers={"Authorization": f"Bearer {key('big')}"})
     assert client.post("/targets/t/plans", content=body).status_code == 413
     assert client.post("/targets/t/plans", content=iter([body])).status_code == 413  # 沒有 Content-Length
     assert client.post("/mcp", content=body).status_code == 413

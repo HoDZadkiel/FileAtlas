@@ -40,6 +40,21 @@ def restrict_to_owner(*paths: Path | str) -> None:
             log.warning("無法把 %s 設成只有本人可讀：%s", path, exc)
 
 
+def prepare_sqlite_file(database: str | None) -> None:
+    """連線之前呼叫：資料庫檔先以只有本人可讀的權限建立，已經存在的也收緊。SQLite 自己建立時用的是預設權限，
+    之後再收緊的話，其他帳號可以在那之前開啟並一直讀下去。-wal、-shm、-journal 沿用資料庫檔的權限。"""
+    if os.name == "nt" or not database or database == ":memory:" or database.startswith("file:"):
+        return
+    try:
+        # 檔案已經存在時不能開啟它：關閉時會一併放開這個行程中 SQLite 持有的鎖
+        os.close(os.open(os.path.realpath(database), os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600))
+    except FileExistsError:
+        pass
+    except OSError as exc:  # 連線時 SQLite 會回報同一個問題
+        log.warning("無法建立資料庫檔 %s：%s", database, exc)
+    restrict_to_owner(*(f"{database}{suffix}" for suffix in ("", "-wal", "-shm", "-journal")))
+
+
 class UnsafeDatabaseLocation(RuntimeError):
     """SQLite 放在網路檔案系統上（D35）：檔案鎖在 SMB / NFS 上不可靠，可能損毀資料庫。"""
 
@@ -58,12 +73,14 @@ def create_db_engine(url: str) -> Engine:
                 restrict_to_owner(data_dir())
         engine = create_engine(url, connect_args={"timeout": 30}, hide_parameters=True)
 
+        @event.listens_for(engine, "do_connect")
+        def _private_file(_dialect, _record, _args, _params) -> None:  # noqa: ANN001
+            prepare_sqlite_file(u.database)
+
         @event.listens_for(engine, "connect")
         def _sqlite_setup(dbapi_conn, _record):  # noqa: ANN001
             # 內建的 lower() 只轉 ASCII，與程式中的 str.lower() 對不起來（É、Д、全形英文）；索引都不使用 lower()
             dbapi_conn.create_function("lower", 1, lambda v: None if v is None else str(v).lower(), deterministic=True)
-            if u.database and u.database != ":memory:":  # 要在 WAL 之前：SQLite 建立 -wal、-shm 時沿用資料庫檔的權限
-                restrict_to_owner(u.database, f"{u.database}-wal", f"{u.database}-shm")
             cur = dbapi_conn.cursor()
             cur.execute("PRAGMA journal_mode=WAL")
             cur.execute("PRAGMA foreign_keys=ON")

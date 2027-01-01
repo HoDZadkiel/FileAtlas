@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import stat
 import threading
 from datetime import timedelta
@@ -142,8 +143,9 @@ def _get(c: TestClient, path: str, **headers: str) -> int:
 
 def test_local_addresses_and_names_are_accepted(web):  # noqa: F811
     c = web[4]()
-    for host in ("127.0.0.1:8765", "localhost:8765", "192.168.1.5:8765", "[::1]:8765", "web:8765", "my-pc", "nas.local",
-                 "atlas.lan:8765"):
+    name = socket.gethostname()
+    for host in ("127.0.0.1:8765", "localhost:8765", "app.localhost", "192.168.1.5:8765", "[::1]:8765", f"{name}:8765",
+                 name.upper(), f"{name.partition('.')[0]}.local:8765"):
         assert _get(c, "/healthz", Host=host) == 200 and _get(c, "/ui/", Host=host) == 200, host
 
 
@@ -361,11 +363,12 @@ def test_text_searches_are_limited_per_key(env, monkeypatch):  # noqa: F811
     monkeypatch.setattr(atlas_module, "TEXT_SEARCH_LIMITS", ((timedelta(minutes=10), 3), (timedelta(days=1), 5)))
     atlas.reconfigure(content_index=True)
     k, other = key("a"), key("b")
+    page = call(svc, "search_files", k, target="t", limit=1)["next_cursor"]
     for _ in range(3):
         call(svc, "search_files", k, target="t", text="預算")
-    for _ in range(2):  # 帶 cursor 或換資料夾都不能繞過
+    for more in ({"cursor": page}, {"path": "public"}):  # 帶 cursor 或換資料夾都不能繞過
         with pytest.raises(TooManyRequests):
-            call(svc, "search_files", k, target="t", text="預算", cursor="e30")
+            call(svc, "search_files", k, target="t", text="預算", **more)
     call(svc, "search_files", k, target="t", name_contains="img")  # 其他搜尋不受影響
     call(svc, "search_files", other, target="t", text="預算")
     with atlas.sf() as s:  # 十分鐘後又可以查，但一天的總數仍有上限

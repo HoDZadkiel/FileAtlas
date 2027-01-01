@@ -426,7 +426,7 @@ def test_new_folders_and_schedules_apply_without_restart_and_a_broken_file_is_ig
             assert [t.name for t in atlas.settings.targets] == ["t", "other"] and sched.get_job("cron:other")
         _config(tmp_path, root, "    enabled: false\n")
         w.reload_targets()
-        assert [j.id for j in sched.get_jobs()] == ["lease"]
+        assert {j.id for j in sched.get_jobs()} == {"lease", "config"}
     finally:
         w.stop(sched)
 
@@ -437,6 +437,6 @@ def test_ephemeral_mode_never_gets_schedules_from_a_reload(ws, tmp_path):
     sched = w.start(poll_seconds=3600, cron=False)
     try:
         assert _wait_until(lambda: w._config_seen is not None)
-        assert [j.id for j in sched.get_jobs()] == ["lease"]
+        assert {j.id for j in sched.get_jobs()} == {"lease", "config"}
     finally:
         w.stop(sched)

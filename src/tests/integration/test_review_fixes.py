@@ -357,7 +357,6 @@ def test_reading_files_does_not_hold_the_sqlite_write_lock(tree, make_atlas, mon
     if not atlas.db_url.startswith("sqlite"):
         pytest.skip("只有 SQLite 是整個資料庫一把寫入鎖")
     atlas.settings.extract_workers, atlas.settings.extract_batch = 1, 2
-    monkeypatch.setattr(scan_mod, "MAX_LOCK_SECONDS", -1, raising=False)  # 每個資料夾都提交；0 不行，計時器可能還沒前進
     free = {"read": [], "list": []}
     run_job, list_dir = scan_mod.run_job, scan_mod.list_dir
 
@@ -373,7 +372,7 @@ def test_reading_files_does_not_hold_the_sqlite_write_lock(tree, make_atlas, mon
     monkeypatch.setattr(scan_mod, "list_dir", listing)
     assert atlas.scan().status == "succeeded"
     assert len(free["read"]) == 6 and all(free["read"])
-    assert len(free["list"]) == 4 and all(free["list"][1:])  # 第一次之前剛建立根目錄
+    assert len(free["list"]) == 4 and all(free["list"])
 
 
 @pytest.mark.parametrize("racy", [False, True])

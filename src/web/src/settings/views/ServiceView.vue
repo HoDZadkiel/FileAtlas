@@ -27,6 +27,7 @@ const portText = computed(() => {
   const s = data.value
   if (!s) return ''
   if (s.responding) return t('app.service.using', { port: s.port, version: s.version })
+  if (s.foreign) return t('app.service.noResponse')
   if (starting.value || s.ephemeral_running) return t('app.service.starting')
   return s.resident_installed ? t('app.service.noResponse') : t('app.service.willUse', { port: s.port })
 })
@@ -44,6 +45,7 @@ function residentStatus(raw: string): string {
 const mode = computed<Label>(() => {
   const s = data.value
   if (!s) return { text: t('app.service.mode.checking'), tone: 'muted' }
+  if (s.foreign) return { text: t('app.service.mode.foreign'), tone: 'warning' }
   if (starting.value && !s.responding) return { text: t('app.service.mode.starting'), tone: 'info' }
   if (s.resident_installed) return { text: t('app.service.mode.resident'), tone: 'success' }
   if (s.ephemeral_running && !s.responding) return { text: t('app.service.mode.ephemeralStarting'), tone: 'info' }
@@ -138,6 +140,8 @@ function toggleResident(on: boolean): void {
     <div v-if="info.config_error" class="alert alert-warning" role="alert"><Icon name="alert" :size="16" /><span>{{ t('app.service.configError', { error: info.config_error }) }}</span></div>
 
     <div v-if="info.folder_warning" class="alert alert-warning" role="alert"><Icon name="alert" :size="16" /><span>{{ info.folder_warning }}</span></div>
+
+    <div v-if="data?.foreign" class="alert alert-warning" role="alert"><Icon name="alert" :size="16" /><span><Msg k="app.service.foreign" :params="{ port: data.port }"><template #settings="{ text }"><RouterLink :to="{ name: 'settings' }">{{ text }}</RouterLink></template><template #keys="{ text }"><RouterLink :to="{ name: 'keys' }">{{ text }}</RouterLink></template></Msg></span></div>
 
     <div class="kpis" :aria-busy="!data">
       <div class="card kpi">

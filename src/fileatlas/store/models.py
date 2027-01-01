@@ -150,6 +150,9 @@ class Entry(Base):
         Index("uq_entries_target_path_sha", "target_id",
               text(r"sha256(replace(rel_path, '\', '\\')::bytea)"), unique=True).ddl_if(dialect="postgresql"),
         Index("ix_entries_path_hash", "rel_path", postgresql_using="hash").ddl_if(dialect="postgresql"),
+        # 找資料夾底下的項目（store/paths.py 的 under）
+        Index("ix_entries_path_prefix", "target_id", text('"left"(rel_path, 200) text_pattern_ops')
+              ).ddl_if(dialect="postgresql"),
         Index("ix_entries_parent_target", "parent_id", "target_id"),  # parent_id 在前：外鍵檢查也用得到
         Index("ix_entries_hash_size", "hash_xx", "size"),
         Index("ix_entries_target_ext", "target_id", "ext"),
@@ -252,6 +255,7 @@ class WebUser(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     allowed_targets: Mapped[list | None] = mapped_column(JSON)  # NULL = 全部 target
     display_mode: Mapped[str] = mapped_column(String(10))
+    # failed_logins 大於 0：這段時間內的失敗次數，locked_until 是這段時間的結束；等於 0：locked_until 是暫停到什麼時候
     failed_logins: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -345,6 +349,9 @@ class PlanOp(Base):
     replace_size: Mapped[int | None] = mapped_column(BigInteger)
     replace_mtime_ns: Mapped[int | None] = mapped_column(BigInteger)
     replace_hash: Mapped[str | None] = mapped_column(String(64))
+    # 搬動前記下的參考值（executor/seal.py），復原與 undo 時確認仍是同一個項目；連結在提出與核准時就先記下。只供內部使用
+    seal: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    replace_seal: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     # pending / running（正在動檔案，中斷復原依此判斷；executed_at 已有值表示正在 undo）/ done / failed / skipped / undone
     status: Mapped[str] = mapped_column(String(10), default="pending")
     error: Mapped[str | None] = mapped_column(Text)
@@ -375,6 +382,7 @@ class QuarantineItem(Base):
     hash_partial: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     hash_chunk: Mapped[int | None] = mapped_column(BigInteger)  # 同 entries.hash_chunk：之後改了設定也能比對
     reason: Mapped[str] = mapped_column(String(8), default="remove", server_default="remove")  # remove / replace / delete（D42）
+    seal: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))  # 移入前的參考值（executor/seal.py）；還原前比對，NULL＝沒有紀錄
 
 
 class ScanPendingDeletion(Base):

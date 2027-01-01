@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '@/i18n'
-import { visible } from '@/utils/visible'
+import { visible, visibleLines } from '@/utils/visible'
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, targetPath } from '@/api/client'
@@ -10,6 +10,7 @@ import EmptyState from '@/components/EmptyState.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import Icon from '@/components/Icon.vue'
 import LoadingBlock from '@/components/LoadingBlock.vue'
+import NameText from '@/components/NameText.vue'
 import StatusChip from '@/components/StatusChip.vue'
 import { useLoader } from '@/composables/useLoader'
 import { useSession } from '@/composables/useSession'
@@ -31,7 +32,7 @@ const features = computed(() => {
   const out: { group: string; items: [string, string][] }[] = []
   for (const [group, values] of Object.entries(e.value?.features ?? {})) {
     if (!values || group === 'hash' || group === 'mime') continue
-    const items = Object.entries(values).map(([k, v]) => [featureField(k), featureValue(v)] as [string, string])
+    const items = Object.entries(values).map(([k, v]) => [featureField(k), visibleLines(featureValue(v))] as [string, string])
     if (items.length) out.push({ group: featureGroup(group), items })
   }
   return out
@@ -49,7 +50,7 @@ const features = computed(() => {
       <div class="page-head">
         <div class="row grow">
           <Icon :name="e.kind === 'dir' ? 'folder' : 'file'" :size="22" class="faint" />
-          <h1 class="entry-title">{{ visible(e.name) }}</h1>
+          <h1 class="entry-title"><NameText :text="e.name" /></h1>
           <span v-if="e.is_sensitive" class="chip chip-lg tone-danger"><Icon name="lock" :size="13" />{{ t('ui.file.sensitive') }}</span>
           <span v-if="e.is_placeholder" class="chip chip-lg tone-info"><Icon name="cloud" :size="13" />{{ t('ui.file.placeholder') }}</span>
           <span v-if="e.needs_recheck" class="chip chip-lg tone-warning"><Icon name="refresh" :size="13" />{{ t('ui.file.recheck') }}</span>
@@ -72,7 +73,7 @@ const features = computed(() => {
         <div class="card-head"><Icon name="info" :size="16" class="faint" /><h2 id="h-basic">{{ t('ui.file.basic') }}</h2></div>
         <div class="card-body">
           <dl class="dl">
-            <dt>{{ t('ui.col.path') }}</dt><dd class="path">{{ visible(e.path) }}</dd>
+            <dt>{{ t('ui.col.path') }}</dt><dd class="path"><NameText :text="e.path" /></dd>
             <dt>{{ t('ui.col.size') }}</dt><dd>{{ formatBytes(e.size) }} <span class="muted small">{{ t('ui.file.bytes', { count: e.size ?? 0 }) }}</span></dd>
             <dt>{{ t('ui.col.modified') }}</dt><dd class="mono small">{{ formatTime(e.modified) }}</dd>
             <template v-if="e.created"><dt>{{ t('ui.file.created') }}</dt><dd class="mono small">{{ formatTime(e.created) }}</dd></template>
@@ -109,7 +110,7 @@ const features = computed(() => {
               <li v-for="(c, i) in e.recent_changes" :key="i">
                 <StatusChip :label="changeLabel(c)" />
                 <span class="mono xs muted">{{ formatTime(c.at) }}</span>
-                <span v-if="c.change === 'moved' && c.from" class="path xs">{{ visible(c.from) }}<span class="arrow">→</span>{{ visible(c.to ?? '—') }}</span>
+                <span v-if="c.change === 'moved' && c.from" class="path xs"><NameText :text="c.from" /><span class="arrow">→</span><NameText :text="c.to ?? '—'" /></span>
               </li>
             </ol>
             <p v-else class="small muted">{{ t('ui.file.noRecords') }}</p>

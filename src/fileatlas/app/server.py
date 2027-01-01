@@ -3,8 +3,9 @@
 安全：
 - 只綁 127.0.0.1（由 launcher 決定），而且檢查 Host 標頭只能是 `127.0.0.1:<埠>`（擋 DNS rebinding）
 - 啟動時產生一次性 token：視窗開 `/auth?t=<token>`，換成 HttpOnly、SameSite=Strict 的 cookie 後 token 立即失效
-- cookie 不分埠，瀏覽器也會送給 127.0.0.1 其他埠上的程式，所以只有 cookie 不夠：頁面載入時用
-  `POST /api/session` 領取一次性的 key，存在 sessionStorage（分埠），之後每個 API 都要帶 `X-FileAtlas-Key`。
+- cookie 不分埠，瀏覽器也會送給 127.0.0.1 其他埠上的程式，所以只有 cookie 不夠：每個 API 還要帶 `X-FileAtlas-Key`。
+  換 token 時，轉址的 `#claim=` 帶著領取憑證（瀏覽器不會把 # 之後的內容送給任何伺服器），頁面用它呼叫
+  `POST /api/session` 領取 key，存在 sessionStorage（分埠）。領取憑證只能用一次，所以留在瀏覽紀錄裡也沒有用。
   下載 CSV 的連結不能帶標頭，改用一次性的 ticket
 - POST 必須帶 `X-FileAtlas-App: 1`（跨站表單送不出自訂標頭）；有 Origin 時必須是自己
 - 每個寫入操作寫 audit_log（interface=app，caller=作業系統使用者）
@@ -54,7 +55,7 @@ from fileatlas.app.targets import (
     pick,
 )
 from fileatlas.app.update import PAGE, Updater
-from fileatlas.config import DEFAULT_SENSITIVE, FileMatch, Settings, TagRule, TargetConfig, default_config_path
+from fileatlas.config import DEFAULT_SENSITIVE, FileMatch, Settings, TagRule, TargetConfig, clean_pattern, default_config_path
 from fileatlas.i18n import LOCALES, Message, languages, localize, request_language, system_language, text
 from fileatlas.platform.service import mcp_command, shared_program_warning
 from fileatlas.platform.user import current_user
@@ -73,7 +74,7 @@ from fileatlas.services.errors import BadRequest, ServiceError
 from fileatlas.services.shaping import dt_to_iso, parse_iso
 from fileatlas.store.audit import key_name, list_audit
 from fileatlas.store.models import ApiKey, AuditLog, Entry, Plan, ScanRun, ScanTarget
-from fileatlas.store.targets import sync_targets, target_config
+from fileatlas.store.targets import real_root, sync_targets, target_config
 from fileatlas.surveyor.queue import enqueue
 from fileatlas.ui.app import IMMUTABLE, SECURITY_HEADERS
 
@@ -84,6 +85,8 @@ CONFIRM_HEADER = "X-FileAtlas-Confirm"  # 428 時說明要確認什麼：auto／
 STATIC = Path(__file__).parent / "static"
 MAX_AUDIT = 10000
 Pattern = Annotated[str, Field(max_length=500)]
+# {target: [目錄]}；空清單不能當成「整個 target」
+Scope = dict[str, Annotated[list[str], Field(min_length=1)]]
 LINK_USED = """<!DOCTYPE html>
 <html lang="{lang}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -120,14 +123,14 @@ class KeyIn(BaseModel):
     display: Literal["clear", "masked"] = "clear"
     can_trigger_scan: bool = False
     confirm_permanent: bool = False  # 給永久移除權限時必須為 true：使用者在畫面上多確認過一次
-    scope: dict[str, list[str]] | None = None
+    scope: Scope | None = None
 
 
 class KeyEdit(BaseModel):
     rename: bool | None = None
     remove: Literal["none", "safe", "permanent"] | None = None
     display: Literal["clear", "masked"] | None = None
-    scope: dict[str, list[str]] | None = None  # 取代整份白名單；{} 或 null 搭配 clear_scope
+    scope: Scope | None = None  # 取代整份白名單；{} 或 null 搭配 clear_scope
     clear_scope: bool = False
     confirm_permanent: bool = False
 
@@ -272,6 +275,10 @@ class ApproveIn(BaseModel):
     files: int  # 畫面上顯示的移入隔離區檔案數
 
 
+class ClaimIn(BaseModel):
+    claim: str = Field(max_length=100)
+
+
 class LanguageIn(BaseModel):
     language: str
 
@@ -333,12 +340,14 @@ def _option_changes(cfg: TargetConfig, body: TargetOptions) -> dict[str, object]
     """body 送來的進階項目中和現在不同的，以「外層.內層」表示。"""
     asked = flatten(body.model_dump(include=OPTION_NAMES, exclude_unset=True))
     if "include" in asked:
-        asked["include"] = merge_list(cfg.include, _patterns(asked["include"])) or ["**"]
+        include = [clean_pattern(x, everywhere=False) for x in _patterns(asked["include"])]
+        asked["include"] = merge_list(cfg.include, include) or ["**"]
     if "exclude" in asked:
-        asked["exclude"] = merge_list(cfg.exclude, _patterns(asked["exclude"]))
+        asked["exclude"] = merge_list(cfg.exclude, [clean_pattern(x) for x in _patterns(asked["exclude"])])
     if "sensitive_extra" in body.model_fields_set:
         builtin = [x for x in cfg.sensitive if x in DEFAULT_SENSITIVE]
-        asked["sensitive"] = merge_list(cfg.sensitive, builtin + _patterns(body.sensitive_extra))
+        extra = [clean_pattern(x) for x in _patterns(body.sensitive_extra)]
+        asked["sensitive"] = merge_list(cfg.sensitive, builtin + extra)
     now = cfg.model_dump()
     for key, model, message in (("tag_rules", TagRule, lambda n: Message("server.rule_invalid_tag", n=n)),
                                 ("replaceable", FileMatch, lambda n: Message("server.rule_invalid_replace", n=n))):
@@ -456,10 +465,11 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
     app = FastAPI(title="FileAtlas App", docs_url=None, redoc_url=None, openapi_url=None)
     allowed_host = f"127.0.0.1:{port}"
     origin = f"http://{allowed_host}"
-    state = {"token": token, "session": None, "key": None, "claimed": False, "download": None}
+    state = {"token": token, "session": None, "key": None, "claim": None, "download": None}
     app.state.pick_folder = None  # 有原生視窗時由 launcher 換成資料夾對話框；瀏覽器模式直接輸入路徑
     app.state.updater = Updater()  # 測試時換成不連線的
     app.state.window_action = None  # 視窗沒有標題列時由 launcher 換成最小化／最大化／關閉（D57）
+    controller.sf = sf
     targets_file = TargetsFile(controller.config)
     db = make_url(settings.database_url)
     own_files = [controller.config] + ([Path(db.database)] if db.drivername.startswith("sqlite") and db.database else [])
@@ -538,18 +548,18 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
                                                                for k in ("title", "heading", "once")},
                 command=text(lang, "server.link_used.command", command="<code>fileatlas app</code>")), status_code=401)
         state["token"] = None  # 一次性
-        state["session"], state["key"] = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
-        r = RedirectResponse("/#/approve" if approvals else "/", status_code=303)
+        state["session"], state["key"], state["claim"] = (secrets.token_urlsafe(32) for _ in range(3))
+        r = RedirectResponse(f"/#claim={state['claim']}{'/approve' if approvals else ''}", status_code=303)
         r.set_cookie(COOKIE, state["session"], httponly=True, samesite="strict", path="/")
         return r
 
     @app.post("/api/session")
-    def claim(fa_app: Sess = None) -> dict:
-        """頁面載入時領取 key。只給一次：之後才拿到 cookie 的程式領不到。"""
+    def claim(body: ClaimIn, fa_app: Sess = None) -> dict:
+        """頁面載入時領取 key。要有只交給這個頁面的領取憑證，而且只給一次：拿到 cookie 的其他程式領不到。"""
         require(fa_app)
-        if state["claimed"]:
+        if not same(body.claim, state["claim"]):
             raise HTTPException(401, detail=Message("server.reopen_app"))
-        state["claimed"] = True
+        state["claim"] = None
         return {"key": state["key"]}
 
     @app.get("/", include_in_schema=False)
@@ -653,11 +663,11 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
                 "can_pick": app.state.pick_folder is not None,
                 "sensitive_builtin": DEFAULT_SENSITIVE, "items": items}
 
-    def sync(new: Settings) -> None:
+    def sync(new: Settings, real_roots: dict[str, str] | None = None) -> None:
         for attempt in (1, 2):  # 服務可能同時在套用同一份設定而先寫入
             try:
                 with sf() as s:
-                    sync_targets(s, new)
+                    sync_targets(s, new, real_roots)
                 return
             except SQLAlchemyError as exc:
                 if attempt == 2:
@@ -680,6 +690,7 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
             if any(t.name == body.name for t in now.targets):
                 raise ControlError(Message("server.target_name_exists", name=body.name))
             root, warnings = check_root(body.root, now.targets, own_files)
+            real = real_root(root)  # 同意的是現在這個位置：存檔之前被換掉的話，掃描時會發現
             with sf() as s:  # 從設定檔拿掉的 target，索引仍在；換了位置會把舊檔案全部當成刪除
                 old = s.scalar(select(ScanTarget.root_path).where(ScanTarget.name == body.name))
             if old is not None and Path(old) != root:
@@ -693,7 +704,7 @@ def create_admin_app(sf: sessionmaker[Session], settings: Settings, controller: 
             values = {"name": body.name, "root": root.as_posix(), "cron": body.cron, "min_display": body.min_display,
                       **{"max_mode": "observe", **permission_changes(fresh, body.rename, body.remove)},
                       "auto_approve_organize": body.auto_approve, **options}
-            sync(targets_file.add(body.digest, values))
+            sync(targets_file.add(body.digest, values), {body.name: real})
             return {"ok": True}
 
         return act("app.target.create", params, run)

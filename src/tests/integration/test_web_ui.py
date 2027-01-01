@@ -41,13 +41,15 @@ def web(env):  # noqa: F811
         if name:
             r = c.post("/ui/api/login", json={"username": name, "password": PW}, headers=H)
             assert r.status_code == 200, r.text
+            c.headers["X-FileAtlas-Key"] = r.json()["key"]
         return c
 
     return atlas, svc, key, user, client
 
 
 def token_of(c: TestClient) -> str:
-    return c.cookies.get("fa_session")
+    """cookie 與頁面的 key 合起來才是 token。"""
+    return f"{c.cookies.get('fa_session')}.{c.headers['X-FileAtlas-Key']}"
 
 
 # ---- 靜態頁面與安全標頭 ----------------------------------------------------
@@ -110,6 +112,7 @@ def test_api_requires_login(web):
     for path in ("/ui/api/me", "/ui/api/targets", "/ui/api/targets/t/tree"):
         assert c.get(path).status_code == 401
     c.cookies.set("fa_session", "forged", path="/ui")
+    c.headers["X-FileAtlas-Key"] = "forged"
     assert c.get("/ui/api/targets").status_code == 401
 
 
@@ -121,7 +124,8 @@ def test_login_sets_httponly_strict_cookie_and_is_audited(web):
     user("alice")
     c = client()
     r = c.post("/ui/api/login", json={"username": "alice", "password": PW}, headers=H)
-    assert r.status_code == 200 and r.json() == {"user": "alice", "display": "clear"}
+    assert r.status_code == 200 and r.json() == {"user": "alice", "display": "clear", "key": r.json()["key"]}
+    c.headers["X-FileAtlas-Key"] = r.json()["key"]
     cookie = r.headers["set-cookie"].lower()
     assert "httponly" in cookie and "samesite=strict" in cookie and "path=/ui" in cookie
     assert c.get("/ui/api/me").json()["user"] == "alice"
@@ -153,17 +157,16 @@ def test_wrong_password_and_unknown_user_get_the_same_error(web):
 
 
 def test_repeated_failures_lock_the_account(web):
-    atlas, *_, user, client = web
+    atlas, svc, _, user, _ = web
     user("alice")
-    c = client()
-    for _ in range(3):
-        assert c.post("/ui/api/login", json={"username": "alice", "password": "wrong-pw"}, headers=H).status_code == 401
+    for i in range(3 * webauth.ACCOUNT_FACTOR):
+        assert _login_from(svc, f"192.0.2.{i}", password="wrong-pw") == 401
     # 暫停期間連正確密碼也不行
-    assert c.post("/ui/api/login", json={"username": "alice", "password": PW}, headers=H).status_code == 401
+    assert _login_from(svc, "192.0.2.200") == 401
     with atlas.sf() as s:
         assert webauth.is_locked(s.scalar(select(WebUser).where(WebUser.name == "alice")))
         webauth.unlock(s, "alice")
-    assert c.post("/ui/api/login", json={"username": "alice", "password": PW}, headers=H).status_code == 200
+    assert _login_from(svc, "192.0.2.200") == 200
 
 
 def _login_from(svc, host, name="alice", password=PW, **headers):  # noqa: ANN001, ANN202
@@ -197,34 +200,12 @@ def test_signing_in_does_not_reset_the_count_of_an_address(web):
     assert _login_from(svc, "192.0.2.7", "alice", "wrong-pw") == 429
 
 
-def test_guessing_from_many_addresses_still_locks_the_account(web):
-    atlas, svc, _, user, _ = web
-    user("alice")
-    for i in range(3 * webauth.ACCOUNT_FACTOR):
-        assert _login_from(svc, f"192.0.2.{i}", password="wrong-pw") == 401
-    assert _login_from(svc, "192.0.2.200") == 401
-    with atlas.sf() as s:
-        assert webauth.is_locked(s.scalar(select(WebUser)))
-
-
-def test_visitors_behind_an_untrusted_proxy_are_not_blocked_together(web):
-    """不受信任的代理後面，所有人看起來都是代理的位址：封鎖它會擋住所有人，改用原本的帳號限制。"""
-    atlas, svc, _, user, _ = web
-    user("alice")
-    user("bob")
-    for _ in range(3):
-        assert _login_from(svc, "172.18.0.1", "alice", "wrong-pw", **{"X-Forwarded-For": "198.51.100.4"}) == 401
-    assert _login_from(svc, "172.18.0.1", "bob", **{"X-Forwarded-For": "198.51.100.5"}) == 200
-    assert _login_from(svc, "172.18.0.1", "alice", **{"X-Forwarded-For": "198.51.100.5"}) == 401
-
-
-@pytest.mark.parametrize(("host", "forwarded", "source"), [
-    ("192.0.2.7", None, "192.0.2.7"), ("192.0.2.7", "10.0.0.1, 192.0.2.7", "192.0.2.7"),  # 代理受信任：uvicorn 已換掉
-    ("2001:db8:1:2:3::4", None, "2001:db8:1:2::/64"), ("127.9.9.9", None, "127.0.0.1"), ("::1", None, "127.0.0.1"),
-    (None, None, None), ("unix", None, None),
+@pytest.mark.parametrize(("host", "source"), [
+    ("192.0.2.7", "192.0.2.7"), ("2001:db8:1:2:3::4", "2001:db8:1:2::/64"), ("127.9.9.9", "127.0.0.1"),
+    ("::1", "127.0.0.1"), (None, None), ("unix", None),
 ])
-def test_login_source(host, forwarded, source):
-    assert webauth.login_source(host, forwarded) == source
+def test_login_source(host, source):
+    assert webauth.login_source(host) == source
 
 
 def test_logout_invalidates_the_session(web):
@@ -234,7 +215,8 @@ def test_logout_invalidates_the_session(web):
     stolen = token_of(c)
     assert c.post("/ui/api/logout", headers=H).status_code == 200
     other = client()
-    other.cookies.set("fa_session", stolen, path="/ui")
+    cookie, other.headers["X-FileAtlas-Key"] = stolen.split(".")
+    other.cookies.set("fa_session", cookie, path="/ui")
     assert other.get("/ui/api/targets").status_code == 401
     assert [(a.tool, a.caller, a.status) for a in audits(atlas) if a.interface == "web"][-2:] == [
         ("web.logout", "alice", "ok"), ("list_targets", None, "unauthorized")]
@@ -264,7 +246,10 @@ def test_password_change_and_disable_revoke_sessions(web):
         webauth.set_password(s, "alice", "another password")
     assert c.get("/ui/api/targets").status_code == 401
     c = client()
-    assert c.post("/ui/api/login", json={"username": "alice", "password": "another password"}, headers=H).status_code == 200
+    r = c.post("/ui/api/login", json={"username": "alice", "password": "another password"}, headers=H)
+    assert r.status_code == 200
+    c.headers["X-FileAtlas-Key"] = r.json()["key"]
+    assert c.get("/ui/api/targets").status_code == 200
     with atlas.sf() as s:
         webauth.set_disabled(s, "alice", True)
     assert c.get("/ui/api/targets").status_code == 401
@@ -443,14 +428,18 @@ def _ticket(atlas) -> str:  # noqa: ANN001
 
 
 def _open(c: TestClient, ticket: str):  # noqa: ANN202
-    return c.get("/ui/open", params={"t": ticket}, follow_redirects=False)
+    r = c.get("/ui/open", params={"t": ticket}, follow_redirects=False)
+    if key := re.search(r'<meta name="fileatlas-key" content="([\w-]+)">', r.text):
+        c.headers["X-FileAtlas-Key"] = key[1]  # 前端從頁面內容取出
+    return r
 
 
 def test_link_from_the_settings_app_signs_in_without_a_password(web):
     atlas, *_, client = web
     c = client()
     r = _open(c, _ticket(atlas))
-    assert (r.status_code, r.headers["location"]) == (303, "/ui/")
+    assert r.status_code == 200 and _asset_refs(r.text) == _asset_refs(c.get("/ui/").text)  # 就是網頁本身
+    assert r.headers["cache-control"] == "no-store"
     cookie = r.headers["set-cookie"].lower()
     assert "httponly" in cookie and "samesite=strict" in cookie and "path=/ui" in cookie
     assert [t["name"] for t in c.get("/ui/api/targets").json()["items"]]  # 看得到資料夾
@@ -461,7 +450,7 @@ def test_link_works_once_and_only_for_a_minute(web):
     """連結會留在瀏覽器紀錄與行程的命令列，同一台電腦上的 agent 看得到；用過或過期後就不能再登入。"""
     atlas, *_, client = web
     ticket = _ticket(atlas)
-    assert _open(client(), ticket).status_code == 303
+    assert _open(client(), ticket).status_code == 200
     late = _ticket(atlas)
     with atlas.sf() as s:
         s.execute(update(WebSession).where(WebSession.ticket).values(created_at=utcnow() - timedelta(seconds=61)))
@@ -469,7 +458,7 @@ def test_link_works_once_and_only_for_a_minute(web):
     for bad in (ticket, late, "x", ""):
         c = client()
         r = _open(c, bad)
-        assert r.status_code == 401 and "已經失效" in r.text and token_of(c) is None
+        assert r.status_code == 401 and "已經失效" in r.text and "fa_session" not in c.cookies
         assert c.get("/ui/api/me").status_code == 401
 
 
@@ -478,7 +467,8 @@ def test_an_unused_link_is_not_a_session(web):
     atlas, *_, client = web
     c = client()
     c.cookies.set("fa_session", _ticket(atlas), path="/ui")
-    assert c.get("/ui/api/me").status_code == 401
+    for key in ("", "x"):
+        assert c.get("/ui/api/me", headers={"X-FileAtlas-Key": key}).status_code == 401
 
 
 def test_local_account_has_no_password_and_can_be_turned_off(web):

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import Msg from '@/components/Msg.vue'
 import { t } from '@/i18n'
-import { visible } from '@/utils/visible'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, targetPath } from '@/api/client'
@@ -11,6 +10,7 @@ import EmptyState from '@/components/EmptyState.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import Icon from '@/components/Icon.vue'
 import LoadingBlock from '@/components/LoadingBlock.vue'
+import NameText from '@/components/NameText.vue'
 import Pager from '@/components/Pager.vue'
 import StatusChip from '@/components/StatusChip.vue'
 import { useCursorList, useLoader } from '@/composables/useLoader'
@@ -149,7 +149,7 @@ const columns = computed<Column[]>(() => [
           <span class="name-cell">
             <Icon :name="row.kind === 'dir' ? 'folder' : 'file'" :class="row.kind === 'dir' ? 'icon-dir' : 'icon-file'" />
             <span class="path">
-              <template v-if="row.change === 'moved' && row.old_path"><span class="muted">{{ visible(row.old_path) }}</span><span class="arrow">→</span></template>{{ visible(row.path) }}
+              <template v-if="row.change === 'moved' && row.old_path"><span class="muted"><NameText :text="row.old_path" /></span><span class="arrow">→</span></template><NameText :text="row.path" />
               <span v-if="row.children_moved" class="xs muted">{{ t('ui.changes.children', { count: row.children_moved }) }}</span>
               <span v-if="row.method && row.method !== 'executor'" class="xs muted">{{ t('ui.changes.method', { method: label(MOVE_METHOD, row.method).text }) }}</span>
             </span>

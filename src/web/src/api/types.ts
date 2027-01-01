@@ -13,6 +13,7 @@ export interface Me {
   user: string
   display: DisplayMode
   op_mode: string | null
+  idle_minutes: number
 }
 
 export interface TargetItem {

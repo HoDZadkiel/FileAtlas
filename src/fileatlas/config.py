@@ -10,6 +10,7 @@ import hashlib
 import os
 import re
 import sys
+import unicodedata
 from datetime import time
 from pathlib import Path
 from time import time_ns
@@ -119,6 +120,33 @@ def default_profile() -> str | None:
     return None
 
 
+# 樣式拆成 [..] 字元集合、跳脫（\\x）、其他字元
+_PATTERN_TOKEN = re.compile(r"\[[!^]?\]?(?:\\.|[^\]\\])*\]|\\.|.", re.DOTALL)
+
+
+def clean_pattern(pattern: str, everywhere: bool = True) -> str:
+    """把路徑樣式整理成索引路徑的寫法：NFC、以 / 分隔、開頭與結尾沒有斜線；否則樣式永遠比對不到，規則等於沒有設。
+    原本就比對得到的樣式不變，重複整理的結果相同。
+
+    - 反斜線在樣式中是跳脫（例如 \\[ 與 \\*）。後面接文字或數字時跳脫沒有意義，一定是 Windows 的路徑：整個樣式都當成分隔。
+    - 只有一層名稱的樣式會比對任何一層，所以 /private 整理後和 private 相同。everywhere=False 用在符合了就會
+      放寬的規則：去掉斜線後會變成這種樣式的，保留原樣（比對不到）。"""
+    tokens = _PATTERN_TOKEN.findall(unicodedata.normalize("NFC", pattern))
+    if any(len(t) == 2 and t[0] == "\\" and t[1].isalnum() for t in tokens):
+        # 資料夾名稱中的 [ 要維持跳脫，否則會變成字元集合
+        path = "".join(t if t[0] != "\\" else "/" + (t if t == "\\[" else t[1:].strip("\\")) for t in tokens)
+        tokens = _PATTERN_TOKEN.findall(path)
+    whole = "".join(tokens)
+    slashes = False
+    while tokens and tokens[-1] in ("/", "\\", "\\/"):  # 結尾單獨的 \\ 沒有跳脫任何字元
+        slashes |= tokens.pop() != "\\"
+    out = "".join(tokens)
+    while out.startswith(("/", "./")):
+        out = out.removeprefix(".").lstrip("/")
+        slashes = True
+    return whole if not out or (slashes and not everywhere and "/" not in out) else out
+
+
 class FullScanPolicy(BaseModel):
     """排程或 agent 觸發的全量掃描何時執行（人工 scan --full 不受限）。"""
 
@@ -146,6 +174,11 @@ class FileMatch(BaseModel):
     @classmethod
     def _lower(cls, v: list[str]) -> list[str]:
         return [x.lower().lstrip(".") for x in v]
+
+    @field_validator("glob")
+    @classmethod
+    def _clean_glob(cls, v: list[str]) -> list[str]:
+        return [clean_pattern(x, everywhere=False) for x in v]
 
     @model_validator(mode="after")
     def _has_criterion(self) -> FileMatch:
@@ -238,6 +271,16 @@ class TargetConfig(BaseModel):
             raise ValueError("max_remove: permanent 需要同時設定 allow_permanent_remove: true（永久移除無法復原）")
         return self
 
+    @field_validator("include")
+    @classmethod
+    def _clean_include(cls, v: list[str]) -> list[str]:
+        return [clean_pattern(x, everywhere=False) for x in v]
+
+    @field_validator("exclude", "sensitive")
+    @classmethod
+    def _clean_protective(cls, v: list[str]) -> list[str]:
+        return [clean_pattern(x) for x in v]
+
     @field_validator("sensitive")
     @classmethod
     def _with_new_defaults(cls, v: list[str]) -> list[str]:
@@ -250,7 +293,7 @@ class TargetConfig(BaseModel):
     @field_validator("quarantine_dir")
     @classmethod
     def _relative_dir(cls, v: str) -> str:
-        parts = v.replace("\\", "/").strip("/").split("/")
+        parts = unicodedata.normalize("NFC", v).replace("\\", "/").strip("/").split("/")
         if v.startswith(("/", "\\")) or ":" in v or any(p in ("", ".", "..") for p in parts):
             raise ValueError("quarantine_dir 必須是根目錄底下的相對路徑，不能含 .. 或磁碟代號")
         return "/".join(parts)
@@ -282,11 +325,11 @@ class WebConfig(BaseModel):
 
     idle_minutes: int = Field(default=30, ge=1)  # 閒置多久自動登出
     max_session_hours: int = Field(default=12, ge=1)  # 不論是否活動，登入多久後強制重新登入
-    max_failed_logins: int = Field(default=5, ge=1)  # 同一個來源失敗幾次就封鎖（見 webauth.SourceBlocker）
-    lockout_minutes: int = Field(default=15, ge=1)
+    max_failed_logins: int = Field(default=5, ge=1)  # 同一個來源在 lockout_minutes 內可以失敗幾次（見 webauth.LoginLimiter）
+    lockout_minutes: int = Field(default=15, ge=1)  # 也是帳號暫停多久
     # cookie 是否加 Secure（只走 HTTPS）。auto = 依請求是否為 HTTPS 決定；放在反向代理後面請設 true
     secure_cookie: Literal["auto"] | bool = "auto"
-    # 除了 IP、localhost 與區域網路名稱以外，還接受哪些 Host 名稱（反向代理的網域）；見 web.HostGuard
+    # 除了 IP、localhost 與這台電腦的名稱以外，還接受哪些 Host 名稱（反向代理的網域、容器與區域網路的名稱）；見 web.HostGuard
     allowed_hosts: list[str] = Field(default_factory=list)
 
 

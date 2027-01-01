@@ -6,18 +6,21 @@ import fnmatch
 import hashlib
 import json
 import os
+import site
 import stat
 import sys
 import unicodedata
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import NamedTuple
 
 from sqlalchemy import select
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session
 
 from fileatlas.config import Settings, config_dir, data_dir
-from fileatlas.platform.fs import IS_WINDOWS, to_os_path
+from fileatlas.executor.fsops import is_link
+from fileatlas.platform.fs import IS_WINDOWS, open_readonly, to_os_path
 from fileatlas.platform.names import restore_name
 from fileatlas.store.models import Entry
 from fileatlas.surveyor.rules import Rules
@@ -104,12 +107,40 @@ def item_mismatch(a: str, b: str, compare_inode: bool) -> str | None:
 _OS_JUNK = ("thumbs.db", "desktop.ini", ".ds_store", "._*", "@eadir")
 
 
+def is_os_junk(name: str) -> bool:
+    return any(fnmatch.fnmatchcase(name.lower(), p) for p in _OS_JUNK)
+
+
 def walk(top: str, onerror: Callable[[OSError], None] | None = None) -> Iterator[tuple[str, list[str], list[str]]]:
     """同 os.walk，但不走進 junction（os.walk 只略過 symlink）：否則會走到資料夾以外，指回上層時還會走不完。
-    junction 仍列在 dirnames 中；呼叫端可以再從 dirnames 移除不想走進的資料夾。"""
-    for dirpath, dirnames, filenames in os.walk(top, onerror=onerror):
+    junction 與指向資料夾的 symlink 仍列在 dirnames 中；呼叫端可以再從 dirnames 移除不想走進的資料夾。
+    Windows 上只看項目自己的屬性來分類：os.walk 會打開 symlink 指向的位置，指向網路共享時就會對那台主機登入。"""
+    pending = [top]
+    while pending:
+        dirpath = pending.pop()
+        dirnames: list[str] = []
+        filenames: list[str] = []
+        try:
+            if dirpath != top and is_link(dirpath):
+                continue
+            with os.scandir(dirpath) as it:
+                for de in it:
+                    (dirnames if _is_dir(de) else filenames).append(de.name)
+        except OSError as exc:
+            if onerror is not None:
+                onerror(exc)
+            continue
         yield dirpath, dirnames, filenames
-        dirnames[:] = [n for n in dirnames if not os.path.isjunction(os.path.join(dirpath, n))]
+        pending += [os.path.join(dirpath, n) for n in reversed(dirnames)]
+
+
+def _is_dir(de: os.DirEntry[str]) -> bool:
+    if sys.platform == "win32":
+        return bool(de.stat(follow_symlinks=False).st_file_attributes & stat.FILE_ATTRIBUTE_DIRECTORY)
+    try:
+        return de.is_dir()
+    except OSError:
+        return False  # 同 os.walk：連結的目標讀不到時當成檔案
 
 
 def sensitive_on_disk(rules: Rules, rel: str, path: str) -> str | None:
@@ -124,26 +155,65 @@ def sensitive_on_disk(rules: Rules, rel: str, path: str) -> str | None:
             child = unicodedata.normalize("NFC", f"{base}/{name}")
             if rules.evaluate(child, "file").sensitive:
                 return child
-        dirnames[:] = [n for n in dirnames
-                       if not rules.evaluate(unicodedata.normalize("NFC", f"{base}/{n}"), "dir").excluded]
+        below = []
+        for name in dirnames:  # 名稱符合敏感規則的資料夾與連結，掃描時同樣會標為敏感
+            child = unicodedata.normalize("NFC", f"{base}/{name}")
+            verdict = rules.evaluate(child, "dir")
+            if verdict.sensitive:
+                return child
+            if not verdict.excluded:
+                below.append(name)
+        dirnames[:] = below
     return None
 
 
-def folder_digest(path: str) -> str:
-    """磁碟上資料夾內容的指紋：所有項目的路徑、類型，檔案與連結再加大小、修改時間（不讀內容）。只讀不寫。"""
-    def fail(exc: OSError) -> None:
-        raise exc  # os.walk 預設略過讀不到的資料夾，那樣指紋會漏掉內容
+class FolderItem(NamedTuple):
+    """資料夾底下的一個項目。"""
 
-    items = []
+    rel: str  # 相對於資料夾，以 / 分隔，磁碟上的原始名稱
+    full: str
+    st: os.stat_result
+    junk: bool  # 系統自動產生的項目（_OS_JUNK），或在這種資料夾底下
+
+    def row(self) -> list:
+        detail = () if stat.S_ISDIR(self.st.st_mode) else (self.st.st_size, self.st.st_mtime_ns)
+        return [self.rel, stat.S_IFMT(self.st.st_mode), *detail]
+
+
+def folder_items(path: str) -> list[FolderItem]:
+    """資料夾底下的所有項目，上層排在前面。有讀不到的部分時引發 OSError：不完整的清單不能當成內容。只讀不寫。"""
+    def fail(exc: OSError) -> None:
+        raise exc
+
+    items, junk_dirs = [], set()
     for dirpath, dirnames, filenames in walk(path, onerror=fail):
-        for names in (dirnames, filenames):
-            names[:] = [n for n in names if not any(fnmatch.fnmatchcase(n.lower(), p) for p in _OS_JUNK)]
-        for name in dirnames + filenames:
+        for i, name in enumerate(dirnames + filenames):
             full = os.path.join(dirpath, name)
-            st = os.stat(full, follow_symlinks=False)
-            detail = () if stat.S_ISDIR(st.st_mode) else (st.st_size, st.st_mtime_ns)
-            items.append([full[len(path):].strip(os.sep).replace(os.sep, "/"), stat.S_IFMT(st.st_mode), *detail])
-    return hashlib.sha256(json.dumps(sorted(items)).encode()).hexdigest()
+            junk = dirpath in junk_dirs or is_os_junk(name)
+            if junk and i < len(dirnames):
+                junk_dirs.add(full)
+            items.append(FolderItem(full[len(path):].strip(os.sep).replace(os.sep, "/"), full,
+                                    os.stat(full, follow_symlinks=False), junk))
+    return items
+
+
+def items_digest(items: list[FolderItem]) -> str:
+    """項目清單的指紋：路徑、類型，檔案與連結再加大小、修改時間（不讀內容）；不含系統自動產生的項目。"""
+    return hashlib.sha256(json.dumps(sorted(i.row() for i in items if not i.junk)).encode()).hexdigest()
+
+
+def folder_digest(path: str) -> str:
+    """磁碟上資料夾內容的指紋（items_digest）。只讀不寫。"""
+    return items_digest(folder_items(path))
+
+
+def same_content(a: str, b: str, root: str, follow_symlinks: bool) -> bool:
+    """逐位元組比對兩個檔案。索引的 xxh3 不是密碼學雜湊，可以刻意做出內容不同但 hash 相同的檔案。"""
+    with open_readonly(a, root, follow_symlinks) as fa, open_readonly(b, root, follow_symlinks) as fb:
+        while (x := fa.read(1024**2)) == fb.read(1024**2):
+            if not x:
+                return True
+    return False
 
 
 def _resolved(path: str) -> str:
@@ -172,20 +242,71 @@ def own_paths(settings: Settings) -> list[str]:
 
 def own_files(database_url: str | URL, yaml_file: str | Path | None = None) -> list[str]:
     """同 own_paths，只有資料庫位置（與設定檔）時使用。"""
-    out = [data_dir(), config_dir()]
-    if getattr(sys, "frozen", False):
-        out.append(Path(sys.executable).parent)
+    out = [data_dir(), config_dir(), *_program_dirs()]
     files = [yaml_file]
     url = make_url(database_url)
     if url.drivername.startswith("sqlite"):
         files.append(url.database)
     for f in files:
         if f and str(f) != ":memory:":
-            out += [Path(f"{f}{suffix}") for suffix in ("", ".bak", "-wal", "-shm")]
-    return [_resolved(str(p)) for p in out]
+            # -journal：SQLite 開啟資料庫時會把它套用到資料庫，等於改寫資料庫的內容
+            out += [Path(f"{f}{suffix}") for suffix in ("", ".bak", "-wal", "-shm", "-journal")]
+    return list(dict.fromkeys(x for p in out for x in (_resolved(str(p)), *_links_on_the_way(p))))
+
+
+def _program_dirs() -> list[Path]:
+    """FileAtlas 的程式與它啟動時會載入的 Python 套件：放進去的檔案會在下次啟動時執行。"""
+    if getattr(sys, "frozen", False):
+        return [Path(sys.executable).parent]
+    out = [Path(sys.executable).parent, Path(os.__file__).parent, Path(__file__).parents[1]]
+    out += [Path(p) for p in site.getsitepackages()]
+    if site.ENABLE_USER_SITE:
+        out.append(Path(site.getusersitepackages()))
+    if sys.prefix != sys.base_prefix:  # 虛擬環境（uv tool、pipx）；否則 prefix 可能是 /usr 這種共用的位置
+        out.append(Path(sys.prefix))
+    return out
+
+
+def _links_on_the_way(path: Path) -> list[str]:
+    """path 途中的連結本身所在的位置：連結被搬走，原本的路徑就找不到這些檔案了。"""
+    return [_position(str(p)) for p in (path, *path.parents) if p.name and is_link(to_os_path(str(p)))]
+
+
+def _position(path: str) -> str:
+    """同 _resolved，但最後一段是連結時不跟隨：要操作的是連結本身，也不必打開它指向的位置（可能在別的主機上）。"""
+    parent, name = os.path.split(to_os_path(path))
+    return os.path.normcase(os.path.join(_resolved(parent), name)) if name else _resolved(path)
 
 
 def own_path_conflict(path: str, own: list[str]) -> bool:
-    """path 是否就是 own 之一、在其底下，或是其上層資料夾。"""
-    p = _resolved(path)
-    return any(contains(o, p) or contains(p, o) for o in own)
+    """path 是否就是 own 之一、在其底下，或是其上層資料夾。除了比較文字，也比較是不是磁碟上的同一個資料夾：
+    同一個位置可以有不同的寫法（macOS 不分大小寫、bind mount、同一台電腦的網路共享）。"""
+    p = _position(path)
+    named = [p]
+    if is_link(to_os_path(path)):  # 連結指向的位置只比較文字，不打開它
+        target = os.path.join(os.path.dirname(p), _plain(os.readlink(to_os_path(path))))
+        named.append(os.path.normcase(os.path.normpath(target)))
+    if any(contains(o, x) or contains(x, o) for o in own for x in named):
+        return True
+    seen: dict[str, tuple] = {}
+    here = _chain(p, seen)
+    return any(there[-1] in here or here[-1] in there for there in (_chain(o, seen) for o in own))
+
+
+def _chain(path: str, seen: dict[str, tuple]) -> list[tuple]:
+    """path 的每一層（由上而下）在磁碟上的身分；還不存在的部分用「最近的既有上層＋其餘名稱」表示。
+    seen：同一次檢查中已經查過的位置。"""
+    levels = [path]
+    while (parent := os.path.dirname(levels[-1])) != levels[-1]:
+        levels.append(parent)
+    out: list[tuple] = []
+    for level in reversed(levels):
+        if level not in seen:
+            try:
+                st = os.stat(to_os_path(level), follow_symlinks=False)
+            except OSError:
+                st = None
+            name = unicodedata.normalize("NFC", os.path.basename(level) or level).casefold()
+            seen[level] = (st.st_dev, st.st_ino) if st and st.st_ino else (*(out[-1] if out else ()), name)
+        out.append(seen[level])
+    return out

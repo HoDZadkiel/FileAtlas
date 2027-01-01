@@ -7,7 +7,8 @@
 同一個資料庫只能有一個 worker：start() 先取得租約（surveyor/lease.py），執行中每 30 秒續約。
 tick 在獨立的執行緒中循環：每 poll_seconds 一次，或被喚醒時立即執行——worker 自己排入掃描時，
 以及 PostgreSQL 收到 NOTIFY（其他行程排入掃描或核准 Plan，store/notify.py）時。
-給了設定檔位置時，每次 tick 與每次執行 Plan 前檢查它有沒有被改過，有就套用新的 targets（D45）；其他設定要重新啟動。
+給了設定檔位置時，每次 tick 與每次執行掃描、Plan 前檢查它有沒有被改過，有就套用新的 targets（D45）；其他設定要重新啟動。
+掃描可能跑很久：另外每 poll_seconds 檢查一次，把 targets 同步進資料庫，查詢的權限上限立刻生效；進行中的掃描仍用開始時的設定。
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from fileatlas.config import Settings, config_digest, load_checked, unknown_keys
 from fileatlas.executor.runner import Executor, ExecutorError
 from fileatlas.metrics import HISTORY_PRUNED, PLAN_EXECUTIONS, SCAN_DURATION
+from fileatlas.services.shaping import visible
 from fileatlas.store.audit import prune_audit
 from fileatlas.store.history import prune_history
 from fileatlas.store.models import Plan, ScanRun, ScanTarget, utcnow
@@ -45,7 +47,9 @@ class Worker:
         self._sf = sf
         self._settings = settings
         self._config = config
-        self._config_seen: str | None = None  # 已套用（或已回報錯誤）的設定檔內容；None = 還沒檢查過
+        self._config_seen: str | None = None  # 已同步進資料庫（或已回報錯誤）的設定檔內容；None = 還沒檢查過
+        self._config_lock = threading.Lock()
+        self._new_settings: Settings | None = None  # 讀到了、還沒套用到 scanner 與 executor 的設定
         self._scheduler: BackgroundScheduler | None = None  # 有排 cron 時才有值
         self._scanner = ScanRunner(sf, settings)
         self._executor = Executor(sf, settings)
@@ -60,29 +64,42 @@ class Worker:
 
     def reload_targets(self) -> bool:
         """設定檔有改就套用新的 targets，回傳是否有套用。scanner 與 executor 用的是同一個 settings 物件，
-        而且都在 tick 的執行緒內依序執行，所以不會在做到一半時換設定。檔案有錯誤時沿用先前的設定。"""
-        if self._config is None:
-            return False
+        只在 tick 的執行緒內更換，所以不會在做到一半時換設定。檔案有錯誤時沿用先前的設定。"""
         try:
-            digest = config_digest(self._config)
-            if digest is None or digest == self._config_seen:
-                return False
-            new = load_checked(self._config)
-        except (OSError, ValueError) as exc:
-            log.error("設定檔有錯誤，沿用先前的設定：%s", exc)
-            if not isinstance(exc, OSError):
-                self._config_seen = digest  # 同一份錯誤的內容只記一次
+            self.sync_config()
+        finally:  # 就算寫資料庫失敗，調低的權限也要生效
+            new, self._new_settings = self._new_settings, None
+            if new is not None:
+                self._settings.targets = new.targets
+        if new is None:
             return False
-        if unknown := unknown_keys(self._config):
-            log.warning("設定檔有不認得的欄位，已略過並使用預設值：%s", "、".join(unknown))
-        self._settings.targets = new.targets  # 先換掉：就算下面寫資料庫失敗，調低的權限也已經生效
-        with self._sf() as s:
-            r = sync_targets(s, new)
         self._schedule_crons()
-        self._config_seen = digest
+        return True
+
+    def sync_config(self) -> None:
+        """設定檔有改就把新的 targets 同步進資料庫：查詢依資料庫判斷權限，掃描進行中也立刻生效。
+        可在任何執行緒呼叫；scanner 與 executor 用的設定由 reload_targets 更換。"""
+        if self._config is None or self._lease_lost:
+            return
+        with self._config_lock:
+            try:
+                digest = config_digest(self._config)
+                if digest is None or digest == self._config_seen:
+                    return
+                new = load_checked(self._config)
+            except (OSError, ValueError) as exc:
+                log.error("設定檔有錯誤，沿用先前的設定：%s", exc)
+                if not isinstance(exc, OSError):
+                    self._config_seen = digest  # 同一份錯誤的內容只記一次
+                return
+            if unknown := unknown_keys(self._config):
+                log.warning("設定檔有不認得的欄位，已略過並使用預設值：%s", "、".join(unknown))
+            self._new_settings = new
+            with self._sf() as s:
+                r = sync_targets(s, new)
+            self._config_seen = digest
         if r.created or r.updated or r.disabled:
             log.info("已套用新的設定：新增 %s｜更新 %s｜停用 %s", r.created or "-", r.updated or "-", r.disabled or "-")
-        return True
 
     def _schedule_crons(self) -> None:
         sched = self._scheduler
@@ -136,7 +153,7 @@ class Worker:
             log.exception("中斷復原失敗")
             recovered = []
         for report, target in recovered:
-            log.warning("中斷復原：%s", report, extra={"target": target})
+            log.warning("中斷復原：%s", visible(report), extra={"target": target})  # 含磁碟上的檔名，可能有換行等控制字元
             if target is not None:
                 self.enqueue_scan(target, trigger="executor")
         with self._sf() as s:
@@ -145,17 +162,20 @@ class Worker:
         self.apply_full_policy(now)
         with self._sf() as s:
             queued = s.execute(
-                select(ScanRun.id, ScanRun.trigger, ScanTarget.name, ScanTarget.enabled).join(ScanTarget)
+                select(ScanRun.id, ScanRun.trigger, ScanTarget.name).join(ScanTarget)
                 .where(ScanRun.status == "queued").order_by(ScanRun.id)
             ).all()
-        names = {t.name for t in self._settings.targets}
-        for run_id, trigger, name, enabled in queued:
-            if not enabled or name not in names:
+        for run_id, trigger, name in queued:
+            self.reload_targets()  # 前面的掃描可能跑很久；這段期間停用的 target 不再掃描
+            with self._sf() as s:
+                enabled = s.scalar(select(ScanTarget.enabled).where(ScanTarget.name == name))
+            if not enabled or name not in {t.name for t in self._settings.targets}:
                 self._fail_run(run_id, "target 已停用或不在設定中")
                 continue
             t0 = time.perf_counter()
             try:
-                self._scanner.run(name, trigger=trigger, queued_run_id=run_id, now=now, tz=self.tz)
+                self._scanner.run(name, trigger=trigger, queued_run_id=run_id, now=now, tz=self.tz,
+                                  should_yield=lambda name=name: self._others_waiting(name))
             except Exception:  # noqa: BLE001 — 單一 target 出錯不能讓 worker 停擺
                 log.exception("掃描 %s（run %s）失敗", name, run_id, extra={"target": name, "run_id": run_id})
             SCAN_DURATION.labels(name).observe(time.perf_counter() - t0)
@@ -168,10 +188,14 @@ class Worker:
             try:
                 status = self._executor.execute(plan_id)
             except ExecutorError as exc:
-                log.info("plan %s 暫不執行：%s", plan_id, exc, extra={"plan_id": plan_id})  # 例如 target 正在掃描，下次 tick 再試
+                # 例如 target 正在掃描，下次 tick 再試
+                log.info("plan %s 暫不執行：%s", plan_id, visible(str(exc)), extra={"plan_id": plan_id})
                 continue
             except Exception:  # noqa: BLE001 — 單一 Plan 出錯不能讓其他 Plan 停擺；留在 executing 的由 recover() 處理
                 log.exception("執行 plan %s 失敗", plan_id, extra={"plan_id": plan_id})
+                continue
+            if status == "pending_approval":  # 沒有人核准過，而現在需要核准：沒有動任何檔案
+                log.info("plan %s 需要使用者核准，沒有執行", plan_id, extra={"plan_id": plan_id})
                 continue
             PLAN_EXECUTIONS.labels(status).inc()
             done["plans"] += 1
@@ -181,6 +205,13 @@ class Worker:
             done["history_pruned"] = self.prune_history(now)
             done["audit_pruned"] = self.prune_audit(now)
         return done
+
+    def _others_waiting(self, scanning: str) -> bool:
+        """有沒有別的 target 的掃描或已核准的 Plan 在等目前的掃描結束。"""
+        with self._sf() as s:
+            return s.scalar(select(ScanRun.id).join(ScanTarget).where(
+                ScanRun.status == "queued", ScanTarget.name != scanning).limit(1)) is not None or s.scalar(
+                select(Plan.id).where(Plan.status == "approved").limit(1)) is not None
 
     def prune_audit(self, now: datetime | None = None) -> int:
         with self._sf() as s:
@@ -232,6 +263,12 @@ class Worker:
         except Exception:  # noqa: BLE001
             log.exception("worker tick 失敗")
 
+    def _safe_sync_config(self) -> None:
+        try:
+            self.sync_config()
+        except Exception:  # noqa: BLE001 — 例如資料庫忙碌：下次再試，下次 tick 也會再同步
+            log.exception("套用新的設定失敗")
+
     def _renew_lease(self) -> None:
         try:
             with self._sf() as s:
@@ -255,6 +292,9 @@ class Worker:
         sched = BackgroundScheduler()
         sched.add_job(self._renew_lease, "interval", seconds=lease.RENEW_SECONDS, id="lease",
                       coalesce=True, max_instances=1)
+        if self._config is not None:
+            sched.add_job(self._safe_sync_config, "interval", seconds=poll_seconds, id="config",
+                          coalesce=True, max_instances=1)
         if cron:
             self._scheduler = sched
             self._schedule_crons()

@@ -46,6 +46,10 @@ class Masker:
         mac = hmac.digest(self._secret, f"{target_id}:{entry_id}".encode(), "sha256")  # 比 hmac.new 快很多
         return base64.b32encode(mac).decode()[:8]
 
+    def content_hash(self, value: str) -> str:
+        """代替內容 hash 的值：仍可比較兩個檔案的內容是否相同，但不能由它反推或猜測內容，也不能與已知檔案比對。"""
+        return "hmac:" + hmac.digest(self._secret, f"hash:{value}".encode(), "sha256").hex()[:32]
+
     def name(self, target_id: int, entry_id: int, kind: str, ext: str) -> str:
         prefix = "d_" if kind == "dir" else "f_"
         ext = visible_ext(ext) if kind == "file" else ""

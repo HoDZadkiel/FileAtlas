@@ -11,6 +11,7 @@ import EntryLink from '@/components/EntryLink.vue'
 import ErrorState from '@/components/ErrorState.vue'
 import Icon from '@/components/Icon.vue'
 import LoadingBlock from '@/components/LoadingBlock.vue'
+import NameText from '@/components/NameText.vue'
 import StatusChip from '@/components/StatusChip.vue'
 import { useLoader } from '@/composables/useLoader'
 import { useSession } from '@/composables/useSession'
@@ -189,9 +190,9 @@ const runCols = computed<Column[]>(() => [
         <li v-for="(e, i) in scan.latest_errors" :key="i" class="stack-sm">
           <div class="row">
             <span class="chip tone-danger">{{ e.type }}</span>
-            <span class="path">{{ e.path ? visible(e.path) : t('ui.stats.gone') }}</span>
+            <span class="path"><NameText v-if="e.path" :text="e.path" /><template v-else>{{ t('ui.stats.gone') }}</template></span>
           </div>
-          <p v-if="e.message" class="xs muted">{{ visible(e.message) }}</p>
+          <p v-if="e.message" class="xs muted prewrap">{{ visible(e.message, true) }}</p>
         </li>
       </ul>
     </section>

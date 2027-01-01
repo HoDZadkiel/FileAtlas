@@ -7,16 +7,18 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from typing import Annotated, Any, Literal, get_args
 
-import anyio
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError, ValidationError
 from fastmcp.server.dependencies import get_http_request
+from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import ToolResult
 from pydantic import Field
 
+from fileatlas.services import calls
 from fileatlas.services.atlas import AtlasService
 from fileatlas.services.errors import ServiceError
 from fileatlas.services.plans import PlanOpIn
@@ -76,9 +78,45 @@ def _signature(name: str, schema: dict) -> str:
     return f"{name}({', '.join(args)})"
 
 
+MAX_ARGUMENTS = 20  # 一次呼叫、params 與單一操作各自最多幾個欄位；實際上最多 16 個
+MAX_ERROR_CHARS = 2000
+
+
+class _ArgumentLimit(Middleware):
+    """檢查參數之前先擋下欄位太多的呼叫：每個不認得的欄位都會在錯誤訊息與日誌裡占一段文字。"""
+
+    async def on_call_tool(self, context: MiddlewareContext, call_next: CallNext) -> ToolResult:
+        args = context.message.arguments or {}
+        params = args.get("params")
+        ops = params.get("ops") if isinstance(params, dict) else None
+        for x in (args, params, *(ops if isinstance(ops, list) else ())):
+            if isinstance(x, dict) and len(x) > MAX_ARGUMENTS:
+                raise ToolError(f"[bad_request] 參數錯誤：欄位太多（{len(x)} 個，最多 {MAX_ARGUMENTS} 個）")
+        try:
+            return await call_next(context)
+        except ValidationError as exc:
+            raise ToolError(f"[bad_request] 參數錯誤：{_short(exc)}") from exc
+
+
+def _short(detail: object) -> str:
+    text = str(detail)
+    return text if len(text) <= MAX_ERROR_CHARS else text[:MAX_ERROR_CHARS] + "…（其餘省略）"
+
+
+def _short_log(record: logging.LogRecord) -> bool:
+    """FastMCP 把參數錯誤逐項連同參數內容寫進日誌：排版很慢，期間整個服務都不能回應。"""
+    if isinstance(record.args, tuple):
+        record.args = tuple(_short(a[:5]) if isinstance(a, list) else a for a in record.args)
+    return True
+
+
+logging.getLogger("fastmcp.server.server").addFilter(_short_log)
+
+
 def create_mcp(svc: AtlasService) -> FastMCP:
     """agent 只看到兩個工具（查詢、提出變更），所有動作由 action 選擇；參數檢查與說明沿用 create_actions。"""
     mcp = FastMCP("FileAtlas", instructions=INSTRUCTIONS, mask_error_details=True)  # 未預期的錯誤可能含實際路徑（D46）
+    mcp.add_middleware(_ArgumentLimit())
     actions = create_actions(svc)
 
     async def usage(name: str | None) -> str:
@@ -96,7 +134,7 @@ def create_mcp(svc: AtlasService) -> FastMCP:
         try:
             return await actions.call_tool(action, params or {})
         except ValidationError as exc:  # 附上用法，讓 agent 直接改正，不用再查一次
-            raise ToolError(f"[bad_request] 參數錯誤：{exc}\n\n{await usage(action)}") from exc
+            raise ToolError(f"[bad_request] 參數錯誤：{_short(exc)}\n\n{await usage(action)}") from exc
 
     @mcp.tool(annotations={"readOnlyHint": True, "openWorldHint": False})
     async def fileatlas_query(action: Query = "help", params: Params = None) -> ToolResult:
@@ -123,7 +161,7 @@ def create_actions(svc: AtlasService) -> FastMCP:
         key, interface = _credentials()  # 必須在 async context 取得 HTTP request
         clean = {k: v for k, v in params.items() if v is not None}
         try:
-            return await anyio.to_thread.run_sync(lambda: svc.invoke(tool, key, interface, **clean))
+            return await calls.invoke(svc, tool, key, interface, **clean)
         except ServiceError as exc:
             raise ToolError(f"[{exc.status}] {exc}") from exc
 
@@ -201,7 +239,7 @@ def create_actions(svc: AtlasService) -> FastMCP:
         """依內容 hash 找出重複檔案，依「可省下的空間」遞減排序。每組最多列 10 個檔案。
         confidence 為 partial 的組別只比對了大檔的頭 / 中 / 尾，不能視為確定重複，建議提醒使用者確認。
         exact 是大小與完整內容的 xxh3-128 相同；xxh3 不是密碼學雜湊，刻意製作的檔案可能內容不同而 hash 相同，
-        移除來源不可信的重複檔前，先用 get_file_info 比對 sha256（有開啟時）或請使用者確認內容。"""
+        verified 為 true 表示 SHA-256 也相同（資料夾有開啟時）；為 false 時，移除來源不可信的重複檔前請使用者確認內容。"""
         return await run("find_duplicates", target=target, min_size=min_size, path=path, limit=limit,
                          cursor=cursor)
 
@@ -212,7 +250,7 @@ def create_actions(svc: AtlasService) -> FastMCP:
         until: Annotated[str | None, Field(description="ISO 8601；預設現在")] = None,
         change_types: Annotated[
             list[Literal["added", "modified", "deleted", "moved", "meta_changed", "quarantined"]] | None,
-            Field(description="只看這些類型"),
+            Field(max_length=20, description="只看這些類型"),
         ] = None,
         include_children: Annotated[bool, Field(description="資料夾整個搬移時，是否逐一列出其中的檔案")] = False,
         limit: Annotated[int, Field(ge=1, le=200)] = 100,

@@ -54,6 +54,7 @@ def configure_logging(cfg: LogConfig) -> None:
     root.addHandler(handler)
     root.setLevel(cfg.level)
     logging.getLogger("apscheduler").setLevel(logging.WARNING)  # 每次 tick 都記 INFO 會淹沒其他訊息
+    logging.getLogger("mcp.server.streamable_http").setLevel(logging.WARNING)  # 每個請求都記一次連線結束
     if cfg.format == "json":
         # uvicorn 與 FastMCP 預設自帶純文字 handler 與自己的層級；改成交給 root，格式與 log.level 才會一致
         for name in ("uvicorn", "uvicorn.error", "uvicorn.access", "fastmcp"):

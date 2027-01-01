@@ -7,6 +7,7 @@ import ErrorState from '@/components/ErrorState.vue'
 import Icon from '@/components/Icon.vue'
 import LoadingBlock from '@/components/LoadingBlock.vue'
 import Msg from '@/components/Msg.vue'
+import NameText from '@/components/NameText.vue'
 import StatusChip from '@/components/StatusChip.vue'
 import { useLoader } from '@/composables/useLoader'
 import { t } from '@/i18n'
@@ -41,14 +42,6 @@ const columns = computed<Column[]>(() => [
   { key: 'scope', label: t('app.keys.scope') },
   { key: 'actions', label: t('app.keys.actions'), class: 'nowrap' },
 ])
-
-function scopeText(k: ApiKeyInfo): string {
-  const sep = t('app.sep.list')
-  const targets = k.targets ? k.targets.join(sep) : t('app.keys.allTargets')
-  if (!k.scope) return targets
-  const dirs = Object.entries(k.scope).map(([target, ps]) => t('app.keys.scopeEntry', { target, dirs: ps.map((p) => p || '/').join(sep) }))
-  return t('app.keys.scopeSummary', { targets, dirs: dirs.join(t('app.sep.clause')) })
-}
 
 function saved(key: ApiKeyInfo, plaintext: string | null): void {
   mode.value = 'list'
@@ -149,7 +142,14 @@ function limitText(l: KeyLimit): string {
               </div>
             </template>
           </template>
-          <template #cell-scope="{ row }"><span class="small">{{ scopeText(row) }}</span></template>
+          <template #cell-scope="{ row }">
+            <span class="small">{{ row.targets ? row.targets.join(t('app.sep.list')) : t('app.keys.allTargets') }}</span>
+            <!-- 一個資料夾一行，不接成一句：名稱中的標點或由右至左的文字不能和別的資料夾混在一起 -->
+            <template v-for="(dirs, target) in row.scope ?? {}" :key="target">
+              <div class="xs muted">{{ t('app.keys.scopeOf', { target }) }}</div>
+              <div v-for="d in dirs" :key="d" class="path scope-dir"><NameText :text="d || '/'" /></div>
+            </template>
+          </template>
           <template #cell-actions="{ row }">
             <div v-if="confirming?.name === row.name" class="stack-sm">
               <span class="small prewrap">{{ t(confirming?.what === 'rotate' ? 'app.keys.rotateRisk' : 'app.keys.revokeRisk') }}</span>

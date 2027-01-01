@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import os
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 from fileatlas.extractors.base import ENTRY_FIELDS, ExtractOptions, Extractor, ExtractResult, FileMeta
@@ -24,6 +25,7 @@ class Job:
     mtime_ns: int
     root: str | None = None  # 掃描的根目錄：開檔時以下不得經過連結
     follow_symlinks: bool = False
+    refuse: Callable[[str], bool] | None = None  # 跟隨連結時，依檔案實際的位置決定要不要讀取
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,7 +69,7 @@ def run_job(job: Job, extractors: list[Extractor], opts: ExtractOptions,
             throttle: Throttle | None = None) -> JobResult:
     result = JobResult(job.entry_id)
     try:
-        f = open_readonly(job.os_path, job.root, job.follow_symlinks)
+        f = open_readonly(job.os_path, job.root, job.follow_symlinks, job.refuse)
     except OSError as exc:
         result.open_error = (classify_os_error(exc), str(exc))
         return result
@@ -91,6 +93,10 @@ def run_job(job: Job, extractors: list[Extractor], opts: ExtractOptions,
             if "mime" in fields:
                 by_content = (res.data or {}).get("source") == "magic"
                 meta = replace(meta, mime=fields["mime"], mime_from_content=by_content)
-        st = os.fstat(f.fileno())
+        try:
+            st = os.fstat(f.fileno())
+        except OSError:  # 網路檔案系統上，檔案在讀取期間被別人刪掉或換掉：無法確認讀到的是不是同一份
+            result.unstable = True
+            return result
     result.unstable = (st.st_size, clamp_ns(st.st_mtime_ns)) != (job.meta.size, job.mtime_ns)
     return result

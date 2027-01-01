@@ -1,6 +1,7 @@
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
+from fileatlas.store.db import prepare_sqlite_file
 from fileatlas.store.models import Base
 
 config = context.config
@@ -24,6 +25,8 @@ def run_migrations_online() -> None:
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
     )
+    if connectable.dialect.name == "sqlite":  # 索引含檔名與內文：從建立的那一刻起就只有本人能讀
+        prepare_sqlite_file(connectable.url.database)
     with connectable.connect() as connection:
         context.configure(
             connection=connection,

@@ -2,6 +2,7 @@
 import { computed, reactive, readonly } from 'vue'
 import { t } from '@/i18n'
 import { api, HttpError, onUnauthorized } from '@/api/client'
+import { lastSeen, readKey, saveKey } from '@/api/key'
 import type { Me, TargetItem } from '@/api/types'
 
 type Phase = 'booting' | 'login' | 'ready'
@@ -41,7 +42,10 @@ function toLogin(message: string | null): void {
 
 onUnauthorized((message) => toLogin(message))
 
+let loadedKey: string | null = null // 畫面上的資料屬於哪一次登入
+
 async function load(): Promise<void> {
+  loadedKey = readKey()
   try {
     state.me = await api.get<Me>('/me')
   } catch (err) {
@@ -70,6 +74,24 @@ async function logout(): Promise<void> {
   }
   toLogin(t('ui.loggedOut'))
 }
+
+/** 其他分頁登出、換帳號，或閒置到時間：這個分頁也要清掉畫面上的檔名，不能等到下一次查詢才發現。 */
+function sync(): void {
+  const key = readKey()
+  if (key !== loadedKey) {
+    loadedKey = key
+    if (state.phase === 'ready') toLogin(key ? null : t('ui.loggedOut'))
+    if (key) load().catch(() => {}) // 失敗時留在登入頁
+  } else if (state.phase === 'ready' && state.me && Date.now() - lastSeen() >= state.me.idle_minutes * 60_000) {
+    saveKey(null)
+    toLogin(t('ui.sessionExpired'))
+  }
+}
+
+window.addEventListener('storage', sync)
+window.addEventListener('pageshow', sync) // 按上一頁回來時，頁面是原樣恢復的
+document.addEventListener('visibilitychange', sync)
+setInterval(sync, 30_000)
 
 function selectTarget(name: string): void {
   state.target = name

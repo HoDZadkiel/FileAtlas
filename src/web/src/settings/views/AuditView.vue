@@ -12,6 +12,7 @@ import { useCursorList, useLoader } from '@/composables/useLoader'
 import { t } from '@/i18n'
 import { dateInputToIso, formatTime } from '@/utils/format'
 import { AUDIT_INTERFACE, AUDIT_STATUS, auditTool, label } from '@/utils/labels'
+import { visible } from '@/utils/visible'
 import { api, buildUrl, type AuditItem } from '../api'
 
 const EMPTY = { since: '', until: '', key: '', tool: '', status: '', interface: 'agent' } // 預設只看 agent 的呼叫（REST 與 MCP）
@@ -59,11 +60,14 @@ const columns = computed<Column[]>(() => [
 ])
 const AGENT = ['rest', 'mcp-stdio', 'mcp-http']
 
+/** 動作、操作者、參數與錯誤訊息都可能含有 agent 或登入者送來的文字，不能換行或改變方向來冒充紀錄。 */
+const shown = (text: string): string => visible(text, true)
+
 function detail(r: AuditItem): string {
   const parts: string[] = []
-  if (r.params?.plan_id) parts.push(t('app.audit.plan', { id: String(r.params.plan_id) }))
+  if (r.params?.plan_id) parts.push(t('app.audit.plan', { id: shown(String(r.params.plan_id)) }))
   if (r.result_count !== null) parts.push(t('app.audit.count', { count: r.result_count }))
-  if (r.error) parts.push(r.error)
+  if (r.error) parts.push(shown(r.error))
   return parts.join(t('app.sep.detail')) || '—'
 }
 
@@ -126,9 +130,9 @@ function clear(): void {
     <DataTable v-else :columns="columns" :rows="list.items.value" :row-key="(r) => r.id" :caption="t('app.nav.audit')">
       <template #cell-ts="{ row }"><span class="path">{{ formatTime(row.ts) }}</span></template>
       <template #cell-interface="{ row }"><StatusChip :label="label(AUDIT_INTERFACE, row.interface)" /></template>
-      <template #cell-api_key="{ row }"><span class="nowrap">{{ row.api_key ?? (AGENT.includes(row.interface) ? t('app.audit.unknownKey') : '—') }}</span></template>
-      <template #cell-caller="{ row }"><span class="nowrap">{{ row.api_key ? '—' : (row.caller ?? '—') }}</span></template>
-      <template #cell-tool="{ row }">{{ auditTool(row.tool) }}<div v-if="auditTool(row.tool) !== row.tool" class="mono xs muted">{{ row.tool }}</div></template>
+      <template #cell-api_key="{ row }"><span class="nowrap">{{ row.api_key ? shown(row.api_key) : (AGENT.includes(row.interface) ? t('app.audit.unknownKey') : '—') }}</span></template>
+      <template #cell-caller="{ row }"><span class="nowrap">{{ row.api_key ? '—' : shown(row.caller ?? '—') }}</span></template>
+      <template #cell-tool="{ row }">{{ shown(auditTool(row.tool)) }}<div v-if="auditTool(row.tool) !== row.tool" class="mono xs muted">{{ shown(row.tool) }}</div></template>
       <template #cell-status="{ row }"><StatusChip :label="label(AUDIT_STATUS, row.status)" /></template>
       <template #cell-detail="{ row }"><span class="small prewrap">{{ detail(row) }}</span></template>
     </DataTable>

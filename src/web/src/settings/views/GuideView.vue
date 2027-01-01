@@ -45,14 +45,23 @@ const state = computed(() => (id: (typeof STEPS)[number]['id']) => {
 })
 
 const folder = computed(() => `<${t('app.guide.folderPlaceholder')}>`)
-const restoreCommand = computed(() => `icacls "${folder.value}" /remove:d agent`)
+const restoreCommand = computed(() => `icacls "${folder.value}" /remove:d agent /T /C /L`)
 const planNumber = computed(() => `<${t('app.guide.plan.number')}>`)
-const isolate = computed(() => [
+const inside = computed(() => `${folder.value}\\<${t('app.guide.isolate.subfolder')}>`)
+const isolate = computed<{ text: string; codes?: string[] }[]>(() => [
   { text: t('app.guide.isolate.account') },
-  { text: t('app.guide.isolate.deny'), code: `icacls "${folder.value}" /deny "agent:(OI)(CI)F"` },
-  { text: t('app.guide.isolate.runas'), code: 'runas /user:agent powershell' },
+  { text: t('app.guide.isolate.deny'), codes: [
+    // 第一行讓之後新增的項目繼承；第二行直接寫在每個項目上，已有自己權限或停用繼承的檔案才擋得住
+    `icacls "${folder.value}" /deny "agent:(OI)(CI)F" /T /C /L`,
+    `icacls "${folder.value}\\*" /deny "agent:F" /T /C /L`,
+  ] },
+  { text: t('app.guide.isolate.session') },
   { text: t('app.guide.isolate.resident') },
-  { text: t('app.guide.isolate.check'), code: `Get-ChildItem "${folder.value}"` },
+  { text: t('app.guide.isolate.check'), codes: [
+    `Get-ChildItem "${folder.value}"`,
+    `Get-ChildItem "${inside.value}"`,
+    `Get-Content "${inside.value}\\<${t('app.guide.isolate.file')}>"`,
+  ] },
 ])
 
 const PROMPTS = ['app.guide.prompt.list', 'app.guide.prompt.recent', 'app.guide.prompt.duplicates']
@@ -98,7 +107,7 @@ const PROMPTS = ['app.guide.prompt.list', 'app.guide.prompt.recent', 'app.guide.
       <ol class="steps">
         <li v-for="s in isolate" :key="s.text" class="stack-sm">
           <span>{{ s.text }}</span>
-          <CommandBox v-if="s.code" :command="s.code" config />
+          <CommandBox v-for="c in s.codes" :key="c" :command="c" config />
         </li>
       </ol>
       <p class="small muted"><Msg k="app.guide.isolate.restore" :params="{ command: restoreCommand }" /></p>

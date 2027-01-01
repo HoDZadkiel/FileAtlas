@@ -8,10 +8,12 @@ from __future__ import annotations
 import io
 import threading
 import time
+from collections.abc import Callable
 from typing import BinaryIO
 
 
 CHECK_READ = 1024 * 1024  # 一次要讀這麼多以上，才核對檔案剩下多少
+CHECK_EVERY = 1024  # 每讀這麼多 bytes 呼叫一次 check；有些函式庫一次只讀一個 byte，不能每次都呼叫
 
 
 class ReadLimitExceeded(Exception):
@@ -46,6 +48,8 @@ class BoundedReader(io.RawIOBase):
         self.limit = limit
         self._throttle = throttle
         self.bytes_read = 0
+        self.check: Callable[[], None] | None = None  # extractor 可設定：讀取期間定期呼叫，拋出例外即停止
+        self._next_check = 0
         f.seek(0)
 
     def readable(self) -> bool:
@@ -67,6 +71,9 @@ class BoundedReader(io.RawIOBase):
         return super().read(n)
 
     def readinto(self, b) -> int:  # noqa: ANN001
+        if self.check is not None and self.bytes_read >= self._next_check:
+            self._next_check = self.bytes_read + CHECK_EVERY
+            self.check()
         want = len(b)
         allowed = self.limit - self.bytes_read
         if want and allowed <= 0:

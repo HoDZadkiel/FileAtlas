@@ -442,7 +442,7 @@ def test_oplog_lists_executed_steps_and_single_undo_via_cli(cli):
     assert ("cli", "plan.undo", "ok") in audit_rows(atlas)
     with atlas.sf() as s:
         params = s.scalar(select(AuditLog.params).where(AuditLog.tool == "plan.undo"))
-    assert params == {"plan_id": pid, "op": 1, "yes": True}
+    assert params == {"plan_id": pid, "op": 1, "yes": True, "accept_unverified": False}
 
 
 def test_cli_audit_records_cancelled_actions(cli):

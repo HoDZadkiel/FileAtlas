@@ -1,7 +1,8 @@
 """本機設定 App（M15b，D43）的服務控制：常駐交給系統服務（M13／M14 的 service），臨時由 App 啟動子行程。
 
 兩種模式互斥：同一個資料庫只能有一個 worker（租約），所以常駐服務在執行時不能再開臨時行程，反之亦然。
-是否有服務在跑以 `/healthz` 判斷（資料庫租約不夠：只開 api 的行程沒有租約）。
+是否有服務在跑以 `/healthz` 判斷（資料庫租約不夠：只開 api 的行程沒有租約），再請它證明讀得到同一個資料庫：
+服務沒有執行時，這台電腦的任何帳號都能先占用這個埠、模仿 /healthz，收下 agent 送來的 API key。
 停止臨時服務時經 stdin 寫 `stop`（`serve --stop-on-stdin`）讓它正常結束：Windows 的 terminate() 是強制終止，
 worker 來不及釋放租約，2 分鐘內就無法再啟動 worker，執行中的 Plan 步驟也會被中斷。
 """
@@ -11,13 +12,13 @@ from __future__ import annotations
 import hmac
 import http.client
 import json
+import logging
 import os
 import re
 import secrets
 import socket
 import subprocess
 import sys
-import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -25,7 +26,9 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
+from typing import BinaryIO
 
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from fileatlas.i18n import Message
@@ -33,7 +36,11 @@ from fileatlas.platform import service
 from fileatlas.services import webauth
 from fileatlas.web import is_lan
 
+log = logging.getLogger(__name__)
+
 STOP_LINE = "stop"  # 與 serve --stop-on-stdin 相同
+RUNNING = {"Running", "Queued", "active", "activating", "running"}  # 系統服務正在執行或啟動中的狀態
+PROOF_TICKET_SECONDS = 30  # 確認服務身分用的連結沿用多久：狀態頁定期更新，不必每次都寫資料庫
 LOG_PREFIX = re.compile(r"^\S+ \S+ [A-Z]+ [\w.]+: ")  # 日誌行的「時間 等級 logger:」
 
 
@@ -51,7 +58,14 @@ def service_platform() -> str | None:
     return None
 
 
-_DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # 本機服務不經過系統或環境變數設定的代理
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """真正的服務不會轉址；跟著轉就變成在問別的位址。"""
+
+    def redirect_request(self, *_args: object) -> None:
+        return None
+
+
+_DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)  # 本機服務不經過系統或環境變數設定的代理
 
 
 def probe(port: int, timeout: float = 1.0) -> str | None:
@@ -82,12 +96,14 @@ class Status:
     resident: str | None  # 系統服務的狀態文字；None＝沒有安裝
     ephemeral_pid: int | None  # 這個 App 啟動、仍在執行的臨時行程
     port: int
-    responding: str | None  # 埠上回應的版本
+    responding: str | None  # 埠上的 FileAtlas 版本；要證明過是這台電腦、這個使用者的才算
+    foreign: bool = False  # 埠被別的程式使用，或無法證明是自己的 FileAtlas
 
     def as_dict(self) -> dict:
         return {"platform": self.platform, "resident": self.resident, "resident_installed": self.resident is not None,
                 "ephemeral_running": self.ephemeral_pid is not None, "ephemeral_pid": self.ephemeral_pid,
-                "port": self.port, "responding": self.responding is not None, "version": self.responding}
+                "port": self.port, "responding": self.responding is not None, "version": self.responding,
+                "foreign": self.foreign}
 
 
 def lan_addresses() -> list[str]:
@@ -104,6 +120,15 @@ def lan_addresses() -> list[str]:
     except OSError:
         pass
     return [a for a in dict.fromkeys(found) if is_lan(a) and not a.startswith("169.254.")]
+
+
+def in_use(port: int) -> bool:
+    """本機這個埠上有程式在聽嗎？"""
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=1) as s:
+            return s.getsockname() != s.getpeername()  # 動態埠範圍內沒有程式在聽時，可能連到自己
+    except OSError:
+        return False
 
 
 def port_free(port: int) -> bool:
@@ -128,13 +153,17 @@ class Controller:
                  popen: Callable[..., subprocess.Popen] = subprocess.Popen,
                  prober: Callable[[int], str | None] = probe, start_timeout: float = 30,
                  stop_timeout: float = 30, sleep: Callable[[float], None] = time.sleep,
-                 asker: Callable[[int, int, str], str | None] = ask_proof) -> None:
-        self.config, self.port = config, port
+                 asker: Callable[[int, int, str], str | None] = ask_proof,
+                 sf: sessionmaker[Session] | None = None, listening: Callable[[int], bool] = in_use) -> None:
+        """sf：確認埠上的是自己的 FileAtlas 用；沒有時一律當成無法證明。"""
+        self.config, self.port, self.sf = config, port, sf
+        self._listening = listening
+        self._ticket: tuple[str, float] | None = None  # (確認身分用的連結, 建立時間)
         self._run = run
         self._popen, self._probe, self._sleep, self._ask = popen, prober, sleep, asker
         self._start_timeout, self._stop_timeout = start_timeout, stop_timeout
         self._child: subprocess.Popen | None = None
-        self._log = None  # 臨時行程的 stderr（暫存檔），啟動失敗時取最後一行當原因
+        self._log_start = 0  # 臨時行程開始寫日誌的位置，啟動失敗時取之後的最後一行當原因
 
     def _kw(self) -> dict:
         return {} if self._run is None else {"run": self._run}
@@ -159,8 +188,41 @@ class Controller:
             return None
 
     def responding(self) -> str | None:
-        """服務的版本；沒有回應時為 None。"""
+        """埠上回應的版本，還沒有確認身分；沒有回應時為 None。"""
         return self._probe(self.port)
+
+    def holder(self) -> tuple[str | None, bool]:
+        """埠現在是誰在用：(自己的 FileAtlas 的版本, 是不是被別的程式占用)。沒有人在用時為 (None, False)。"""
+        version = self._probe(self.port)
+        if version is not None:
+            try:
+                genuine = self._genuine()
+            except SQLAlchemyError as exc:  # 例如資料庫忙碌中：不知道是不是自己的，不能說是，也不能誤報
+                log.warning("無法確認埠 %s 上的服務：%s", self.port, exc)
+                return None, False
+            return (version, False) if genuine else (None, True)
+        # 自己啟動的服務可能還在啟動或正忙，不算
+        return None, self._listening(self.port) and self.child_pid() is None and self.resident_state() not in RUNNING
+
+    def _genuine(self) -> bool:
+        if self.sf is None:
+            return False
+        now = time.monotonic()
+        if self._ticket is not None and now - self._ticket[1] < PROOF_TICKET_SECONDS:
+            try:
+                if self.verify(self.sf, self._ticket[0]):
+                    return True
+            except SQLAlchemyError:
+                pass  # 連結可能已被清除，換一個新的再問一次
+        with self.sf() as s:
+            self._ticket = webauth.create_ticket(s, check=True), now
+        return self.verify(self.sf, self._ticket[0])
+
+    def _refuse_busy(self, ours: Message) -> None:
+        """埠已經有人在用就不啟動服務；ours：用著它的是自己的 FileAtlas 時的訊息。"""
+        version, foreign = self.holder()
+        if version is not None or foreign:
+            raise ControlError(Message("server.port_foreign", port=self.port) if foreign else ours)
 
     def verify(self, sf: sessionmaker[Session], ticket: str) -> bool:
         """埠上的真的是這台電腦的 FileAtlas 嗎？/healthz 任何程式都能模仿，所以要它用資料庫裡的內容回答。"""
@@ -173,8 +235,8 @@ class Controller:
     def status(self) -> Status:
         with ThreadPoolExecutor(1) as pool:  # 兩個都可能要一秒左右，同時查
             resident = pool.submit(self.resident_state)
-            responding = self._probe(self.port)
-            return Status(service_platform(), resident.result(), self.child_pid(), self.port, responding)
+            responding, foreign = self.holder()
+            return Status(service_platform(), resident.result(), self.child_pid(), self.port, responding, foreign)
 
     def open_config(self) -> None:
         """用文字編輯器開啟設定檔（進階設定只能在那裡改）。"""
@@ -196,9 +258,7 @@ class Controller:
             raise ControlError(Message("server.resident_unsupported", platform=sys.platform))
         if self.child_pid() is not None:
             raise ControlError(Message("server.stop_ephemeral_first"))
-        if self._probe(self.port) is not None:
-            raise ControlError(
-                Message("server.foreign_running", port=self.port))
+        self._refuse_busy(Message("server.foreign_running", port=self.port))
         if not self.config.is_file():
             raise ControlError(Message("server.config_not_found", path=self.config))
         cmd = self._command("resident")
@@ -238,21 +298,20 @@ class Controller:
             return self._child.pid  # type: ignore[union-attr]
         if self.resident_state() is not None:
             raise ControlError(Message("server.resident_installed"))
-        if self._probe(self.port) is not None:
-            raise ControlError(Message("server.already_running", port=self.port))
+        self._refuse_busy(Message("server.already_running", port=self.port))
         if not self.config.is_file():
             raise ControlError(Message("server.config_not_found", path=self.config))
         flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
-        self._close_log()
-        self._log = tempfile.TemporaryFile()
-        self._child = self._popen(self._command("ephemeral", "--stop-on-stdin").argv(), stdin=subprocess.PIPE,
-                                  stdout=subprocess.DEVNULL, stderr=self._log, text=True, encoding="utf-8",
-                                  env={**os.environ, "PYTHONIOENCODING": "utf-8"}, **flags)
+        # 和常駐服務寫同一個日誌：行程看到自己的輸出是那個檔案，就會接手並限制大小（redirect_output_if_detached）
+        with self._open_log() as err:
+            self._child = self._popen(self._command("ephemeral", "--stop-on-stdin").argv(), stdin=subprocess.PIPE,
+                                      stdout=subprocess.DEVNULL, stderr=err, text=True, encoding="utf-8",
+                                      env={**os.environ, "PYTHONIOENCODING": "utf-8"}, **flags)
         deadline = time.monotonic() + self._start_timeout
         while True:
             if self._child.poll() is not None:
                 raise ControlError(Message("server.ephemeral_failed", error=self._last_error()))
-            if self._probe(self.port) is not None or time.monotonic() >= deadline:
+            if self.holder()[0] is not None or time.monotonic() >= deadline:
                 return self._child.pid  # 逾時仍在執行：可能還在啟動，狀態頁會再確認
             self._sleep(0.5)
 
@@ -261,7 +320,7 @@ class Controller:
         if port == self.port:
             save()
             return False
-        self._check_managed()
+        self._check_managed(leave_foreign=True)
         if not port_free(port):
             raise ControlError(Message("server.port_in_use", port=port))
         save()
@@ -273,8 +332,15 @@ class Controller:
         save()
         return self._restart(self.port, Message("server.settings_saved"))
 
-    def _check_managed(self) -> None:
-        if self.resident_state() is None and self.child_pid() is None and self._probe(self.port) is not None:
+    def _check_managed(self, leave_foreign: bool = False) -> None:
+        """leave_foreign：埠上的程式無法證明是自己的服務時仍可繼續（換埠就是為了離開它）。其他設定不行：
+        它也可能是升級前啟動的服務，使用者會以為新的設定（例如關閉區域網路）已經生效。"""
+        if self.resident_state() is not None or self.child_pid() is not None:
+            return
+        version, foreign = self.holder()
+        if foreign and not leave_foreign:
+            raise ControlError(Message("server.port_foreign", port=self.port))
+        if version is not None:
             raise ControlError("執行中的 FileAtlas 不是從這個 App 啟動的，無法替它重新啟動；請先停止它，再修改")
 
     def _restart(self, port: int, saved: Message) -> bool:
@@ -296,19 +362,29 @@ class Controller:
         return resident or ephemeral
 
     def _last_error(self) -> str:
-        lines: list[str] = []
-        if self._log is not None:
-            self._log.seek(0)
-            lines = [ln for ln in self._log.read().decode("utf-8", "replace").splitlines() if ln.strip()]
+        try:
+            with service.log_path().open("rb") as f:
+                size = f.seek(0, os.SEEK_END)
+                start = self._log_start if self._log_start <= size else 0  # 變小了：超過上限被清空過
+                f.seek(max(start, size - 65536))
+                lines = [ln for ln in f.read().decode("utf-8", "replace").splitlines() if ln.strip()]
+        except OSError:
+            lines = []
         lines = [ln for ln in lines if "ERROR" in ln] or lines  # uvicorn 記下原因後還會再印幾行正常結束的訊息
         if lines:
             return LOG_PREFIX.sub("", lines[-1])
         return Message("server.exit_code", code=self._child.poll())  # type: ignore[union-attr]
 
-    def _close_log(self) -> None:
-        if self._log is not None:
-            self._log.close()
-            self._log = None
+    def _open_log(self) -> BinaryIO:
+        path = service.log_path()
+        try:
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            log_file = path.open("ab")
+        except OSError as exc:  # 沒有日誌也要能啟動
+            log.warning("無法開啟日誌 %s：%s", path, exc)
+            return open(os.devnull, "wb")
+        self._log_start = log_file.tell()
+        return log_file
 
     def stop_ephemeral(self) -> bool:
         """停止這個 App 啟動的臨時服務；回傳原本是否在執行。"""
@@ -329,5 +405,4 @@ class Controller:
             except subprocess.TimeoutExpired:
                 child.kill()  # type: ignore[union-attr]
                 child.wait()  # type: ignore[union-attr]
-        self._close_log()
         return True

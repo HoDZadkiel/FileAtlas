@@ -36,10 +36,10 @@ log:
 web:
   idle_minutes: 30          # 閒置多久自動登出
   max_session_hours: 12     # 登入多久後一定要重新登入
-  max_failed_logins: 5      # 同一個來源位址失敗幾次就封鎖；帳號累計 4 倍才暫停
-  lockout_minutes: 15       # 封鎖與暫停多久
+  max_failed_logins: 5      # 同一個來源位址在 lockout_minutes 內可以失敗幾次，用完後每隔 15 / 5 = 3 分鐘才能再試一次；帳號失敗 4 倍才暫停
+  lockout_minutes: 15       # 計算次數的時間，也是帳號暫停多久
   secure_cookie: auto       # auto = 依連線是否 HTTPS；放在 HTTPS 反向代理後面請設 true
-  allowed_hosts: []         # 反向代理使用的網域，例如 [atlas.example.com]；用 IP、localhost 或區域網路名稱連線不用設定
+  allowed_hosts: []         # 用其他名稱連線時要列出，例如反向代理的網域 [atlas.example.com]、[nas.lan]；IP、localhost 與這台電腦的名稱（含 .local）不用設定
 
 # 【試用版】先用檔案不多、內容不重要的小資料夾試用，重要檔案請先備份。
 # 不要指定整顆磁碟或大範圍的資料夾：例如整個 C:/、D:/、使用者資料夾、系統資料夾或整個 NAS 共享。
@@ -55,7 +55,7 @@ targets:
       window: "01:00-06:00"        # 只在這段時間（worker 當地時間）執行，時段外延後；省略 = 不限時段
     # exec_root: "/mnt/nas-rw/photos"  # 選用（D33）：Executor 只用這個可寫掛載，掃描只用 root（唯讀）
     builtin_exclude: true          # 預設：排除回收桶、快照、@eaDir、._*、.DS_Store、Thumbs.db、~$*、.git、node_modules、.venv 等
-    exclude: []                    # 額外排除的樣式
+    exclude: []                    # 額外排除的樣式；private、private/、/private、a\private 都可以，只有一層名稱時比對任何一層
     max_depth: null                # null = 內建上限 256 層
     follow_symlinks: false
     inode_stable: true             # SMB 掛載若 inode 不穩定請設 false（Windows 上也省掉逐檔 lstat）
@@ -90,7 +90,7 @@ targets:
     remove_confirm_bytes: 1073741824
     replaceable:                   # 目的地已有檔案時，只有符合這些規則的舊檔可以被取代（舊檔移入隔離區）；預設為空
       - {glob: ["**/匯出/**"]}
-    replace_identical: true        # 內容 hash 相同的檔案一律可被取代
+    replace_identical: true        # 內容完全相同的檔案一律可被取代
 
   # 範例二：個人專案資料夾。只允許觀察，並強制假名顯示
   - name: projects

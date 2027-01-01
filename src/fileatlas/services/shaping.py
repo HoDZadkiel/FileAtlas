@@ -22,23 +22,41 @@ _CONJUNCT_SCRIPTS = {"DEVANAGARI", "BENGALI", "GURMUKHI", "GUJARATI", "ORIYA", "
 # 阿拉伯系文字中會與後一個字母相連的字母：有「字首」字形的那些（中間加 ZWNJ 才看得出差別）
 _JOINING = {chr(int(d[1], 16)) for d in (unicodedata.decomposition(chr(c)).split() for c in range(0xFB50, 0xFEFD))
             if len(d) == 2 and d[0] == "<initial>"}
-_EMOJI_BASE = re.compile("[\u00a9\u00ae\u203c\u2049\u2122\u2139\u2190-\u21ff\u2300-\u23ff\u24c2\u25a0-\u27bf\u2900-\u297f"
-                         "\u2b00-\u2bff\u3030\u303d\u3297\u3299\U0001f000-\U0001faff]")
-_ZWJ_FIRST = re.compile("[\u26d3\u26f9\u2764\U0001f300-\U0001faff]")  # emoji 組合（👩‍💻、❤️‍🔥）的前後成員
-_ZWJ_NEXT = re.compile("[\u2194\u2195\u2640\u2642\u2695\u2696\u2708\u27a1\u2b1b\u2764\U0001f300-\U0001faff]")
-_FLAGS = re.compile("\U0001f3f4(?:%s)\U000e007f" % "|".join(  # 英格蘭、蘇格蘭、威爾斯的旗幟由看不見的標籤字元組成
-    "".join(chr(0xE0000 + ord(c)) for c in tag) for tag in ("gbeng", "gbsct", "gbwls")))
+# Unicode emoji-data.txt 中 Emoji=Yes、Emoji_Presentation=No 的字元：加上 U+FE0F 才從文字變成 emoji，其他字元加了沒有差別。
+# 這份字元表與下面的組合清單和 src/web/src/utils/visible.ts 逐字相同，改一邊要一起改（tests/unit/test_visible.py 會比對）
+TEXT_EMOJI = (
+    "©®‼⁉™ℹ↔-↙↩↪⌨⏏⏭-⏯⏱⏲⏸-⏺Ⓜ▪▫▶◀◻◼☀-☄☎☑☘☝☠☢☣☦☪☮☯☸-☺♀♂♟♠♣♥♦♨♻♾⚒⚔-⚗⚙⚛⚜⚠⚧⚰⚱"
+    "⛈⛏⛑⛓⛩⛰⛱⛴⛷-⛹✂✈✉✌✍✏✒✔✖✝✡✳✴❄❇❣❤➡⤴⤵⬅-⬇〰〽㊗㊙🅰🅱🅾🅿🈂🈷🌡🌤-🌬🌶🍽🎖🎗🎙-🎛🎞🎟🏋-🏎🏔-🏟🏳🏵🏷🐿👁📽🕉🕊🕯🕰🕳-🕹🖇🖊-🖍🖐🖥🖨🖱🖲🖼🗂-🗄🗑-🗓🗜-🗞🗡🗣🗨🗯🗳🗺🛋🛍-🛏🛠-🛥🛩🛰🛳"
+)
+# Unicode emoji-zwj-sequences.txt（Emoji 16.0，完整寫法）列出的組合；只有這些組合有自己的圖形，其他位置的 ZWJ 看不出來。
+# ~ 是 U+200D、V 是 U+FE0F、T 是膚色
+ZWJ_SEQUENCES = [
+    "[🧑👨👩]T?~(?:[⚕⚖✈]V|[🌾🍳🍼🎓🎤🎨🏫🏭💻💼🔧🔬🚀🚒🦯🦼🦽])|🧑T?~[🎄🩰]",
+    "(?:[🏄🏊👮👯👰👱👳👷💁💂💆💇🙅🙆🙇🙋🙍🙎🚣🚴🚵🤦🤵🤷🤸🤹🤼🤽🤾🦸🦹🧍🧏🧔🧖-🧝]T?|[⛹🏋🏌🕵][VT]|[🧞🧟])~[♀♂]V",
+    "[🏃🚶🧎]T?~(?:[♀♂]V(?:~➡V)?|➡V)",
+    "(?:👨~(?:[👨👩]~)?|👩~(?:👩~)?)(?:👧(?:~[👧👦])?|👦(?:~👦)?)|🧑~(?:🧑~)?🧒(?:~🧒)?",
+    r"👨~❤V~(?:💋~)?👨|👩~❤V~(?:💋~)?[👨👩]|👨T~❤V~(?:💋~)?👨T|👩T~❤V~(?:💋~)?[👨👩]T|🧑(T)~❤V~(?:💋~)?🧑(?!\1)T",
+    r"🧑~🤝~🧑|🧑T~🤝~🧑T|👨(T)~🤝~👨(?!\2)T|👩(T)~🤝~[👨👩](?!\3)T|🫱(T)~🫲(?!\4)T",
+    "⛓V~💥|❤V~[🔥🩹]|🍄~🟫|🍋~🟩|🏳V~(?:⚧V|🌈)|🏴~☠V|[🐈🐦]~⬛|🐕~🦺|🐦~🔥|🐻~❄V|👁V~🗨V|😮~💨|😵~💫|😶~🌫V|🙂~[↔↕]V",
+]
+_TONE = "[\U0001f3fb-\U0001f3ff]"
+_COMBINED = re.compile("|".join([
+    *(q.replace("[VT]", "(?:V|T)").replace("V", "\ufe0f").replace("T", _TONE).replace("~", "\u200d") for q in ZWJ_SEQUENCES),
+    *("\U0001f3f4" + "".join(chr(0xE0000 + ord(c)) for c in tag) + "\U000e007f"  # 英格蘭、蘇格蘭、威爾斯的旗幟由看不見的標籤字元組成
+      for tag in ("gbeng", "gbsct", "gbwls")),
+]))
+_EMOJI_VS = re.compile(f"(?:[{TEXT_EMOJI}]\ufe0f(?!{_TONE})|[0-9#*]\ufe0f\u20e3)")
+# 名稱中看不出來的一般空格與全形空格：每一段的開頭與結尾，以及連續空白的第二個起
+_BLANKS = re.compile(r"(?:^|(?<=[/\\]))[ \u3000]+|[ \u3000]+(?=[/\\]|\Z)|(?<=[ \u3000])[ \u3000]+")
 
 
 def _shapes_text(text: str, i: int) -> bool:
-    """text[i] 雖然看不見，但在這個位置會改變前後文字的字形：emoji 的組合、波斯文與印度系文字的正常寫法。"""
+    """text[i] 雖然看不見，但在這個位置會改變前後文字的字形：emoji 樣式、波斯文與印度系文字的正常寫法。"""
     c, prev, after = text[i], text[i - 1 : i], text[i + 1 : i + 2]
     if c == "\ufe0f":
-        return bool(_EMOJI_BASE.match(prev)) or (prev != "" and prev in "0123456789#*" and after == "\u20e3")
+        return _EMOJI_VS.match(text, i - 1) is not None if i else False
     if c not in "\u200c\u200d" or not prev or not after:
         return False
-    if c == "\u200d" and _ZWJ_NEXT.match(after):
-        return bool(_ZWJ_FIRST.match(text[i - 2 : i - 1] if prev == "\ufe0f" else prev))
     if unicodedata.combining(prev) == 9:  # virama：控制前後子音是否合成連字
         script = unicodedata.name(prev).split()[0]
         return script in _CONJUNCT_SCRIPTS and unicodedata.category(after) == "Lo" \
@@ -56,34 +74,44 @@ def hidden_chars(text: str) -> set[int]:
     看起來像一般空格的其他空白，以及無法以 UTF-8 表示的 surrogate。"""
     if text.isascii() and text.isprintable():
         return set()
-    flags = {i for m in _FLAGS.finditer(text) for i in range(*m.span())}
+    combined = {i for m in _COMBINED.finditer(text) for i in range(*m.span())}
     return {
         i for i, c in enumerate(text)
         if (((cat := unicodedata.category(c)) in ("Cc", "Cs", "Zl", "Zp") or (cat == "Cf" and not _VISIBLE_CF.match(c))
-             or (cat == "Zs" and c not in " \u3000") or _INVISIBLE.match(c)) and i not in flags and not _shapes_text(text, i))
+             or (cat == "Zs" and c not in " \u3000") or _INVISIBLE.match(c)) and i not in combined and not _shapes_text(text, i))
     }
 
 
-def visible(text: str) -> str:
+def visible(text: str, prose: bool = False) -> str:
     """標題、理由由 agent 填寫，檔名來自磁碟：把控制字元、改變書寫方向與看不見的字元寫成代碼，免得偽造核准畫面，
-    或讓兩個不同的名稱看起來一樣。"""
+    或讓兩個不同的名稱看起來一樣。名稱與路徑中看不出來的空白也寫成代碼；prose（標題、理由、錯誤訊息）不處理空白：
+    縮排與「A / B」是正常寫法。"""
     hidden = hidden_chars(text)
+    if not prose:
+        hidden |= {i for m in _BLANKS.finditer(text) for i in range(*m.span())}
     return "".join(f"<U+{ord(c):04X}>" if i in hidden else c for i, c in enumerate(text)) if hidden else text
 
 
 def cell_width(text: str) -> int:
-    """終端機顯示 text 需要的欄寬；寬度不確定的字元以兩欄計（舊的中文、日文主控台會畫成兩欄）。"""
-    return sum(2 if unicodedata.east_asian_width(c) in "WFA" else 1 for c in text)
+    """終端機顯示 text 最多需要的欄寬。只有標示為窄的字元與一般文字的字母算一欄；其他（符號、emoji、這一版 Unicode
+    還沒有的字元等）各終端機畫的寬度不同，以兩欄計：算多了只是提早折行，算少了終端機會自己折行。"""
+    return sum(1 if (width := unicodedata.east_asian_width(c)) in ("Na", "H")
+               or (width == "N" and unicodedata.category(c)[0] in "LM") else 2 for c in text)
 
 
-def wrap_cells(text: str, width: int, first: int | None = None) -> list[str]:
-    """依欄寬折行（first：第一行的欄寬），讓呼叫端在每一行前面加上標記。"""
+def wrap_cells(text: str, width: int, first: int | None = None, edge: int | None = None) -> list[str]:
+    """依欄寬折行（first：第一行的欄寬），讓呼叫端在每一行前面加上標記。
+    edge：右邊界在終端機的第幾欄，用來算定位字元的寬度（每 8 欄一格）；省略 = 每一行都從最左邊開始。"""
+    def size(c: str) -> int:
+        return 8 - ((width if edge is None else edge) - left) % 8 if c == "\t" else cell_width(c)
+
     rows, row, left = [], "", width if first is None else first
     for c in text:
-        cells = cell_width(c)
+        cells = size(c)
         if cells > left:
             rows.append(row)
             row, left = "", width
+            cells = size(c)
         row, left = row + c, left - cells
     return [*rows, row]
 

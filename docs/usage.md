@@ -63,7 +63,7 @@ uv run fileatlas api                          # REST，預設 http://127.0.0.1:8
 uv run fileatlas mcp --transport http         # MCP over HTTP，預設 http://127.0.0.1:8766/mcp
 ```
 
-**MCP 接入（網址，建議）**：連到執行中的 `fileatlas serve`（建議設為常駐；臨時模式閒置後會結束，結束後就連不上）。設定 App 的「使用教學」會產生各 agent 的設定，以 Claude Code 為例：
+**MCP 接入（網址，建議）**：連到執行中的 `fileatlas serve`（建議設為常駐；臨時模式閒置後會結束，結束後就連不上）。沒有有效的 key 時連不上（401）。多人共用電腦時請改用下面的 stdio：其他帳號的程式也能占用這個埠，冒充服務收到你的 key。`apikey connect` 在埠被無法確認的程式占用時會停止，不建立 key。設定 App 的「使用教學」會產生各 agent 的設定，以 Claude Code 為例：
 
 ```powershell
 claude mcp add --transport http fileatlas http://127.0.0.1:8765/mcp -s user --header "Authorization: Bearer PASTE_KEY_HERE"
@@ -110,7 +110,7 @@ stdio MCP 隨 agent 啟動與結束，不會因閒置自行結束。升級 FileA
 
 `observe` = 全關（只能提建議，由你匯出腳本自行執行）、`organize` = `--rename`、`full` = `--rename --remove safe`。每項權限都不能超過 target 的上限（`max_mode`，或分別設定 `max_rename`、`max_remove`），以較嚴的一方為準。資料夾上限預設是 observe：key 設成 full 但 agent 說只能查詢時，要放寬的是資料夾的權限，不用重建 key。
 
-**目錄白名單（D39）**：`--scope` 限定 key 只能看到 target 內的某些目錄（含其底下全部）。白名單外的項目對這把 key 完全不存在：樹狀結構、搜尋、重複檔、變更歷史與統計都只算白名單內，查詢白名單外的 id 或路徑一律回 not_found；Plan 的來源或目的地在白名單外整份拒絕。
+**目錄白名單（D39）**：`--scope` 限定 key 只能看到 target 內的某些目錄（含其底下全部）。白名單外的項目對這把 key 完全不存在：樹狀結構、搜尋、重複檔、變更歷史與統計都只算白名單內，查詢白名單外的 id 或路徑一律回 not_found；Plan 的來源或目的地在白名單外整份拒絕。`--scope` 不接受空值或整個 target；要整個 target 就不要加這個選項，修改時用 `--clear-scope`。
 
 ```powershell
 uv run fileatlas apikey create --name sorter --targets projects --mode organize --scope "inbox,photos/2026"
@@ -118,22 +118,24 @@ uv run fileatlas apikey edit sorter --remove safe              # 只改指定的
 uv run fileatlas apikey edit sorter --scope "projects:inbox"   # 以新的白名單取代整份；--clear-scope 恢復整個 target
 ```
 
-**避免 agent 繞過 FileAtlas（D46）**：REST 與 MCP 不會回傳資料夾的實際位置，錯誤訊息裡的位置也會換成 `<資料夾>`；網頁與設定 App 照常顯示。這只減少線索：能執行指令或讀寫檔案的 agent，仍可能從設定檔、索引資料庫或搜尋磁碟找到檔案。要確實擋住，讓 agent 用另一個帳號執行（Windows）：
+**避免 agent 繞過 FileAtlas（D46）**：REST 與 MCP 不會回傳資料夾的實際位置，錯誤訊息裡的位置也會換成 `<資料夾>`；網頁與設定 App 照常顯示。這只減少線索：能執行指令或讀寫檔案的 agent，仍可能從設定檔、索引資料庫或搜尋磁碟找到檔案。要擋住，讓 agent 用另一個帳號、在那個帳號自己的登入工作階段執行（Windows）：
 
 1. 在「設定」→「帳戶」→「其他使用者」新增一個標準帳號，例如 `agent`。不要設成系統管理員。
-2. 每個資料夾執行一次 `icacls "<資料夾位置>" /deny "agent:(OI)(CI)F"`。要恢復時執行 `icacls "<資料夾位置>" /remove:d agent`。
-3. 執行 `runas /user:agent powershell`，在開啟的視窗裡安裝並執行 agent。
+2. 每個資料夾執行 `icacls "<資料夾位置>" /deny "agent:(OI)(CI)F" /T /C /L` 與 `icacls "<資料夾位置>\*" /deny "agent:F" /T /C /L`，顯示的失敗數量要是 0；移入檔案或變更權限後再執行一次。要恢復時執行 `icacls "<資料夾位置>" /remove:d agent /T /C /L`。
+3. 用「切換使用者」登入這個帳號，在那裡安裝並執行 agent。不要在自己的桌面用 `runas`：同一個桌面上的程式可以操作你的視窗。
 4. FileAtlas 服務設為常駐，agent 用網址連線。做法見上面的「MCP 接入（網址，建議）」
-5. 在 agent 的視窗執行 `Get-ChildItem "<資料夾位置>"`，應該顯示拒絕存取。
+5. 在那個帳號執行 `Get-ChildItem "<資料夾位置>"`，應該顯示拒絕存取；再各挑一個子資料夾與檔案確認，也要拒絕。
 
 安裝版的設定檔與索引在你的 `%LOCALAPPDATA%\fileatlas`，其他標準帳號預設讀不到；免安裝版或把資料庫放在別處時，那個資料夾也要做第 2 步。有些 agent 的沙箱會自行加上讀取權限（例如 Codex 的 `CodexSandboxUsers`），可用 `icacls "$env:LOCALAPPDATA\fileatlas"` 查看。Linux、macOS 的做法相同：另開帳號，並以檔案權限不讓它讀寫。
 
-**agent 行為紀錄（D40）**：每次 REST／MCP 呼叫（包括驗證失敗，不記 key 明文）、CLI 的人工操作、Executor 的每一步都寫入 `audit_log`；Executor 的紀錄連到提出 Plan 的 key；在第一步之前就被擋下的 Plan 記為 `plan.blocked`。「API key」欄是使用的 key 名稱，網頁帳號與本機操作另列在「操作者」欄。使用已停用或撤銷的 key 時記下是哪一把；認不出來的 key 在 CLI 顯示為 `-`，在 App 顯示為「無法辨識」。masked key 提出的 Plan，紀錄中不含真實路徑。紀錄保留 `audit_days` 天（預設 365，0 = 永久），由 worker 每天清除。
+**agent 行為紀錄（D40）**：每次 REST／MCP 呼叫（包括驗證失敗，不記 key 明文）、CLI 的人工操作、Executor 的每一步都寫入 `audit_log`；Executor 的紀錄連到提出 Plan 的 key；在第一步之前就被擋下的 Plan 記為 `plan.blocked`。「API key」欄是使用的 key 名稱，網頁帳號與本機操作另列在「操作者」欄。使用已停用或撤銷的 key 時記下是哪一把；認不出來的 key 在 CLI 顯示為 `-`，在 App 顯示為「無法辨識」。masked key 提出的 Plan，紀錄中不含真實路徑。沒有通過驗證的呼叫，同一種每小時合併成一筆，`attempts` 是至少的次數。紀錄保留 `audit_days` 天（預設 365，0 = 永久），由 worker 每天清除。
 
 ```powershell
 uv run fileatlas audit list --key sorter --since 2026-12-01            # 新的在前；--params 一併顯示參數
 uv run fileatlas audit list --interface executor --status error        # Executor 失敗的步驟
 ```
+
+`audit list` 在終端機顯示時依寬度折行，接續的行以「│」開頭；導向檔案或管線時一筆一行、以定位字元分欄。用 `less` 之類的工具看時，設定環境變數 `COLUMNS` 就會照指定的寬度折行。
 
 MCP 只提供兩個工具，避免沒用到時佔用 agent 的上下文：
 
@@ -153,7 +155,7 @@ agent 提出、由你決定：
 ```powershell
 uv run fileatlas plan list --status suggested      # observe 模式的建議
 uv run fileatlas plan show <id>                    # 以真實路徑檢視，並與目前索引比對
-uv run fileatlas plan export <id> --format ps1     # 匯出腳本，檢查後自行執行（Linux / macOS 用 --format sh；--root 可替換根目錄）
+uv run fileatlas plan export <id> --format ps1     # 匯出腳本，檢查後自行執行（Linux / macOS 用 --format sh；--root 可替換根目錄；多人共用的資料夾在 Windows 上請用 ps1）
 uv run fileatlas plan watch                        # 在終端機等待計畫，逐份顯示後輸入 y／n（Ctrl+C 離開）
 uv run fileatlas plan approve <id>                 # organize / full 模式：核准後由 worker 的 Executor 執行（移除量大時要輸入 REMOVE <數量>）
 uv run fileatlas plan execute <id>                 # 不等 worker，立即執行已核准的 Plan；沒有全部完成時結束碼為 1
@@ -169,11 +171,11 @@ uv run fileatlas oplog [--target t] [--plan id]    # 依時間列出 Executor �
 
 **在終端機逐份核准**：Linux 主機、Docker 或用 SSH 連線時，開著 `fileatlas plan watch`（Docker 用 `docker exec -it <容器> fileatlas plan watch`）。AI 提出計畫後會顯示說明、檔案清單、數量與大小，輸入 `y` 執行、`n` 拒絕，完成後顯示結果與還原指令。直接按 Enter 不算回答；含永久刪除時還要輸入 `DELETE <數量>`。按 Ctrl+C 離開，還沒決定的計畫會維持待核准，下次再開會重新列出。
 
-**不想逐份核准**（D55）：在設定 App 的「設定」關閉「執行計畫前先問我」，或在 `fileatlas.yaml` 加上 `ask_before_run: false`（Linux、Docker 等沒有桌面的主機用這個；服務會自動套用，不用重新啟動）。之後資料夾與 API key 權限內的計畫，提出後就直接執行，包含移入隔離區；每份計畫仍有紀錄，可以用 `plan undo` 還原。永久刪除，以及使用假名的 AI 建立資料夾或改名，仍要你核准。關閉前請先確認每個資料夾與 key 的權限都是你要的範圍。
+**不想逐份核准**（D55）：在設定 App 的「設定」關閉「執行計畫前先問我」，或在 `fileatlas.yaml` 加上 `ask_before_run: false`（Linux、Docker 等沒有桌面的主機用這個；服務會自動套用，不用重新啟動）。之後資料夾與 API key 權限內的計畫，提出後就直接執行，包含移入隔離區；每份計畫仍有紀錄，可以用 `plan undo` 還原。永久刪除、使用假名的 AI 建立資料夾、搬移或改名，以及移除含有未索引檔案的資料夾，仍要你核准。之後重新開啟詢問，或停用、撤銷提出計畫的 key，還沒執行的計畫會改成等你核准。關閉前請先確認每個資料夾與 key 的權限都是你要的範圍。
 
 masked 的 key 提出的新資料夾名稱與改名，撞名或不合法時不會告訴 agent（否則能用來猜出真實檔名），而是在 `plan show`／`plan approve` 顯示給你看並擋下；請 `plan reject` 後讓 agent 換個名稱。這類 Plan 即使開了 `auto_approve_organize` 也要人工核准，只有搬移的 Plan 不受影響。
 
-安全機制：Executor 動檔案前會重算 hash，與提出 Plan 時不同就不執行；目的地已有檔案時預設不覆寫，只有操作帶 `replace` 且舊檔符合 target 的 `replaceable` 規則（或內容相同且 `replace_identical: true`）才會取代，舊檔一樣先移入隔離區、可 undo；每份 Plan 的移除量有上限（`max_remove_per_plan`）；核准、還原、purge 等人工操作都寫入 `audit_log`。
+安全機制：Executor 動檔案前會重算 hash，與提出 Plan 時不同就不執行；目的地已有檔案時預設不覆寫，只有操作帶 `replace` 且舊檔符合 target 的 `replaceable` 規則（或內容完全相同且 `replace_identical: true`，執行前會逐位元組比對）才會取代，舊檔一樣先移入隔離區、可 undo；每份 Plan 的移除量有上限（`max_remove_per_plan`）；核准、還原、purge 等人工操作都寫入 `audit_log`。
 
 ### 永久移除
 
@@ -203,15 +205,15 @@ uv run fileatlas quarantine restore <id>          # 搬回原路徑並重新掃�
 uv run fileatlas quarantine purge --expired       # 真正刪除，無法復原；須輸入項目數，檔案刪除前比對 hash
 ```
 
-在隔離區被改過的項目不能用 undo 或 restore 還原，請自行搬回。已經手動刪除的項目，執行 purge 會把紀錄標為已清除。資料夾停用時仍可還原，重新啟用並掃描後才會回到索引；已從設定檔移除的資料夾要先加回設定，才能還原或清除它的項目。Linux、macOS 新建的隔離資料夾只有執行 FileAtlas 的帳號能進入。
+還原時內容和移入時不同會被拒絕，請自行搬回。0.1.3 以前移入、超過 8 GiB（或 20,000 個檔案），或多了 `desktop.ini` 這類檔案的項目無法完整比對：請先檢查內容，再加 `--accept-unverified`。`plan undo` 相同；搬移或改名後改過的檔案也要這樣確認。已經手動刪除的項目，執行 purge 會把紀錄標為已清除。資料夾停用時仍可還原，重新啟用並掃描後才會回到索引；已從設定檔移除的資料夾要先加回設定，才能還原或清除它的項目。Linux、macOS 的隔離資料夾只有執行 FileAtlas 的帳號能進入；既有的隔離資料夾屬於別的帳號時，移除與取代會失敗。匯出的 PowerShell 腳本新建的隔離資料夾，只有執行的人、SYSTEM 與系統管理員能存取（網路磁碟除外）。隔離資料夾屬於別的帳號，或在 Linux、macOS 上其他帳號進得去時，腳本會停止。
 
 真正刪除檔案的只有 `quarantine purge` 與[永久移除](#永久移除)。purge 前會比對內容，與移入隔離區時不同就拒絕：檔案重算 hash；資料夾比對底下所有項目的路徑、大小與修改時間（不重算 hash，並略過 `Thumbs.db`、`.DS_Store` 這類系統自動產生的檔案）。資料夾被拒絕時，請先把要保留的檔案移走，再手動刪除。舊版移入的資料夾沒有紀錄可以比對，確認畫面會註明，執行前請先看過。
 
 **Prometheus**：`/metrics` 要帶 API key（`Authorization: Bearer …`，不限 target 與目錄的 key）才會列出各 target 的統計；沒帶 key 只有整體數字。
 
-**反向代理與公開網域**：以自己的網域連線時，把網域加進設定檔的 `web.allowed_hosts`，否則沒帶 key 的請求（例如監控 `/healthz`）會回 403。IP、`localhost`、電腦名稱與 `.local`、`.lan` 等區域網路網域不用設定。
+**反向代理與公開網域**：以自己的網域連線時，把網域加進設定檔的 `web.allowed_hosts`，否則沒帶有效 key 的請求（例如監控 `/healthz`）會回 403。IP、`localhost` 與這台電腦的名稱（含 `.local`）不用設定；其他名稱（例如 `nas.lan`、Docker 的服務名稱）也要列出。自行改過 `fileatlas.docker.yaml` 時，要自己加上 `web` 與 `worker`。
 
-**登入失敗的封鎖**：同一個來源位址登入失敗 5 次（`web.max_failed_logins`）就封鎖 15 分鐘（`web.lockout_minutes`），不論試的是哪個帳號；重新啟動服務會清除。同一個帳號累計失敗 20 次（4 倍）才暫停，可用 `fileatlas user unlock` 解除。反向代理不在同一台電腦（包括 Docker 容器）時，把代理的位址設在環境變數 `FORWARDED_ALLOW_IPS`，並讓代理送出 `X-Forwarded-For`，否則分不出來源，只會限制帳號（5 次）。
+**登入失敗的封鎖**：同一個來源位址登入失敗 5 次後，每 3 分鐘才能再試一次（`web.lockout_minutes` ÷ `web.max_failed_logins`），不論試的是哪個帳號；重新啟動服務會清除。同一個帳號 15 分鐘內失敗 20 次就暫停 15 分鐘，可用 `fileatlas user unlock` 解除。曾經登入成功的瀏覽器另外計算，不受別人影響。反向代理不在同一台電腦（包括 Docker 容器）時，把代理的位址設在環境變數 `FORWARDED_ALLOW_IPS`（compose 寫在 `deploy/.env`），並讓代理送出 `X-Forwarded-For`，否則所有訪客共用同一個次數。代理在同一台電腦時也建議設成 `127.0.0.1`，否則所有訪客合計失敗 10 次後就要等待。服務重新啟動後，網頁要重新登入。
 
 ## 常駐服務
 
@@ -237,7 +239,7 @@ fileatlas service status             # 狀態；沒有安裝時結束代碼為 3
 fileatlas service uninstall          # 停止並移除
 ```
 
-- Windows：建立工作排程器的工作「FileAtlas」，登入時啟動、不限執行時間、改用電池也不停止、失敗時每分鐘重試（最多 3 次）。執行的是無視窗版（免安裝版的 `fileatlasw.exe`，或 `pythonw.exe -P -m fileatlas`），所以不會跳出主控台視窗；日誌寫到資料目錄的 `logs/fileatlas.log`（超過 10 MB 時，內容移到 `.log.1` 再重新開始，執行中也一樣；最多約 20 MB）。
+- Windows：建立工作排程器的工作「FileAtlas」，登入時啟動、不限執行時間、改用電池也不停止、失敗時每分鐘重試（最多 3 次）。執行的是無視窗版（免安裝版的 `fileatlasw.exe`，或 `pythonw.exe -P -m fileatlas`），所以不會跳出主控台視窗；日誌寫到資料目錄的 `logs/fileatlas.log`（超過 10 MB 時，內容移到 `.log.1` 再重新開始，執行中也一樣；最多約 20 MB）。這台電腦的其他帳號已經用掉「FileAtlas」這個名稱時，會改用「FileAtlas (代號)」
 - Windows 另外建立工作「FileAtlas Icon」：登入時在右下角（系統匣）放圖示，按一下打開設定視窗，按右鍵可以選「開啟網頁」；看不到時可能收在「^」裡。從圖示選「結束」只關閉設定 App，服務照常執行，下次登入會再出現。需要 `app` extra（安裝版與免安裝版已內建）
 - Linux：建立 systemd 使用者服務 `~/.config/systemd/user/fileatlas.service`（`Restart=on-failure`）；日誌用 `journalctl --user -u fileatlas.service`。要在登出後繼續執行，請執行一次 `loginctl enable-linger`。
 - macOS：建立 LaunchAgent `~/Library/LaunchAgents/com.github.hodzadkiel.fileatlas.plist`，登入時啟動，異常結束時重啟（至少間隔 10 秒）；日誌寫到資料目錄的 `logs/fileatlas.log`，大小限制與 Windows 相同。`--no-start` 只寫入檔案，下次登入才載入。launchd 不讀 `~/.zshrc` 等 shell 設定檔，機密要用 `launchctl setenv FILEATLAS_DATABASE_URL …` 設定（重新開機後要再設一次）；掃描受保護的資料夾要先授權，見 [macOS 版](#macos-版)。
@@ -259,7 +261,7 @@ fileatlas service uninstall          # 停止並移除
 | 系統匣圖示的顯示設定（Windows 自己記的） | `HKCU\Control Panel\NotifyIconSettings` | 刪除 |
 | 設定檔、索引資料庫、`mask_secret`、日誌 | `%LOCALAPPDATA%\fileatlas` | **詢問，預設保留** |
 
-- **安裝位置**：不能選設定與資料庫的資料夾、免安裝版的資料夾、已有其他檔案的資料夾、沒有寫入權限的位置（例如 `C:\Program Files`）、屬於其他帳號的資料夾或網路磁碟。選在使用者資料夾以外時，安裝程式會收緊那個資料夾（以及這次一起建立的上層資料夾）的權限：只有你與系統管理員可以修改，其他帳號只能讀取；升級時還沒收緊的也會補上。原本就存在的上層資料夾不會更動，其他帳號可以修改它時，「服務」頁會顯示警告。升級時會顯示原位置但不能修改；要換位置，先移除（選擇保留資料）再重新安裝
+- **安裝位置**：不能選設定與資料庫的資料夾、免安裝版的資料夾、已有其他檔案的資料夾、沒有寫入權限的位置（例如 `C:\Program Files`）、屬於其他帳號的資料夾或網路磁碟。選在使用者資料夾以外時，安裝程式會收緊那個資料夾（以及這次一起建立的上層資料夾）的權限：只有你與系統管理員可以修改，其他帳號只能讀取；升級時還沒收緊的也會補上。原本就存在的上層資料夾不會更動：可以被其他帳號改名或換掉時不能安裝在底下；已經裝在那裡的可以升級，但會顯示警告（讀不到權限的上層資料夾也會警告）。沒有權限功能的磁碟（例如 exFAT）不能安裝。位置經過連結時要改選實際位置。升級時會顯示原位置但不能修改；要換位置，先移除（選擇保留資料）再重新安裝
 - **第一次設定**：開啟「FileAtlas 設定」，在「資料夾」加入要掃描的位置並按「立即掃描」，在「服務」啟動服務，再到「API key」建立 key。其他設定在 `%LOCALAPPDATA%\fileatlas\fileatlas.yaml`（完整範例是安裝資料夾的 `fileatlas.example.yaml`），也可以從「資料夾」頁開啟
 - **命令列**：安裝時保留「讓終端機可以直接執行 fileatlas 指令」的勾選，重新開啟終端機後就能執行 `fileatlas scan <target>`。沒有勾選時，從開始功能表開啟「FileAtlas 命令列」，或寫完整路徑，例如 `& "$env:LOCALAPPDATA\Programs\FileAtlas\fileatlas.exe" scan <target>`。Claude Desktop 的 MCP 設定與下面免安裝版相同，`command` 要寫完整路徑
 - **語言**：安裝時可選繁體中文、簡體中文、英文或日文。第一次安裝時，設定 App 使用同一種語言，之後可在「設定」頁更改
@@ -450,12 +452,12 @@ uv run fileatlas app --browser        # 改用預設瀏覽器開啟（Linux 一�
 - **資料夾**（D45）：加入、修改、停用要掃描的資料夾，設定排程、AI 的權限上限、是否用假名，以及搬移改名的自動核准（開啟時會再確認一次）。寫入的就是設定檔 `fileatlas.yaml`：只改到動過的值，註解與其他設定保留，改之前的內容存成 `fileatlas.yaml.bak`
   - **進階設定**（預設收合，D53）：不要掃描的項目、只掃描哪些檔案、層數、另外的敏感檔；定期全量掃描；內文搜尋、文字摘要、SHA-256；變更歷史與移除檔案的保留天數；自動標籤；可以被取代的檔案、移除數量與大量刪除的限制；網路磁碟與相容性。開啟文字摘要、減少敏感檔、縮短保留天數或放寬保護時會再確認一次
   - **立即掃描**：做一次增量掃描，由服務執行；服務沒有執行時先排隊，啟動後才開始。要立即做全量掃描，仍用 CLI 的 `scan --full`
-  - 名稱與位置建立後不能改（索引以它們辨識檔案）：要換位置，加入新的、停用舊的。停用後不再掃描、AI 查不到，已核准但還沒執行的 Plan 也不會執行；索引保留，可以重新啟用
+  - 名稱與位置建立後不能改（索引以它們辨識檔案）：要換位置，加入新的、停用舊的。停用後不再掃描、AI 查不到，已核准但還沒執行的 Plan 也不會執行；索引保留，可以重新啟用。資料夾改指向別處時會停止掃描與執行 Plan；確認是自己改的，就停用再啟用該資料夾
   - 不接受系統資料夾、FileAtlas 自己的資料夾、和其他資料夾重疊的位置；整顆磁碟、使用者資料夾、網路位置要再確認一次
   - 設定檔有錯誤、是唯讀，或 `targets` 由環境變數提供時，只能看、不能改
   - 設定檔有不認得的欄位（例如把 `database_url` 寫成 `database`）時，會列出欄位名稱；這些欄位會略過並使用預設值。執行 CLI 指令時也會提示
-- **服務**：常駐＝登入時自動啟動並一直執行（同 `fileatlas service install`；Windows 用工作排程器，不是 Windows 服務，重新開機後要登入才會啟動；App 負責啟用、停用與看狀態）；臨時＝由 App 啟動 `serve --run-mode ephemeral`，閒置 `ephemeral_idle_minutes` 分鐘後自行結束。兩者只能擇一；埠上已有其他 FileAtlas 在執行時不能開啟常駐。兩個開關都關閉時，以網址連線或由 agent 自己啟動（stdio）的 MCP 都不能查詢。關閉「臨時」時服務會正常結束（跑完目前的步驟、釋放 worker 租約），可以馬上再啟動；啟動失敗會顯示原因。結束 App 不會停止服務：常駐照常執行，臨時閒置後自己結束。啟動、結束與在 App 以外的變化會自動更新在畫面上。「連線資訊」可以直接複製 MCP 端點；開放區域網路時，另外列出其他電腦要用的網址
-- **API key**：建立（明文只顯示一次）、修改 rename／remove／顯示、重新產生（設定不變，舊的立即失效）、停用與啟用、撤銷（無法恢復）；資料夾上限比 key 嚴格時，清單會列出實際權限；已核准的 Plan 不受停用或撤銷影響；目錄白名單以樹狀勾選（讀索引，未掃描的資料夾不會出現）。key 可存取哪些 target、可否觸發掃描在建立後不能改，要改請撤銷後重建
+- **服務**：常駐＝登入時自動啟動並一直執行（同 `fileatlas service install`；Windows 用工作排程器，不是 Windows 服務，重新開機後要登入才會啟動；App 負責啟用、停用與看狀態）；臨時＝由 App 啟動 `serve --run-mode ephemeral`，閒置 `ephemeral_idle_minutes` 分鐘後自行結束。兩者只能擇一；埠上已有其他 FileAtlas 在執行時不能開啟常駐。兩個開關都關閉時，以網址連線或由 agent 自己啟動（stdio）的 MCP 都不能查詢。關閉「臨時」時服務會正常結束（跑完目前的步驟、釋放 worker 租約），可以馬上再啟動；啟動失敗會顯示原因。結束 App 不會停止服務：常駐照常執行，臨時閒置後自己結束。啟動、結束與在 App 以外的變化會自動更新在畫面上。臨時服務也把日誌寫進 `logs/fileatlas.log`。埠被無法確認的程式占用時會顯示警告並拒絕修改設定，可以直接換埠。「連線資訊」可以直接複製 MCP 端點；開放區域網路時，另外列出其他電腦要用的網址
+- **API key**：建立（明文只顯示一次）、修改 rename／remove／顯示、重新產生（設定不變，舊的立即失效）、停用與啟用、撤銷（無法恢復）；資料夾上限比 key 嚴格時，清單會列出實際權限；你核准過的 Plan 不受停用或撤銷影響（自動核准、還沒執行的會改成等你核准）；目錄白名單以樹狀勾選（讀索引，未掃描的資料夾不會出現）。key 可存取哪些 target、可否觸發掃描在建立後不能改，要改請撤銷後重建
 - **永久移除的確認**：把 key 設成永久移除時會再問一次，按「確定允許永久刪除」才會儲存，避免誤選；CLI 的 `--remove permanent` 是明確輸入的，不另外詢問
 - **agent 紀錄**：預設只列出 agent 的呼叫（REST 與 MCP），來源改成「全部」可看到網頁、CLI 等；依時間、key、動作、結果、來源篩選，匯出 CSV（視窗會先問存檔位置；UTF-8 含 BOM，Excel 可直接開；以 `=`、`+`、`-`、`@` 開頭的內容前面會加 `'`，避免被 Excel 當成公式）
 - **設定**：切換介面語言（繁體中文、簡體中文、英文、日文；沒選過時依作業系統），修改服務使用的埠（設定檔的 `port`，預設 8765）。新的埠被其他程式使用時不會儲存；儲存後常駐或臨時服務會自動重新啟動。以網址連線的 agent 要改用新的網址，stdio（`fileatlas mcp`）不受影響。指令的 `--port` 優先於設定檔
@@ -464,7 +466,7 @@ uv run fileatlas app --browser        # 改用預設瀏覽器開啟（Linux 一�
   - **從其他電腦連線**（D48）：預設只有這台電腦能連線。打開開關並確認後，同一個區域網路的電腦可以用 MCP 網址與 API key 連線，其他功能（REST、網頁、`/metrics`）仍只限這台電腦；步驟見下面「從區域網路的其他電腦連線」
 - **使用教學**：第一次設定的五個步驟與目前進度，以及 Claude Desktop、Claude Code、Codex、agy、opencode 的連線設定；程式位置會自動填好，可直接複製。也說明如何用另一個 Windows 帳號擋住 agent 直接存取資料夾。剛建立 key 的畫面也有同一份設定，並已帶入 key。連線方式預設用網址，也可以改成由 agent 啟動（stdio）；Claude Desktop 只能用後者。Claude Code 與 Codex 另有一份選用的 skill，加入後 agent 遇到檔案問題時會先想到 FileAtlas
 - **不能在 App 做的事**：核准 Plan（在另外跳出的確認視窗或 CLI）、purge、立即全量掃描、看檔案內容；永久移除（`max_remove: permanent`、`allow_permanent_remove`）與畫面上沒有的設定只能改設定檔
-- **改設定檔後不用重新啟動服務**：執行中的 worker 在下一次檢查（預設 10 秒）與每次執行 Plan 前套用新的 `targets`，在 App 改或自己編輯都一樣；檔案有錯誤時沿用先前的設定並記在日誌。資料庫、網頁登入、日誌等其他設定仍要重新啟動
+- **改設定檔後不用重新啟動服務**：執行中的 worker 在下一次檢查（預設 10 秒）與每次執行 Plan 前套用新的 `targets`，在 App 改或自己編輯都一樣；檔案有錯誤時沿用先前的設定並記在日誌。資料庫、網頁登入、日誌等其他設定仍要重新啟動。掃描進行中，權限上限、顯示模式與停用也會在下次檢查時生效；排除與敏感檔規則立即對查詢生效，索引則從下一次掃描開始套用
 - 安全：App 自己的管理頁只聽 `127.0.0.1` 的隨機埠，網址帶一次性 token，第一次開啟後就失效；用瀏覽器開啟時只有那一個分頁能用，要換分頁請重新執行 `fileatlas app`。Linux 開啟瀏覽器時，會在家目錄暫時建立只有你能讀的 `fileatlas-*` 資料夾，一分鐘後刪除；agent 的 REST／MCP 與網頁 `/ui` 都不能呼叫它。在 App 做的每個變更都記在 agent 紀錄（來源「設定 App」）
 - 視窗與系統匣需要 `app` extra：`uv sync --extra app`（免安裝版已內建）。沒有安裝時自動改用瀏覽器。Windows 的視窗用系統內建的 WebView2；關閉視窗只是隱藏，要結束請在系統匣圖示選「結束 FileAtlas 設定」。Windows 上已經開著時再開一次，會叫出原本的視窗
 

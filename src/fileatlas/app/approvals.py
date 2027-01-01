@@ -3,7 +3,8 @@
 - 端點只掛在確認視窗自己的本機管理端點（launcher.run_approvals）；設定 App、REST、MCP、`/ui` 都沒有核准功能
 - 含永久移除（D42）的 Plan 不能在這裡核准，只能在 CLI 輸入確認字串
 - ApprovalPrompter 在 serve 內執行，發現還沒問過的待核准 Plan 就開視窗。使用者直接關掉視窗時 Plan 維持待核准，
-  不會一直重跳；下次啟動服務或有新的 Plan 時會再列出，也可以用 CLI 處理
+  不會一直重跳；下次啟動服務或有新的 Plan 時會再列出，也可以用 CLI 處理。連續好幾次關掉視窗而沒有決定任何 Plan
+  時，隔一段時間才會再為新的 Plan 開視窗：agent 不停提出計畫，也不能一直打斷使用者
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -31,6 +33,8 @@ from fileatlas.surveyor.lease import worker_running
 log = logging.getLogger("fileatlas.approvals")
 
 POLL_SECONDS = 3.0  # 要比視窗更新清單的間隔（2 秒）長，見 ApprovalPrompter.check
+DISMISS_FREE = 3  # 連續第幾次沒有決定就關掉視窗開始延後，之後每次加倍
+DISMISS_SECONDS, DISMISS_MAX_SECONDS = 60.0, 3600.0
 
 
 def pending_ids(s: Session) -> list[int]:
@@ -40,7 +44,7 @@ def pending_ids(s: Session) -> list[int]:
 def list_pending(s: Session) -> dict:
     rows = s.execute(select(Plan.id, Plan.title, ScanTarget.name).join(ScanTarget)
                      .where(Plan.status == "pending_approval").order_by(Plan.id)).all()
-    return {"items": [{"id": i, "title": visible(title), "target": name} for i, title, name in rows]}
+    return {"items": [{"id": i, "title": visible(title, prose=True), "target": name} for i, title, name in rows]}
 
 
 def _get(s: Session, plan_id: int) -> tuple[Plan, ScanTarget, list[PlanOp]]:
@@ -52,7 +56,7 @@ def _get(s: Session, plan_id: int) -> tuple[Plan, ScanTarget, list[PlanOp]]:
 
 def _lines(text: str) -> str:
     """保留換行，但連續的空行只留一行：不能用空行把核准畫面的其他內容推走。"""
-    lines = "\n".join(visible(line) if line.strip() else "" for line in text.splitlines())
+    lines = "\n".join(visible(line, prose=True) if line.strip() else "" for line in text.splitlines())
     return re.sub(r"\n{3,}", "\n\n", lines).strip()
 
 
@@ -64,10 +68,14 @@ def plan_detail(s: Session, plan_id: int) -> dict:
     pending = plan.status == "pending_approval"
     # 資料夾內不在索引中的檔案會一起移走，但不在 files 的數量內；unindexed_complete=False 表示沒有數完，至少這麼多
     unindexed, complete = plan_admin.unindexed_files(s, target, ops) if pending else (0, True)
+    links = plan_admin.link_targets(s, target, ops) if pending else {}
     removal, permanent = plan_admin.removal_summary(s, ops), plan_admin.permanent_summary(s, ops)
 
     def shown(text: str | None) -> str | None:
         return None if text is None else visible(text)
+
+    def source(o: PlanOp) -> str | None:
+        return shown(f"{o.src_rel_path} ⇢ {links[o.seq]}" if o.seq in links else o.src_rel_path)
 
     def size(o: PlanOp) -> int | None:
         e = entries.get(o.entry_id)
@@ -75,7 +83,7 @@ def plan_detail(s: Session, plan_id: int) -> dict:
         return o.expect_size if now is None else now  # 執行後索引已沒有這個檔案
 
     return {
-        "id": plan.id, "title": visible(plan.title),
+        "id": plan.id, "title": visible(plan.title, prose=True),
         "rationale": _lines(plan.rationale or "") or None, "status": plan.status, "notes": _lines(plan.notes or "") or None,
         "caller": plan.caller, "created": dt_to_iso(plan.created_at), "target": target.name, "root": target.root_path,
         "removal": {"files": removal.files, "bytes": removal.bytes,
@@ -85,10 +93,10 @@ def plan_detail(s: Session, plan_id: int) -> dict:
         "permanent_files": permanent.files, "permanent": any(o.permanent for o in ops),
         "problems": [visible(p) for p in plan_admin.check_preconditions(s, target, ops)] if pending else [],
         "service_running": worker_running(s),
-        "ops": [{"seq": o.seq, "op": o.op, "source": shown(o.src_rel_path),
+        "ops": [{"seq": o.seq, "op": o.op, "source": source(o),
                  "dest": shown(o.dst_rel_path) if o.op != "remove" else None,
                  "size": size(o), "permanent": bool(o.permanent), "replace": o.replace_entry_id is not None,
-                 "status": o.status, "error": shown(o.error)} for o in ops],
+                 "status": o.status, "error": o.error and visible(o.error, prose=True)} for o in ops],
     }
 
 
@@ -122,11 +130,15 @@ class ApprovalPrompter:
     """在 serve 內定期檢查，有還沒問過的待核准 Plan 就開確認視窗（另一個行程，同時只有一個）。"""
 
     def __init__(self, sf: sessionmaker[Session], config: Path,
-                 popen: Callable[..., subprocess.Popen] = subprocess.Popen) -> None:
-        self._sf, self._config, self._popen = sf, config, popen
+                 popen: Callable[..., subprocess.Popen] = subprocess.Popen,
+                 clock: Callable[[], float] = time.monotonic) -> None:
+        self._sf, self._config, self._popen, self._clock = sf, config, popen, clock
         self._child: subprocess.Popen | None = None
         self._asked: set[int] = set()
         self._listed: set[int] = set()  # 上次檢查時視窗開著、已在待核准清單中的 Plan
+        self._shown: set[int] = set()  # 開視窗時待核准的 Plan
+        self._dismissed = 0  # 連續幾次沒有決定任何 Plan 就關掉視窗
+        self._quiet_until = 0.0
         self._stop = threading.Event()
 
     def is_open(self) -> bool:
@@ -144,8 +156,15 @@ class ApprovalPrompter:
             if self._child.returncode:
                 log.warning("計畫確認視窗異常結束（代碼 %s）；請改用 fileatlas plan approve 核准", self._child.returncode)
             self._child, self._listed = None, set()
-        if pending - self._asked:
+            self._dismissed = self._dismissed + 1 if self._shown <= pending else 0
+            if self._dismissed >= DISMISS_FREE:
+                self._quiet_until = self._clock() + min(
+                    DISMISS_SECONDS * 2 ** min(self._dismissed - DISMISS_FREE, 10), DISMISS_MAX_SECONDS)
+        if self._shown - pending:  # 關掉視窗後用 CLI 決定了：恢復立即詢問
+            self._dismissed, self._quiet_until = 0, 0.0
+        if pending - self._asked and self._clock() >= self._quiet_until:
             self._asked |= pending
+            self._shown = pending
             self._open()
 
     def _open(self) -> None:

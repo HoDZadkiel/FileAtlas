@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { t } from '@/i18n'
-import { visible } from '@/utils/visible'
 import { computed } from 'vue'
 import Icon from './Icon.vue'
+import NameText from './NameText.vue'
 
 const props = defineProps<{ root: string; path: string; map?: boolean }>()
 // 容量圖切換資料夾時要留在容量圖
@@ -21,7 +21,7 @@ const segs = computed(() => {
     </RouterLink>
     <template v-for="(s, i) in segs" :key="s.path">
       <span class="sep" aria-hidden="true"><Icon name="chevronRight" :size="14" /></span>
-      <RouterLink :to="{ name: 'browse', query: { path: s.path, ...view } }" :aria-current="i === segs.length - 1 ? 'page' : undefined">{{ visible(s.name) }}</RouterLink>
+      <RouterLink :to="{ name: 'browse', query: { path: s.path, ...view } }" :aria-current="i === segs.length - 1 ? 'page' : undefined"><span><NameText :text="s.name" /></span></RouterLink>
     </template>
   </nav>
 </template>

@@ -25,6 +25,21 @@ it('標題、理由、來源、目的地與錯誤中看不見的字元都顯示�
   app.unmount()
 })
 
+it('只差在空白或左右順序的路徑看得出不同', async () => {
+  get.mockResolvedValue({
+    plan_id: 1, status: 'pending_approval', title: '照片 / 影片', rationale: '', mode: 'organize', created: '', next_step: '',
+    ops: [{ seq: 1, op: 'move', status: 'pending', source: 'Contracts  2025/a.pdf', dest: 'גיבוי/2024 /a.pdf' }],
+  })
+  const el = document.createElement('div')
+  const app = createApp(PlanView)
+  app.component('RouterLink', { template: '<a><slot /></a>' })
+  app.mount(el)
+  await vi.waitFor(() => expect(el.textContent).toContain('照片 / 影片'))
+  expect([...el.querySelectorAll('td .path')].map((x) => x.textContent)).toEqual(['Contracts <U+0020>2025/a.pdf', 'גיבוי/2024<U+0020>/a.pdf'])
+  expect(el.querySelector('td bdi')!.textContent).toBe('גיבוי')
+  app.unmount()
+})
+
 const load = (lang: string) => useTexts(lang, Object.fromEntries(['common', 'ui'].map((ns) => [ns, JSON.parse(readFileSync(`../fileatlas/locales/${lang}/${ns}.json`, 'utf-8'))])))
 afterEach(() => load('zh-Hant'))
 

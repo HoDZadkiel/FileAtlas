@@ -12,6 +12,7 @@ import { useLoader } from '@/composables/useLoader'
 import { t } from '@/i18n'
 import { formatTime } from '@/utils/format'
 import { DISPLAY_MODE, FOLDER_LEVEL, FOLDER_STATE, REMOVE_LEVEL, SCAN_STATUS, label } from '@/utils/labels'
+import { visible } from '@/utils/visible'
 import { api, type FolderInfo, type FolderList, type ServiceStatus } from '../api'
 import { away } from '../away'
 import FolderForm from '../components/FolderForm.vue'
@@ -159,7 +160,7 @@ function back(): void { // 設定檔可能在填寫期間被改過，回清單�
           <template #cell-scan="{ row }">
             <StatusChip :label="row.scan ? label(SCAN_STATUS, row.scan.status) : label(FOLDER_STATE, 'never')" />
             <div v-if="row.scan?.finished_at" class="xs muted">{{ formatTime(row.scan.finished_at) }}<template v-if="row.files !== null">・{{ t('common.files', { count: row.files }) }}</template></div>
-            <div v-if="row.scan?.notes && ['failed', 'suspicious', 'skipped'].includes(row.scan.status)" class="xs muted">{{ row.scan.notes.replace(/^\w+: /, '') }}</div>
+            <div v-if="row.scan?.notes && ['failed', 'suspicious', 'skipped'].includes(row.scan.status)" class="xs muted">{{ visible(row.scan.notes.replace(/^\w+: /, ''), true) }}</div>
           </template>
           <template #cell-schedule="{ row }"><span class="small">{{ describeCron(row.cron) }}</span><div v-if="row.full_cron" class="xs muted">{{ t('app.folders.fullScan', { schedule: describeCron(row.full_cron) }) }}</div></template>
           <template #cell-perms="{ row }">

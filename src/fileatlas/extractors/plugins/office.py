@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import array
 import zipfile
-import xml.etree.ElementTree as ET
-from typing import IO
+from collections.abc import Iterable
+from typing import IO, Protocol
+from xml.parsers import expat
 
 import olefile
 
@@ -30,19 +31,13 @@ OLE_MIMES = {
 }
 MAX_XML = 1 * MIB  # 防 zip bomb：docProps 超過這個大小就不讀
 MAX_ZIP_DIRECTORY = 4 * MIB  # zip 目錄（每個部件約 100 bytes）；每一筆在記憶體中都比檔案裡大十倍以上
+MAX_XML_DEPTH = 1000  # XML 巢狀層數；正常文件不到一百層
+MAX_XML_NAMES = 20_000  # 一個部件中不同的元素與屬性名稱數；Office 的格式全部加起來約幾千個
+MAX_XML_NAMESPACES = 1000  # 同時有效的命名空間數
+MAX_XML_TAG = 4 * MIB  # 單一標籤（含屬性）的長度；VML 圖形會把資料放在屬性裡
 MAX_PROPERTIES = 4 * MIB  # OLE 摘要資訊的資料流（可能含縮圖）
-NS = {
-    "cp": "http://schemas.openxmlformats.org/package/2006/metadata/core-properties",
-    "dc": "http://purl.org/dc/elements/1.1/",
-    "ep": "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties",
-}
-
-
-def _text(root: ET.Element | None, path: str) -> str | None:
-    if root is None:
-        return None
-    el = root.find(path, NS)
-    return el.text.strip() if el is not None and el.text and el.text.strip() else None
+DC = "{http://purl.org/dc/elements/1.1/}"
+EP = "{http://schemas.openxmlformats.org/officeDocument/2006/extended-properties}"
 
 
 def _count(v: object) -> int | None:
@@ -63,15 +58,90 @@ def open_zip(reader: BoundedReader) -> zipfile.ZipFile:
         reader.limit = limit
 
 
-class NoDoctype:
-    """XMLParser 的 target 共用：OOXML 不允許 DTD，而 DTD 的 entity 可以讓幾 KB 的 XML 展開成上百 MB。"""
+class XmlTarget(Protocol):
+    def start(self, tag: str) -> None: ...
 
-    def doctype(self, name: str, pubid: str | None, system: str | None) -> None:
+    def end(self, tag: str) -> None: ...
+
+    def data(self, text: str) -> None: ...
+
+
+class XmlParser:
+    """把 OOXML 的元素與文字交給 target。tag 只有列在 tags 中的才有值，其他元素是空字串。
+
+    不用 ElementTree：它會替每個名稱保留展開後的「{命名空間}名稱」，而命名空間的長度由檔案決定，
+    幾 KB 的檔案就能用掉幾十 GB。這裡讓 expat 保留原本的前綴，只替要用的元素查命名空間。"""
+
+    def __init__(self, target: XmlTarget, tags: Iterable[str]) -> None:
+        self._target = target
+        self._tags = {tuple(t[1:].split("}")): t for t in tags}  # {(命名空間, 名稱): tag}
+        self._locals = {local for _, local in self._tags}
+        self._scopes: list[dict[str, str]] = [{}]  # 每一層元素的 {前綴: 命名空間}
+        self._names: dict[str, str] = {}
+        self._fed = 0
+        self._expat = p = expat.ParserCreate(intern=self._names)
+        p.buffer_text = True
+        p.StartDoctypeDeclHandler = self._doctype
+        p.StartElementHandler = self._start
+        p.EndElementHandler = self._end
+        p.CharacterDataHandler = target.data
+
+    def feed(self, data: bytes) -> None:
+        self._expat.Parse(data, False)
+        self._fed += len(data)
+        if len(self._names) > MAX_XML_NAMES:
+            raise ValueError("XML 的名稱過多")
+        if self._fed - self._expat.CurrentByteIndex > MAX_XML_TAG:  # 還沒結束的標籤會一直留在記憶體
+            raise ValueError("XML 的標籤過長")
+
+    def close(self) -> None:
+        self._expat.Parse(b"", True)
+
+    def _doctype(self, *_: object) -> None:
+        # OOXML 不允許 DTD，而 DTD 的 entity 可以讓幾 KB 的 XML 展開成上百 MB
         raise ValueError("Office 文件的 XML 不應有 DOCTYPE")
 
+    def _tag(self, name: str, scope: dict[str, str]) -> str:
+        prefix, _, local = name.rpartition(":")
+        return self._tags.get((scope.get(prefix, ""), local), "") if local in self._locals else ""
 
-class _Tree(NoDoctype, ET.TreeBuilder):
-    pass
+    def _start(self, name: str, attrs: dict[str, str]) -> None:
+        scope = self._scopes[-1]
+        declared = {k[6:]: v for k, v in attrs.items() if k == "xmlns" or k.startswith("xmlns:")}
+        if declared:
+            scope = scope | declared
+            if len(scope) > MAX_XML_NAMESPACES:
+                raise ValueError("XML 的命名空間過多")
+        self._scopes.append(scope)
+        if len(self._scopes) > MAX_XML_DEPTH:
+            raise ValueError("XML 巢狀層數過多")
+        self._target.start(self._tag(name, scope))
+
+    def _end(self, name: str) -> None:
+        self._target.end(self._tag(name, self._scopes.pop()))
+
+
+class _Fields:
+    """XmlParser 的 target：根元素底下第一層的文字，同名的只取第一個。"""
+
+    def __init__(self) -> None:
+        self.values: dict[str, str] = {}
+        self.depth = 0
+        self.tag = ""
+
+    def start(self, tag: str) -> None:
+        self.depth += 1
+        self.tag = tag if self.depth == 2 and tag not in self.values else ""
+        if self.tag:
+            self.values[tag] = ""
+
+    def end(self, tag: str) -> None:
+        self.depth -= 1
+        self.tag = ""
+
+    def data(self, text: str) -> None:
+        if self.tag:
+            self.values[self.tag] += text
 
 
 def open_part(z: zipfile.ZipFile, name: str) -> IO[bytes] | None:
@@ -86,26 +156,32 @@ def open_part(z: zipfile.ZipFile, name: str) -> IO[bytes] | None:
     return z.open(info)
 
 
-def _read_part(z: zipfile.ZipFile, name: str) -> ET.Element | None:
-    """讀取一個小的 XML 部件；沒有這個部件或解壓後超過 MAX_XML 時回傳 None。"""
+def _read_part(z: zipfile.ZipFile, name: str, *tags: str) -> list[str | None]:
+    """讀取一個小的 XML 部件中的幾個欄位；沒有這個部件或解壓後超過 MAX_XML 時都是 None。"""
     f = open_part(z, name)
     if f is None:
-        return None
+        return [None] * len(tags)
     with f:
         raw = f.read(MAX_XML + 1)
-    return ET.fromstring(raw, ET.XMLParser(target=_Tree())) if len(raw) <= MAX_XML else None
+    if len(raw) > MAX_XML:
+        return [None] * len(tags)
+    fields = _Fields()
+    parser = XmlParser(fields, tags)
+    parser.feed(raw)
+    parser.close()
+    return [fields.values.get(t, "").strip() or None for t in tags]
 
 
 def _ooxml(reader: BoundedReader) -> dict:
     with open_zip(reader) as z:
-        core = _read_part(z, "docProps/core.xml")
-        app = _read_part(z, "docProps/app.xml")
+        title, author = _read_part(z, "docProps/core.xml", f"{DC}title", f"{DC}creator")
+        pages, slides = _read_part(z, "docProps/app.xml", f"{EP}Pages", f"{EP}Slides")
     return {
         "format": "ooxml",
-        "title": _text(core, "dc:title"),
-        "author": _text(core, "dc:creator"),
-        "pages": _count(_text(app, "ep:Pages")),
-        "slides": _count(_text(app, "ep:Slides")),
+        "title": title,
+        "author": author,
+        "pages": _count(pages),
+        "slides": _count(slides),
     }
 
 
@@ -139,6 +215,19 @@ class _Ole(olefile.OleFileIO):
             return None
         self._seen.add(property_id)
         return super()._parse_property(s, offset, property_id, property_type, *args)
+
+    def loadfat(self, header):  # noqa: ANN001, ANN201
+        # olefile 接受標頭宣告的任何大小；sector 只有幾 bytes 時，同一個檔案要走訪的次數會多上百倍
+        if self.sector_size not in (512, 4096) or self.mini_sector_size != 64:
+            raise ValueError("OLE 的 sector 大小不正確")
+        super().loadfat(header)
+
+    def _open(self, start, size=olefile.olefile.UNKNOWN_SIZE, force_FAT=False):  # noqa: ANN001, ANN201, N803
+        # 資料流的長度由檔案宣告，olefile 會照著一個一個 sector 讀；檔案沒有的 sector 不必走訪（FAT 已依檔案大小截短）
+        if (force_FAT or size >= self.minisectorcutoff) and size != olefile.olefile.UNKNOWN_SIZE:
+            size = min(size, len(self.fat) * self.sector_size)
+            force_FAT = True
+        return super()._open(start, size, force_FAT)
 
     def loadfat_sect(self, sect):  # noqa: ANN001, ANN201
         # 原本每讀一個 FAT sector 就複製整份 FAT

@@ -1,5 +1,6 @@
 // 共用電腦上按了登出就離開：cookie 只有伺服器能清除，要求失敗時不能說已經登出。
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { markSeen, readKey, saveKey } from '@/api/key'
 import { useSession } from './useSession'
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
@@ -8,7 +9,7 @@ let answer: () => Promise<Response>
 
 async function signedIn(): Promise<void> {
   vi.stubGlobal('fetch', vi.fn(async (url: string) =>
-    url.endsWith('/logout') ? answer() : json(200, url.endsWith('/me') ? { user: 'alice', display: 'clear', op_mode: null } : { items: [] })))
+    url.endsWith('/logout') ? answer() : json(200, url.endsWith('/me') ? { user: 'alice', display: 'clear', op_mode: null, idle_minutes: 30 } : { items: [] })))
   await load()
   expect(state.phase).toBe('ready')
 }
@@ -31,4 +32,46 @@ it('成功，或伺服器說登入早已失效（401）才顯示已登出', asyn
     await logout()
     expect(state).toMatchObject({ phase: 'login', me: null, loginMessage: '已登出' })
   }
+})
+
+// 登出或換帳號只在一個分頁發生，其他分頁還留著上一個帳號的檔名與路徑。
+describe('其他分頁與閒置', () => {
+  const otherTab = (key: string | null) => {
+    saveKey(key)
+    window.dispatchEvent(new StorageEvent('storage'))
+  }
+
+  it('在其他分頁登出，這裡也回到登入頁', async () => {
+    saveKey('a')
+    await signedIn()
+    otherTab(null)
+    expect(state).toMatchObject({ phase: 'login', me: null, targets: [], loginMessage: '已登出' })
+  })
+
+  it('在其他分頁換了帳號，先清掉畫面再載入新帳號的資料', async () => {
+    saveKey('a')
+    await signedIn()
+    vi.stubGlobal('fetch', vi.fn(async (url: string) =>
+      json(200, url.endsWith('/me') ? { user: 'bob', display: 'masked', op_mode: null, idle_minutes: 30 } : { items: [] })))
+    otherTab('b')
+    expect(state).toMatchObject({ phase: 'login', me: null })
+    await vi.waitFor(() => expect(state).toMatchObject({ phase: 'ready', me: { user: 'bob' } }))
+  })
+
+  it('閒置到伺服器設定的時間就清掉畫面；其他分頁還在使用時不算閒置', async () => {
+    saveKey('a')
+    await signedIn()
+    const start = Date.now()
+    const now = vi.spyOn(Date, 'now')
+    now.mockReturnValue(start + 29 * 60_000)
+    markSeen() // 其他分頁查詢成功
+    now.mockReturnValue(start + 31 * 60_000)
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(state.phase).toBe('ready')
+    now.mockReturnValue(start + 59 * 60_000)
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(state).toMatchObject({ phase: 'login', me: null, loginMessage: '登入已逾時，請重新登入' })
+    expect(readKey()).toBeNull()
+    now.mockRestore()
+  })
 })

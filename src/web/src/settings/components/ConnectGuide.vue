@@ -53,6 +53,7 @@ const guide = computed(() => guides.value.find((g) => g.id === selected.value))
         <template v-if="mode === 'http'"><Msg k="app.connect.httpNote"><template #service="{ text }"><RouterLink :to="{ name: 'service' }">{{ text }}</RouterLink></template></Msg>{{ ' ' }}<Msg v-if="!data?.lan_urls.length" k="app.connect.lanClosedNote"><template #settings="{ text }"><RouterLink :to="{ name: 'settings' }">{{ text }}</RouterLink></template></Msg></template>
         <Msg v-else k="app.connect.stdioNote"><template #service="{ text }"><RouterLink :to="{ name: 'service' }">{{ text }}</RouterLink></template></Msg>
       </p>
+      <p v-if="mode === 'http' && !lanUrl" class="small muted">{{ t('app.connect.sharedNote') }}</p>
     </div>
     <ol class="steps">
       <li v-for="(s, i) in guide.steps" :key="`${guide.id}-${mode}-${i}`" class="stack-sm">

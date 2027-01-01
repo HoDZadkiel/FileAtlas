@@ -300,11 +300,6 @@ def test_masked_plans_without_problems_can_still_be_approved(env):
     assert "不檢查新名稱" in r["next_step"]
     with atlas.sf() as s:
         assert plan_admin.approve(s, r["plan_id"]).status == "approved"
-    # 只有搬移、沒有自訂名稱：猜不出東西，照設定自動核准
-    e = atlas.entry("public")
-    dest = svc._masker.name(e.target_id, e.id, e.kind, e.ext)
-    docx = atlas.entry("人事資料/併購計畫書.docx")
-    assert propose(svc, k, [{"op": "move", "source_id": docx.id, "dest_dir": dest}])["status"] == "approved"
 
 
 def test_masked_rename_cannot_use_replace_to_test_whether_a_file_exists(env):

@@ -22,7 +22,7 @@ import yaml
 from yaml import YAMLError
 
 from fileatlas.app.control import ControlError
-from fileatlas.config import FileMatch, Settings, TagRule, TargetConfig, config_dir, config_digest, data_dir, load_checked, unknown_keys
+from fileatlas.config import FileMatch, Settings, TagRule, TargetConfig, clean_pattern, config_dir, config_digest, data_dir, load_checked, unknown_keys
 from fileatlas.i18n import Message
 from fileatlas.perms import PRESETS
 from fileatlas.platform.fs import is_network_path
@@ -85,6 +85,11 @@ def _plain(item: object) -> object:
         return item
     model = TagRule if "tag" in item else FileMatch
     return model.model_validate(item).model_dump(exclude_defaults=True)
+
+
+def _same(item: object, key: str) -> object:
+    """比對清單項目用：設定檔中的樣式照使用者的寫法保留（例如 private/），載入後是整理過的寫法。"""
+    return clean_pattern(item, everywhere=key != "include") if isinstance(item, str) else item
 
 
 def _get(node: yaml.MappingNode, key: str) -> yaml.Node | None:
@@ -185,12 +190,14 @@ def _edit_list(text: str, key: yaml.Node, node: yaml.SequenceNode, value: list) 
     """逐行的清單只增刪有變的那幾行，其他項目的註解才會留著。"""
     loader = yaml.SafeLoader("")
     value = [_plain(v) for v in value]
-    old = [_plain(loader.construct_object(n, deep=True)) for n in node.value]
-    added = "\n".join(f"{' ' * node.start_mark.column}- {_scalar(v)}" for v in value if v not in old)
+    old = [_same(_plain(loader.construct_object(n, deep=True)), key.value) for n in node.value]
+    keep = [_same(v, key.value) for v in value]
+    added = "\n".join(f"{' ' * node.start_mark.column}- {_scalar(v)}" for v, now in zip(value, keep, strict=True)
+                      if now not in old)
     if added:
         text = _insert_line(text, _end(node), added)
     for item, now in reversed(list(zip(node.value, old, strict=True))):  # 由後往前刪，前面的位置不會變
-        if now not in value:
+        if now not in keep:
             start = text.rindex("\n", 0, item.start_mark.index) + 1
             end = text.find("\n", _end(item))
             text = text[:start] + ("" if end < 0 else text[end + 1:])

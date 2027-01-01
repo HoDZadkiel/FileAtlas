@@ -306,7 +306,8 @@ def test_agent_text_is_marked_on_every_terminal_row(suggest, capsys, monkeypatch
     out = capsys.readouterr().out.splitlines()
     assert all(cell_width(ln) < columns for ln in out if "位置" not in ln)
     assert all(ln.startswith("  │ ") for ln in out if "FAKE" in ln or "temp/cache" in ln or "移到隔離區" in ln)
-    assert "FAKE.txt" in "".join(out) and "cache.tmp" in "".join(out).replace("  │ ", "")
+    text = "".join(out).replace("  │ ", "")
+    assert "FAKE.txt" in text and "cache.tmp" in text
 
 
 # ---- CSV ----------------------------------------------------------------------

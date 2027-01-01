@@ -17,14 +17,15 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from fileatlas.i18n import Message
 from fileatlas.perms import PRESETS, REMOVE_ORDER, Perms
 from fileatlas.services.errors import BadRequest, Unauthorized
-from fileatlas.services.scope import Scope, normalize_scope_path
+from fileatlas.services.scope import Scope, normalize_scope_path, resolve_paths, stored_scope_path
 from fileatlas.store.models import ApiKey, ScanTarget, utcnow
 from fileatlas.store.targets import target_config
+from fileatlas.surveyor.current_rules import RulesView
 
 KEY_PREFIX = "fa_"
 PREFIX_LEN = 11  # "fa_" + 8 字元，用於查找；不足以推出 key
@@ -66,6 +67,8 @@ class TargetAccess:
     scope: Scope | None = None  # None＝整個 target
     location: re.Pattern[str] | None = None  # 要對呼叫者隱藏的實際位置（D46）；網頁帳號是使用者本人，不隱藏
     content_index: bool = False
+    snippet_chars: int = 0  # 文字檔摘要可以回傳幾個字；0＝沒有開啟。以目前的設定為準，索引裡可能還有先前擷取的
+    rules: RulesView | None = None  # 目前的排除與敏感檔規則；由 AtlasService 填入
 
     @property
     def masked(self) -> bool:
@@ -84,9 +87,12 @@ class TargetAccess:
         return _ABSOLUTE.sub("<路徑>", self.location.sub("<資料夾>", text)) if text and self.location else text
 
 
-# 系統訊息裡的絕對路徑（磁碟代號、UNC、以 / 開頭），到引號或行尾為止
-_ABSOLUTE = re.compile(r"""(?<![A-Za-z0-9])[A-Za-z]:[\\/][^'"\r\n]*+"""
-                       r"""|(?<![^\s'"：:（(])(?:\\\\|/(?![\s/]))[^'"\r\n]*+""")
+# 系統訊息裡的絕對路徑（磁碟代號、UNC、以 / 開頭）。放在引號裡的到對應的結尾引號為止：名稱可以含引號（repr 會改用
+# 另一種引號，或寫成 \'），所以後面接著空白或標點的才算結尾。沒有引號的無法判斷到哪裡結束，整行都不留
+_START = r"""(?:(?<![A-Za-z0-9])[A-Za-z]:[\\/]|(?<![^\s'"：:（(])(?:\\\\|/(?![\s/])))"""
+_ABSOLUTE = re.compile("|".join(
+    rf"""(?<={q}){_START}(?:\\.|[^{q}\\\r\n]|\\|{q}(?![\s,;:)\]}}>，。；：、）」]|$))*+""" for q in "'\"")
+    + rf"|{_START}[^\r\n]*+", re.MULTILINE)
 
 
 def _char_pattern(c: str) -> str:
@@ -122,9 +128,12 @@ def effective_access(ctx: AuthContext, t: ScanTarget) -> TargetAccess:
     cfg = target_config(t)
     perms = ctx.perms.cap(cfg.max_perms)
     display = max(ctx.display_mode, t.min_display, key=DISPLAY_ORDER.__getitem__)
-    scope = Scope.build(ctx.scope[t.name], t.case_sensitive) if ctx.scope and t.name in ctx.scope else None
+    paths = (ctx.scope or {}).get(t.name) or []
+    if paths and not t.case_sensitive:
+        paths = resolve_paths(object_session(t), t.id, paths)
     location = None if ctx.interface == "web" else location_pattern(t.root_path, str(cfg.root), str(cfg.write_root))
-    return TargetAccess(t.id, t.name, t.root_path, perms, display, scope, location, cfg.content_index)
+    return TargetAccess(t.id, t.name, t.root_path, perms, display, Scope.build(paths), location, cfg.content_index,
+                        cfg.text_snippet_chars if cfg.text_snippet else 0)
 
 
 def parse_scope(entries: list[str], targets: list[str] | None) -> dict[str, list[str]] | None:
@@ -138,7 +147,9 @@ def parse_scope(entries: list[str], targets: list[str] | None) -> dict[str, list
             name, path = targets[0], raw
         if targets and name not in targets:
             raise BadRequest(Message("server.scope_target_not_allowed", name=name))
-        out.setdefault(name, []).append(normalize_scope_path(path))
+        normal = normalize_scope_path(path)
+        # 有反斜線的要查索引才知道是名稱的一部分還是分隔字元：先照原樣留著，存入時決定（stored_scope_path）
+        out.setdefault(name, []).append(path if "\\" in path else normal)
     return out or None
 
 
@@ -169,12 +180,14 @@ def capped_targets(s: Session, row: ApiKey) -> list[tuple[ScanTarget, Perms, str
     return out
 
 
-def _check_targets(s: Session, targets: list[str] | None, scope: dict[str, list[str]] | None) -> None:
-    """名稱打錯的白名單不會限制任何東西：建立與修改時就拒絕。停用中的 target 也算存在。"""
-    known = set(s.scalars(select(ScanTarget.name)))
+def _check_targets(s: Session, targets: list[str] | None,
+                   scope: dict[str, list[str]] | None) -> dict[str, list[str]] | None:
+    """名稱打錯的白名單不會限制任何東西：建立與修改時就拒絕。停用中的 target 也算存在。回傳要存入的白名單。"""
+    known = dict(s.execute(select(ScanTarget.name, ScanTarget.id)).all())
     for name in [*(targets or []), *(scope or {})]:
         if name not in known:
             raise BadRequest(Message("server.target_not_found", name=name))
+    return scope and {name: [stored_scope_path(s, known[name], p) for p in paths] for name, paths in scope.items()}
 
 
 def create_key(
@@ -187,7 +200,7 @@ def create_key(
         raise BadRequest(Message("server.display_invalid", mode=display_mode))
     if s.scalar(select(ApiKey.id).where(ApiKey.name == name)) is not None:
         raise BadRequest(Message("server.key_name_exists", name=name))
-    _check_targets(s, targets, scope)
+    scope = _check_targets(s, targets, scope)
     plaintext = _new_plaintext()
     row = ApiKey(
         name=name, key_prefix=plaintext[:PREFIX_LEN], key_hash=_hash(plaintext),
@@ -218,7 +231,8 @@ def rotate_key(s: Session, name: str) -> tuple[ApiKey, str]:
 
 
 def set_key_disabled(s: Session, name: str, disabled: bool) -> ApiKey:
-    """暫時停用或重新啟用。已核准的 Plan 照常執行（與撤銷相同）：核准的是使用者，不是 key。"""
+    """暫時停用或重新啟用。使用者核准過的 Plan 照常執行（與撤銷相同）：核准的是使用者，不是 key；
+    沒有人看過的（自動核准）在執行前退回待核准。"""
     row = _usable_key(s, name)
     row.disabled_at = (row.disabled_at or utcnow()) if disabled else None
     s.commit()
@@ -232,7 +246,7 @@ def edit_key(s: Session, name: str, op_mode: str | None = None, rename: bool | N
     scope 取代整份白名單，clear_scope 取消白名單。"""
     row = _usable_key(s, name)
     if not clear_scope:
-        _check_targets(s, None, scope)
+        scope = _check_targets(s, None, scope)
     perms = resolve_perms(op_mode, rename, remove) if op_mode else Perms(
         row.can_rename if rename is None else rename, row.remove_level if remove is None else remove)
     if perms.remove not in REMOVE_ORDER:

@@ -78,7 +78,8 @@ def test_items_from_older_versions_can_be_purged_but_the_screen_says_they_are_no
     atlas, root, plan, ex, run = cli
     pid = plan([{"op": "remove", "source": "inbox/sub"}], approve=False)
     with atlas.sf() as s:
-        s.get(Plan, pid).status = "approved"
+        p = s.get(Plan, pid)
+        p.status, p.decided_at = "approved", p.created_at
         s.commit()
     ex.execute(pid)
     with atlas.sf() as s:

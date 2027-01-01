@@ -1,1 +1,0 @@
-import{U as e}from"./LoadingBlock-BAuLjqXJ.js";var t=e(!1);window.addEventListener(`fileatlas:hidden`,()=>t.value=!0),window.addEventListener(`fileatlas:shown`,()=>t.value=!1);export{t};

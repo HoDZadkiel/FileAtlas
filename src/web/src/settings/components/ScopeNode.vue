@@ -3,8 +3,10 @@
 // 所以上層已勾選時子資料夾顯示為已涵蓋、不能個別取消。
 import { ref } from 'vue'
 import Icon from '@/components/Icon.vue'
+import NameText from '@/components/NameText.vue'
 import { t } from '@/i18n'
 import { formatBytes } from '@/utils/format'
+import { visible } from '@/utils/visible'
 import { api, type DirItem } from '../api'
 
 defineOptions({ name: 'ScopeNode' })
@@ -40,7 +42,7 @@ const isSelected = (p: string) => props.selected.includes(p)
           v-if="d.has_dirs"
           type="button"
           class="btn btn-ghost btn-icon btn-sm"
-          :aria-label="t(open[d.path] ? 'app.scope.collapse' : 'app.scope.expand', { name: d.name })"
+          :aria-label="t(open[d.path] ? 'app.scope.collapse' : 'app.scope.expand', { name: visible(d.name) })"
           :aria-expanded="!!open[d.path]"
           @click="open[d.path] = !open[d.path]"
         >
@@ -50,7 +52,7 @@ const isSelected = (p: string) => props.selected.includes(p)
         <label class="scope-label">
           <input type="checkbox" :checked="covered || isSelected(d.path)" :disabled="covered" @change="emit('toggle', d.path)" />
           <Icon name="folder" :size="14" />
-          <span class="path">{{ d.name }}</span>
+          <span class="path"><NameText :text="d.name" /></span>
         </label>
         <span class="xs muted nowrap">{{ t('common.files', { count: d.files }) }} · {{ formatBytes(d.size) }}</span>
       </div>

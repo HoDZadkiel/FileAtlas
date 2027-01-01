@@ -40,6 +40,14 @@ it('說明哪個資料夾讓 key 的權限變低', () => {
   expect(el.textContent).toContain('報表 的資料夾上限較低，實際是：observe')
 })
 
+it('白名單的每個資料夾各自一行，看不見的字元顯示成代碼：檢查 key 時才看得出開放了什麼', async () => {
+  keys = [{ ...key, scope: { 報表: ['合約\u202e', '2024、公開', ''] } } as unknown as typeof key]
+  await click('停用')
+  await settle()
+  expect(el.textContent).toContain('報表 的白名單')
+  expect([...el.querySelectorAll('.scope-dir')].map((x) => x.textContent)).toEqual(['合約<U+202E>', '2024、公開', '/'])
+})
+
 it('重新產生要先確認，之後顯示新的 key', async () => {
   await click('重新產生')
   expect(post).not.toHaveBeenCalled()

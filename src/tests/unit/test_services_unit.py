@@ -120,7 +120,20 @@ def test_other_absolute_paths_are_removed_from_system_messages():
     assert acc.public_text(keep) == keep
 
 
-@pytest.mark.parametrize("unit", ["\\", "/", "\\?", "D:", "D:\\", "'/", "D:\\報表"])
+@pytest.mark.parametrize("text, expected", [
+    # repr：名稱含單引號時改用雙引號，兩種都有時寫成 \\'
+    (repr("\\\\nas\\share\\John's files\\data\\a.txt") + " -> 'D:\\\\x'", "\"<路徑>\" -> '<路徑>'"),
+    ("[Errno 13] x: " + repr("/mnt/Tom's \"old\" files/a") + "；下一步", "[Errno 13] x: '<路徑>'；下一步"),
+    ("[Errno 13] x: '/mnt/Tom's files/a.txt'", "[Errno 13] x: '<路徑>'"),  # 沒有經過 repr
+    ("找不到 /mnt/Tom's files/a.txt\n第二行", "找不到 <路徑>\n第二行"),
+    ("找不到 D:\\Tom's \"old\" files\\a", "找不到 <路徑>"),
+])
+def test_paths_containing_quotes_are_removed_completely(text, expected):
+    """資料夾名稱可以含引號：不能只遮到引號為止，把後半段留給 agent。"""
+    assert effective_access_for("E:\\報表").public_text(text) == expected
+
+
+@pytest.mark.parametrize("unit", ["'D:\\'", "\"/a'", "'/a' ", "\\", "/", "\\?", "D:", "D:\\", "'/", "D:\\報表"])
 def test_hiding_the_location_takes_linear_time(unit):
     """訊息可能含掃描到的檔案裡的文字：比對時間不能隨長度平方增加，否則整個服務會停住。"""
     acc = effective_access_for("D:\\報表")

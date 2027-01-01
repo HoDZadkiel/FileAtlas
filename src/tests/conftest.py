@@ -55,6 +55,15 @@ def tree(tmp_path: Path) -> Path:
     return root
 
 
+@pytest.fixture(autouse=True)
+def _test_client_host(monkeypatch):
+    """TestClient 預設的主機名稱是 testserver：當成這台電腦的名稱。"""
+    from fileatlas import web
+
+    real = web.own_names
+    monkeypatch.setattr(web, "own_names", lambda: real() | {"testserver"})
+
+
 def _pg_url() -> str | None:
     return os.environ.get("FILEATLAS_TEST_PG_URL")
 

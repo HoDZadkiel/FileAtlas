@@ -104,13 +104,13 @@ def test_old_records_are_pruned_after_audit_days(env):
 BIG_OPS = [{"op": "rename", "source": "x" * 5000, "template": "y" * 200} for _ in range(1000)]
 
 
-def test_calls_without_a_valid_key_store_only_the_tool_and_target(env):
+def test_calls_without_a_valid_key_store_only_the_tool(env):
     """沒有 key 的人也能寫入這張表，而且保留一年：不能讓他決定每筆多大。"""
     atlas, svc, key = env
     with pytest.raises(Unauthorized):
         svc.invoke("propose_plan", None, "mcp-http", target="t" * 9000, title="x", ops=BIG_OPS)
     [r] = rows(atlas, status="unauthorized")
-    assert list(r.params) == ["target"] and len(json.dumps(r.params)) < 3000
+    assert (r.tool, r.params) == ("propose_plan", {})
 
 
 def test_audited_parameters_are_bounded_as_a_whole(env):

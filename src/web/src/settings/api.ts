@@ -3,15 +3,31 @@
 import { HttpError, send } from '@/api/client'
 
 // cookie 不分埠，本機其他埠上的程式也收得到，所以後端另外要求只有這個頁面有的 key：
-// 第一次載入時領取（只給一次），存在 sessionStorage（分埠），重新整理後仍可用。
+// 第一次載入時用網址 # 之後的領取憑證換（只給一次），存在 sessionStorage（分埠），重新整理後仍可用。
 const KEY = 'fa_app_key'
+const CLAIM = 'fa_app_claim'
 let claiming: Promise<string> | null = null
 
+/** 把 `#claim=…` 從網址拿掉並記下來，還沒領取就重新整理也能用。要在建立 router 之前呼叫，它會改寫 #。 */
+export function takeClaim(): void {
+  const m = /^#claim=([\w-]+)(\/.*)?$/.exec(location.hash)
+  if (!m) return
+  sessionStorage.setItem(CLAIM, m[1]!)
+  sessionStorage.removeItem(KEY) // 上一次啟動留下的
+  history.replaceState(null, '', `#${m[2] ?? '/'}`)
+}
+
 async function claim(): Promise<string> {
-  const res = await send('api/session', { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json', 'X-FileAtlas-App': '1' } })
+  const res = await send('api/session', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-FileAtlas-App': '1' },
+    body: JSON.stringify({ claim: sessionStorage.getItem(CLAIM) ?? '' }), // 沒有時由後端回答要重新開啟
+  })
   const data = (await res.json().catch(() => null)) as { key?: string; detail?: unknown } | null
   if (!res.ok || !data?.key) throw new HttpError(res.status, typeof data?.detail === 'string' ? data.detail : `HTTP ${res.status}`)
   sessionStorage.setItem(KEY, data.key)
+  sessionStorage.removeItem(CLAIM)
   return data.key
 }
 
@@ -96,7 +112,8 @@ export interface ServiceStatus extends ServiceInfo {
   resident_installed: boolean
   ephemeral_running: boolean
   ephemeral_pid: number | null
-  responding: boolean
+  responding: boolean // 已確認是自己的 FileAtlas
+  foreign: boolean // 埠被別的程式占用，或無法確認是自己的 FileAtlas
   version: string | null
 }
 

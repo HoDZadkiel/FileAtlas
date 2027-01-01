@@ -48,3 +48,31 @@ def test_old_and_default_quarantine_dirs_stay_excluded_when_another_is_configure
 def test_case_insensitive_targets_ignore_case_in_patterns():
     assert rules(exclude=["**/Thumbs.db"], case_sensitive=False).evaluate("a/thumbs.DB", "file").excluded
     assert not rules(exclude=["**/Thumbs.db"], case_sensitive=True).evaluate("a/thumbs.DB", "file").excluded
+
+
+def test_matching_a_long_path_gives_the_same_answer_as_matching_every_pattern_on_it():
+    """只看名稱的樣式改為只比對最後一段；結果必須與整條路徑一起比對時相同。"""
+    from itertools import product
+
+    from wcmatch import glob
+
+    from fileatlas.config import BUILTIN_EXCLUDE, DEFAULT_SENSITIVE
+
+    patterns = ["*.tmp", "**/x", "a/**", "**/a/b", "**", "**/**", "**/", "a**", ".env*", "a/*.txt", "/a", "a/", "[ab]", "**/[ab]",
+                "?", "*", "!b", "", "x\\*", *BUILTIN_EXCLUDE, *DEFAULT_SENSITIVE]
+    names = ["a", "b", "x", "x*", ".env.local", "b.TXT", "c.tmp", "~$d", "A", ".aws", "credentials", "!b", "n\\m", " ", "é"]
+    paths = [*names, *map("/".join, product(names, names)), *map("/".join, product(names[:6], repeat=3))]
+    flags = glob.GLOBSTAR | glob.DOTGLOB | glob.MATCHBASE | glob.FORCEUNIX
+    for fold in (False, True):
+        r = rules(case_sensitive=not fold)
+        for p in patterns:
+            whole = glob.compile([p], flags=flags | (glob.IGNORECASE if fold else 0))
+            assert [r.matches(x, [p]) for x in paths] == [whole.match(x) for x in paths], p
+
+
+def test_builtin_patterns_do_not_look_at_the_whole_path():
+    """路徑可以長到數千個字元；每個樣式都從頭比對的話，一次就要十毫秒以上，而一份計畫有一千個操作。"""
+    from fileatlas.surveyor.rules import _split
+
+    r = rules()
+    assert not r.positional and not _split(tuple(r._exclude))[1] and not _split(tuple(r._include))[1]

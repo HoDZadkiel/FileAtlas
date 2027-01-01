@@ -80,7 +80,7 @@ const columns = computed<Column[]>(() => [
     <DataTable v-else :columns="columns" :rows="data.items" :row-key="(p) => p.plan_id" :caption="t('ui.plans.caption')">
       <template #cell-id="{ row }"><RouterLink :to="{ name: 'plan', query: { id: String(row.plan_id) } }" class="mono">#{{ row.plan_id }}</RouterLink></template>
       <template #cell-title="{ row }">
-        <RouterLink :to="{ name: 'plan', query: { id: String(row.plan_id) } }" class="strong" :class="{ muted: masked }">{{ visible(row.title) }}</RouterLink>
+        <RouterLink :to="{ name: 'plan', query: { id: String(row.plan_id) } }" class="strong" :class="{ muted: masked }">{{ visible(row.title, true) }}</RouterLink>
       </template>
       <template #cell-ops="{ row }">
         <span class="row">

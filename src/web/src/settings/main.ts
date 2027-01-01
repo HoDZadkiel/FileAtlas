@@ -2,11 +2,12 @@
 import { createApp } from 'vue'
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { matchLanguage, startI18n } from '../i18n'
-import { api } from './api'
+import { api, takeClaim } from './api'
 import ApprovalView from './views/ApprovalView.vue'
 import SettingsApp from './SettingsApp.vue'
 import '../styles/app.css'
 
+takeClaim()
 const router = createRouter({
   history: createWebHashHistory(),
   routes: [

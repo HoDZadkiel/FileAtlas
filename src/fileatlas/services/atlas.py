@@ -6,20 +6,27 @@
 
 from __future__ import annotations
 
+import hashlib
 import inspect
 import json
+import threading
 import time
 import unicodedata
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from itertools import islice
 
 from pydantic import ValidationError
-from sqlalchemy import Integer, Numeric, and_, case, cast, desc, false, func, not_, or_, select, true, update
+from sqlalchemy import (
+    Integer, Numeric, and_, case, cast, desc, false, func, literal_column, not_, or_, select, true, update,
+)
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm.attributes import set_committed_value
 
 from fileatlas.config import FullScanPolicy, WebConfig
+from fileatlas.extractors.plugins.mime import guess_by_extension
 from fileatlas.i18n import Message
 from fileatlas.metrics import TOOL_CALLS
 from fileatlas.platform.names import storable
@@ -60,13 +67,16 @@ from fileatlas.store.models import (
 from fileatlas.store.paths import under
 from fileatlas.store.tree import bounded_sum
 from fileatlas.store import search
+from fileatlas.surveyor.current_rules import CurrentRules
 from fileatlas.surveyor.queue import describe, enqueue
 
 AUDIT_PARAM_MAX = 2000  # audit 中單一文字的最大長度
 AUDIT_TOTAL_MAX = 20_000  # audit 中一次呼叫的所有參數合計約保留多少字（計畫的完整內容另存在 plan_ops）
+DENIED_WINDOW = 3600  # 沒有通過驗證的呼叫，同一種在這段時間（秒）內只留一筆 audit，記下次數
+SMALL_FILE = 64  # 這個大小以內的檔案，內容 hash 等於內容：可以直接反推（xxh3 在 16 bytes 以內）或逐一嘗試
 MAX_QUERY_CHARS = 255  # 搜尋條件的長度上限（檔名最長也是 255）；查詢成本隨長度增加
 MAX_TREE_NODES = 2000  # get_tree 一次最多回傳幾個節點
-# 每把 key 的內文搜尋次數上限。搜尋只回答「有沒有這段文字」，但不限次數就能一個字一個字試出整份內容
+# 每把 key、每個網頁帳號的內文搜尋次數上限。搜尋只回答「有沒有這段文字」，但不限次數就能一個字一個字試出整份內容
 TEXT_SEARCH_LIMITS = ((timedelta(minutes=10), 30), (timedelta(days=1), 300))
 # 網頁介面（D30）只能呼叫這些唯讀 tool；提出 Plan、觸發掃描一律拒絕
 WEB_TOOLS = frozenset({
@@ -79,6 +89,16 @@ def _renamed(h: EntryHistory) -> bool:
     """搬移紀錄其實是改名：仍在同一個資料夾。"""
     return (h.change_type == "moved" and h.old_rel_path is not None and h.new_rel_path is not None
             and h.old_rel_path.rpartition("/")[0] == h.new_rel_path.rpartition("/")[0])
+
+
+@dataclass(slots=True)
+class _Denied:
+    """同一種沒有通過驗證的呼叫：這段時間內的次數，與記錄它的那一筆 audit。"""
+
+    start: float
+    count: int = 0
+    written: int = 0
+    row_id: int | None = None
 
 
 @dataclass(slots=True)
@@ -111,7 +131,12 @@ def _audit_params(v: object, left: list[int]) -> object:
                 break
             items.append(_audit_params(x, left))
         return items
-    if v is None or isinstance(v, (bool, int, float)):
+    if v is None or isinstance(v, bool):
+        return v
+    if isinstance(v, int) and v.bit_length() > 63:  # 整數可以有幾千位；超出資料庫範圍的不會是有效的值
+        return "（超出範圍的整數）"
+    if isinstance(v, (int, float)):
+        left[0] -= len(str(v))
         return v
     text = storable(str(v), AUDIT_PARAM_MAX)
     left[0] -= len(text)
@@ -123,8 +148,11 @@ class AtlasService:
         self._sf = sf
         self._masker = masker
         self.web = web or WebConfig()
-        self._sources = webauth.SourceBlocker()
-        self.on_activity: Callable[[], None] | None = None  # 臨時模式（D37）：每次通過驗證的 REST／MCP 呼叫
+        self._logins = webauth.LoginLimiter()
+        self._rules = CurrentRules()
+        self._denied: dict[tuple, _Denied] = {}
+        self._denied_lock = threading.Lock()
+        self.on_activity: Callable[[], None] | None = None  # 臨時模式（D37）：每次通過驗證的 REST／MCP 呼叫與網頁操作
         # 由 agent 自己啟動的 MCP（D52）：服務沒有執行時拒絕查詢；None 表示本身就是服務，不用檢查
         self.service_running: Callable[[Session], bool] | None = None
         self._tools: dict[str, Callable[..., dict]] = {
@@ -164,6 +192,8 @@ class AtlasService:
             with self._sf() as s:
                 if interface == "web":
                     ctx = webauth.authenticate_session(s, self.web, api_key)
+                    if self.on_activity is not None:  # 使用者還在看網頁時不結束：之後登入會失效，要重新開啟
+                        self.on_activity()
                     if tool not in WEB_TOOLS:
                         raise Forbidden(Message("server.web_read_only"))
                 else:
@@ -189,34 +219,68 @@ class AtlasService:
             status, error = "error", f"{type(exc).__name__}: {exc}"
             raise
         finally:
-            if revoked is not None and revoked.key_id is None:  # 沒有 key 的人也能寫入：不留他送來的內容
-                params = {k: v for k, v in params.items() if k == "target"}
-            self._audit(tool, ctx, interface, params, result, status, error, t0,
-                        caller=revoked.caller if revoked else None, key_id=revoked.key_id if revoked else None,
-                        row_id=call.audit_id if call else None)
+            if revoked is not None:
+                self._audit_denied(tool, interface, params, revoked, t0)
+            else:
+                self._audit(tool, ctx, interface, params, result, status, error, t0,
+                            row_id=call.audit_id if call else None)
+
+    def _audit_denied(self, tool: str, interface: str, params: dict, exc: Unauthorized, t0: float) -> None:
+        """沒有有效 key 的人也能寫入這張表：不留他送來的內容，同一種呼叫也只留一筆，在 attempts 記下至少幾次。
+        次數加倍時才更新，寫入量不會隨呼叫次數增加。撤銷或停用的 key 認得出是哪一把，保留第一次的參數。"""
+        key, now = (tool, interface, exc.key_id, str(exc)), time.monotonic()
+        with self._denied_lock:
+            d = self._denied.get(key)
+            if d is None or now - d.start >= DENIED_WINDOW:
+                d = self._denied[key] = _Denied(now)
+            d.count += 1
+            if d.written and (d.row_id is None or d.count < 2 * d.written):
+                TOOL_CALLS.labels(tool, interface, exc.status).inc()
+                return
+            d.written = count = d.count
+        kept = params if exc.key_id is not None else {}
+        try:
+            d.row_id = self._audit(tool, None, interface, kept | ({"attempts": count} if count > 1 else {}), None,
+                                   exc.status, str(exc), t0, caller=exc.caller, key_id=exc.key_id, row_id=d.row_id)
+        except Exception:
+            d.written = 0  # 沒有寫成功：下一次再試
+            raise
 
     # ---- 網頁登入（D30）-------------------------------------------------
 
-    def web_login(self, name: str, password: str, source: str | None = None) -> tuple[str, dict]:
-        """帳密登入，回傳 (session token, 帳號資訊)。成功與失敗都寫 audit；來源被封鎖（見 webauth.login_source）
-        或超過同時處理的數量時不處理也不記。"""
-        self._sources.check(self.web, source)
-        limit = self.web.max_failed_logins * (webauth.ACCOUNT_FACTOR if source else 1)
-        with webauth.login_slot():
-            try:
-                return self._web_login("web.login", name, lambda s: webauth.login(s, self.web, name, password, limit), source)
-            except Unauthorized:
-                self._sources.failed(self.web, source)
-                raise
+    def web_login(self, name: str, password: str, source: str | None = None, forwarded: bool = False,
+                  browser: str | None = None) -> tuple[str, dict]:
+        """帳密登入，回傳 (session token, 帳號資訊)。成功與失敗都寫 audit；來源失敗過多（見 webauth.LoginLimiter）
+        或超過同時處理的數量時不處理也不記。browser：web_remember 之前給這個瀏覽器的值。"""
+        known = False
+        if browser:
+            with self._sf() as s:
+                known = webauth.is_known_browser(s, name, browser)
+        limits = ({"browser:" + hashlib.sha256(browser.encode()).hexdigest(): self.web.max_failed_logins} if known
+                  else webauth.login_limits(self.web, source, forwarded))
+        limit = self.web.max_failed_logins * webauth.ACCOUNT_FACTOR
+        with self._logins.attempt(self.web, limits), webauth.login_slot():
+            return self._web_login("web.login", name,
+                                   lambda s: webauth.login(s, self.web, name, password, limit, known), source)
+
+    def web_remember(self, name: str, browser: str | None) -> str:
+        """登入成功後要記在瀏覽器的值，見 webauth.remember_browser。"""
+        with self._sf() as s:
+            return webauth.remember_browser(s, name, browser)
+
+    def end_web_sessions(self) -> None:
+        """服務啟動時呼叫：停止期間，其他程式可能佔用同一個埠而收到瀏覽器送出的登入資料。"""
+        with self._sf() as s:
+            webauth.revoke_all_sessions(s)
 
     def web_open(self, ticket: str) -> str:
         """設定 App 的一次性連結登入（D60），回傳 session token。成功與失敗都寫 audit。"""
         return self._web_login("web.open", webauth.LOCAL_USER, lambda s: webauth.redeem_ticket(s, ticket))[0]
 
-    def web_proof(self, ticket_id: int, nonce: str, port: int) -> str | None:
-        """讓設定 App 確認這個埠上的是本機的 FileAtlas（D60）；不回傳任何索引內容，不寫 audit。"""
+    def web_proof(self, ticket_id: int, nonce: str, port: int, host: str = "127.0.0.1") -> str | None:
+        """讓設定 App 確認這個位址與埠上的是本機的 FileAtlas（D60）；不回傳任何索引內容，不寫 audit。"""
         with self._sf() as s:
-            return webauth.prove_ticket(s, ticket_id, nonce, port)
+            return webauth.prove_ticket(s, ticket_id, nonce, port, host)
 
     def _web_login(self, tool: str, name: str, login: Callable[[Session], tuple[str, WebUser]],
                    source: str | None = None) -> tuple[str, dict]:
@@ -242,6 +306,23 @@ class AtlasService:
             webauth.logout(s, token)
         self._audit("web.logout", None, "web", {}, None, "ok", None, t0, caller=caller)
 
+    def key_error(self, api_key: str | None, tool: str, interface: str) -> ServiceError | None:
+        """HTTP 入口在讀取請求內容之前呼叫：key 有效時為 None；拒絕時和一般呼叫一樣寫 audit。
+
+        停用中的 key 也是 None，由 invoke 拒絕：它可以重新啟用，agent 要留在連線中並看到原因。"""
+        with self._sf() as s:
+            try:
+                authenticate(s, api_key, interface)
+                return None
+            except Unauthorized as exc:
+                if exc.key_id is not None and s.get(ApiKey, exc.key_id).revoked_at is None:
+                    return None
+        try:
+            self.invoke(tool, api_key, interface)
+        except ServiceError as exc:
+            return exc
+        return None
+
     def can_read_all_metrics(self, api_key: str | None) -> bool:
         """/metrics 含每個 target 的名稱與大小：只給能看全部 target 的 key。"""
         with self._sf() as s:
@@ -252,7 +333,7 @@ class AtlasService:
         return ctx.allowed_targets is None and ctx.scope is None
 
     def _audit(self, tool, ctx, interface, params, result, status, error, t0, caller=None,  # noqa: ANN001
-               key_id=None, row_id=None) -> None:  # noqa: ANN001
+               key_id=None, row_id=None) -> int:  # noqa: ANN001
         clean = _audit_params(params, [AUDIT_TOTAL_MAX])
         TOOL_CALLS.labels(tool, interface, status).inc()
         with self._sf() as s:
@@ -266,11 +347,12 @@ class AtlasService:
             )
             row = s.get(AuditLog, row_id) if row_id is not None else None
             if row is None:
-                s.add(AuditLog(**values))
+                s.add(row := AuditLog(**values))
             else:
                 for k, v in values.items():
                     setattr(row, k, v)
             s.commit()
+            return row.id
 
     # ---- 共用 ---------------------------------------------------------
 
@@ -279,15 +361,23 @@ class AtlasService:
         # 不存在與無權限回同樣的錯誤，避免以此探測有哪些 target
         if t is None or not c.ctx.can_access(name):
             raise NotFound(Message("server.target_not_found", name=name))
-        return effective_access(c.ctx, t)
+        return replace(effective_access(c.ctx, t), rules=self._rules.view(c.s, t))
 
     def _resolve(self, c: _Call, acc: TargetAccess, path: str | None = None, entry_id: int | None = None) -> Entry:
         e = self._resolve_any(c, acc, path, entry_id)
-        if acc.scope is not None and not acc.scope.visible(e.rel_path):
-            # 白名單外的項目對這把 key 不存在（D39）：與真的不存在回同樣的錯誤
+        if acc.scope is not None and not acc.scope.visible(e.rel_path) or acc.rules.hides(e):
+            # 白名單外（D39）與已經排除的項目對這把 key 不存在：與真的不存在回同樣的錯誤
             raise NotFound(Message("server.entry_not_found", id=entry_id) if entry_id is not None
                            else Message("server.path_not_found", path=path))
+        self._apply_sensitive(acc, e)
         return e
+
+    @staticmethod
+    def _apply_sensitive(acc: TargetAccess, e: Entry) -> None:
+        """剛列為敏感檔、下一次掃描才會標記的項目：這次呼叫就當成敏感檔（不寫回資料庫）。"""
+        if acc.rules.newly_sensitive(e):
+            set_committed_value(e, "is_sensitive", True)
+            set_committed_value(e, "mime", guess_by_extension(e.name) if e.kind == "file" else e.mime)
 
     def _resolve_any(self, c: _Call, acc: TargetAccess, path: str | None, entry_id: int | None) -> Entry:
         if entry_id is not None:
@@ -363,15 +453,13 @@ class AtlasService:
         sc = acc.scope
         if sc is None or not sc.is_ancestor(e.rel_path):
             return e.subtree_size or 0, e.subtree_files or 0, e.subtree_dirs or 0
-        k = (lambda x: x) if sc.case_sensitive else str.lower
-        roots = [k(p) for p in sc.paths if e.rel_path == "" or k(p).startswith(k(e.rel_path) + "/")]
+        roots = [p for p in sc.paths if e.rel_path == "" or p.startswith(e.rel_path + "/")]
         if not roots:
             return 0, 0, 0
-        col = Entry.rel_path if sc.case_sensitive else func.lower(Entry.rel_path)
         size, files, dirs, n = c.s.execute(
             select(func.coalesce(bounded_sum(Entry.subtree_size), 0), func.coalesce(bounded_sum(Entry.subtree_files), 0),
                    func.coalesce(bounded_sum(Entry.subtree_dirs), 0), func.count())
-            .where(Entry.target_id == acc.target_id, Entry.kind == "dir", col.in_(roots))
+            .where(Entry.target_id == acc.target_id, Entry.kind == "dir", Entry.rel_path.in_(roots))
         ).one()
         return int(size), int(files), int(dirs) + int(n)
 
@@ -398,8 +486,8 @@ class AtlasService:
 
     @staticmethod
     def _scoped(acc: TargetAccess):  # noqa: ANN205
-        """白名單內（不含只供導覽的上層資料夾）的條件；沒有白名單時不限制。"""
-        return acc.scope.sql_contains(Entry.rel_path) if acc.scope is not None else true()
+        """白名單內（不含只供導覽的上層資料夾）、且沒有被目前的規則排除的條件。"""
+        return and_(acc.scope.sql_contains(Entry.rel_path) if acc.scope is not None else true(), acc.rules.visible())
 
     @staticmethod
     def _scoped_history(acc: TargetAccess):  # noqa: ANN205
@@ -412,11 +500,15 @@ class AtlasService:
 
     @staticmethod
     def _old_path(acc: TargetAccess, h: EntryHistory) -> str | None:
-        """變更前的路徑；從白名單外移入時不透露原本的位置。"""
+        """變更前的路徑；從白名單外或已排除的位置移入時不透露原本的位置。"""
         old = h.old_rel_path
-        return None if acc.scope is not None and old is not None and not acc.scope.contains(old) else old
+        if old is not None and (acc.scope is not None and not acc.scope.contains(old) or acc.rules.excludes(old, h.kind)):
+            return None
+        return old
 
     def _views(self, c: _Call, acc: TargetAccess, entries: list[Entry]) -> list[dict]:
+        for e in entries:
+            self._apply_sensitive(acc, e)
         paths = self._display_paths(c, acc, entries)
         return [self._view(c, acc, e, paths[e.id]) for e in entries]
 
@@ -487,6 +579,7 @@ class AtlasService:
             kids, more = self._largest_children(c, acc, e, dirs_only, room)
             n["children"] = []
             for k in kids:
+                self._apply_sensitive(acc, k)
                 name = self._name(acc, k)
                 path_k = f"{display_path}/{name}" if display_path else name
                 n["children"].append(self._view(c, acc, k, path_k))
@@ -503,7 +596,7 @@ class AtlasService:
     def _largest_children(self, c: _Call, acc: TargetAccess, e: Entry, dirs_only: bool,
                           limit: int) -> tuple[list[Entry], dict | None]:
         """前 limit 個子項與其餘的彙總。資料夾在前，各自依大小遞減：對 agent 最有資訊量的先出現。"""
-        conds = [Entry.parent_id == e.id]
+        conds = [Entry.parent_id == e.id, acc.rules.visible()]
         if dirs_only:
             conds.append(Entry.kind == "dir")
         if self._navigation_only(acc, e):  # 子項的大小只算白名單內的部分，不能由資料庫排序；數量不多
@@ -523,20 +616,29 @@ class AtlasService:
         return kids, {"count": n - limit, "size": total - shown}
 
     @staticmethod
+    def _is_owner(c: _Call) -> bool:
+        """從設定 App 開啟的 local 帳號（沒有密碼）是使用者本人；其他網頁帳號可以給別人使用。"""
+        return c.ctx.web_user_id is not None and c.s.get(WebUser, c.ctx.web_user_id).password_hash == webauth.NO_PASSWORD
+
+    @staticmethod
     def _limit_text_searches(c: _Call, target: str, text: str) -> None:
         """依 audit_log 計算，所以 REST、MCP 與 stdio 的行程合併計算。搜尋之前就先寫入這次的紀錄（結束時補上結果），
-        而且同一把 key 一次只有一個交易能計算並寫入：同時送出很多次也不能超過上限。"""
+        而且同一把 key（或網頁帳號）一次只有一個交易能計算並寫入：同時送出很多次也不能超過上限。
+        其他條件都檢查完才呼叫：計入的一定執行了搜尋，執行了搜尋的一定計入。"""
         now = datetime.now(UTC)
+        web = c.ctx.web_user_id is not None
+        model, row_id = (WebUser, c.ctx.web_user_id) if web else (ApiKey, c.ctx.key_id)
         # 不改變內容的 UPDATE：SQLite 因此取得寫入鎖，PostgreSQL 只鎖住這把 key
-        c.s.execute(update(ApiKey).where(ApiKey.id == c.ctx.key_id).values(name=ApiKey.name)
+        c.s.execute(update(model).where(model.id == row_id).values(name=model.name)
                     .execution_options(synchronize_session=False))
+        who = and_(AuditLog.interface == "web", AuditLog.caller == c.ctx.caller) if web else AuditLog.api_key_id == row_id
         for period, limit in TEXT_SEARCH_LIMITS:
             n = c.s.scalar(select(func.count()).select_from(AuditLog).where(
-                AuditLog.ts >= now - period, AuditLog.api_key_id == c.ctx.key_id, AuditLog.tool == "search_files",
-                AuditLog.status == "ok", AuditLog.params["text"].as_string().is_not(None)))
+                AuditLog.ts >= now - period, who, AuditLog.tool == "search_files",
+                AuditLog.status.in_(("ok", "error")), AuditLog.params["text"].as_string().is_not(None)))
             if n >= limit:
                 c.s.rollback()
-                raise TooManyRequests("這把 API key 的內文搜尋次數已達上限（"
+                raise TooManyRequests(Message("server.text_search_limited") if web else "這把 API key 的內文搜尋次數已達上限（"
                                       + "、".join(f"{p.total_seconds() / 60:g} 分鐘 {m} 次" for p, m in TEXT_SEARCH_LIMITS)
                                       + "），請稍後再試，或改用檔名、標籤、類型等條件")
         row = AuditLog(api_key_id=c.ctx.key_id, caller=c.ctx.caller, interface=c.ctx.interface, tool="search_files",
@@ -565,8 +667,6 @@ class AtlasService:
             raise BadRequest(Message("server.masked_no_text_search"))
         if text and not acc.text_search:  # 回 0 筆會讓人以為沒有符合的檔案；剛關閉時索引裡也還有舊的內文
             raise BadRequest(Message("server.text_search_off", name=target))
-        if text and c.ctx.web_user_id is None:  # 網頁帳號是使用者本人
-            self._limit_text_searches(c, target, text)
         if acc.masked and sort in ("name", "path"):
             sort = "id"  # 依真實名稱排序會洩漏名稱的相對順序
         if kind not in ("file", "dir", "any"):
@@ -579,15 +679,14 @@ class AtlasService:
         limit = clamp_limit(limit)
         base = self._resolve(c, acc, path) if path else None
 
-        conds = [Entry.target_id == acc.target_id, Entry.rel_path != "", self._scoped(acc)]
-        if base is not None:
-            conds.append(self._under(acc, base))
+        conds = [self._under(acc, base) if base is not None else and_(
+            Entry.target_id == acc.target_id, Entry.rel_path != "", self._scoped(acc))]
         if kind != "any":
             conds.append(Entry.kind == kind)
         if name_contains:
             conds.append(search.name_contains(c.s, name_contains))
         if text:
-            conds.append(search.text_contains(c.s, text))
+            conds += [search.text_contains(c.s, text), acc.rules.not_sensitive()]
         if tag:
             conds.append(Entry.id.in_(select(EntryTag.entry_id).where(
                 EntryTag.tag == tag, EntryTag.source.in_(self._tag_sources(acc)))))
@@ -607,7 +706,6 @@ class AtlasService:
                 ns = dt_to_ns(dt)
                 conds.append(Entry.mtime_ns >= ns if op == ">=" else Entry.mtime_ns < ns)
 
-        total = c.s.scalar(select(func.count()).select_from(Entry).where(*conds))
         q = select(Entry).where(*conds)
         if cursor:
             cur = decode_cursor(cursor)
@@ -619,6 +717,9 @@ class AtlasService:
                 q = q.where(or_(col > k, and_(col == k, Entry.id > last_id)))
             else:
                 q = q.where(or_(col < k, and_(col == k, Entry.id < last_id)))
+        if text and not self._is_owner(c):
+            self._limit_text_searches(c, target, text)
+        total = c.s.scalar(select(func.count()).select_from(Entry).where(*conds))
         ordering = (col.asc(), Entry.id.asc()) if order == "asc" else (col.desc(), Entry.id.desc())
         rows = list(c.s.scalars(q.order_by(*ordering).limit(limit + 1)))
         has_more = len(rows) > limit
@@ -656,8 +757,16 @@ class AtlasService:
         if e.kind == "file":
             info["tags"] = sorted(set(c.s.scalars(select(EntryTag.tag).where(
                 EntryTag.entry_id == e.id, EntryTag.source.in_(self._tag_sources(acc))))))
-            info["hash"] = {"xxh3_128": e.hash_xx, "sha256": e.hash_sha256, "partial": e.hash_partial}
-            feats = {f.extractor: f.data for f in c.s.scalars(select(Feature).where(Feature.entry_id == e.id))}
+            hidden = acc.masked or e.size <= SMALL_FILE
+            xx, sha = (v and (self._masker.content_hash(v) if hidden else v) for v in (
+                (None, None) if e.is_sensitive else (e.hash_xx, e.hash_sha256)))
+            info["hash"] = {"xxh3_128": xx, "sha256": sha, "partial": e.hash_partial}
+            feats = {} if e.is_sensitive else {
+                f.extractor: f.data for f in c.s.scalars(select(Feature).where(Feature.entry_id == e.id))}
+            if "snippet" in (feats.get("text") or {}):  # 索引裡可能還是先前的設定擷取的
+                snippet = feats["text"]["snippet"][:acc.snippet_chars]
+                feats["text"] = {k: v for k, v in feats["text"].items() if k != "snippet"} | (
+                    {"snippet": snippet} if acc.snippet_chars else {})
             info["features"] = filter_features(feats) if acc.masked else feats
         if not acc.masked:
             info["owner"] = e.owner
@@ -667,8 +776,9 @@ class AtlasService:
         hist = c.s.scalars(
             select(EntryHistory).where(EntryHistory.target_id == acc.target_id, EntryHistory.entry_id == e.id,
                                        EntryHistory.id > (ended or 0), self._scoped_history(acc))
-            .order_by(EntryHistory.id.desc()).limit(5)
+            .order_by(EntryHistory.id.desc()).execution_options(yield_per=50)
         )
+        hist = islice((h for h in hist if not acc.rules.excludes(h.new_rel_path or h.old_rel_path or "", h.kind)), 5)
         info["recent_changes"] = [
             {"change": h.change_type, "at": dt_to_iso(h.changed_at)}
             | ({} if acc.masked else {"from": self._old_path(acc, h), "to": h.new_rel_path})
@@ -682,31 +792,45 @@ class AtlasService:
         acc = self._target(c, target)
         limit = clamp_limit(limit, 20)
         offset = cursor_int(decode_cursor(cursor), "offset") if cursor else 0
-        conds = [Entry.target_id == acc.target_id, Entry.kind == "file", Entry.hash_xx.is_not(None),
-                 Entry.size >= clamp_int(max(min_size, 0)), self._scoped(acc)]
-        if path:
-            conds.append(self._under(acc, self._resolve(c, acc, path)))
+        conds = [self._under(acc, self._resolve(c, acc, path)) if path else and_(
+                     Entry.target_id == acc.target_id, self._scoped(acc)),
+                 Entry.kind == "file", Entry.hash_xx.is_not(None), acc.rules.not_sensitive(),
+                 Entry.size >= clamp_int(max(min_size, 0))]
         n = func.count().label("n")
-        groups_q = (
-            select(Entry.size, Entry.hash_xx, n, func.max(cast(Entry.hash_partial, Integer)).label("p"))
-            .where(*conds).group_by(Entry.size, Entry.hash_xx).having(func.count() > 1)
-        )
-        sub = groups_q.subquery()
-        total_groups, total_wasted = c.s.execute(
-            select(func.count(), func.coalesce(bounded_sum(cast(sub.c.size, Numeric) * (sub.c.n - 1)), 0))
-        ).one()
+        # xxh3 相同、SHA-256 卻不同：內容不同，是刻意製作的檔案
+        forged = func.count(Entry.hash_sha256.distinct()) > 1
+        columns = (Entry.size, Entry.hash_xx, n, func.max(cast(Entry.hash_partial, Integer)).label("p"),
+                   func.count(Entry.hash_sha256).label("verified"))
+        groups_q = select(*columns, literal_column("NULL").label("sha"), case((forged, 1), else_=0).label("forged")).where(
+            *conds).group_by(Entry.size, Entry.hash_xx).having(func.count() > 1)
+
+        def totals():  # noqa: ANN202
+            sub = groups_q.subquery()
+            return c.s.execute(select(
+                func.count(), func.coalesce(bounded_sum(cast(sub.c.size, Numeric) * (sub.c.n - 1)), 0),
+                func.coalesce(func.max(sub.c.forged), 0))).one()
+
+        total_groups, total_wasted, found = totals()
+        if found:  # 很少見，有的時候才多做：這些組改依 SHA-256 再分，沒有 SHA-256 的無法判斷屬於哪一份，不列出
+            f = select(Entry.size, Entry.hash_xx).where(*conds).group_by(Entry.size, Entry.hash_xx).having(forged).subquery()
+            sha = case((f.c.size.is_not(None), Entry.hash_sha256))
+            groups_q = select(*columns, sha.label("sha"), literal_column("0").label("forged")).outerjoin(
+                f, and_(f.c.size == Entry.size, f.c.hash_xx == Entry.hash_xx)).where(
+                *conds, or_(f.c.size.is_(None), Entry.hash_sha256.is_not(None))).group_by(
+                Entry.size, Entry.hash_xx, sha).having(func.count() > 1)
+            total_groups, total_wasted, _ = totals()
         groups = c.s.execute(
-            groups_q.order_by(desc(cast(Entry.size, Numeric) * (func.count() - 1)), Entry.hash_xx).offset(offset).limit(limit)
+            groups_q.order_by(desc(cast(Entry.size, Numeric) * (func.count() - 1)), Entry.hash_xx, literal_column("sha")).offset(offset).limit(limit)
         ).all()
         items = []
-        for size, h, count, partial in groups:
-            members = list(c.s.scalars(
-                select(Entry).where(*conds, Entry.size == size, Entry.hash_xx == h).order_by(Entry.id).limit(10)
-            ))
+        for size, h, count, partial, verified, sha, _ in groups:
+            same = [Entry.size == size, Entry.hash_xx == h, *([Entry.hash_sha256 == sha] if sha else [])]
+            members = list(c.s.scalars(select(Entry).where(*conds, *same).order_by(Entry.id).limit(10)))
             items.append({
                 "size": size, "copies": count, "wasted": size * (count - 1),
                 # 部分 hash 只看了頭 / 中 / 尾，不能當成確定重複
                 "confidence": "partial" if partial else "exact",
+                "verified": verified == count,  # 每一份的 SHA-256 也相同；沒有開啟 hash_sha256 時為 false
                 "files": self._views(c, acc, members),
             })
         has_more = offset + limit < total_groups
@@ -728,7 +852,8 @@ class AtlasService:
                  EntryHistory.changed_at < until_dt]
         if change_types:
             conds.append(EntryHistory.change_type.in_(change_types))
-        conds.append(self._scoped_history(acc))
+        shown = acc.rules.visible_history(since_dt)
+        conds += [self._scoped_history(acc), shown]
         first_scan = None
         if not include_first_scan:  # 首次掃描的「新增」是建立基準，不是真的變更（網頁預設隱藏）
             done = c.s.scalar(select(func.min(ScanRun.id)).where(
@@ -748,6 +873,8 @@ class AtlasService:
         rows = list(c.s.scalars(select(EntryHistory).where(*conds).order_by(EntryHistory.id.desc()).limit(limit + 1)))
         has_more = len(rows) > limit
         rows = rows[:limit]
+        last_id = rows[-1].id if rows else None
+        rows = [h for h in rows if not acc.rules.excludes(h.new_rel_path or h.old_rel_path or "", h.kind)]  # 查詢途中才寫入的
 
         # 刪除後的 id 可能由別的 target 重用（SQLite），要限定 target
         live = {e.id: e for e in c.s.scalars(select(Entry).where(
@@ -771,14 +898,14 @@ class AtlasService:
                 if h.kind == "dir" and not include_children:
                     item["children_moved"] = c.s.scalar(select(func.count()).select_from(EntryHistory).where(
                         EntryHistory.run_id == h.run_id, EntryHistory.via_parent_move.is_(True),
-                        under(EntryHistory.new_rel_path, h.new_rel_path),
+                        under(EntryHistory.new_rel_path, h.new_rel_path), shown,
                         *([acc.scope.sql_contains(EntryHistory.new_rel_path)] if acc.scope is not None else []),
                     ))
             items.append(item)
         out = {
             "access": self._access_info(acc), "since": dt_to_iso(since_dt), "until": dt_to_iso(until_dt),
             "summary": summary, "items": items, "count": len(items),
-            "next_cursor": encode_cursor({"before": rows[-1].id}) if has_more else None,
+            "next_cursor": encode_cursor({"before": last_id}) if has_more else None,
         }
         if first_scan is not None:
             out["first_scan_hidden"] = first_scan
@@ -839,13 +966,15 @@ class AtlasService:
             q = select(ScanError).where(ScanError.run_id == recent[0].id)
             if acc.scope is not None:
                 q = q.where(acc.scope.sql_contains(ScanError.rel_path))
-            errs = list(c.s.scalars(q.limit(max(0, min(errors, 50)))))
+            errs = list(islice((x for x in c.s.scalars(q) if not acc.rules.excludes(x.rel_path, "dir")),
+                               max(0, min(errors, 50))))
             if acc.masked:
                 live = {e.rel_path: e for e in c.s.scalars(select(Entry).where(
                     Entry.target_id == acc.target_id, Entry.rel_path.in_([x.rel_path for x in errs])))}
                 paths = self._display_paths(c, acc, list(live.values()))
                 latest_errors = [{"type": x.error_type,
                                   "path": paths[live[x.rel_path].id] if x.rel_path in live else None} for x in errs]
+                latest_errors.sort(key=lambda x: x["path"] or "")  # 依假名排序，不透露名稱的順序
             else:
                 latest_errors = [{"type": x.error_type, "path": x.rel_path, "message": acc.public_text(x.message)}
                                  for x in errs]
@@ -902,7 +1031,8 @@ class AtlasService:
         items = [{"plan_id": p.id, "status": p.status, "title": "(masked)" if hide else p.title,
                   "created": dt_to_iso(p.created_at), "ops": ops.get(p.id, {})}
                  | ({"permanent": permanent[p.id]} if p.id in permanent else {})
-                 | ({"replace": replaces[p.id]} if p.id in replaces else {}) for p in rows]
+                 # masked 不回傳：等於說出目的地有同名的檔案（同 propose_plan、get_plan）
+                 | ({"replace": replaces[p.id]} if p.id in replaces and not acc.masked else {}) for p in rows]
         return {"access": self._access_info(acc), "items": items, "count": len(items)}
 
     def _trigger_scan(self, c: _Call, target: str, full: bool = False) -> dict:

@@ -35,6 +35,15 @@ def _read_codex(path: Path) -> str:
     return text
 
 
+def _make_private(fd: int, path: Path) -> None:
+    """既有的設定檔通常人人可讀；寫入 key 之前先收緊成只有自己能讀寫（Linux、macOS）。"""
+    st = os.fstat(fd)
+    if st.st_uid != os.geteuid():  # 擁有者隨時能改回權限
+        raise ConnectError(f"Codex 的設定檔屬於其他帳號，沒有修改：{path}")
+    if st.st_mode & 0o077:
+        os.fchmod(fd, st.st_mode & 0o700)
+
+
 def _write_codex(url: str, key: str) -> None:
     path = _codex_config()
     text = _read_codex(path)
@@ -48,28 +57,41 @@ def _write_codex(url: str, key: str) -> None:
         raise ConnectError(f"無法把設定加進 Codex 的設定檔，沒有修改：{path}") from None
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        # 接在檔尾，保留原本的內容與權限；新檔案只有自己能讀
+        # 接在檔尾，保留原本的內容；檔案只有自己能讀
         fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o600)
         with os.fdopen(fd, "ab") as f:
+            if sys.platform != "win32":
+                _make_private(f.fileno(), path)
             f.write(addition.encode("utf-8"))
     except OSError as exc:
         raise ConnectError(f"無法寫入 Codex 的設定檔：{path}（{type(exc).__name__}）") from None
+
+
+def _find_claude() -> str:
+    """只找 PATH 上寫明完整位置的資料夾：Windows 的 shutil.which 會先找目前的資料夾，
+    那裡可能是剛下載的專案，同名的程式會拿到新的 key。"""
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        if Path(folder).is_absolute() and (found := shutil.which(os.path.join(folder, "claude"))):
+            return found
+    raise ConnectError("找不到 claude 指令，沒有建立 API key")
 
 
 def _check_claude() -> None:
     if sys.platform != "win32":
         # `claude mcp add` 只能用參數帶 key，執行時同一台電腦的其他帳號可能從行程清單看到
         raise ConnectError("Claude Code 的自動連線只支援 Windows；請由使用者執行 fileatlas apikey create，再依使用手冊設定")
-    if not shutil.which("claude"):
-        raise ConnectError("找不到 claude 指令，沒有建立 API key")
+    _find_claude()
 
 
 def _write_claude(url: str, key: str) -> None:
-    cmd = [shutil.which("claude") or "claude", "mcp", "add", "--transport", "http", SERVER, url, "-s", "user",
+    claude = _find_claude()
+    cmd = [claude, "mcp", "add", "--transport", "http", SERVER, url, "-s", "user",
            "--header", f"Authorization: Bearer {key}"]
     flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
     try:
-        done = subprocess.run(cmd, capture_output=True, stdin=subprocess.DEVNULL, timeout=60, **flags)
+        # 換掉工作目錄：claude 是 .cmd 時，cmd.exe 也會先從目前的資料夾找它要用的程式（例如 node）
+        done = subprocess.run(cmd, capture_output=True, stdin=subprocess.DEVNULL, timeout=60,
+                              cwd=os.path.dirname(claude), **flags)
     except (OSError, subprocess.TimeoutExpired) as exc:  # 例外訊息含完整指令，也就是 key
         raise ConnectError(f"無法執行 claude mcp add（{type(exc).__name__}）") from None
     if done.returncode:

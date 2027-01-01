@@ -2,9 +2,12 @@
 
 - 帳號只能用 CLI `fileatlas user` 建立與管理；網頁上沒有註冊、改權限的功能
 - 密碼以 scrypt 雜湊（Python 內建，Windows / Linux 都可用）
-- 登入失敗過多先封鎖來源位址（SourceBlocker）；帳號本身要失敗更多次才暫停，免得別人輸錯幾次就讓本人不能登入
+- 登入失敗過多先限制來源位址（LoginLimiter）；帳號本身要失敗更多次才暫停。登入過的瀏覽器另外計算（remember_browser），
+  免得別人一直輸錯就讓本人不能登入
 - 設定 App 的「開啟網頁」用一次性連結登入 local 帳號（D60），不必輸入密碼；agent 拿不到連結，所以不能藉此繞過 API key
-- 登入後發一個隨機 token 放在 HttpOnly cookie；資料庫只存它的 SHA-256。閒置或超過最長時間就失效
+- 登入後發一個隨機 token，分成兩半：前半放在 HttpOnly cookie，後半（key）交給頁面，之後每個要求都要兩個。cookie 不分埠，
+  瀏覽器也會送給 127.0.0.1 其他埠上的程式，所以只有 cookie 不夠。資料庫只存整個 token 的 SHA-256。
+  閒置、超過最長時間或服務重新啟動就失效
 - 網頁帳號一律是 observe（唯讀）、不能觸發掃描；能看哪些 target、clear 或 masked 依帳號設定
 """
 
@@ -15,6 +18,7 @@ import hashlib
 import hmac
 import logging
 import math
+import os
 import secrets
 import threading
 import time
@@ -24,8 +28,9 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from ipaddress import IPv6Address, ip_address, ip_network
 
-from sqlalchemy import delete, or_, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, case, delete, func, literal, not_, or_, select, true, update
+from sqlalchemy.orm import Session, aliased
+from sqlalchemy.sql.elements import ColumnElement
 
 from fileatlas.config import WebConfig
 from fileatlas.i18n import Message
@@ -48,8 +53,9 @@ LOGIN_FAILED = Message("server.login_failed")
 MAX_PENDING_LOGINS = 8
 LOGIN_SLOTS = threading.BoundedSemaphore(MAX_PENDING_LOGINS)
 _HASHING = threading.BoundedSemaphore(2)
-# 知道來源位址時，帳號累計失敗到「來源上限的幾倍」才暫停：單一來源在這之前就已被封鎖，只有多個來源一起猜才會到
+# 同一段時間內，帳號失敗到「來源上限的幾倍」才暫停：單一來源在這之前就已受限制，只有多個來源一起猜才會到
 ACCOUNT_FACTOR = 4
+FORWARDED_FACTOR = 2  # 見 login_limits；要比 ACCOUNT_FACTOR 小，本機的程式才不能靠換來源讓帳號暫停
 MAX_SOURCES = 10_000  # 只記最近的來源，記憶體不會無限增加
 
 
@@ -88,7 +94,8 @@ def _aware(dt: datetime) -> datetime:
 
 
 def is_locked(user: WebUser, now: datetime | None = None) -> bool:
-    return user.locked_until is not None and _aware(user.locked_until) > (now or utcnow())
+    # failed_logins 大於 0 時，locked_until 是這段計次時間的結束，不是暫停（見 login）
+    return not user.failed_logins and user.locked_until is not None and _aware(user.locked_until) > (now or utcnow())
 
 
 @contextmanager
@@ -102,16 +109,13 @@ def login_slot() -> Iterator[None]:
         LOGIN_SLOTS.release()
 
 
-def login_source(host: str | None, forwarded_for: str | None) -> str | None:
-    """計算失敗次數用的來源；無法分辨時為 None（改為只看帳號）。
+def login_source(host: str | None) -> str | None:
+    """計算登入次數用的來源；不是 IP 位址時為 None（全部算同一個來源）。
 
-    host 是連線的對方；可信任的反向代理（uvicorn 的 FORWARDED_ALLOW_IPS，預設只有本機）已換成實際來源。帶著
-    X-Forwarded-For 卻沒有換掉，表示隔著不受信任的代理：所有人看起來都是同一個位址，封鎖它會擋住所有人。"""
+    host 是連線的對方；可信任的反向代理（uvicorn 的 FORWARDED_ALLOW_IPS，預設只有本機）已換成實際來源。"""
     try:
         ip = ip_address(host or "")
     except ValueError:
-        return None
-    if forwarded_for and host not in (h.strip() for h in forwarded_for.split(",")):
         return None
     if isinstance(ip, IPv6Address):
         if ip.ipv4_mapped is None:
@@ -120,33 +124,78 @@ def login_source(host: str | None, forwarded_for: str | None) -> str | None:
     return "127.0.0.1" if ip.is_loopback else str(ip)
 
 
-class SourceBlocker:
-    """同一個來源登入失敗過多次就封鎖一段時間，不論它試的是哪些帳號。只記在記憶體，服務重新啟動就清除。
-    登入成功不會歸零：否則有帳號的人可以穿插自己的登入，無限次地猜別人的密碼。"""
+def login_limits(cfg: WebConfig, source: str | None, forwarded: bool) -> dict[str, int]:
+    """一次登入要符合哪些次數限制：名稱 → 可以失敗幾次。
+
+    forwarded：請求帶著 X-Forwarded-For。這個標頭誰都能加，所以帶著它只會多一項限制，不會少：沒有指定可信任的代理時，
+    uvicorn 相信本機送來的標頭，本機的程式可以每次換一個來源，因此另外限制合計的次數。"""
+    limits = {source or "": cfg.max_failed_logins}
+    if forwarded and os.environ.get("FORWARDED_ALLOW_IPS", "*").strip() == "*":
+        limits["X-Forwarded-For"] = cfg.max_failed_logins * FORWARDED_FACTOR
+    return limits
+
+
+class LoginLimiter:
+    """同一個來源可以連續失敗 max_failed_logins 次，之後每隔 lockout_minutes / max_failed_logins 分鐘才能再試一次，
+    不論它試的是哪些帳號。只記在記憶體，服務重新啟動就清除。
+
+    不完全封鎖：本機、反向代理或 Docker 後面的人都是同一個來源，封鎖它等於任何人都能讓所有人不能登入。
+    登入成功只退回自己這一次：否則有帳號的人可以穿插自己的登入，無限次地猜別人的密碼。"""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._failures: OrderedDict[str, tuple[int, float]] = OrderedDict()  # 來源 → (次數, 最後一次失敗的時間)
+        self._used: OrderedDict[str, float] = OrderedDict()  # 名稱 → 用掉的次數全部恢復的時間
 
-    def check(self, cfg: WebConfig, source: str | None) -> None:
-        with self._lock:
-            n, last = self._failures.get(source or "", (0, 0.0))
-        left = last + cfg.lockout_minutes * 60 - time.monotonic()
-        if n >= cfg.max_failed_logins and left > 0:
-            raise TooManyRequests(Message("server.login_blocked", minutes=math.ceil(left / 60)))
-
-    def failed(self, cfg: WebConfig, source: str | None) -> None:
-        if source is None:
-            return
+    @contextmanager
+    def attempt(self, cfg: WebConfig, limits: dict[str, int]) -> Iterator[None]:
+        """先扣掉一次才檢查密碼，同時送出的登入才不會超過次數；沒有失敗（或沒有處理）就退回。"""
+        window = cfg.lockout_minutes * 60
         now = time.monotonic()
         with self._lock:
-            n, last = self._failures.pop(source, (0, 0.0))
-            n = n + 1 if now - last < cfg.lockout_minutes * 60 else 1
-            self._failures[source] = (n, now)
-            if len(self._failures) > MAX_SOURCES:
-                self._failures.popitem(last=False)
-        if n == cfg.max_failed_logins:
-            log.warning("網頁登入失敗過多，封鎖來源 %s %d 分鐘", source, cfg.lockout_minutes)
+            after = {k: max(self._used.get(k, 0.0), now) + window / n for k, n in limits.items()}
+            wait = max(after.values()) - now - window
+            if wait > 0.001:  # 浮點數的誤差
+                raise TooManyRequests(Message("server.login_blocked", minutes=math.ceil(wait / 60)))
+            for k, until in after.items():
+                self._used[k] = until
+                self._used.move_to_end(k)
+            while len(self._used) > MAX_SOURCES:
+                self._used.popitem(last=False)
+        failed = False
+        try:
+            yield
+        except Unauthorized:
+            failed = True
+            for k, n in limits.items():
+                if after[k] - now + window / n > window + 0.001:
+                    log.warning("網頁登入失敗過多，限制來源 %s：約 %d 分鐘後才能再試一次",
+                                k or "（位址不明）", math.ceil((after[k] - now + window / n - window) / 60))
+            raise
+        finally:
+            if not failed:
+                with self._lock:
+                    for k, n in limits.items():
+                        if k in self._used:
+                            self._used[k] -= window / n
+
+
+def _known_browser(user: WebUser, nonce: str) -> str:
+    return f"{nonce}.{hmac.new(user.password_hash.encode(), f'known-browser:{nonce}'.encode(), hashlib.sha256).hexdigest()}"
+
+
+def is_known_browser(s: Session, name: str, value: str) -> bool:
+    """這個瀏覽器曾以這個帳號登入過嗎？以密碼雜湊計算，改密碼後就失效。"""
+    row = s.scalar(select(WebUser).where(WebUser.name == name))
+    return (row is not None and row.password_hash != NO_PASSWORD
+            and hmac.compare_digest(_known_browser(row, value.partition(".")[0]).encode(), value.encode()))
+
+
+def remember_browser(s: Session, name: str, value: str | None) -> str:
+    """登入成功後記在瀏覽器的值：之後別人在同一個來源或對同一個帳號一直猜密碼，這個瀏覽器仍可登入。
+    不能代替密碼；已經有的沿用，次數才不會重新計算。"""
+    if value and is_known_browser(s, name, value):
+        return value
+    return _known_browser(_user(s, name), secrets.token_urlsafe(16))
 
 
 def _check_password(password: str) -> None:
@@ -215,30 +264,27 @@ def unlock(s: Session, name: str) -> None:
 _IN_DB = {"synchronize_session": False}
 
 
-def login(s: Session, cfg: WebConfig, name: str, password: str, max_failures: int) -> tuple[str, WebUser]:
+def login(s: Session, cfg: WebConfig, name: str, password: str, max_failures: int, known: bool = False) -> tuple[str, WebUser]:
     """驗證帳密，成功時回傳 (cookie 用的 token 明文, 帳號)。失敗一律回同一個訊息。
 
-    不論帳號不存在、停用或暫停中，都剛好計算一次雜湊，從回應時間看不出差別。max_failures：帳號累計失敗幾次就暫停。計算期間不佔用資料庫連線，
-    所以帳號的狀態可能在這段時間改變：之後的更新都要帶條件，由資料庫判斷。"""
+    不論帳號不存在、停用或暫停中，都剛好計算一次雜湊、寫一次資料庫，從回應時間看不出差別。max_failures：帳號在 lockout_minutes 內
+    失敗幾次就暫停。known：這個瀏覽器登入過（is_known_browser），不受帳號暫停影響，失敗也不算在帳號上。
+    計算期間不佔用資料庫連線，所以帳號的狀態可能在這段時間改變：之後的更新都要帶條件，由資料庫判斷。"""
     row = s.scalar(select(WebUser).where(WebUser.name == name)) if name else None
     s.commit()  # 把連線還回去
     stored = row.password_hash if row is not None and row.password_hash != NO_PASSWORD else _DUMMY_HASH
     with _HASHING:
         ok = verify_password(password, stored)
-    if row is None or stored is _DUMMY_HASH:
-        raise Unauthorized(LOGIN_FAILED)
     now = utcnow()
-    active = (WebUser.id == row.id, WebUser.password_hash == stored, WebUser.disabled_at.is_(None),
-              or_(WebUser.locked_until.is_(None), WebUser.locked_until <= now))
-    if not ok:  # 暫停期間不計次，也不延長暫停
-        s.execute(update(WebUser).where(*active).values(failed_logins=WebUser.failed_logins + 1), execution_options=_IN_DB)
-        s.execute(update(WebUser).where(WebUser.id == row.id, WebUser.failed_logins >= max_failures)
-                  .values(failed_logins=0, locked_until=now + timedelta(minutes=cfg.lockout_minutes)), execution_options=_IN_DB)
-        s.commit()
+    unlocked = or_(WebUser.locked_until.is_(None), WebUser.locked_until <= now, WebUser.failed_logins > 0)
+    active = [WebUser.password_hash == stored, WebUser.disabled_at.is_(None)] + ([] if known else [unlocked])
+    if row is None or stored is _DUMMY_HASH or not ok:
+        _count_failure(s, cfg, None if row is None or known else row.id, and_(*active), now, max_failures)
         raise Unauthorized(LOGIN_FAILED)
     # 這次更新鎖住這個帳號直到 commit：改密碼或停用若在之前完成就不符合條件，在之後則會撤銷下面新增的 session
-    if s.execute(update(WebUser).where(*active).values(
-            failed_logins=0, locked_until=None, last_login_at=now), execution_options=_IN_DB).rowcount != 1:
+    if s.execute(update(WebUser).where(WebUser.id == row.id, *active).values(
+            last_login_at=now, **({} if known else {"failed_logins": 0, "locked_until": None})),
+            execution_options=_IN_DB).rowcount != 1:
         s.rollback()
         raise Unauthorized(LOGIN_FAILED)
     # 順手清掉這個帳號已失效的 session
@@ -250,30 +296,54 @@ def login(s: Session, cfg: WebConfig, name: str, password: str, max_failures: in
     return _add_session(s, row, now), row
 
 
+def _count_failure(s: Session, cfg: WebConfig, user_id: int | None, active: ColumnElement[bool], now: datetime,
+                   max_failures: int) -> None:
+    """帳號的失敗次數加一，到上限就暫停。從第一次失敗起算 lockout_minutes 為一段（結束時間記在 locked_until），
+    下一段重新計次；暫停時 failed_logins 為 0、locked_until 是暫停到什麼時候。暫停期間不計次，也不延長暫停。
+
+    不必計次時（沒有這個帳號、停用、暫停中）也把某一列照原值寫回去：少寫一次比較快，看得出帳號是否存在。"""
+    any_user = aliased(WebUser)
+    target = select(func.min(any_user.id)).scalar_subquery() if user_id is None else user_id
+    skip = not_(active) if user_id is not None else true()
+    counting = and_(WebUser.failed_logins > 0, WebUser.locked_until > now)
+    failures = case((counting, WebUser.failed_logins + 1), else_=1)
+    until = literal(now + timedelta(minutes=cfg.lockout_minutes), WebUser.locked_until.type)
+    s.execute(update(WebUser).where(WebUser.id == target).values(
+        failed_logins=case((skip, WebUser.failed_logins), (failures >= max_failures, 0), else_=failures),
+        locked_until=case((or_(skip, and_(counting, failures < max_failures)), WebUser.locked_until), else_=until),
+    ), execution_options=_IN_DB)
+    s.commit()
+
+
 def _add_session(s: Session, user: WebUser, now: datetime, ticket: bool = False) -> str:
     token = secrets.token_urlsafe(32)
+    if not ticket:  # cookie 與頁面的 key 各一半（見檔案開頭）
+        token += "." + secrets.token_urlsafe(32)
     s.add(WebSession(token_hash=_token_hash(token), user_id=user.id, created_at=now, last_seen_at=now, ticket=ticket))
     s.commit()
     return token
 
 
-def create_ticket(s: Session) -> str:
-    """一次性登入連結用的 token 明文，60 秒內有效。只給設定 App 呼叫。"""
+def create_ticket(s: Session, check: bool = False) -> str:
+    """一次性登入連結用的 token 明文，60 秒內有效。只給設定 App 呼叫。
+    check：只用來確認埠上的服務（ticket_challenge），不會開啟，所以帳號停用時也可以建立。"""
     now = utcnow()
     row = s.scalar(select(WebUser).where(WebUser.name == LOCAL_USER))
     if row is None:
         row = WebUser(name=LOCAL_USER, password_hash=NO_PASSWORD, allowed_targets=None, display_mode="clear")
         s.add(row)
         s.flush()
-    if row.disabled_at is not None:
+    if row.disabled_at is not None and not check:
         raise BadRequest(Message("server.web_local_disabled", name=LOCAL_USER))
     s.execute(delete(WebSession).where(WebSession.ticket, WebSession.created_at < now - TICKET_MAX_AGE))
     return _add_session(s, row, now, ticket=True)
 
 
-def ticket_proof(token_hash: str, nonce: str, port: int) -> str:
-    """知道資料庫中這個連結的雜湊才算得出來。包含埠：否則冒充的程式可以把問題轉給另一個埠上真正的服務。"""
-    return hmac.new(token_hash.encode(), f"open-web:{port}:{nonce}".encode(), hashlib.sha256).hexdigest()
+def ticket_proof(token_hash: str, nonce: str, port: int, host: str = "127.0.0.1") -> str:
+    """知道資料庫中這個連結的雜湊才算得出來。包含位址與埠：否則冒充的程式可以把問題轉給真正的服務所在的另一個埠，
+    或同一個埠的另一個位址（例如 127.0.0.2、區域網路的位址）。"""
+    host = host.removeprefix("::ffff:")  # 以 --host :: 執行時，IPv4 連線的位址
+    return hmac.new(token_hash.encode(), f"open-web:{host}:{port}:{nonce}".encode(), hashlib.sha256).hexdigest()
 
 
 def ticket_challenge(s: Session, ticket: str, nonce: str, port: int) -> tuple[int, str]:
@@ -283,10 +353,10 @@ def ticket_challenge(s: Session, ticket: str, nonce: str, port: int) -> tuple[in
         ticket_proof(token_hash, nonce, port)
 
 
-def prove_ticket(s: Session, ticket_id: int, nonce: str, port: int) -> str | None:
+def prove_ticket(s: Session, ticket_id: int, nonce: str, port: int, host: str = "127.0.0.1") -> str | None:
     """服務的回答；沒有這個還沒用過的連結時為 None。答案不能用來登入，也推不出連結。"""
     token_hash = s.scalar(select(WebSession.token_hash).where(WebSession.id == ticket_id, WebSession.ticket))
-    return None if token_hash is None else ticket_proof(token_hash, nonce, port)
+    return None if token_hash is None else ticket_proof(token_hash, nonce, port, host)
 
 
 def redeem_ticket(s: Session, ticket: str) -> tuple[str, WebUser]:
@@ -305,6 +375,12 @@ def redeem_ticket(s: Session, ticket: str) -> tuple[str, WebUser]:
         raise Unauthorized(Message("server.web_link.once"))
     user = s.get(WebUser, user_id)
     return _add_session(s, user, now), user
+
+
+def revoke_all_sessions(s: Session) -> None:
+    """讓所有登入失效（不包括還沒用的一次性連結）。"""
+    s.execute(update(WebSession).where(WebSession.revoked_at.is_(None), not_(WebSession.ticket)).values(revoked_at=utcnow()))
+    s.commit()
 
 
 def logout(s: Session, token: str | None) -> bool:
