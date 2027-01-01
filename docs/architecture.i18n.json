@@ -373,9 +373,9 @@
       "zh-Hans": "判定"
     },
     "15": {
-      "en": "Extractor pipeline: MIME → hash → plugins; sensitive and cloud files: metadata only",
-      "ja": "Extractor Pipeline：MIME → hash → plugins、機密とクラウドのファイルは metadata のみ",
-      "zh-Hans": "Extractor Pipeline：MIME → hash → plugins，敏感文件与云端文件只记 metadata"
+      "en": "Extractor pipeline: MIME → hash → plugins; sensitive and cloud files: metadata only; list-only scans read nothing and mark files as unread",
+      "ja": "Extractor Pipeline：MIME → hash → plugins、機密とクラウドのファイルは metadata のみ。一覧のみのスキャンでは読まず、未読として記録",
+      "zh-Hans": "Extractor Pipeline：MIME → hash → plugins，敏感文件与云端文件只记 metadata；只列清单时不读取，标记为待读"
     },
     "16": {
       "en": "Update metadata",

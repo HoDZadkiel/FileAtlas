@@ -370,7 +370,7 @@
             <mxGeometry height="67" width="67" x="838" y="1286" as="geometry" />
           </mxCell>
         </UserObject>
-        <UserObject label="Extractor Pipeline：MIME → hash → plugins，敏感檔與雲端檔只記 metadata" mermaidId="n:EX" mermaidBaseStyle="html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="Extractor Pipeline：MIME → hash → plugins，敏感檔與雲端檔只記 metadata" id="15">
+        <UserObject label="Extractor Pipeline：MIME → hash → plugins，敏感檔與雲端檔只記 metadata；只列清單時不讀，標成待讀" mermaidId="n:EX" mermaidBaseStyle="html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" mermaidBaseValue="Extractor Pipeline：MIME → hash → plugins，敏感檔與雲端檔只記 metadata" id="15">
           <mxCell parent="1" style="html=1;whiteSpace=wrap;strokeWidth=1;fillColor=light-dark(#ECECFF,#1f2020);strokeColor=light-dark(#9370DB,#cccccc);fontColor=light-dark(#333333,#cccccc);fontFamily=Trebuchet MS,Verdana,Arial,sans-serif;fontSize=16;" vertex="1">
             <mxGeometry height="54" width="608" x="763" y="1422" as="geometry" />
           </mxCell>
