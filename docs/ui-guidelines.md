@@ -1,6 +1,6 @@
 # FileAtlas 網頁介面設計準則
 
-> 最後更新：2027-01-01（設定 App 的「關於」頁、計畫確認視窗的勾選、名稱與 `--confirm` 按鈕、資料時間與過期提示 `IndexNotice`、`NameText`、名稱中看不見的字元、登入狀態、計畫確認視窗換份時的位置）。對象：之後修改 `/ui` 與本機設定 App 的人與 AI agent。
+> 最後更新：2027-01-02（設定 App 的「關於」頁、計畫確認視窗的勾選、名稱、升級按鈕的 `--upgrade`、資料時間與過期提示 `IndexNotice`、`NameText`、名稱中看不見的字元、登入狀態、計畫確認視窗換份時的位置）。對象：之後修改 `/ui` 與本機設定 App 的人與 AI agent。
 > 修改網頁介面前先讀本檔；本檔與 `CLAUDE.md` 的禁止事項、`docs/architecture.md` D30／D31 衝突時，以後兩者為準。
 
 本檔記錄 M9 介面採用的規則，讓之後新增或修改畫面時有一致的依據。M15b 的本機設定 App 共用同一套 token、元件與詞彙，但功能範圍不同，見 §14。實作在 `src/web/`：設計 token 與元件樣式在 `src/web/src/styles/app.css`，狀態詞彙在 `src/web/src/utils/labels.ts`，共用元件在 `src/web/src/components/`。
@@ -82,7 +82,7 @@
 | `--muted`／`--faint` | 說明文字與次要資訊／只用於圖示、分隔符號、裝飾（不放文字；停用欄位的文字用 `--muted`） | `#667085`／`#98a2b3` | `#8f97a8`／`#6b7385` |
 | `--accent` | 主要按鈕、連結、選中狀態 | `#4f46e5` | `#8b8ff8` |
 | `--accent-soft`／`--accent-ink` | 選中項目底色／其文字 | `#eef0ff`／`#3730a3` | `#23244a`／`#c7c9fd` |
-| `--confirm`／`--confirm-hover`／`--on-confirm` | 只給計畫確認視窗的「同意執行」（`.btn-confirm`）：黃底深色字，和其他按鈕區分。文字對比 11:1 以上；黃色和淺色底色的對比不足，所以一定要有 `--confirm-border` 的外框（淺色 4.5:1） | `#facc15`／`#eab308`／`#1f1a05` | `#facc15`／`#fde047`／`#1f1a05` |
+| `--upgrade`／`--upgrade-hover`／`--on-upgrade` | 只給「版本與更新」的「下載並升級」與「開始升級」（`.btn-upgrade`）：黃底深色字，和其他按鈕區分。文字對比 11:1 以上；黃色和淺色底色的對比不足，所以一定要有 `--upgrade-border` 的外框（淺色 4.5:1） | `#facc15`／`#eab308`／`#1f1a05` | `#facc15`／`#fde047`／`#1f1a05` |
 | `--focus` | 鍵盤焦點外框 | `#6366f1` | `#a5a8fb` |
 | `--type-image`／`--type-media`／`--type-document`／`--type-archive`／`--type-code` | 容量圖的檔案類型。和 `--accent` 兩兩可分辨（一般視力 ΔE ≥ 17、紅綠色盲 ≥ 12），改任何一色都要重新驗證；其他檔案用 `--faint` | `#940e7f`／`#a61906`／`#5acaa7`／`#b0830d`／`#3f98ce` | `#c6087f`／`#b64701`／`#43b592`／`#cf8e04`／`#1972bb` |
 
@@ -286,7 +286,7 @@
 - **表單**：`fieldset`＋`legend.label` 分組（全域已移除瀏覽器預設框線）；核取方塊用 `.check`；危險選項（永久移除）旁邊一律放 `alert-danger` 說明前提與 CLI 確認
 - **新增的共用項目**：`Icon` 的 `chevronDown`；`app.css` 的 `.scope-*`、`.check`、`.input-action`（輸入框＋按鈕）、`textarea.input`（一行一個的清單）、`.secret`、`fieldset`／`legend` 重設；`labels.ts` 的 `REMOVE_LEVEL`、`KEY_PRESET`、`DISPLAY_MODE`、`KEY_STATE`、`FOLDER_LEVEL`、`FOLDER_STATE`、`AUDIT_STATUS`、`AUDIT_INTERFACE`
 - **建置**：`npm run build` 同時建置 `/ui` 與設定 App（`vite.app.config.ts`）；兩份產物與原始碼放在同一個 commit
-- **版本與更新**（`components/UpdateCard.vue`，D58）：開啟頁面不連線，按「檢查更新」才連；升級前在卡片底部說明會中斷什麼、什麼會保留，再按「開始升級」。下載進度用原生 `progress.progress`；檢查失敗時不能顯示「已經是最新版本」。不是 Windows 安裝版時只給「開啟下載頁」
+- **版本與更新**（`components/UpdateCard.vue`，D58）：開啟頁面不連線，按「檢查更新」才連；升級前在卡片底部說明會中斷什麼、什麼會保留，再按「開始升級」；這兩個升級按鈕用 `.btn-upgrade`（黃色）。下載進度用原生 `progress.progress`；檢查失敗時不能顯示「已經是最新版本」。不是 Windows 安裝版時只給「開啟下載頁」
 - **驗收**：`src/tests/integration/test_app_admin.py`（本機限定、一次性 token、CSRF、audit、沒有核准等路由）；畫面以 `fileatlas app --browser` 在 1440px／390px、淺色／深色檢查
 
 ## 15. 計畫確認視窗（D54）
@@ -297,7 +297,7 @@
 - 順序固定：計畫編號與名稱（`.approve-title`）在最上面，按下同意前要知道是哪一份；接著是系統計算的操作摘要（`.approve-summary`）與警告，再來才是 agent 的說明（`.approve-note`，沒有說明時不顯示）與清單。名稱與說明都是 agent 寫的，都要標明是 AI 寫的，高度也有限制（名稱最多兩行；說明用 `.approve-note-text`，超出時可捲動，按「顯示完整說明」展開），不能冒充系統的訊息，也不能把警告或清單推到畫面外。數量、大小與清單由系統計算，不採用 agent 的說法
 - 移除資料夾時，移入隔離區的警告要說明沒有被索引的內容也會一起移動
 - 取消部分步驟（D64）：兩步以上才有勾選框，含永久刪除時沒有。沒有勾選的列用 `.op-off`（`--muted` 加刪除線），因為別的步驟取消而做不了的列停用勾選並寫明需要哪一步。數量、警告與連帶取消都用後端的結果，不在前端推算；還沒收到這次勾選的結果時「同意執行」無效。全部取消時也無效。masked 的計畫中，不能單獨取消的步驟（後端的 `locked`）停用勾選並顯示說明；`whole` 為真時不顯示勾選框，只能拒絕，提示改按「拒絕」。執行後寫出有幾個沒有執行，不能只說已完成
-- 主要按鈕「同意執行」（`.btn-confirm`，黃色，只用在這裡）、次要按鈕「拒絕」；滑鼠按一次就生效，不再多問，因為整個視窗就是確認
+- 主要按鈕「同意執行」（`.btn`）、次要按鈕「拒絕」；滑鼠按一次就生效，不再多問，因為整個視窗就是確認
 - 防止誤觸：開啟時焦點放在標題；出現 1 秒內按鈕無效；鍵盤觸發（`detail` 為 0）要先勾選「我看過了」
 - 含永久刪除時沒有核准按鈕，只用 `CommandBox` 給指令；檔案已變動時停用核准並說明原因
 - 核准後在同一個畫面顯示執行結果與還原方式，成功時倒數 5 秒自動關閉（還有別份計畫就換下一份），失敗時不自動關閉；「拒絕」等於關閉，不顯示結果頁，拒絕失敗時才留著

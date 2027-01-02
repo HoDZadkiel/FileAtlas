@@ -278,7 +278,7 @@ onBeforeUnmount(() => {
           <button type="button" class="btn btn-secondary" :disabled="busy || !ready" @click="reject(plan)">{{ t('app.approve.reject') }}</button>
           <!-- 永久刪除要到 CLI 核准：只有「拒絕」的話，沒辦法留著計畫離開 -->
           <button v-if="plan.permanent" type="button" class="btn btn-secondary" :disabled="busy" @click="close">{{ t('app.approve.close') }}</button>
-          <button v-if="!plan.permanent" type="button" class="btn btn-confirm" :disabled="busy || !ready || !counted || !kept.length || plan.problems.length > 0" @click="onApprove($event, plan)">{{ t('app.approve.approve') }}</button>
+          <button v-if="!plan.permanent" type="button" class="btn" :disabled="busy || !ready || !counted || !kept.length || plan.problems.length > 0" @click="onApprove($event, plan)">{{ t('app.approve.approve') }}</button>
         </template>
         <template v-else>
           <span v-if="closing !== null" class="small muted">{{ t(others.length ? 'app.approve.nextIn' : 'app.approve.closeIn', { count: closing }) }}</span>

@@ -159,12 +159,6 @@ it('計畫名稱在最上面，並寫明是 AI 取的：按下同意前要知道
   expect(name.compareDocumentPosition(el.querySelector('.approve-summary')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
 
-it('「同意執行」和其他按鈕的顏色不同', async () => {
-  await mount(base)
-  expect(button('同意執行')!.classList).toContain('btn-confirm')
-  expect(el.querySelectorAll('.btn-confirm')).toHaveLength(1)
-})
-
 /** 三步：建立資料夾、搬進去、移除。後端依勾選重新計算數量，並指出哪一步因此也做不了。 */
 const op = base.ops[0]!
 const three = { ...base, ops: [

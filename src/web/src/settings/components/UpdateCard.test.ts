@@ -48,6 +48,16 @@ it('先說明後果再安裝，送出的是畫面上的版本', async () => {
   expect(button('檢查更新')).toBeUndefined() // 下載中不能再按
 })
 
+it('只有會升級的按鈕用黃色，和檢查、取消區分', async () => {
+  const yellow = () => [...el.querySelectorAll('.btn-upgrade')].map((b) => b.textContent)
+  expect(yellow()).toEqual([])
+  await checkFinds(found)
+  expect(yellow()).toEqual(['下載並升級'])
+  button('下載並升級')!.click()
+  await flush()
+  expect(yellow()).toEqual(['開始升級'])
+})
+
 it('先不要：不會安裝', async () => {
   await checkFinds(found)
   button('下載並升級')!.click()

@@ -84,12 +84,12 @@ onBeforeUnmount(() => {
         <span><strong id="update-ask">{{ t('app.update.ask', { version: state.latest ?? '' }) }}</strong> {{ t('app.update.risk', { size }) }} {{ t('app.update.agents') }}</span>
       </div>
       <div class="form-actions">
-        <button type="button" class="btn" :disabled="busy" @click="install">{{ t('app.update.confirm') }}</button>
+        <button type="button" class="btn btn-upgrade" :disabled="busy" @click="install">{{ t('app.update.confirm') }}</button>
         <button type="button" class="btn btn-secondary" :disabled="busy" @click="asking = false">{{ t('app.update.cancel') }}</button>
       </div>
     </div>
     <div v-else-if="!working" class="card-foot form-actions">
-      <button v-if="state.newer && state.installed && state.available" type="button" class="btn" :disabled="busy" @click="ask">{{ t('app.update.install') }}</button>
+      <button v-if="state.newer && state.installed && state.available" type="button" class="btn btn-upgrade" :disabled="busy" @click="ask">{{ t('app.update.install') }}</button>
       <button v-else-if="state.newer" type="button" class="btn" :disabled="busy" @click="openPage">{{ t('app.update.page') }}</button>
       <button type="button" class="btn btn-secondary" :disabled="busy" @click="check">{{ busy ? t('app.update.checking') : t('app.update.check') }}</button>
     </div>

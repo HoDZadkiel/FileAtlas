@@ -18,10 +18,10 @@
   --accent-soft: #eef0ff;
   --accent-ink: #3730a3;
   --on-accent: #ffffff;
-  --confirm: #facc15;
-  --confirm-hover: #eab308;
-  --confirm-border: #a16207;
-  --on-confirm: #1f1a05;
+  --upgrade: #facc15;
+  --upgrade-hover: #eab308;
+  --upgrade-border: #a16207;
+  --on-upgrade: #1f1a05;
   --focus: #6366f1;
   --sidebar: #fbfbfc;
   --overlay: rgba(15, 23, 42, 0.45);
@@ -78,8 +78,8 @@
     --accent-soft: #23244a;
     --accent-ink: #c7c9fd;
     --on-accent: #0c0e13;
-    --confirm-hover: #fde047;
-    --confirm-border: #facc15;
+    --upgrade-hover: #fde047;
+    --upgrade-border: #facc15;
     --focus: #a5a8fb;
     --sidebar: #101318;
     --overlay: rgba(0, 0, 0, 0.6);
@@ -268,8 +268,8 @@ button, input, select { font: inherit; color: inherit; }
 }
 .btn:hover { background: var(--accent-hover); text-decoration: none; color: var(--on-accent); }
 .btn:disabled { opacity: 0.55; cursor: not-allowed; }
-.btn-confirm { background: var(--confirm); color: var(--on-confirm); border-color: var(--confirm-border); }
-.btn-confirm:hover { background: var(--confirm-hover); color: var(--on-confirm); }
+.btn-upgrade { background: var(--upgrade); color: var(--on-upgrade); border-color: var(--upgrade-border); }
+.btn-upgrade:hover { background: var(--upgrade-hover); color: var(--on-upgrade); }
 .btn-secondary { background: var(--surface); color: var(--text); border-color: var(--border-strong); box-shadow: var(--shadow-sm); }
 .btn-secondary:hover { background: var(--surface-2); color: var(--text); }
 .btn-ghost { background: transparent; color: var(--text-2); }
