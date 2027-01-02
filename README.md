@@ -4,14 +4,14 @@
 
 > A directory mapping and indexing system: it scans the folders you choose on a schedule and stores their structure and file characteristics in a database, so AI agents understand and manage your files only by querying the index
 
-![type](https://img.shields.io/badge/type-software-blue) [![version](https://img.shields.io/badge/version-0.1.3-green)](https://github.com/HoDZadkiel/FileAtlas/releases) ![license](https://img.shields.io/badge/license-Apache--2.0-lightgrey)
+![type](https://img.shields.io/badge/type-software-blue) [![version](https://img.shields.io/badge/version-0.1.5-green)](https://github.com/HoDZadkiel/FileAtlas/releases) ![license](https://img.shields.io/badge/license-Apache--2.0-lightgrey)
 
 ![System architecture](docs/images/architecture.en.svg)
 
 Flowcharts: [scanning](docs/images/scan-flow.en.svg) · [queries](docs/images/query-flow.en.svg) · [change Plans](docs/images/plan-flow.en.svg)
 
 > [!WARNING]
-> **0.1.3 is still a trial version and may have problems that have not been found yet.**
+> **0.1.5 is still a trial version and may have problems that have not been found yet.**
 >
 > - **Start with a small folder**: choose one with few files and nothing important in it.
 > - **Do not select an entire drive or a broad folder**: for example all of `C:/` or `D:/`, your user folder, system folders or an entire NAS share.
@@ -50,11 +50,11 @@ Download from [GitHub Releases](https://github.com/HoDZadkiel/FileAtlas/releases
 
 | File | For |
 |------|------|
-| `fileatlas-0.1.3-windows-x64-setup.exe` | Most Windows users; installs for the current user |
-| `fileatlas-0.1.3-windows-x64.zip` | Windows portable version |
-| `fileatlas-0.1.3-linux-x64.tar.gz` | Linux portable version (x64, glibc 2.28 or later) |
+| `fileatlas-0.1.5-windows-x64-setup.exe` | Most Windows users; installs for the current user |
+| `fileatlas-0.1.5-windows-x64.zip` | Windows portable version |
+| `fileatlas-0.1.5-linux-x64.tar.gz` | Linux portable version (x64, glibc 2.28 or later) |
 
-`SHA256SUMS.txt` on the same page contains the SHA-256 checksum of each file. For the changes in this version and how to upgrade, see the [0.1.3 release notes](docs/release-notes-0.1.3.md). For first-time installation steps, see the [0.1.0 release notes](docs/release-notes-0.1.0.md).
+`SHA256SUMS.txt` on the same page contains the SHA-256 checksum of each file. For the changes in this version and how to upgrade, see the [0.1.5 release notes](docs/release-notes-0.1.5.md). For first-time installation steps, see the [0.1.0 release notes](docs/release-notes-0.1.0.md).
 
 The installer, the settings app and the web interface are available in English. The linked documents, CLI output and messages returned to agents are currently in Traditional Chinese only.
 
@@ -122,7 +122,7 @@ FileAtlas/
 
 ## Roadmap
 
-0.1.3 includes M1 to M17 (M6b and M6c are on hold, M11 was cancelled). Testing on some platforms and on real NAS devices is still in progress; see [todo.md](todo.md) for open items.
+0.1.5 includes M1 to M17 (M6b and M6c are on hold, M11 was cancelled). Testing on some platforms and on real NAS devices is still in progress; see [todo.md](todo.md) for open items.
 
 - [x] M1–M5: foundation, extractors, REST/MCP, Plans, Executor and quarantine, serve/metrics/deployment files
 - [x] M6a: tags and full-text search

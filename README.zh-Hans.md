@@ -4,14 +4,14 @@
 
 > 目录测绘与索引系统：定时扫描指定文件夹，把目录结构与文件特征存入数据库，让 AI agent 只通过查询索引来理解与管理文件
 
-![type](https://img.shields.io/badge/type-software-blue) [![version](https://img.shields.io/badge/version-0.1.3-green)](https://github.com/HoDZadkiel/FileAtlas/releases) ![license](https://img.shields.io/badge/license-Apache--2.0-lightgrey)
+![type](https://img.shields.io/badge/type-software-blue) [![version](https://img.shields.io/badge/version-0.1.5-green)](https://github.com/HoDZadkiel/FileAtlas/releases) ![license](https://img.shields.io/badge/license-Apache--2.0-lightgrey)
 
 ![系统架构](docs/images/architecture.zh-Hans.svg)
 
 流程图：[扫描](docs/images/scan-flow.zh-Hans.svg) · [查询](docs/images/query-flow.zh-Hans.svg) · [变更计划](docs/images/plan-flow.zh-Hans.svg)
 
 > [!WARNING]
-> **0.1.3 仍处于试用阶段，可能有尚未发现的问题。**
+> **0.1.5 仍处于试用阶段，可能有尚未发现的问题。**
 >
 > - **先用小文件夹试用**：选一个文件不多、内容不重要的文件夹。
 > - **不要指定整个磁盘或大范围的文件夹**：例如整个 `C:/`、`D:/`、用户文件夹、系统文件夹或整个 NAS 共享。
@@ -50,11 +50,11 @@ flowchart LR
 
 | 文件 | 适合 |
 |------|------|
-| `fileatlas-0.1.3-windows-x64-setup.exe` | Windows 一般使用，安装给当前用户 |
-| `fileatlas-0.1.3-windows-x64.zip` | Windows 免安装版 |
-| `fileatlas-0.1.3-linux-x64.tar.gz` | Linux 免安装版（x64、glibc 2.28 以上） |
+| `fileatlas-0.1.5-windows-x64-setup.exe` | Windows 一般使用，安装给当前用户 |
+| `fileatlas-0.1.5-windows-x64.zip` | Windows 免安装版 |
+| `fileatlas-0.1.5-linux-x64.tar.gz` | Linux 免安装版（x64、glibc 2.28 以上） |
 
-同一页的 `SHA256SUMS.txt` 是各文件的 SHA-256 校验码。这一版的变更与升级方式见 [0.1.3 发行说明](docs/release-notes-0.1.3.md)，第一次安装的步骤见 [0.1.0 发行说明](docs/release-notes-0.1.0.md)。
+同一页的 `SHA256SUMS.txt` 是各文件的 SHA-256 校验码。这一版的变更与升级方式见 [0.1.5 发行说明](docs/release-notes-0.1.5.md)，第一次安装的步骤见 [0.1.0 发行说明](docs/release-notes-0.1.0.md)。
 
 安装程序、设置 App 与网页都支持简体中文。链接的文档、CLI 输出与返回给 agent 的信息目前只有繁体中文。
 
@@ -122,7 +122,7 @@ FileAtlas/
 
 ## Roadmap
 
-0.1.3 包含 M1～M17 的功能（M6b、M6c 暂缓，M11 已取消）。部分平台与 NAS 的实机验收还在进行，待办见 [todo.md](todo.md)。
+0.1.5 包含 M1～M17 的功能（M6b、M6c 暂缓，M11 已取消）。部分平台与 NAS 的实机验收还在进行，待办见 [todo.md](todo.md)。
 
 - [x] M1–M5：基础架构、Extractor、REST／MCP、Plan、Executor 与隔离区、serve／metrics／部署文件
 - [x] M6a：标签与全文搜索

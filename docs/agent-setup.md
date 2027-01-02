@@ -36,7 +36,7 @@ FileAtlas 會把使用者指定的資料夾建成索引。agent 只查詢索引�
 
 第 5 題依環境填入：
 
-- **Windows**：從 [GitHub Releases](https://github.com/HoDZadkiel/FileAtlas/releases) 下載 `fileatlas-0.1.3-windows-x64-setup.exe`（約 68 MB），核對檢查碼後安裝到預設位置。使用者已經有安裝檔時，改用那個檔案。
+- **Windows**：從 [GitHub Releases](https://github.com/HoDZadkiel/FileAtlas/releases) 下載 `fileatlas-0.1.5-windows-x64-setup.exe`（約 68 MB），核對檢查碼後安裝到預設位置。使用者已經有安裝檔時，改用那個檔案。
 - **Linux／macOS**：從原始碼安裝，需要 git 與 uv；還沒安裝的，列出要執行的指令。
 
 使用者不同意第 1 題時，停止部署。回答不明確時再問一次，不要自行解讀成同意。
