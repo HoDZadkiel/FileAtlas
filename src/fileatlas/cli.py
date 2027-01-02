@@ -870,6 +870,7 @@ def plan_approve(
             raise _Refused(f"plan {plan_id} 狀態為 {plan.status}，不能核准")
         _echo_plan(plan, target, ops, limit=20)
         off = set(skip or [])
+        locked, _ = plan_admin.locked_steps(s, target, ops) if off else (set(), False)
         ops, blocked = plan_admin.without(target, ops, off)
         off |= blocked.keys()
         if off:
@@ -877,6 +878,8 @@ def plan_approve(
                                               for n in sorted(off)), fg="yellow", bold=True)
             if not ops:
                 raise _Refused(f"所有步驟都取消了，請改用 fileatlas plan reject {plan_id}", plan=plan)
+            if problem := plan_admin.locked_problem(locked, off):
+                raise _Refused(problem, plan=plan)
         problems = plan_admin.check_preconditions(s, target, ops)
         if problems:  # 先檢查，免得輸入確認字串之後才說不能核准；approve() 會再檢查一次
             raise _Refused("索引與 Plan 不符，不能核准（請拒絕後讓 agent 重新提出）：\n"

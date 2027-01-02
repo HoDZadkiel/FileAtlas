@@ -46,7 +46,7 @@ const others = computed(() => pending.value.filter((p) => p.id !== plan.value?.i
 const running = computed(() => ['approved', 'executing'].includes(plan.value?.status ?? ''))
 const failedOps = computed(() => plan.value?.ops.filter((o) => o.error) ?? [])
 type Op = PlanDetail['ops'][number]
-const picking = computed(() => waiting.value && !plan.value!.permanent && plan.value!.ops.length > 1) // 只有一步時，取消就是拒絕
+const picking = computed(() => waiting.value && !plan.value!.permanent && !plan.value!.whole && plan.value!.ops.length > 1) // 只有一步時，取消就是拒絕
 /** 不會執行（或沒有執行）的步驟。blocked_by：需要的那一步取消了，由後端判斷。 */
 const dropped = (o: Op): boolean => o.status === 'cancelled' || (waiting.value && (off.value.includes(o.seq) || o.blocked_by !== null))
 const kept = computed(() => plan.value?.ops.filter((o) => !dropped(o)) ?? [])
@@ -223,6 +223,7 @@ onBeforeUnmount(() => {
           <Icon name="alert" :size="16" />
           <div class="stack-sm"><span>{{ t(picking ? 'app.approve.problemsPick' : 'app.approve.problems') }}</span><span v-for="p in plan.problems.slice(0, 5)" :key="p" class="path"><NameText :text="p" /></span></div>
         </div>
+        <div v-if="!plan.permanent && plan.ops.length > 1 && plan.ops.some((o) => o.locked)" class="alert alert-neutral" role="note"><Icon name="info" :size="16" /><span>{{ t('app.approve.locked') }}</span></div>
         <IndexNotice :index="plan.index" />
         <CommandBox v-if="plan.permanent" :command="`fileatlas plan approve ${plan.id}`" />
       </template>
@@ -246,10 +247,10 @@ onBeforeUnmount(() => {
 
       <section class="card approve-list" aria-labelledby="h-ops">
         <div class="card-head"><h2 id="h-ops">{{ t('app.approve.ops') }}</h2><span class="meta">{{ kept.length < plan.ops.length ? t('app.approve.picked', { n: formatNumber(kept.length), total: formatNumber(plan.ops.length) }) : t('app.approve.items', { count: plan.ops.length }) }}</span>
-          <button v-if="picking" type="button" class="btn btn-ghost btn-sm" @click="pick(off.length ? [] : plan.ops.map((o) => o.seq))">{{ t(off.length ? 'app.approve.pickAll' : 'app.approve.pickNone') }}</button></div>
+          <button v-if="picking" type="button" class="btn btn-ghost btn-sm" @click="pick(off.length ? [] : plan.ops.filter((o) => !o.locked).map((o) => o.seq))">{{ t(off.length ? 'app.approve.pickAll' : 'app.approve.pickNone') }}</button></div>
         <div ref="list" class="approve-ops" tabindex="0" role="region" aria-labelledby="h-ops">
           <DataTable :columns="columns" :rows="plan.ops" :row-key="(o) => o.seq" :row-class="(o) => (dropped(o) ? 'op-off' : undefined)" :caption="t('app.approve.ops')">
-            <template #cell-pick="{ row }"><label class="check"><input type="checkbox" :checked="!dropped(row)" :disabled="row.blocked_by !== null" :aria-label="t('app.approve.pick', { n: row.seq, name: row.source ?? row.dest ?? '' })" @change="toggle(row)" />#{{ row.seq }}</label></template>
+            <template #cell-pick="{ row }"><label class="check"><input type="checkbox" :checked="!dropped(row)" :disabled="row.blocked_by !== null || (row.locked && !off.includes(row.seq))" :aria-label="t('app.approve.pick', { n: row.seq, name: row.source ?? row.dest ?? '' })" @change="toggle(row)" />#{{ row.seq }}</label></template>
             <template #cell-op="{ row }">
               <StatusChip :label="label(OPS, opKey(row))" />
               <StatusChip v-if="row.replace" :label="label(OPS, 'replace')" />

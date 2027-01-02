@@ -9,8 +9,8 @@ import ApprovalView from './ApprovalView.vue'
 
 const base = {
   id: 1, title: '移除重複圖片', target: 't', rationale: null as string | null, status: 'pending_approval', notes: null, caller: 'codex', created: null,
-  root: 'D:/t', removal: { files: 183, bytes: 1024, unindexed: 0, unindexed_complete: true }, folder_removal: false, permanent: false, permanent_files: 0, problems: [] as string[], service_running: true, skip: [] as number[], index: null as { as_of: string; codes?: string[] } | null,
-  ops: [{ seq: 1, op: 'remove', source: 'a.jpg', dest: null, size: 5, permanent: false, replace: false, blocked_by: null as number | null, status: 'pending', error: null }],
+  root: 'D:/t', removal: { files: 183, bytes: 1024, unindexed: 0, unindexed_complete: true }, folder_removal: false, permanent: false, permanent_files: 0, problems: [] as string[], whole: false, service_running: true, skip: [] as number[], index: null as { as_of: string; codes?: string[] } | null,
+  ops: [{ seq: 1, op: 'remove', source: 'a.jpg', dest: null, size: 5, permanent: false, replace: false, blocked_by: null as number | null, locked: false, status: 'pending', error: null }],
 }
 let app: App
 let el: HTMLElement
@@ -306,4 +306,21 @@ it('索引過期時先提醒清單可能少了較新的檔案；決定之後就�
   detail = { ...base, status: 'approved' }
   await vi.advanceTimersByTimeAsync(2000)
   expect(el.textContent).not.toContain('已經錯過預定的更新')
+})
+
+it('單獨取消會透露真實名稱的步驟不能取消，並說明原因；其他步驟不受影響', async () => {
+  await mountThree({ ...three, ops: three.ops.map((o) => ({ ...o, locked: o.seq === 2 })) })
+  expect(boxes().map((b) => b.disabled)).toEqual([false, true, false])
+  expect(el.textContent).toContain('不能單獨取消')
+  click('全部取消')
+  await vi.advanceTimersByTimeAsync(0)
+  expect(get).toHaveBeenLastCalledWith('/approvals/1', { skip: '1,3' })
+})
+
+it('名稱有衝突的假名計畫只能整份拒絕：不提供勾選，也不建議取消勾選', async () => {
+  await mountThree({ ...three, whole: true, problems: ['#1 目的地已存在：新'], ops: three.ops.map((o) => ({ ...o, locked: o.seq === 1 })) })
+  expect(boxes()).toEqual([])
+  expect(el.textContent).not.toContain('請取消勾選')
+  expect((button('同意執行') as HTMLButtonElement).disabled).toBe(true)
+  expect((button('拒絕') as HTMLButtonElement).disabled).toBe(false)
 })

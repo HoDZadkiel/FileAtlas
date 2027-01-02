@@ -271,11 +271,12 @@ export interface PlanDetail extends PendingPlan {
   permanent: boolean
   permanent_files: number
   problems: string[]
+  whole: boolean // 取消部分步驟也不能核准，只能拒絕
   service_running: boolean
   index: IndexInfo | null // 只在等待核准時有：檔案清單可能少了較新的檔案（D62）
   skip: number[] // 數量、警告與問題沒有算進去的步驟：使用者取消勾選的（D64）
-  // blocked_by：需要的那一步被取消，所以也不會執行
-  ops: { seq: number; op: string; source: string | null; dest: string | null; size: number | null; permanent: boolean; replace: boolean; blocked_by: number | null; status: string; error: string | null }[]
+  // blocked_by：需要的那一步被取消，所以也不會執行；locked：單獨取消會讓看不到真實名稱的 AI 知道名稱存在
+  ops: { seq: number; op: string; source: string | null; dest: string | null; size: number | null; permanent: boolean; replace: boolean; blocked_by: number | null; locked: boolean; status: string; error: string | null }[]
 }
 
 export interface AuditItem {

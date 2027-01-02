@@ -224,11 +224,12 @@ def rule_problem(s: Session, cfg: TargetConfig, rules: Rules, dst: str, kind: st
     return None
 
 
-def check_preconditions(s: Session, target: ScanTarget, ops: list[PlanOp]) -> list[str]:
+def check_preconditions(s: Session, target: ScanTarget, ops: list[PlanOp], named: set[int] | None = None) -> list[str]:
     """與目前索引比對：來源是否仍在原處、內容未變，目的地是否仍空著。
 
     masked 的 Plan 提出時不檢查名稱（檢查結果會讓 agent 猜出真名），所以名稱是否合法、有沒有改變、
-    同一份 Plan 內有沒有撞名，也在這裡檢查；結果只給人看。"""
+    同一份 Plan 內有沒有撞名，也在這裡檢查；結果只給人看。
+    named：放入問題和目的地名稱有關的步驟（locked_steps）。"""
     # plans 匯入本模組，不能放在檔案開頭
     from fileatlas.services.plans import deepest, path_too_long, rename_problems
 
@@ -265,9 +266,12 @@ def check_preconditions(s: Session, target: ScanTarget, ops: list[PlanOp]) -> li
                 problems.append(f"#{op.seq} 資料夾內容已變更：{op.src_rel_path}")
             if e.id in replaced:
                 problems.append(f"#{op.seq} 來源會被 #{replaced[e.id]} 取代：{op.src_rel_path}")
+                if named is not None:
+                    named.add(op.seq)
             if path_too_long(cfg, e.rel_path) or op.op == "remove" and path_too_long(cfg, e.rel_path, True) or (
                     op.permanent and e.kind == "dir" and path_too_long(cfg, deepest(s, e))):
                 problems.append(f"#{op.seq} 來源的完整路徑超過系統上限：{op.src_rel_path}")
+        found_before = len(problems)
         if op.op != "remove" and op.dst_rel_path:
             key = op.dst_rel_path if target.case_sensitive else op.dst_rel_path.lower()
             if key in claimed:
@@ -293,6 +297,8 @@ def check_preconditions(s: Session, target: ScanTarget, ops: list[PlanOp]) -> li
                 op.replace_hash and old.hash_xx and old.hash_xx != op.replace_hash
             ):
                 problems.append(f"#{op.seq} 要被取代的檔案已變更：{op.dst_rel_path}")
+        if named is not None and len(problems) > found_before:
+            named.add(op.seq)
     files = removal_summary(s, ops).files + permanent_summary(s, ops).files
     if files > cfg.max_remove_per_plan:
         problems.append(f"會移除 {files} 個檔案，超過每份計畫的上限 {cfg.max_remove_per_plan}")
@@ -319,6 +325,23 @@ def without(target: ScanTarget, ops: list[PlanOp], skip: Collection[int]) -> tup
         left = dst if op.op == "mkdir" else key(op.src_rel_path)
         gone.append((op.seq, left))
     return kept, blocked
+
+
+def locked_steps(s: Session, target: ScanTarget, ops: list[PlanOp]) -> tuple[set[int], bool]:
+    """(不能單獨取消的步驟, 整份是否只能拒絕)。masked 的 agent 看得到哪幾步被取消（D64）：名稱有問題或會取代檔案的
+    步驟被單獨取消，等於告訴它那個名稱真的存在，所以這幾步有問題時只能整份拒絕。"""
+    if not ops or s.get(Plan, ops[0].plan_id).display_at_submit != "masked":
+        return set(), False
+    named: set[int] = set()
+    check_preconditions(s, target, ops, named)
+    return named | {op.seq for op in ops if op.replace_entry_id is not None}, bool(named)
+
+
+def locked_problem(locked: set[int], skip: Collection[int]) -> str | None:
+    if not (both := sorted(locked & set(skip))):
+        return None
+    return ("提出這份計畫的 AI 看不到真實名稱，不能單獨取消 " + "、".join(f"#{n}" for n in both)
+            + "，否則它會知道這些真實名稱存在；請保留，或拒絕整份計畫")
 
 
 def _decide(s: Session, plan: Plan, status: str, action: str, **values) -> None:
@@ -349,6 +372,8 @@ def approve(s: Session, plan_id: int, typed: str | None = None, cfg: TargetConfi
         raise PlanStateError("有步驟需要已取消的步驟，要一起取消：" + "、".join(f"#{a} 需要 #{b}" for a, b in blocked.items()))
     if not ops:
         raise PlanStateError("所有步驟都取消了，請改用拒絕")
+    if skip and (problem := locked_problem(locked_steps(s, target, every)[0], skip)):
+        raise PlanStateError(problem)
     phrase = required_phrase(s, ops, cfg or target_config(target))
     if phrase and (typed or "").strip() != phrase:
         why = "含永久移除" if any(o.permanent for o in ops) else "的移除量超過門檻"

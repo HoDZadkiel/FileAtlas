@@ -70,6 +70,10 @@ def plan_detail(s: Session, plan_id: int, skip: Collection[int] = ()) -> dict:
     # 資料夾內不在索引中的檔案會一起移走，但不在 files 的數量內；unindexed_complete=False 表示沒有數完，至少這麼多
     kept, blocked = plan_admin.without(target, ops, skip) if pending else (
         [o for o in ops if o.status != "cancelled"], {})
+    locked, whole = plan_admin.locked_steps(s, target, ops) if pending else (set(), False)
+    problems = plan_admin.check_preconditions(s, target, kept) if pending else []
+    if problem := plan_admin.locked_problem(locked, {*skip, *blocked}):
+        problems.insert(0, problem)
     unindexed, complete = plan_admin.unindexed_files(s, target, kept) if pending else (0, True)
     links = plan_admin.link_targets(s, target, ops) if pending else {}
     removal, permanent = plan_admin.removal_summary(s, kept), plan_admin.permanent_summary(s, kept)
@@ -99,12 +103,13 @@ def plan_detail(s: Session, plan_id: int, skip: Collection[int] = ()) -> dict:
         "folder_removal": any(o.op == "remove" and not o.permanent and o.entry_id in entries
                               and entries[o.entry_id].kind == "dir" for o in kept),
         "permanent_files": permanent.files, "permanent": any(o.permanent for o in ops),
-        "problems": [visible(p) for p in plan_admin.check_preconditions(s, target, kept)] if pending else [],
+        "problems": [visible(p) for p in problems], "whole": whole,  # whole：取消部分步驟也不能核准，只能拒絕
         "service_running": alive, "index": index, "skip": sorted(skip),
         "ops": [{"seq": o.seq, "op": o.op, "source": source(o),
                  "dest": shown(o.dst_rel_path) if o.op != "remove" else None,
                  "size": size(o), "permanent": bool(o.permanent), "replace": o.replace_entry_id is not None,
                  "blocked_by": blocked.get(o.seq),  # 因為這一步被取消，所以也做不了
+                 "locked": o.seq in locked,  # 單獨取消會透露真實名稱
                  "status": o.status, "error": o.error and visible(o.error, prose=True)} for o in ops],
     }
 

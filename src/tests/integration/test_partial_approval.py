@@ -15,6 +15,7 @@ from tests.conftest import write_file
 from tests.integration.test_app_admin import POST
 from tests.integration.test_approvals import ws  # noqa: F401 — fixture
 from tests.integration.test_executor_m15 import cli, pws  # noqa: F401 — fixture
+from tests.integration.test_sec2_plans import pseudonym
 
 SORT = [
     {"op": "mkdir", "name": "新"},
@@ -144,6 +145,70 @@ def test_the_agent_learns_what_was_not_done(ws):
     assert row["ops"] == {"mkdir": 2, "move": 1, "remove": 1}
 
 
+@pytest.fixture
+def masked(ws):  # noqa: F811
+    """假名模式的 key 提出計畫。sub/000.txt 已經存在，key 不能知道。"""
+    atlas, root, propose, client, _ = ws
+    write_file(root / "sub" / "000.txt", "old")
+    atlas.reconfigure(max_mode="full", replaceable=[{"ext": ["txt"]}])
+    atlas.scan()
+    with atlas.sf() as s:
+        key = create_key(s, "hidden", None, "full", "masked", False)[1]
+    svc = build_service(atlas.settings, atlas.sf)
+    ids = [atlas.entry(f"{i:03d}.txt").id for i in range(4)]
+    return atlas, root, lambda ops: propose(ops, key=key)["plan_id"], client, ids, pseudonym(svc, atlas, "sub")
+
+
+def test_a_masked_agent_cannot_learn_names_from_which_steps_were_cancelled(masked):
+    """一份計畫猜很多名稱：只取消撞名的那幾步，agent 看哪幾步沒有執行，就知道哪些名稱真的存在。"""
+    atlas, _, propose, client, ids, _ = masked
+    pid, c = propose([{"op": "mkdir", "name": "猜錯"}, {"op": "mkdir", "name": "sub"},
+                      {"op": "remove", "source_id": ids[3]}]), client()
+    seen = c.get(f"/api/approvals/{pid}").json()
+    assert seen["whole"] is True and "#2" in seen["problems"][0]
+    r = approve(c, pid, 1, [2])
+    assert r.status_code == 400 and "#2" in r.json()["detail"] and "真實名稱" in r.json()["detail"]
+    with atlas.sf() as s, pytest.raises(plan_admin.PlanStateError, match="真實名稱"):  # CLI 走同一個檢查
+        plan_admin.approve(s, pid, skip={2})
+    assert set(states(atlas, pid)) == {"pending"}
+    assert c.post(f"/api/approvals/{pid}/reject", headers=POST).status_code == 200
+
+
+def test_a_masked_agent_cannot_learn_that_a_file_would_be_replaced(masked):
+    """會取代＝目的資料夾裡有同名的檔案：單獨取消這一步，和撞名一樣會透露。其他步驟仍可以取消。"""
+    atlas, _, propose, client, ids, sub = masked
+    ops = [{"op": "move", "source_id": ids[0], "dest_dir": sub, "replace": True},
+           {"op": "move", "source_id": ids[1], "dest_dir": sub, "replace": True},
+           {"op": "remove", "source_id": ids[2]}]
+    pid, c = propose(ops), client()
+    seen = c.get(f"/api/approvals/{pid}").json()
+    assert [o["locked"] for o in seen["ops"]] == [True, False, False] and seen["whole"] is False
+    assert seen["problems"] == []
+    assert approve(c, pid, 1, [1]).status_code == 400
+    assert approve(c, pid, c.get(f"/api/approvals/{pid}", params={"skip": "2"}).json()["removal"]["files"], [2]).status_code == 200
+    assert states(atlas, pid) == ["pending", "cancelled", "pending"]
+
+
+def test_a_masked_plan_can_still_leave_out_a_changed_file(masked):
+    """來源變動和名稱無關，agent 本來就查得到：不必因此整份重來。"""
+    atlas, root, propose, client, ids, _ = masked
+    pid, c = propose([{"op": "remove", "source_id": ids[1]}, {"op": "remove", "source_id": ids[2]}]), client()
+    write_file(root / "001.txt", "changed after the plan was proposed")
+    atlas.scan()
+    assert c.get(f"/api/approvals/{pid}").json()["whole"] is False
+    assert approve(c, pid, 1, [1]).status_code == 200
+
+
+def test_an_agent_that_sees_real_names_can_have_any_step_cancelled(ws):
+    atlas, root, propose, client, _ = ws
+    pid, c = propose([{"op": "mkdir", "name": "sub"}, {"op": "remove", "source": "003.txt"}])["plan_id"], client()
+    write_file(root / "sub" / "x.txt")
+    atlas.scan()
+    seen = c.get(f"/api/approvals/{pid}").json()
+    assert seen["problems"] and seen["whole"] is False and not any(o["locked"] for o in seen["ops"])
+    assert approve(c, pid, 1, [1]).status_code == 200
+
+
 def test_an_interrupted_plan_keeps_cancelled_steps_cancelled(ws):
     atlas, root, propose, client, _ = ws
     pid = propose(SORT)["plan_id"]
@@ -177,6 +242,19 @@ def test_cli_shows_which_steps_go_with_the_skipped_one(pws, cli):
     r = cli("plan", "approve", pid, "--yes", "--skip", "1")
     assert r.exit_code == 0 and "#2（需要 #1）" in r.output
     assert states(atlas, pid) == ["cancelled", "cancelled", "pending"]
+
+
+def test_cli_explains_why_a_step_of_a_masked_plan_cannot_be_skipped(pws, cli):  # noqa: F811
+    """要在詢問確認之前說明；真實路徑只顯示在畫面上，不寫進 agent 查得到的紀錄。"""
+    atlas, _, propose, _, _ = pws
+    with atlas.sf() as s:
+        key = create_key(s, "hidden", None, "full", "masked", False)[1]
+    svc = build_service(atlas.settings, atlas.sf)
+    pid = svc.invoke("propose_plan", key, "test", target="t", title="t", ops=[
+        {"op": "mkdir", "name": "inbox"}, {"op": "remove", "source_id": atlas.entry("keep.txt").id}])["plan_id"]
+    r = cli("plan", "approve", pid, "--yes", "--skip", "1")
+    assert r.exit_code == 1 and "不能單獨取消 #1" in r.output
+    assert states(atlas, pid) == ["pending", "pending"]
 
 
 def test_approval_itself_refuses_an_incomplete_selection(ws):

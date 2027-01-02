@@ -577,7 +577,8 @@
     "pickNone": "Clear all",
     "pick": "Run #{n}: {name}",
     "blocked": "Needs #{n}, so it won't run either",
-    "noneLeft": "Nothing is selected. To run none of this Plan, choose Reject."
+    "noneLeft": "Nothing is selected. To run none of this Plan, choose Reject.",
+    "locked": "The agent that proposed this Plan can't see real names. Steps that have a name conflict or replace a file can't be cleared on their own, because that would tell the agent that those names exist. If you don't want them to run, reject the whole Plan."
   },
   "update": {
     "title": "Version and updates",
